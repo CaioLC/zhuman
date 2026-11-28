@@ -513,7 +513,7 @@ pub fn research_board(parent: El, id: []const u8, b: Board, st: *ResearchState, 
     const pq = pane.control(.{ .name = "Research board", .role = .group, .cursor = .grab });
     if (st.want_focus) {
         st.want_focus = false;
-        _ = ctx.requestFocus(pane.get().key);
+        if (ctx.requestFocus(pane.get().key)) ctx.setFocusVisible(true);
     }
     ctx.res.commands.registerGrid(pane.get().key);
     ctx.res.commands.registerWheel(pane.get().key);

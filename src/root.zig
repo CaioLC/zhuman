@@ -8,6 +8,7 @@ pub const ui = @import("ui");
 pub const ui_client = @import("./ui_client/root.zig");
 pub const UiCtx = ui_client.UiCtx;
 pub const font = @import("./font.zig");
+pub const assets = @import("./assets.zig");
 pub const palette = @import("./palette.zig");
 pub const tokens = @import("./tokens.zig");
 pub const res = @import("./res.zig");
@@ -19,5 +20,6 @@ test {
     _ = palette;
     _ = tokens;
     _ = res;
+    _ = assets;
     _ = sim;
 }

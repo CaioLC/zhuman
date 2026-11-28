@@ -35,12 +35,12 @@ pub fn letterOf(act: u8, r: roster.Resource) []const u8 {
 }
 
 /// The tiny curve icon for a distribution shape — a tile's one-glance risk profile.
-pub fn kind_icon(kind: ha.sim.kernel.dist.Kind) [:0]const u8 {
+pub fn kind_icon(kind: ha.sim.kernel.dist.Kind) []const u8 {
     return switch (kind) {
-        .normal => "assets/svg/dist_normal.svg",
-        .poisson => "assets/svg/dist_poisson.svg",
-        .uniform => "assets/svg/dist_uniform.svg",
-        .exponential => "assets/svg/dist_exponential.svg",
-        .fixed => "assets/svg/dist_fixed.svg",
+        .normal => ha.assets.svg.dist_normal,
+        .poisson => ha.assets.svg.dist_poisson,
+        .uniform => ha.assets.svg.dist_uniform,
+        .exponential => ha.assets.svg.dist_exponential,
+        .fixed => ha.assets.svg.dist_fixed,
     };
 }

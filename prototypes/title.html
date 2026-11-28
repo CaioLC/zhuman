@@ -170,7 +170,7 @@ const DIFFICULTIES = [
   { key: 'barren',    name: 'BARREN',    cost: 1.5,  yield: 0.65, note: 'You will not build everything. Choose.' },
 ];
 
-const settings = { difficulty: 'temperate', tutorial: 'on', music: 60, effects: 75, scale: '100', brightness: 100, contrast: 'normal', text: 'sharp', window: '1600' };
+const settings = { difficulty: 'temperate', tutorial: 'on', music: 60, effects: 75, scale: '100', brightness: 100, contrast: 'normal', text: 'sharp', window: 'windowed' };
 
 function applyBrightness() {
   const root = document.documentElement;
@@ -280,7 +280,7 @@ function renderSettings() {
       <div class="setting">
         <span class="setting-label">WINDOW</span>
         <span class="setting-field">
-          <span class="choices">${[['1280', '1280×720'], ['1600', '1600×900'], ['1920', '1920×1080'], ['full', 'FULLSCREEN']].map(([v, label]) =>
+          <span class="choices">${[['windowed', 'WINDOWED'], ['fullscreen', 'FULLSCREEN']].map(([v, label]) =>
             `<button type="button" data-window="${v}" aria-pressed="${v === settings.window}">${label}</button>`).join('')}</span>
           <span class="setting-note">The terminal centres in the window; a wider one shows more of the rail.</span>
         </span>

@@ -8,7 +8,11 @@
 #
 # Usage (from the repo root):
 #   powershell -ExecutionPolicy Bypass -File tools/capture_prototypes.ps1
-#   powershell -ExecutionPolicy Bypass -File tools/capture_prototypes.ps1 -Only act_one_trade,act_one_menu
+#   powershell -ExecutionPolicy Bypass -File tools/capture_prototypes.ps1 -Only act_one_trade
+#
+# Width and Height are logical CSS pixels. DeviceScaleFactor is the raster scale, so the defaults
+# produce 990x902 PNGs from a 900x820 logical viewport. Each run uses a temporary browser profile
+# so persisted Edge page zoom cannot compound DeviceScaleFactor.
 #
 # Requires: Windows with Microsoft Edge installed.
 
@@ -17,6 +21,7 @@ param(
     [string] $OutDir = "docs/screenshots/prototypes",
     [int] $Width = 900,
     [int] $Height = 820,
+    [double] $DeviceScaleFactor = 1.1,
     [int] $BudgetMs = 4000,
     [string] $Edge = ""
 )
@@ -67,18 +72,28 @@ $matrix = [ordered]@{
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $out = Resolve-Path -LiteralPath $OutDir
 $base = "file:///" + ((Resolve-Path "prototypes").Path -replace '\\', '/')
+$scale = $DeviceScaleFactor.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+$profileDir = Join-Path $repoRoot (".capture-prototypes-profile-{0}-{1}" -f $PID, [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $profileDir | Out-Null
 
 $names = if ($Only.Count -gt 0) { $Only } else { $matrix.Keys }
-foreach ($name in $names) {
-    if (-not $matrix.Contains($name)) { Write-Warning "unknown state '$name' (skipped)"; continue }
-    $png = Join-Path $out "$name.png"
-    $url = "$base/$($matrix[$name])"
-    # Edge reports "bytes written" on stderr; under Windows PowerShell that is an error record,
-    # so the call runs with errors continuing and success is judged by the file.
-    $ErrorActionPreference = "Continue"
-    & $Edge --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files `
-        "--window-size=$Width,$Height" "--virtual-time-budget=$BudgetMs" "--screenshot=$png" $url 2>&1 | Out-Null
+try {
+    foreach ($name in $names) {
+        if (-not $matrix.Contains($name)) { Write-Warning "unknown state '$name' (skipped)"; continue }
+        $png = Join-Path $out "$name.png"
+        $url = "$base/$($matrix[$name])"
+        # Edge reports "bytes written" on stderr; under Windows PowerShell that is an error record,
+        # so the call runs with errors continuing and success is judged by the file.
+        $ErrorActionPreference = "Continue"
+        & $Edge --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files `
+            "--user-data-dir=$profileDir" "--force-device-scale-factor=$scale" `
+            "--window-size=$Width,$Height" "--virtual-time-budget=$BudgetMs" "--screenshot=$png" $url 2>&1 | Out-Null
+        $ErrorActionPreference = "Stop"
+        if (Test-Path $png) { Write-Host "  $name -> $png" } else { Write-Warning "  $name produced no image" }
+    }
+}
+finally {
     $ErrorActionPreference = "Stop"
-    if (Test-Path $png) { Write-Host "  $name -> $png" } else { Write-Warning "  $name produced no image" }
+    if (Test-Path $profileDir) { Remove-Item -LiteralPath $profileDir -Recurse -Force }
 }
 Write-Host "`nDone. Prototype PNGs in $OutDir."

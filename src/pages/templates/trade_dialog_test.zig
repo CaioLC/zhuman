@@ -74,7 +74,7 @@ const TradeRig = struct {
 
     fn setUp(self: *TradeRig) !void {
         try ha.sdl.ttf.init();
-        self.fonts = try ha.font.Fonts.init(testing.allocator, "assets/fonts/JetBrainsMonoNL-Regular.ttf", style.default_font);
+        self.fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
         self.res = uic.replay.headlessResources();
         self.res.platform.font = &self.fonts;
         self.arena = std.heap.ArenaAllocator.init(testing.allocator);

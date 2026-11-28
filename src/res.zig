@@ -5,6 +5,7 @@ const savemod = @import("./sim/data/save.zig");
 const simres = @import("./sim/res.zig");
 const thememod = @import("./ui_client/theme.zig");
 const fontmod = @import("./font.zig");
+const assets = @import("./assets.zig");
 
 /// Host handles, set once in `Resources.init` and never written again. Read only by
 /// the UI — no sim system touches one.
@@ -14,8 +15,7 @@ pub const Platform = struct {
     font: *fontmod.Fonts,
     renderer: *const sdl.render.Renderer,
     window: sdl.video.Window,
-    tex: sdl.render.Texture,
-    /// Sprite sheet of capital-good icons (`assets/icons.png`, a 2×2 grid). Cached once
+    /// Sprite sheet of capital-good icons (`assets.icons`, a 2×2 grid). Decoded once
     /// here; the UI samples cells from it by source rect (see the `img` feature's
     /// `attach_sprite`, re-exported as `ui_client.data_sprite`).
     icons: sdl.render.Texture,
@@ -262,7 +262,7 @@ pub const TitleState = struct {
 };
 
 /// The player's settings, shared by the title screen and the session menu. Held for the
-/// session. Window size, fullscreen, UI scale, brightness and text act on the host; difficulty, the
+/// session. Window mode, UI scale, brightness and text act on the host; difficulty, the
 /// tutorial flag, the two volumes and contrast are held but have no effect (stand-ins;
 /// `docs/roadmap.md`).
 pub const Settings = struct {
@@ -296,13 +296,17 @@ pub const Settings = struct {
         p110,
         p125,
 
+        /// The 100% option renders at 1.1× the authored size, the demo's baseline; the
+        /// options are percentages of it.
+        pub const base: f32 = 1.1;
+
         pub fn factor(self: UiScale) f32 {
-            return switch (self) {
+            return base * @as(f32, switch (self) {
                 .p90 => 0.9,
                 .p100 => 1.0,
                 .p110 => 1.1,
                 .p125 => 1.25,
-            };
+            });
         }
     };
     pub const Tutorial = enum { on, off };
@@ -316,22 +320,8 @@ pub const Settings = struct {
     /// How glyphs are rasterized: `sharp` is one-bit, every pixel ink or not; `smooth` is
     /// anti-aliased.
     pub const Text = enum { sharp, smooth };
-    pub const Window = enum {
-        w1280,
-        w1600,
-        w1920,
-        fullscreen,
-
-        /// The windowed size, or null for fullscreen.
-        pub fn size(self: Window) ?struct { w: u32, h: u32 } {
-            return switch (self) {
-                .w1280 => .{ .w = 1280, .h = 720 },
-                .w1600 => .{ .w = 1600, .h = 900 },
-                .w1920 => .{ .w = 1920, .h = 1080 },
-                .fullscreen => null,
-            };
-        }
-    };
+    /// Whether the game shows in a window or fills the display.
+    pub const Window = enum { windowed, fullscreen };
 
     difficulty: Difficulty = .temperate,
     tutorial: Tutorial = .on,
@@ -343,8 +333,8 @@ pub const Settings = struct {
     contrast: Contrast = .normal,
     /// `build_ui` projects it onto `View.text_smooth` each frame.
     text: Text = .sharp,
-    /// The window choice; null until the player picks one (the launch window is its own size).
-    window: ?Window = null,
+    /// The window mode; the game launches windowed.
+    window: Window = .windowed,
 
     /// The multiply brightness asks of every painted colour: 1 at 100%.
     pub fn brightnessFactor(self: Settings) f32 {
@@ -530,12 +520,11 @@ pub const Resources = struct {
             break :blk try rostermod.load(gpa, rostermod.shipped, null);
         };
         errdefer catalog.deinit();
-        const tex = try sdl.image.loadTexture(r.*, "assets/hello.png");
-        const icons = try sdl.image.loadTexture(r.*, "assets/icons.png");
+        const icons = try assets.texture(r.*, assets.icons);
         var seed: u64 = undefined;
         io.random(std.mem.asBytes(&seed));
         return .{
-            .platform = .{ .font = f, .renderer = r, .window = w, .tex = tex, .icons = icons },
+            .platform = .{ .font = f, .renderer = r, .window = w, .icons = icons },
             .game = .{ .sim = .{ .prng = std.Random.DefaultPrng.init(seed) }, .catalog = catalog },
             .environ = environ,
         };
@@ -548,7 +537,6 @@ pub const Resources = struct {
     }
 
     pub fn deinit(self: *Resources) void {
-        self.platform.tex.deinit();
         self.platform.icons.deinit();
         self.game.catalog.deinit();
     }

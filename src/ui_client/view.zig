@@ -132,7 +132,7 @@ pub fn compute(logical_w: f32, logical_h: f32, pixel_density: f32) ViewMetrics {
     };
 }
 
-/// `compute` with a UI scale (the settings' 90–125%): the logical space shrinks by `zoom` and
+/// `compute` with a UI scale (the settings' UI scale factor, 0.99–1.375): the logical space shrinks by `zoom` and
 /// every logical px draws `zoom` times larger, so the whole interface scales together, the
 /// width class included, as browser zoom does. The drawable size is unchanged, and a pointer
 /// still maps through the pixel density alone.
@@ -142,6 +142,25 @@ pub fn computeZoomed(window_w: f32, window_h: f32, pixel_density: f32, zoom: f32
     var m = compute(window_w / z, window_h / z, density * z);
     m.pointer_scale = density;
     return m;
+}
+
+/// The window size that fits the reference view at UI scale `zoom`, grown from the current
+/// `cur_w`×`cur_h` (logical px). Pure and SDL-free.
+///
+/// - The target is `ref_w * zoom` × `ref_h * zoom`, rounded up to whole px. A sub-millipixel
+///   excess is ignored first, so f32 error in a factor such as `1.1 * 1.1` does not add a px.
+/// - Each axis is `max(cur, target)`: the window never shrinks.
+/// - With the display's usable bounds known, each axis is clamped to `max(cur, usable)`, so the
+///   window never grows past the display and one already larger than it is not shrunk.
+/// - `zoom ≤ 0` is treated as 1.
+pub fn grownWindow(cur_w: f32, cur_h: f32, zoom: f32, usable_w: ?f32, usable_h: ?f32) struct { w: f32, h: f32 } {
+    const z = if (zoom > 0) zoom else 1;
+    const tol: f32 = 1e-3;
+    var w = @max(cur_w, @ceil(ref_w * z - tol));
+    var h = @max(cur_h, @ceil(ref_h * z - tol));
+    if (usable_w) |u| w = @min(w, @max(cur_w, u));
+    if (usable_h) |u| h = @min(h, @max(cur_h, u));
+    return .{ .w = w, .h = h };
 }
 
 // --- The one logical→device scaling helper ------------------------------------
@@ -244,4 +263,46 @@ test "computeZoomed: a UI scale shrinks the logical space and keeps the drawable
     // At 100% it is `compute`.
     const same = computeZoomed(900, 820, 2, 1);
     try testing.expectEqual(compute(900, 820, 2), same);
+}
+
+test "grownWindow: the reference window grows to the zoomed reference" {
+    const g = grownWindow(900, 820, 1.1, null, null);
+    try testing.expectEqual(@as(f32, 990), g.w);
+    try testing.expectEqual(@as(f32, 902), g.h);
+}
+
+test "grownWindow: grows per axis, keeping an axis already large enough" {
+    const g = grownWindow(1600, 900, 1.1, null, null);
+    try testing.expectEqual(@as(f32, 1600), g.w);
+    try testing.expectEqual(@as(f32, 902), g.h);
+}
+
+test "grownWindow: clamps to the usable bounds, rounding 1237.5 up to 1238" {
+    const g = grownWindow(900, 820, 1.375, 1920, 1032);
+    try testing.expectEqual(@as(f32, 1238), g.w);
+    try testing.expectEqual(@as(f32, 1032), g.h); // 1127.5 → 1128, clamped to 1032
+}
+
+test "grownWindow: never shrinks a window larger than the display" {
+    const g = grownWindow(2000, 1200, 1.1, 1920, 1032);
+    try testing.expectEqual(@as(f32, 2000), g.w);
+    try testing.expectEqual(@as(f32, 1200), g.h);
+}
+
+test "grownWindow: unknown usable bounds give the unclamped target" {
+    const g = grownWindow(900, 820, 1.375, null, null);
+    try testing.expectEqual(@as(f32, 1238), g.w);
+    try testing.expectEqual(@as(f32, 1128), g.h);
+}
+
+test "grownWindow: zoom 0 is 1, so the reference window is unchanged" {
+    const g = grownWindow(900, 820, 0, null, null);
+    try testing.expectEqual(@as(f32, 900), g.w);
+    try testing.expectEqual(@as(f32, 820), g.h);
+}
+
+test "grownWindow: the live 110% factor (1.1 * 1.1) does not gain a px from f32 error" {
+    const g = grownWindow(900, 820, @as(f32, 1.1) * @as(f32, 1.1), null, null);
+    try testing.expectEqual(@as(f32, 1089), g.w);
+    try testing.expectEqual(@as(f32, 993), g.h); // 992.2 → 993
 }

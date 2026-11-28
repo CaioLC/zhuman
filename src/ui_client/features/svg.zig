@@ -7,8 +7,8 @@
 //! cached texture is a GPU resource, so `SvgState.deinit` frees it and the pool's
 //! eviction hook (`cache.zig`) calls it when the node disappears — without which every
 //! scrolled-away / closed SVG would leak a texture. Rasterization is SDL_image
-//! (`build.zig` enables `ext_image` + SVG); `sdl.image.loadTexture` reads an `.svg`
-//! path into a texture.
+//! (`build.zig` enables `ext_image` + SVG), decoding the SVG document from memory: the
+//! source is the file's bytes, which the game compiles in.
 
 const std = @import("std");
 const ui = @import("ui");
@@ -23,16 +23,16 @@ pub const name = "svg";
 pub const Payload = ?cb.Color; // tint
 pub const State = cb.UiState.SvgState;
 
-/// Give `node` a cached SVG raster from `path`, drawn at `px`×`px`, tinted `theme.fg`
-/// by default (the caller may recolor `node.render_data.svg`). Re-rasterizes only when
-/// `path`/`px` change, so the expensive load happens once and then never until the
+/// Give `node` a cached SVG raster of the document `source`, drawn at `px`×`px`, tinted
+/// `theme.fg` by default (the caller may recolor `node.render_data.svg`). Re-rasterizes only
+/// when `source`/`px` change, so the expensive load happens once and then never until the
 /// source does — the invalidation `text` doesn't need and `img` can't express.
-pub fn attach(ctx: *UiCtx, node: *Node, path: [:0]const u8, px: f32) !void {
+pub fn attach(ctx: *UiCtx, node: *Node, source: []const u8, px: f32) !void {
     const st = node.state(ctx, State);
-    const k = key_of(path, px);
+    const k = key_of(source, px);
     if (st.src_key != k) {
         st.deinit(); // free the previous rasterization (if any) before replacing it
-        st.tex = sdl.image.loadTexture(ctx.res.platform.renderer.*, path) catch null;
+        st.tex = rasterize(ctx.res.platform.renderer.*, source) catch null;
         st.src_key = k;
     }
     node.size = ui.features.Size.initContent(px, px);
@@ -52,11 +52,16 @@ pub fn draw(u: *UiCtx, node: *Node, c: cb.Color, opacity: f32) void {
     u.res.platform.renderer.renderTexture(tex, null, paint.frect(r)) catch return;
 }
 
-/// Invalidation key: the source path folded with the target size. A change in either
+fn rasterize(renderer: sdl.render.Renderer, source: []const u8) !sdl.render.Texture {
+    const stream = try sdl.io_stream.Stream.initFromConstMem(source);
+    return sdl.image.loadTextureTypedIo(renderer, stream, true, "SVG");
+}
+
+/// Invalidation key: the source document folded with the target size. A change in either
 /// misses the cache and triggers a re-rasterization in `attach`.
-fn key_of(path: []const u8, px: f32) u64 {
+fn key_of(source: []const u8, px: f32) u64 {
     var h = std.hash.Wyhash.init(0);
-    h.update(path);
+    h.update(source);
     h.update(std.mem.asBytes(&px));
     return h.final();
 }

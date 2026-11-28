@@ -56,7 +56,7 @@ fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, w: *World, res: *ha.res.Resources,
 test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer through the sim" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
-    var fonts = try ha.font.Fonts.init(testing.allocator, "assets/fonts/JetBrainsMonoNL-Regular.ttf", style.default_font);
+    var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
     defer fonts.deinit();
     var res = uic.replay.headlessResources();
     res.platform.font = &fonts;

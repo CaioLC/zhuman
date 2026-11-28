@@ -158,6 +158,7 @@ fn withMenu(ctx: *uic.UiCtx, roots: uic.Trees) !uic.Trees {
 
     const menu = try t.menu_dialog(ctx, "session_menu", session(ctx));
     if (menu.changed.window) title_page.applyWindow(ctx);
+    if (menu.changed.ui_scale_grew) title_page.growWindowForScale(ctx);
     if (menu.quit) {
         // Quit to menu: the run behind it is left, and the title screen comes up next frame.
         ctx.res.menu.open = false;

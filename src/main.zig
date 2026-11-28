@@ -9,7 +9,6 @@ const Resources = ha.res.Resources;
 
 // CONFIGS
 const fps = 60;
-const font_path = "assets/fonts/JetBrainsMonoNL-Regular.ttf";
 
 const PointerIdentity = struct { kind: ui_client.PointerKind, id: ?u64 };
 
@@ -165,8 +164,8 @@ const App = struct {
         // Resizable; the columns do not reflow (docs/roadmap.md, Act I).
         const window, const renderer = try sdl.render.Renderer.initWithWindow(
             "Human Action",
-            900,
-            820,
+            990,
+            902,
             .{ .resizable = true },
         );
         var frame_capper = sdl.extras.FramerateCapper(f32){ .mode = .{ .unlimited = {} } };
@@ -197,7 +196,7 @@ const App = struct {
 
     fn setup(self: *App) !void {
         const allocator = self.gpa;
-        self.font = try ha.font.Fonts.init(allocator, font_path, ui_client.style.default_font);
+        self.font = try ha.font.Fonts.init(allocator, ha.assets.font, ui_client.style.default_font);
         self.resources = try Resources.init(allocator, self.io, self.environ, &self.font, &self.renderer, self.window);
         // Resolve the reduced-motion policy once here: on only when `HA_REDUCED_MOTION`
         // asks for it. `build_ui` projects it onto `view.reduced_motion` each frame.

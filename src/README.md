@@ -899,7 +899,16 @@ Every file under `sim/` imports its siblings by relative path, and nothing in `s
 - `assets/roster/actions.zon`, `assets/roster/goods.zon`, `assets/roster/technologies.zon` — the
   authored roster, compiled in by `build.zig`, and read from `assets/roster/` at startup and
   whenever a file changes.
-- `assets/fonts/` — TTF variants; `JetBrainsMonoNL-Regular.ttf` is the one loaded.
+- `assets/fonts/` — TTF variants; `JetBrainsMonoNL-Regular.ttf` is the one in use.
 - `assets/icons.png` — a 2×2 sheet of 512px capital-good icons, sampled by
   `ui_client.icon_sprite`. Unused.
-- `assets/hello.png` — test image.
+- `assets/svg/` — the distribution-shape curves an action tile shows.
+
+The typeface, the icon sheet and the curves are compiled into the binary (`assets.zig`, over the
+files `build.zig` lists in `asset_files`) and decoded from memory, so the executable reads
+nothing from `assets/` to draw; the roster's files are the only ones it looks for on disk, and it
+runs on its compiled-in copy without them. Saves live in SDL's per-user preference path.
+
+`zig build dist` writes the Act I demo to `zig-out/dist/` as one release executable per
+platform, Windows and Linux x86_64 from any machine and the two macOS architectures on a Mac,
+with the typeface's license beside them. A release build on Windows is a window with no console.

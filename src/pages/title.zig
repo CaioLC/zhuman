@@ -132,6 +132,7 @@ pub fn ui_title(ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     const latest = ctx.res.saves.latest();
     const r = try t.title_screen(ctx, "title", try attract(ctx.arena, ctx.res.title.attract_s), latest != null);
     if (r.changed.window) applyWindow(ctx);
+    if (r.changed.ui_scale_grew) growWindowForScale(ctx);
     switch (r.action) {
         .none => {},
         // The host loads it between frames and sets the route, the menu and the pause.
@@ -171,16 +172,44 @@ pub fn beginRun(ctx: *uic.UiCtx) void {
     ctx.res.curtain = .{ .heard = ctx.res.curtain.heard };
 }
 
-/// Apply the window setting a settings panel changed: a windowed size, or fullscreen.
+/// Apply the window setting a settings panel changed: windowed or fullscreen. Leaving
+/// fullscreen restores the window to its previous windowed size, because SDL does this.
 pub fn applyWindow(ctx: *uic.UiCtx) void {
-    const choice = ctx.res.settings.window orelse return;
     const win = ctx.res.platform.window;
-    if (choice.size()) |s| {
-        win.setFullscreen(false) catch {};
-        win.setSize(s.w, s.h) catch {};
-    } else {
-        win.setFullscreen(true) catch {};
+    switch (ctx.res.settings.window) {
+        .windowed => win.setFullscreen(false) catch {},
+        .fullscreen => win.setFullscreen(true) catch {},
     }
+}
+
+/// Grow the window after UI SCALE moved to a larger factor, so the zoomed reference view
+/// (`view.ref_w`×`ref_h` × the factor) fits. Never shrinks, never grows past the display's
+/// usable bounds, and leaves a fullscreen or maximized window alone. A resized window is
+/// recentred on its display. SDL errors are swallowed, as in `applyWindow`.
+pub fn growWindowForScale(ctx: *uic.UiCtx) void {
+    const win = ctx.res.platform.window;
+    const flags = win.getFlags();
+    if (flags.fullscreen or flags.maximized) return;
+    const cur_w, const cur_h = win.getSize() catch return;
+    const display = win.getDisplayForWindow() catch null;
+    const usable = if (display) |d| d.getUsableBounds() catch null else null;
+    // The size set is the client area; the usable bounds hold the decorations too, so the
+    // title bar stays on screen once the window is recentred.
+    const borders = win.getBordersSize() catch null;
+    const bw: f32 = if (borders) |b| @floatFromInt(b.left + b.right) else 0;
+    const bh: f32 = if (borders) |b| @floatFromInt(b.top + b.bottom) else 0;
+    const g = uic.view.grownWindow(
+        @floatFromInt(cur_w),
+        @floatFromInt(cur_h),
+        ctx.res.settings.ui_scale.factor(),
+        if (usable) |u| @as(f32, @floatFromInt(u.w)) - bw else null,
+        if (usable) |u| @as(f32, @floatFromInt(u.h)) - bh else null,
+    );
+    const w: usize = @intFromFloat(g.w);
+    const h: usize = @intFromFloat(g.h);
+    if (w == cur_w and h == cur_h) return;
+    win.setSize(w, h) catch {};
+    win.setPosition(.{ .centered = display }, .{ .centered = display }) catch {};
 }
 
 test "the attract frame is deterministic in time and keeps three log lines" {

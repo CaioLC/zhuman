@@ -4,6 +4,7 @@
 //! people are outside at a fire: the one who came alone waves now and then, the elder sits,
 //! two stand, and the child runs back and forth in front of the shelter. The thanks and the
 //! credits come up in the sky a line at a time, clearing the stars behind them.
+//! Under the thanks, the sky says how many in-game days the player took to build the shelter.
 //!
 //! The scene is a pure function of how long it has been showing (`SceneState.seconds`).
 //! `MAIN MENU \u{2192}` goes back to the title screen, `REPLAY` starts the scene over, and a click on
@@ -75,14 +76,19 @@ const SkyLine = struct {
     role: []const u8 = "",
     name: []const u8 = "",
 };
+// Every sky row stays above row 11, where the highest puffs of smoke reach.
 const sky = [_]SkyLine{
-    .{ .row = 2, .at = 2, .text = "T H A N K   Y O U   F O R   P L A Y I N G", .ink = .bright },
-    .{ .row = 4, .at = 5, .text = "HUMAN ACTION, a game about human nature and ingenuity", .ink = .near },
-    .{ .row = 6, .at = 8, .role = "Design and code", .name = "Caio Lacerda de Castro" },
-    .{ .row = 7, .at = 9, .role = "Built from scratch with", .name = "Zig and SDL3" },
-    .{ .row = 8, .at = 10, .role = "Disclosure", .name = "AI:W (see https://0rwx.com/)" },
+    .{ .row = 1, .at = 2, .text = "T H A N K   Y O U   F O R   P L A Y I N G", .ink = .bright },
+    .{ .row = 5, .at = 5, .text = "HUMAN ACTION, a game about human nature and ingenuity", .ink = .near },
+    .{ .row = 7, .at = 8, .role = "Design and code", .name = "Caio Lacerda de Castro" },
+    .{ .row = 8, .at = 9, .role = "Built from scratch with", .name = "Zig and SDL3" },
+    .{ .row = 9, .at = 10, .role = "Disclosure", .name = "AI:W (see https://0rwx.com/)" },
     .{ .row = 10, .at = 13, .text = "Inspired by the smart brains of Professors Ludwig von Mises and Murray N. Rothbard", .ink = .far },
 };
+/// The days-taken line, between the thanks and the tagline. It is formatted per call, so it
+/// is not in `sky`.
+const stat_row: i32 = 3;
+const stat_at: f32 = 3.5;
 
 /// Empty the cells a block of art covers, each row from its first mark to its last, so what
 /// stands behind it does not show through.
@@ -101,7 +107,8 @@ fn solid(g: *Cells, lines: []const []const u8, x: i32, foot: i32) void {
 fn write(g: *Cells, x: i32, row: i32, text: []const u8, ink: Ink, shown: f32) void {
     if (shown < 0) return;
     const risen: Ink = if (shown < 0.4) .faint else if (shown < 0.8) .far else if (shown < 1.2) .near else .bright;
-    const now = @min(ink.id(), risen.id());
+    // Once fully risen a line is in its own ink, which may be a firelight one past `bright`.
+    const now = if (risen == .bright) ink.id() else @min(ink.id(), risen.id());
     g.put(x - 1, row, ' ', 0);
     var it = (std.unicode.Utf8View.init(text) catch return).iterator();
     var col = x;
@@ -109,8 +116,8 @@ fn write(g: *Cells, x: i32, row: i32, text: []const u8, ink: Ink, shown: f32) vo
     g.put(col, row, ' ', 0);
 }
 
-/// The scene `seconds` in.
-fn compose(seconds: f32) Cells {
+/// The scene `seconds` in, for a player who took `days` in-game days over Act I.
+fn compose(seconds: f32, days: u64) Cells {
     var g = valley.ground(seconds);
 
     for (sky) |line| {
@@ -124,6 +131,11 @@ fn compose(seconds: f32) Cells {
             write(&g, @divFloor(valley.w - @as(i32, @intCast(line.text.len)), 2), line.row, line.text, line.ink, shown);
         }
     }
+    // The days it took, ASCII so its byte length is its width; skipped if it cannot be formatted.
+    var stat_buf: [64]u8 = undefined;
+    if (std.fmt.bufPrint(&stat_buf, "You built the shelter in {d} {s}", .{ days, if (days == 1) "day" else "days" })) |stat| {
+        write(&g, @divFloor(valley.w - @as(i32, @intCast(stat.len)), 2), stat_row, stat, .warm, seconds - stat_at);
+    } else |_| {}
 
     // Smoke from the roof: a puff every so often, rising, drifting and thinning.
     const newest: i32 = @intFromFloat(@floor(seconds / 0.45));
@@ -184,7 +196,9 @@ pub fn ui_thanks(ctx: *uic.UiCtx) !uic.Trees {
     const clock = &ctx.res.scene.seconds;
     clock.* += ctx.res.game.time.real_dt;
 
-    const cells = compose(clock.*);
+    // Playback is held from the tick the shelter went up, so `elapsed` is Act I's end.
+    const days = 1 + @as(u64, @intFromFloat(ctx.res.game.sim.elapsed / ctx.res.game.config.secs_per_day));
+    const cells = compose(clock.*, days);
     const s = try t.scene(ctx, "thanks", .{
         .cells = &cells,
         .caption = caption,
@@ -214,40 +228,95 @@ fn rowText(g: *const Cells, row: i32, from: i32, buf: []u8) []const u8 {
     return buf[0..n];
 }
 
+// A day count for the tests: any will do.
+const test_days: u64 = 19;
+
 test "thanks: the scene is the same for the same time" {
-    const a = compose(11.7);
-    const b = compose(11.7);
+    const a = compose(11.7, test_days);
+    const b = compose(11.7, test_days);
     try testing.expectEqualSlices(u8, a.ink[0..a.count()], b.ink[0..b.count()]);
     for (a.ink[0..a.count()], 0..) |k, i| if (k != 0) try testing.expectEqual(a.glyph[i], b.glyph[i]);
 }
 
 test "thanks: the sky is empty of words at first and holds every line at the end" {
     var buf: [100]u8 = undefined;
-    const early = compose(1);
-    try testing.expect(std.mem.indexOf(u8, rowText(&early, 2, 0, &buf), "T H A N K") == null);
+    const early = compose(1, test_days);
+    try testing.expect(std.mem.indexOf(u8, rowText(&early, 1, 0, &buf), "T H A N K") == null);
 
-    const late = compose(played_s);
-    try testing.expect(std.mem.indexOf(u8, rowText(&late, 2, 0, &buf), "T H A N K   Y O U   F O R   P L A Y I N G") != null);
-    try testing.expectEqual(Ink.bright.id(), late.at(29, 2).?.ink);
-    try testing.expect(std.mem.indexOf(u8, rowText(&late, 4, 0, &buf), "human nature and ingenuity") != null);
+    const late = compose(played_s, test_days);
+    try testing.expect(std.mem.indexOf(u8, rowText(&late, 1, 0, &buf), "T H A N K   Y O U   F O R   P L A Y I N G") != null);
+    try testing.expectEqual(Ink.bright.id(), late.at(29, 1).?.ink);
+    try testing.expect(std.mem.indexOf(u8, rowText(&late, 5, 0, &buf), "human nature and ingenuity") != null);
     // A credit: the role ends before the middle dot, the name begins after it.
-    try testing.expectEqualStrings("Design and code ? Caio Lacerda de Castro", std.mem.trim(u8, rowText(&late, 6, 33, &buf)[0..41], " "));
-    try testing.expectEqual(Ink.far.id(), late.at(33, 6).?.ink);
-    try testing.expectEqual(Ink.near.id(), late.at(51, 6).?.ink);
-    try testing.expectEqualStrings("Built from scratch with ? Zig and SDL3", rowText(&late, 7, 25, &buf)[0..38]);
-    try testing.expectEqualStrings("Disclosure ? AI:W (see https://0rwx.com/)", rowText(&late, 8, 38, &buf)[0..41]);
+    try testing.expectEqualStrings("Design and code ? Caio Lacerda de Castro", std.mem.trim(u8, rowText(&late, 7, 33, &buf)[0..41], " "));
+    try testing.expectEqual(Ink.far.id(), late.at(33, 7).?.ink);
+    try testing.expectEqual(Ink.near.id(), late.at(51, 7).?.ink);
+    try testing.expectEqualStrings("Built from scratch with ? Zig and SDL3", rowText(&late, 8, 25, &buf)[0..38]);
+    try testing.expectEqualStrings("Disclosure ? AI:W (see https://0rwx.com/)", rowText(&late, 9, 38, &buf)[0..41]);
     try testing.expect(std.mem.indexOf(u8, rowText(&late, 10, 0, &buf), "Professors Ludwig von Mises and Murray N. Rothbard") != null);
 }
 
 test "thanks: a line comes up out of the dark" {
-    try testing.expectEqual(Ink.faint.id(), compose(2.1).at(29, 2).?.ink);
-    try testing.expectEqual(Ink.far.id(), compose(2.5).at(29, 2).?.ink);
-    try testing.expectEqual(Ink.near.id(), compose(3.0).at(29, 2).?.ink);
-    try testing.expectEqual(Ink.bright.id(), compose(3.5).at(29, 2).?.ink);
+    try testing.expectEqual(Ink.faint.id(), compose(2.1, test_days).at(29, 1).?.ink);
+    try testing.expectEqual(Ink.far.id(), compose(2.5, test_days).at(29, 1).?.ink);
+    try testing.expectEqual(Ink.near.id(), compose(3.0, test_days).at(29, 1).?.ink);
+    try testing.expectEqual(Ink.bright.id(), compose(3.5, test_days).at(29, 1).?.ink);
+}
+
+test "thanks: the sky says how many days the shelter took, centred, in warm ink" {
+    var buf: [100]u8 = undefined;
+    const want = "You built the shelter in 19 days";
+    const x = @divFloor(valley.w - @as(i32, want.len), 2);
+    const g = compose(played_s, 19);
+    try testing.expectEqualStrings(want, rowText(&g, stat_row, x, &buf)[0..want.len]);
+    // Nothing of it to either side: it is centred, not just present.
+    try testing.expect(g.at(x - 1, stat_row) == null);
+    try testing.expect(g.at(x + @as(i32, want.len), stat_row) == null);
+    try testing.expectEqual(Ink.warm.id(), g.at(x, stat_row).?.ink);
+}
+
+test "thanks: one day is a day" {
+    var buf: [100]u8 = undefined;
+    const want = "You built the shelter in 1 day";
+    const x = @divFloor(valley.w - @as(i32, want.len), 2);
+    const g = compose(played_s, 1);
+    try testing.expectEqualStrings(want, rowText(&g, stat_row, x, &buf)[0..want.len]);
+    try testing.expect(g.at(x + @as(i32, want.len), stat_row) == null);
+}
+
+test "thanks: the days line is not up before its time" {
+    var buf: [100]u8 = undefined;
+    const g = compose(3.0, test_days);
+    try testing.expect(std.mem.indexOf(u8, rowText(&g, stat_row, 0, &buf), "shelter") == null);
+}
+
+test "thanks: no smoke ever covers the words in the sky" {
+    var stat_buf: [64]u8 = undefined;
+    const stat = try std.fmt.bufPrint(&stat_buf, "You built the shelter in {d} days", .{test_days});
+    var want_buf: [100]u8 = undefined;
+    var got_buf: [100]u8 = undefined;
+    var i: u32 = 0;
+    while (i <= 1200) : (i += 1) {
+        const s = @as(f32, @floatFromInt(i)) * 0.05;
+        const g = compose(s, test_days);
+        if (s >= stat_at) {
+            const x = @divFloor(valley.w - @as(i32, @intCast(stat.len)), 2);
+            try testing.expectEqualStrings(stat, rowText(&g, stat_row, x, &got_buf)[0..stat.len]);
+        }
+        for (sky) |line| {
+            if (s < line.at) continue;
+            // `write` puts every character the moment a line is shown; `?` stands for the dot.
+            const want, const x = if (line.role.len > 0) .{
+                try std.fmt.bufPrint(&want_buf, "{s} ? {s}", .{ line.role, line.name }),
+                48 - @as(i32, @intCast(line.role.len)),
+            } else .{ line.text, @divFloor(valley.w - @as(i32, @intCast(line.text.len)), 2) };
+            try testing.expectEqualStrings(want, rowText(&g, line.row, x, &got_buf)[0..want.len]);
+        }
+    }
 }
 
 test "thanks: the shelter stands where the figure sat, opaque, with its windows lit" {
-    const g = compose(20);
+    const g = compose(20, test_days);
     // The gable's apex, and the wall's foot.
     try testing.expectEqual(@as(u21, '/'), g.at(hut_x + 7, hut_foot - 9).?.cp);
     try testing.expectEqual(@as(u21, '\\'), g.at(hut_x + 8, hut_foot - 9).?.cp);
@@ -262,18 +331,18 @@ test "thanks: the shelter stands where the figure sat, opaque, with its windows 
 }
 
 test "thanks: the one who came alone is in the foreground ink and waves now and then" {
-    const still = compose(1);
+    const still = compose(1, test_days);
     try testing.expectEqual(@as(u21, 'o'), still.at(32, 27).?.cp);
     try testing.expectEqual(Ink.bright.id(), still.at(32, 27).?.ink);
     try testing.expect(still.at(33, 27) == null);
     // Waving: an arm is up beside the head.
-    try testing.expect(compose(4).at(33, 27) != null);
+    try testing.expect(compose(4, test_days).at(33, 27) != null);
 }
 
 test "thanks: the child stays in front of the shelter" {
     var s: f32 = 0;
     while (s < 18) : (s += 0.25) {
-        const g = compose(s);
+        const g = compose(s, test_days);
         var found = false;
         var x: i32 = 48;
         while (x <= 62) : (x += 1) {
@@ -284,7 +353,7 @@ test "thanks: the child stays in front of the shelter" {
 }
 
 test "thanks: the scene shows fewer distinct glyphs than a grid can cache" {
-    const g = compose(played_s);
+    const g = compose(played_s, test_days);
     var seen = std.AutoHashMap(u16, void).init(testing.allocator);
     defer seen.deinit();
     for (g.ink[0..g.count()], g.glyph[0..g.count()]) |k, cp| if (k != 0) try seen.put(cp, {});

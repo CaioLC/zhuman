@@ -32,7 +32,7 @@ const MenuRig = struct {
 
     fn setUp(self: *MenuRig) !void {
         try ha.sdl.ttf.init();
-        self.fonts = try ha.font.Fonts.init(testing.allocator, "assets/fonts/JetBrainsMonoNL-Regular.ttf", style.default_font);
+        self.fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
         self.res = uic.replay.headlessResources();
         self.res.platform.font = &self.fonts;
         self.arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -227,7 +227,7 @@ test "settings: the rows run DIFFICULTY, TUTORIAL, MUSIC, EFFECTS, UI SCALE, BRI
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSettings(&r);
     // The first control of each row, in the prototype's order.
-    const firsts = [_][]const u8{ "ABUNDANT", "ON", "Music volume", "Effects volume", "90%", "Brightness", "NORMAL", "SHARP", "1280\u{00d7}720" };
+    const firsts = [_][]const u8{ "ABUNDANT", "ON", "Music volume", "Effects volume", "90%", "Brightness", "NORMAL", "SHARP", "WINDOWED" };
     var prev_y: f32 = -std.math.inf(f32);
     for (firsts) |name| {
         const box = try rig.rect(name);

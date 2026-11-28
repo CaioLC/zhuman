@@ -13,8 +13,9 @@
   - Verbatim license + JetBrains copyright notice: `assets/fonts/JetBrainsMono-OFL.txt`
     (fetched from https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/OFL.txt).
   - OFL §2 **requires** that each redistributed copy carry the copyright notice and this
-    license; the build's install step copies `JetBrainsMono-OFL.txt` next to the packaged
-    binary so shipped builds satisfy that condition.
+    license. The font is compiled into the executable, so `zig build dist` copies
+    `JetBrainsMono-OFL.txt` into `zig-out/dist/` next to the packaged executables, and the
+    two are handed on together.
   - **Reserved Font Name:** "JetBrains Mono". We ship the font **unmodified** under its
     original name, so OFL §3 (no Reserved Font Name on a *modified* version) is not
     triggered — we are redistributing the Original Version, not a derivative.

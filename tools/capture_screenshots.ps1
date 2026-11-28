@@ -31,7 +31,7 @@ Set-Location $repoRoot
 # The screenshot matrix: each fixture name maps to the QA item it evidences. Keep this list in
 # step with the catalog in `src/pages/fixture.zig` (the single source of fixture names).
 $matrix = [ordered]@{
-    "act_one_default"   = "QA-10 Act I ACTIONS, reference 900x820"
+    "act_one_default"   = "QA-10 Act I ACTIONS, logical 900x820 (physical launch 990x902)"
     "act_one_working"   = "QA-10 Act I BUILD/rail mid-run"
     "act_one_build"     = "QA-10 Act I BUILD recipe table, scroll on overflow"
     "gameover"          = "Game-over curtain"
@@ -125,19 +125,20 @@ using System.Runtime.InteropServices;
 
 public static class WinCap {
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
-    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 
-    // PW_RENDERFULLCONTENT (2) captures layered/accelerated content SDL draws.
+    // PW_CLIENTONLY | PW_RENDERFULLCONTENT (3) captures SDL content without window chrome.
     public static void Capture(IntPtr hwnd, string path) {
-        RECT r; GetWindowRect(hwnd, out r);
+        RECT r;
+        if (!GetClientRect(hwnd, out r)) throw new Exception("could not read client area");
         int w = r.Right - r.Left, h = r.Bottom - r.Top;
-        if (w <= 0 || h <= 0) throw new Exception("window has no area");
+        if (w <= 0 || h <= 0) throw new Exception("window client area has no area");
         using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
         using (var g = Graphics.FromImage(bmp)) {
             IntPtr hdc = g.GetHdc();
-            try { PrintWindow(hwnd, hdc, 2); } finally { g.ReleaseHdc(hdc); }
+            try { PrintWindow(hwnd, hdc, 3); } finally { g.ReleaseHdc(hdc); }
             bmp.Save(path, ImageFormat.Png);
         }
     }

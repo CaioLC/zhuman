@@ -16,7 +16,7 @@ the prototype. Two pieces make that reproducible:
   the same screen on every launch, which is what makes a screenshot diff meaningful. The catalog's
   determinism (width class, clock, balances, encounter) is unit-tested SDL-free in that file.
 - **The capture driver** — [`tools/capture_screenshots.ps1`](../tools/capture_screenshots.ps1).
-  Launches the binary once per fixture, PrintWindow-captures the window, and writes one PNG per
+  Launches the binary once per fixture, PrintWindow-captures the client area, and writes one PNG per
   fixture under `docs/screenshots/`. Run after `zig build`:
   `pwsh -File tools/capture_screenshots.ps1`.
 
@@ -25,10 +25,34 @@ driver ([`src/ui_client/replay.zig`](../src/ui_client/replay.zig)) and the keybo
 ([`src/ui_client/journey.zig`](../src/ui_client/journey.zig)) assert the interaction state machines
 in `zig build test-ui`. Pixel rendering stays out of those tests by design.
 
+## Reference sizes
+
+The default game launch/client and screenshot are **990×902 physical pixels**. At the UI base
+factor of `1.1`, that raster maps to the **900×820 logical layout** used for parity. Layout geometry,
+CSS dimensions, and responsive behavior are therefore evaluated against 900×820 logical pixels;
+the default PNG dimensions are 990×902 physical pixels.
+
+The prototype capture driver keeps `-Width 900` and `-Height 820` as logical CSS-pixel defaults and
+applies `-DeviceScaleFactor 1.1` when Edge rasterizes the page:
+
+```
+pwsh -File tools/capture_prototypes.ps1
+```
+
+By default it writes `docs/screenshots/prototypes/*.png` at 990×902. `-Width`, `-Height`,
+`-DeviceScaleFactor`, `-BudgetMs`, `-OutDir`, `-Only`, and `-Edge` can override the corresponding
+capture settings. The driver creates an isolated temporary Edge profile for each run so saved page
+zoom cannot compound the device scale.
+
+The 900×820 reference viewport does not change the prototypes' existing internal caps. Title,
+menu, market, and scene surfaces that cap at **900×700 logical pixels** keep those dimensions inside
+the viewport. The responsive thresholds also remain **760, 560, and 440 logical CSS pixels**.
+
 ## Screenshot matrix
 
-Capture at the reference `900×820` and at each width class, comparing to the prototype
-HTML/screenshots in [`prototypes/`](../prototypes/).
+Capture the default at 990×902 physical pixels and compare its 900×820 logical layout to the
+prototype HTML/screenshots in [`prototypes/`](../prototypes/). Capture the narrower logical width
+classes separately as listed below.
 
 | Fixture name | What it shows | Prototype reference |
 |---|---|---|
@@ -85,8 +109,8 @@ HTML/screenshots in [`prototypes/`](../prototypes/).
 | `act_two_exchange_unfunded` | the Exchange's conditions met, its inputs short | `act-ii.html` Exchange card, unfunded |
 | `title` / `title_settings` / `title_credits` | the title screen and its screens | `title.html`, `title.html?screen=…` |
 
-`tools/capture_prototypes.ps1` captures the prototype side of the same names (headless Edge), so
-each pair can be set side by side.
+`tools/capture_prototypes.ps1` captures the prototype side of the same names in headless Edge at
+the documented logical viewport and raster scale, so each pair can be set side by side.
 
 BUILD sorts from its column headers, so no sort popup exists to capture.
 
@@ -133,8 +157,9 @@ states must be told apart with hue removed. The published semantic bits backing 
 ## Running the full verification
 
 ```
-zig build test-ui                       # the interaction state machines, SDL-free
-zig build test                          # library + pages + templates, including fixture determinism
-zig build                               # the binary the capture driver launches
-pwsh -File tools/capture_screenshots.ps1   # the screenshot matrix
+zig build test-ui                          # the interaction state machines, SDL-free
+zig build                                  # the binary the capture driver launches
+zig build test                             # library + pages + templates, including fixture determinism
+pwsh -File tools/capture_screenshots.ps1   # native matrix; default capture is 990×902 physical pixels
+pwsh -File tools/capture_prototypes.ps1    # logical 900×820 prototypes rasterized to 990×902
 ```

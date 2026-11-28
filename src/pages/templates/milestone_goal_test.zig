@@ -61,7 +61,7 @@ fn click(r: *uic.Replay, x: f32, y: f32) !void {
 test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and building, its CTA is a disabled ■ BUILDING with the build's progress" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
-    var fonts = try ha.font.Fonts.init(testing.allocator, "assets/fonts/JetBrainsMonoNL-Regular.ttf", style.default_font);
+    var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
     defer fonts.deinit();
     var res = uic.replay.headlessResources();
     res.platform.font = &fonts;

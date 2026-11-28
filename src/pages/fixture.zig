@@ -89,12 +89,13 @@ pub const Spec = struct {
     /// The view the fixture opens on, as an index into the act's tabs. Act I: 0 ACTIONS,
     /// 1 BUILD, 2 MARKET; Act II names its `View` (`@intFromEnum(A2View.market)`).
     view: usize = 0,
-    /// The deterministic logical window size. Feeds `view.compute`, so it fixes the responsive
-    /// width class (`full`/`w760`/`w560`/`w440`) and the centered-terminal geometry. Defaults to
-    /// the `900×820` reference the prototype is authored at.
+    /// The deterministic pre-base logical window size. Feeds `view.compute` after conversion to
+    /// physical SDL client pixels, so it fixes the responsive width class
+    /// (`full`/`w760`/`w560`/`w440`) and centered-terminal geometry. Defaults to the `900×820`
+    /// reference the prototype is authored at.
     window_w: f32 = uic.view.ref_w,
     window_h: f32 = uic.view.ref_h,
-    /// The pixel density (DPI) the fixture renders at — `1`, `1.5`, `2`. Fixes `view.scale`.
+    /// The pixel density (DPI) the fixture renders at — `1`, `1.5`, `2`. With `ui_scale`, fixes `view.scale`.
     pixel_density: f32 = 1,
     /// The settings' UI scale the fixture renders at. The logical space shrinks by its factor,
     /// as `view.computeZoomed` does for the live setting.
@@ -430,7 +431,7 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_one_scale110",
-        .about = "Act I at the reference window, UI scale 110%: framed, a narrower content lane.",
+        .about = "Act I at the reference window, UI scale 110%: framed at about 818 logical pixels wide.",
         .ui_scale = .p110,
         .day = 19,
         .encounter = .present,
@@ -1070,11 +1071,22 @@ pub fn find(name: []const u8) ?Spec {
     return null;
 }
 
+/// Convert one pre-base fixture dimension to whole SDL client pixels. Specs stay in the
+/// prototype's logical space; the default UI base factor is applied only at the window boundary.
+fn physicalWindowDimension(logical: f32) f32 {
+    return @round(logical * ha.res.Settings.UiScale.base);
+}
+
 /// The deterministic view metrics a spec resolves to, computed the same way `build_ui`'s
-/// prologue does — from the fixture's logical window size and pixel density against the
+/// prologue does — from the fixture's physical SDL client size and pixel density against the
 /// `900x820` reference. Pure, so the responsive class a fixture targets is unit-testable.
 pub fn metricsOf(spec: Spec) uic.view.ViewMetrics {
-    return uic.view.computeZoomed(spec.window_w, spec.window_h, spec.pixel_density, spec.ui_scale.factor());
+    return uic.view.computeZoomed(
+        physicalWindowDimension(spec.window_w),
+        physicalWindowDimension(spec.window_h),
+        spec.pixel_density,
+        spec.ui_scale.factor(),
+    );
 }
 
 /// Apply a spec's deterministic state to a freshly spawned world and its resources, with NO
@@ -1254,10 +1266,11 @@ pub fn prepare(ctx: *uic.UiCtx, world: *World, name: []const u8) void {
 }
 
 /// Build the fixture page over the world `prepare` seeded: resize the real window to the spec's
-/// logical size so the live prologue's metrics agree with the seed, put the spec's view metrics
-/// back over the prologue's (the window's pixel density is not the spec's), set the first
-/// frame's resource state, then render the production page. Touches the platform (window
-/// resize), so it is not unit-tested; the determinism is covered by `seed`/`metricsOf` tests.
+/// base-scaled physical client size so the live prologue's metrics agree with the seed, put the
+/// spec's view metrics back over the prologue's (the window's pixel density is not the spec's),
+/// set the first frame's resource state, then render the production page. Touches the platform
+/// (window resize), so it is not unit-tested; the conversion and determinism are covered by
+/// `physicalWindowDimension`/`seed`/`metricsOf` tests.
 pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !uic.Trees {
     const spec = find(name) orelse catalog[0];
     // A launch's first build is UI frame 1: the fixture opens its view, rail, dialog and menu
@@ -1267,12 +1280,12 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
     ctx.res.view.metrics = m;
     ctx.res.view.scale = m.dpi_scale;
 
-    // Match the live window to the spec so the prologue's metrics equal the seed's. A resize
-    // failure is non-fatal — the seed already set `view.metrics`, and the prologue degrades to
-    // the window's real size.
+    // Match the live window to the spec's physical client size so the prologue's metrics equal
+    // the seed's. A resize failure is non-fatal — the seed already set `view.metrics`, and the
+    // prologue degrades to the window's real size.
     ctx.res.platform.window.setSize(
-        @intFromFloat(spec.window_w),
-        @intFromFloat(spec.window_h),
+        @intFromFloat(physicalWindowDimension(spec.window_w)),
+        @intFromFloat(physicalWindowDimension(spec.window_h)),
     ) catch {};
 
     if (spec.screen != .title) ctx.res.route = .game;
@@ -1394,6 +1407,14 @@ test "catalog names are unique and findable; an unknown name is null" {
     try testing.expect(find("no_such_fixture") == null);
 }
 
+test "fixture dimensions convert from pre-base logical units to whole SDL client pixels" {
+    try testing.expectEqual(@as(f32, 990), physicalWindowDimension(900));
+    try testing.expectEqual(@as(f32, 902), physicalWindowDimension(820));
+    try testing.expectEqual(@as(f32, 836), physicalWindowDimension(760));
+    try testing.expectEqual(@as(f32, 616), physicalWindowDimension(560));
+    try testing.expectEqual(@as(f32, 484), physicalWindowDimension(440));
+}
+
 test "width-class fixtures resolve to their intended responsive class" {
     try testing.expectEqual(uic.view.WidthClass.full, metricsOf(find("act_one_default").?).width_class);
     try testing.expectEqual(uic.view.WidthClass.w760, metricsOf(find("act_one_w760").?).width_class);
@@ -1401,18 +1422,33 @@ test "width-class fixtures resolve to their intended responsive class" {
     try testing.expectEqual(uic.view.WidthClass.w440, metricsOf(find("act_one_w440").?).width_class);
 }
 
-test "the reference fixture is the 900x820 framed terminal at DPI 1" {
+test "the reference fixture launches at 990x902 and resolves to 900x820 logical" {
     const m = metricsOf(find("act_one_default").?);
     try testing.expect(m.framed());
-    try testing.expectEqual(@as(f32, 900), m.terminal.w);
-    try testing.expectEqual(@as(f32, 820), m.terminal.h);
-    try testing.expectEqual(@as(f32, 1), m.dpi_scale);
+    try testing.expectEqual(@as(f32, 990), m.px_w);
+    try testing.expectEqual(@as(f32, 902), m.px_h);
+    try testing.expectApproxEqAbs(@as(f32, 900), m.logical_w, 1e-3);
+    try testing.expectApproxEqAbs(@as(f32, 820), m.logical_h, 1e-3);
+    try testing.expectApproxEqAbs(@as(f32, 900), m.terminal.w, 1e-3);
+    try testing.expectApproxEqAbs(@as(f32, 820), m.terminal.h, 1e-3);
+    try testing.expectApproxEqAbs(@as(f32, 1.1), m.dpi_scale, 1e-6);
 }
 
-test "the high-DPI fixture fixes the scale to 2 without changing the logical class" {
+test "fixture UI scale options apply above the default base-sized window" {
+    const scale110 = metricsOf(find("act_one_scale110").?);
+    try testing.expect(scale110.framed());
+    try testing.expectApproxEqAbs(@as(f32, 900.0 / 1.1), scale110.logical_w, 1e-3);
+
+    const scale125 = metricsOf(find("act_one_scale125").?);
+    try testing.expectEqual(uic.view.WidthClass.w760, scale125.width_class);
+    try testing.expectApproxEqAbs(@as(f32, 720), scale125.logical_w, 1e-3);
+}
+
+test "the high-DPI fixture fixes the scale to 2x the base without changing logical size" {
     const m = metricsOf(find("act_one_hidpi").?);
-    try testing.expectEqual(@as(f32, 2), m.dpi_scale);
-    try testing.expectEqual(uic.view.WidthClass.full, m.width_class); // 900 logical is still full
+    try testing.expectApproxEqAbs(@as(f32, 2.2), m.dpi_scale, 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, 900), m.logical_w, 1e-3);
+    try testing.expectEqual(uic.view.WidthClass.full, m.width_class);
 }
 
 test "seed pins the game clock to the start of the requested day" {

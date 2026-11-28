@@ -114,7 +114,7 @@ const SLOTS = [
   { id: 3, empty: true },
 ];
 
-const settings = { difficulty: 'temperate', tutorial: 'on', music: 60, effects: 75, scale: '100', brightness: 100, contrast: 'normal', text: 'sharp', window: '1600' };
+const settings = { difficulty: 'temperate', tutorial: 'on', music: 60, effects: 75, scale: '100', brightness: 100, contrast: 'normal', text: 'sharp', window: 'windowed' };
 function applyBrightness() {
   const root = document.documentElement;
   root.style.setProperty('--brightness', settings.brightness / 100);
@@ -223,7 +223,7 @@ function renderSettings() {
       </div>
       <div class="setting">
         <span class="setting-label">WINDOW</span>
-        <span class="setting-field"><span class="choices">${[['1280', '1280×720'], ['1600', '1600×900'], ['1920', '1920×1080'], ['full', 'FULLSCREEN']].map(([v, l]) => `<button type="button" data-window="${v}" aria-pressed="${v === settings.window}">${l}</button>`).join('')}</span></span>
+        <span class="setting-field"><span class="choices">${[['windowed', 'WINDOWED'], ['fullscreen', 'FULLSCREEN']].map(([v, l]) => `<button type="button" data-window="${v}" aria-pressed="${v === settings.window}">${l}</button>`).join('')}</span></span>
       </div>
     </div>`;
   bodyEl.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { settings.difficulty = b.dataset.diff; renderSettings(); }));

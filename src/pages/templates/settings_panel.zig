@@ -39,6 +39,10 @@ pub const Options = struct {
 pub const Changed = struct {
     window: bool = false,
     ui_scale: bool = false,
+    /// UI SCALE moved to a larger factor this frame. The panel writes `Settings` in place,
+    /// so the caller can no longer compare against the old scale; this records the direction
+    /// for growing the window (`title.growWindowForScale`).
+    ui_scale_grew: bool = false,
 };
 
 const difficulty_notes = [_][]const u8{
@@ -151,6 +155,7 @@ pub fn settings_panel(parent: El, id: []const u8, s: *Settings, opts: Options) !
         if (try choices(f, "choices", &.{ "90%", "100%", "110%", "125%" }, @intFromEnum(s.ui_scale))) |i| {
             const next: Settings.UiScale = @enumFromInt(i);
             changed.ui_scale = next != s.ui_scale;
+            changed.ui_scale_grew = next.factor() > s.ui_scale.factor();
             s.ui_scale = next;
         }
         if (opts.all_notes) try note(f, "note", "The interface is dense and mostly small text.");
@@ -172,8 +177,7 @@ pub fn settings_panel(parent: El, id: []const u8, s: *Settings, opts: Options) !
     }
     {
         const f = try settingRow(panel, "window", "WINDOW", opts.width);
-        const current: ?usize = if (s.window) |w| @intFromEnum(w) else null;
-        if (try choices(f, "choices", &.{ "1280\u{00d7}720", "1600\u{00d7}900", "1920\u{00d7}1080", "FULLSCREEN" }, current)) |i| {
+        if (try choices(f, "choices", &.{ "WINDOWED", "FULLSCREEN" }, @intFromEnum(s.window))) |i| {
             const next: Settings.Window = @enumFromInt(i);
             changed.window = s.window != next;
             s.window = next;

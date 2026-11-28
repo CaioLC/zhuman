@@ -54,7 +54,7 @@ fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, res: *const ha.res.Resources, name
 test "market: THE DEAL's back returns to the good it was opened from, and closes a deal opened from a person" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
-    var fonts = try ha.font.Fonts.init(testing.allocator, "assets/fonts/JetBrainsMonoNL-Regular.ttf", style.default_font);
+    var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
     defer fonts.deinit();
     var res = uic.replay.headlessResources();
     res.platform.font = &fonts;
@@ -137,7 +137,7 @@ test "market: THE DEAL's back returns to the good it was opened from, and closes
 test "market: with no neighbours the view builds every mode, the player's own row in the list" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
-    var fonts = try ha.font.Fonts.init(testing.allocator, "assets/fonts/JetBrainsMonoNL-Regular.ttf", style.default_font);
+    var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
     defer fonts.deinit();
     var res = uic.replay.headlessResources();
     res.platform.font = &fonts;
@@ -206,7 +206,7 @@ const ActOneFixture = struct {
 test "market: Act I's INVENTORY steps a spare good's offer up, holds the rest, and shows no price" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
-    var fonts = try ha.font.Fonts.init(testing.allocator, "assets/fonts/JetBrainsMonoNL-Regular.ttf", style.default_font);
+    var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
     defer fonts.deinit();
     var res = uic.replay.headlessResources();
     res.platform.font = &fonts;

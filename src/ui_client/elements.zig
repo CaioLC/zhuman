@@ -620,10 +620,11 @@ pub const El = struct {
         return .{ .ctx = self.ctx, .node = node };
     }
 
-    /// A cached SVG raster from `path`, drawn at `px`×`px` (recolor the tint with `with_style`).
-    pub fn svg(self: El, id: []const u8, path: [:0]const u8, px: f32) !El {
+    /// A cached SVG raster of the document `source` (the file's bytes), drawn at `px`×`px`
+    /// (recolor the tint with `with_style`).
+    pub fn svg(self: El, id: []const u8, source: []const u8, px: f32) !El {
         const node = try child(self, id);
-        try feat.data_svg(self.ctx, node, path, px);
+        try feat.data_svg(self.ctx, node, source, px);
         return .{ .ctx = self.ctx, .node = node };
     }
 

@@ -4,102 +4,44 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    // SDL dependency
-    const sdl3 = b.dependency("sdl3", .{
-        .target = target,
-        .optimize = optimize,
+    const demo = b.option(bool, "demo", "Build the Act I demo: the game ends on the thank-you after Act I") orelse false;
 
-        // Lib options.
-        // .callbacks = false,
-        .ext_image = true,
-        // .ext_net = false,
-        .ext_ttf = true,
-        // .log_message_stack_size = 1024,
-        // .main = false,
-        // .renderer_debug_text_stack_size = 1024,
-
-        // Options passed directly to https://github.com/castholm/SDL (SDL3 C Bindings):
-        // .c_sdl_preferred_linkage = .static,
-        // .c_sdl_strip = false,
-        // .c_sdl_sanitize_c = .off,
-        // .c_sdl_lto = .none,
-        // .c_sdl_emscripten_pthreads = false,
-        // .c_sdl_install_build_config_h = false,
-
-        // Options if `ext_image` is enabled:
-        .image_enable_bmp = true,
-        // .image_enable_gif = true,
-        // .image_enable_jpg = true,
-        // .image_enable_lbm = true,
-        // .image_enable_pcx = true,
-        .image_enable_png = true,
-        // .image_enable_pnm = true,
-        // .image_enable_qoi = true,
-        .image_enable_svg = true,
-        // .image_enable_tga = true,
-        // .image_enable_xcf = true,
-        // .image_enable_xpm = true,
-        // .image_enable_xv = true,
-    });
-
-    // The UI engine is a package of its own (`src/ui/build.zig.zon`), named in `build.zig.zon`
-    // as a path dependency. The library and the UI tests import it as the module `ui`; a
-    // relative import into `src/ui/` would put an engine file in two modules, which Zig refuses.
-    const ui_dep = b.dependency("ui", .{ .target = target, .optimize = optimize });
-    const ui_mod = ui_dep.module("ui");
-    // The ECS engine is a package the same way (`src/ecs/build.zig.zon`), imported as `ecs`;
-    // `src/sim/ecs.zig` instantiates it over this game's types.
-    const ecs_dep = b.dependency("ecs", .{ .target = target, .optimize = optimize });
-    const ecs_mod = ecs_dep.module("ecs");
-
-    // My lib
-    const ha_mod = b.addModule("human_action", .{
-        .root_source_file = b.path("src/root.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    ha_mod.addImport("sdl3", sdl3.module("sdl3"));
-    ha_mod.addImport("ui", ui_mod);
-    ha_mod.addImport("ecs", ecs_mod);
-    // The authored roster (`src/sim/data/roster.zig`) compiles the shipped roster files in by name
-    // (`@embedFile("actions.zon")`), so a release build carries its content and the parser
-    // runs over the same bytes a dev build reads from `assets/roster/`.
-    ha_mod.addAnonymousImport("actions.zon", .{ .root_source_file = b.path("assets/roster/actions.zon") });
-    ha_mod.addAnonymousImport("goods.zon", .{ .root_source_file = b.path("assets/roster/goods.zon") });
-    ha_mod.addAnonymousImport("technologies.zon", .{ .root_source_file = b.path("assets/roster/technologies.zon") });
-
-    // Executable
-    const exe_mod = b.createModule(.{
-        .root_source_file = b.path("src/main.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-
-    exe_mod.addImport("ha", ha_mod);
-    exe_mod.addImport("ecs", ecs_mod);
-
-    // `-Ddemo`: the Act I demo, which ends on the thank-you after the Act I curtain instead of
-    // crossing into Act II. The host reads it once into `Resources.demo`.
-    const build_options = b.addOptions();
-    build_options.addOption(bool, "demo", b.option(bool, "demo", "Build the Act I demo: the game ends on the thank-you after Act I") orelse false);
-    exe_mod.addOptions("build_options", build_options);
-
-    // Build for desktop.
-    const exe = b.addExecutable(.{
-        .name = "human_action",
-        .root_module = exe_mod,
-        .use_llvm = true,
-    });
+    const game = addGame(b, .{ .target = target, .optimize = optimize, .demo = demo });
+    const sdl3 = game.sdl3;
+    const ui_mod = game.ui_mod;
+    const ecs_mod = game.ecs_mod;
+    const ha_mod = game.ha_mod;
+    const exe_mod = game.exe_mod;
+    const exe = game.exe;
     b.installArtifact(exe);
 
-    // Package the UI typeface and its license next to the binary. SDL_ttf opens
-    // the font from `assets/fonts/...` at runtime (see `main.font_path`), so the packaged
-    // build must carry both the TTF and — as SIL OFL 1.1 §2 requires — the verbatim license
-    // + copyright notice alongside it. These `installFile` steps run on `zig build`
-    // (`installArtifact` above already wires the default install step), so `zig-out/` is a
-    // self-contained, legally-redistributable bundle. Provenance: `docs/fonts.md`.
-    b.installFile("assets/fonts/JetBrainsMonoNL-Regular.ttf", "assets/fonts/JetBrainsMonoNL-Regular.ttf");
-    b.installFile("assets/fonts/JetBrainsMono-OFL.txt", "assets/fonts/JetBrainsMono-OFL.txt");
+    // `zig build dist`: the Act I demo as one file per platform under `zig-out/dist/`, ready to
+    // hand to someone. Each is a release build that needs nothing beside it at runtime (the
+    // roster, the typeface and the images are compiled in, `src/assets.zig`). The typeface's
+    // license sits in the same folder because SIL OFL 1.1 §2 has it travel with the font
+    // (provenance: `docs/fonts.md`). A macOS build links Apple's frameworks, which SDL's build
+    // takes from the SDK on the machine, so the macOS files are built on a Mac only.
+    const dist_step = b.step("dist", "Package the Act I demo for Windows and Linux (and macOS, on a Mac) into zig-out/dist/");
+    const dist_dir: std.Build.InstallDir = .{ .custom = "dist" };
+    const everywhere = [_]DistTarget{
+        .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }, .file = "HumanAction-demo-windows-x86_64.exe" },
+        .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu }, .file = "HumanAction-demo-linux-x86_64" },
+    };
+    const on_a_mac = [_]DistTarget{
+        .{ .query = .{ .cpu_arch = .aarch64, .os_tag = .macos }, .file = "HumanAction-demo-macos-arm64" },
+        .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .macos }, .file = "HumanAction-demo-macos-x86_64" },
+    };
+    const mac_targets: []const DistTarget = if (b.graph.host.result.os.tag == .macos) &on_a_mac else &.{};
+    for ([_][]const DistTarget{ &everywhere, mac_targets }) |group| for (group) |t| {
+        const packed_game = addGame(b, .{
+            .target = b.resolveTargetQuery(t.query),
+            .optimize = .safe,
+            .demo = true,
+            .strip = true,
+        });
+        dist_step.dependOn(&b.addInstallFileWithDir(packed_game.exe.getEmittedBin(), dist_dir, t.file).step);
+    };
+    dist_step.dependOn(&b.addInstallFileWithDir(b.path("assets/fonts/JetBrainsMono-OFL.txt"), dist_dir, "JetBrainsMono-OFL.txt").step);
 
     // Run App
     const run_exe = b.addRunArtifact(exe);
@@ -130,11 +72,11 @@ pub fn build(b: *std.Build) void {
     ui_test_mod.addImport("sdl3", sdl3.module("sdl3"));
     ui_test_mod.addImport("ui", ui_mod);
     // `res.zig` embeds `sim/res.zig`, which carries the authored roster and the event store, and
-    // the UI tests compile `res.zig`, so the roster files and the `ecs` package resolve here too.
+    // decodes the embedded images, and the UI tests compile `res.zig`, so the roster files, the
+    // asset files and the `ecs` package resolve here too.
     ui_test_mod.addImport("ecs", ecs_mod);
-    ui_test_mod.addAnonymousImport("actions.zon", .{ .root_source_file = b.path("assets/roster/actions.zon") });
-    ui_test_mod.addAnonymousImport("goods.zon", .{ .root_source_file = b.path("assets/roster/goods.zon") });
-    ui_test_mod.addAnonymousImport("technologies.zon", .{ .root_source_file = b.path("assets/roster/technologies.zon") });
+    embed(b, ui_test_mod, &roster_files);
+    embed(b, ui_test_mod, &asset_files);
     const ui_tests = b.addTest(.{ .root_module = ui_test_mod, .use_llvm = true });
     const run_ui_tests = b.addRunArtifact(ui_tests);
 
@@ -161,13 +103,118 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     sim_test_mod.addImport("ecs", ecs_mod);
-    sim_test_mod.addAnonymousImport("actions.zon", .{ .root_source_file = b.path("assets/roster/actions.zon") });
-    sim_test_mod.addAnonymousImport("goods.zon", .{ .root_source_file = b.path("assets/roster/goods.zon") });
-    sim_test_mod.addAnonymousImport("technologies.zon", .{ .root_source_file = b.path("assets/roster/technologies.zon") });
+    embed(b, sim_test_mod, &roster_files);
     const sim_tests = b.addTest(.{ .root_module = sim_test_mod, .use_llvm = true });
     const run_sim_tests = b.addRunArtifact(sim_tests);
 
     const test_sim_step = b.step("test-sim", "Run the simulation's unit tests alone (src/ecs + the sim files, no UI host, no SDL)");
     test_sim_step.dependOn(&run_sim_tests.step);
     test_sim_step.dependOn(&run_ecs_tests.step);
+}
+
+const DistTarget = struct { query: std.Target.Query, file: []const u8 };
+
+/// A file under `assets/` compiled into a module: `name` is what `@embedFile` asks for.
+const Embedded = struct { name: []const u8, path: []const u8 };
+
+/// The authored roster (`src/sim/data/roster.zig`): the game carries its content, and the
+/// parser runs over the same bytes a dev build reads from `assets/roster/`.
+const roster_files = [_]Embedded{
+    .{ .name = "actions.zon", .path = "assets/roster/actions.zon" },
+    .{ .name = "goods.zon", .path = "assets/roster/goods.zon" },
+    .{ .name = "technologies.zon", .path = "assets/roster/technologies.zon" },
+};
+
+/// What the game draws with (`src/assets.zig`): the typeface and the images.
+const asset_files = [_]Embedded{
+    .{ .name = "JetBrainsMonoNL-Regular.ttf", .path = "assets/fonts/JetBrainsMonoNL-Regular.ttf" },
+    .{ .name = "icons.png", .path = "assets/icons.png" },
+    .{ .name = "dist_normal.svg", .path = "assets/svg/dist_normal.svg" },
+    .{ .name = "dist_poisson.svg", .path = "assets/svg/dist_poisson.svg" },
+    .{ .name = "dist_uniform.svg", .path = "assets/svg/dist_uniform.svg" },
+    .{ .name = "dist_exponential.svg", .path = "assets/svg/dist_exponential.svg" },
+    .{ .name = "dist_fixed.svg", .path = "assets/svg/dist_fixed.svg" },
+};
+
+fn embed(b: *std.Build, mod: *std.Build.Module, files: []const Embedded) void {
+    for (files) |f| mod.addAnonymousImport(f.name, .{ .root_source_file = b.path(f.path) });
+}
+
+const GameOptions = struct {
+    target: std.Build.ResolvedTarget,
+    optimize: std.lang.Optimize,
+    /// The Act I demo: the game ends on the thank-you after the Act I curtain instead of
+    /// crossing into Act II. The host reads it once into `Resources.demo`.
+    demo: bool,
+    strip: ?bool = null,
+};
+
+const Game = struct {
+    exe: *std.Build.Step.Compile,
+    exe_mod: *std.Build.Module,
+    ha_mod: *std.Build.Module,
+    ui_mod: *std.Build.Module,
+    ecs_mod: *std.Build.Module,
+    sdl3: *std.Build.Dependency,
+};
+
+/// The game for one target: SDL, the two engine packages, the library and the executable.
+fn addGame(b: *std.Build, opts: GameOptions) Game {
+    const target = opts.target;
+    const optimize = opts.optimize;
+
+    // The options are zig-sdl3's: SDL_ttf for text, SDL_image with the three formats in use.
+    const sdl3 = b.dependency("sdl3", .{
+        .target = target,
+        .optimize = optimize,
+        .ext_image = true,
+        .ext_ttf = true,
+        .image_enable_bmp = true,
+        .image_enable_png = true,
+        .image_enable_svg = true,
+    });
+
+    // The UI engine is a package of its own (`src/ui/build.zig.zon`), named in `build.zig.zon`
+    // as a path dependency. The library and the UI tests import it as the module `ui`; a
+    // relative import into `src/ui/` would put an engine file in two modules, which Zig refuses.
+    const ui_mod = b.dependency("ui", .{ .target = target, .optimize = optimize }).module("ui");
+    // The ECS engine is a package the same way (`src/ecs/build.zig.zon`), imported as `ecs`;
+    // `src/sim/ecs.zig` instantiates it over this game's types.
+    const ecs_mod = b.dependency("ecs", .{ .target = target, .optimize = optimize }).module("ecs");
+
+    const ha_mod = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = opts.strip,
+    });
+    ha_mod.addImport("sdl3", sdl3.module("sdl3"));
+    ha_mod.addImport("ui", ui_mod);
+    ha_mod.addImport("ecs", ecs_mod);
+    embed(b, ha_mod, &roster_files);
+    embed(b, ha_mod, &asset_files);
+
+    const exe_mod = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = opts.strip,
+    });
+    exe_mod.addImport("ha", ha_mod);
+    exe_mod.addImport("ecs", ecs_mod);
+
+    const build_options = b.addOptions();
+    build_options.addOption(bool, "demo", opts.demo);
+    exe_mod.addOptions("build_options", build_options);
+
+    const exe = b.addExecutable(.{
+        .name = "human_action",
+        .root_module = exe_mod,
+        .use_llvm = true,
+    });
+    // A release build on Windows is a window with no console behind it; a debug build keeps
+    // the console, where `std.log` writes.
+    if (target.result.os.tag == .windows and optimize != .debug) exe.subsystem = .windows;
+
+    return .{ .exe = exe, .exe_mod = exe_mod, .ha_mod = ha_mod, .ui_mod = ui_mod, .ecs_mod = ecs_mod, .sdl3 = sdl3 };
 }

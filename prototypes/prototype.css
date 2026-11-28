@@ -768,6 +768,11 @@ button:disabled {
   text-align: left;
 }
 
+.act-one .action-tile {
+  min-height: 76px;
+  padding: 9px 10px 7px;
+}
+
 .action-tile:hover {
   border-color: var(--acc);
   color: var(--acc);
