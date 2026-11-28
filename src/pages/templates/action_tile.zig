@@ -45,25 +45,26 @@ const bottom_inset: f32 = 1;
 /// a `hide` corner on the tile's own look, `hidden` an `unhide` corner on the hidden look.
 pub const Hide = enum { none, shown, hidden };
 
-/// The tile's type scale. `regular` is Act I's grid (h3 name, body metrics, 82px); `compact`
+/// The tile's type scale. `regular` is Act I's grid (h3 name, body metrics, 76px); `compact`
 /// is Act II's long catalog (body name, 10px metrics, 52px), so twenty verbs fit without
 /// scrolling past the fold. Anatomy, chrome and states are shared.
 pub const Density = enum { regular, compact };
 
 /// A verb tile's own outer height (border included) per density; `place` sizes the box to it,
-/// or to a taller grid row.
+/// or to a taller grid row. Native boxes reserve the final logical pixel for the bottom inset,
+/// hence 75 here for the prototype's 76px Act I minimum and 51 for its 52px Act II minimum.
 pub fn height(density: Density) f32 {
     return switch (density) {
-        .regular => 81,
+        .regular => 75,
         .compact => 51,
     };
 }
 
 /// The content's top padding per density: where the name line starts below the tile's top edge,
-/// the same for a verb and a generator.
+/// the same for a verb and a generator. The native inset includes the outline pixel.
 pub fn nameTop(density: Density) f32 {
     return switch (density) {
-        .regular => 12,
+        .regular => 10,
         .compact => 7,
     };
 }
@@ -200,7 +201,7 @@ pub fn tile(
 
     const inner = try box.box("inner", .{
         .flow = .{ .dir = .column, .cross = .start }, .gap = 2,
-    }, .{if (compact) style.pad_each(nameTop(.compact), 8, 5, 8) else style.pad_each(nameTop(.regular), 12, 6, 12)});
+    }, .{if (compact) style.pad_each(nameTop(.compact), 8, 5, 8) else style.pad_each(nameTop(.regular), 12, 4, 12)});
 
     // An optional state word, rendered **only when nonempty** (e.g. "accumulating"). Dim,
     // small — it qualifies the tile without competing with the name. A regular tile gives it

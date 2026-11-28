@@ -182,11 +182,11 @@ fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, ai: u1
 }
 
 /// A generator tile's own outer height (border included) per density, logical px: a regular
-/// tile stands as tall as the prototype's (`min-height: 82px` plus the state line: 87px outer),
-/// a compact one, its state on the name row, as tall as a compact verb.
+/// tile keeps its state line within the prototype's reduced Act I padding (84px outer), while
+/// a compact one keeps the state on the name row and remains as tall as a compact verb.
 pub fn height(density: action_tile.Density) f32 {
     return switch (density) {
-        .regular => 87,
+        .regular => 83,
         .compact => action_tile.height(.compact),
     };
 }
@@ -247,7 +247,7 @@ const GenRig = struct {
     }
 };
 
-/// A 300x87 tile at the origin with its toggle in the lower-right 60x27 corner.
+/// A 300x83 Act I tile at the origin with its toggle in the lower-right 60x27 corner.
 const GenFixture = struct {
     world: *World,
     e: Entity,
@@ -276,7 +276,7 @@ const GenFixture = struct {
 
     pub fn build(self: *GenFixture, ctx: *UiCtx) anyerror!uic.Trees {
         const root = try el.root(ctx, "root");
-        const tile = try place(root, "tile", 0, 0, 300, 87);
+        const tile = try place(root, "tile", 0, 0, 300, 83);
         const ready = self.world.get(self.e, comp.Quotes).?.generators[self.ai].?.ready();
         self.tile_lifecycle_click = tile.control(.{ .enabled = ready, .name = "Garden bed", .role = .tile }).clicked;
         if (self.with_hide) {
@@ -284,7 +284,7 @@ const GenFixture = struct {
             self.hide_click = action_tile.hideControl(corner, "Garden bed", .shown);
             self.hide_key = corner.get().key;
         }
-        const toggle = try place(tile, "toggle", 240, 60, 60, 27);
+        const toggle = try place(tile, "toggle", 240, 56, 60, 27);
         self.shown = toggleAndCollect(tile, toggle, self.world, self.e, self.ai, "Garden bed");
         self.tile_collect_click = tile.query().clicked;
         self.tile_key = tile.get().key;

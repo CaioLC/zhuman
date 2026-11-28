@@ -3,7 +3,7 @@
 //! and the sort chips, and the held verbs then the held generators in two growing columns (one
 //! at the compact breakpoint). A verb is an `action_tile`, a generator a `generator_tile`; the
 //! tiles of one row stand as tall as its tallest (`rowHeight`), so a verb beside a regular
-//! generator takes the generator's 87px, its content where an 81px verb keeps it. Only
+//! generator takes the generator's 83px, its content where a 75px verb keeps it. Only
 //! the content differs per act (`Shelf`: which verbs and generators, the subtitle, the density);
 //! the behavior is one.
 //!
@@ -726,12 +726,16 @@ test "in: and out: match the verb's lines; state: its standing" {
     try testing.expectEqual(@as(usize, 0), filtered(&work, list, "in:fuel state:ready", .all).len);
 }
 
-test "actions tiles keep their height" {
-    // 82px / 52px outer, including the tile's 1px bottom inset.
-    try testing.expectEqual(@as(f32, 81), action_tile_mod.height(.regular));
+test "actions tiles keep their height and top inset by density" {
+    // Act I mirrors `.act-one .action-tile { min-height: 76px; padding-top: 9px; }`;
+    // native geometry reserves one logical pixel for the outline/bottom inset. Act II stays at
+    // its established compact 52px outer size and 6px CSS top padding.
+    try testing.expectEqual(@as(f32, 75), action_tile_mod.height(.regular));
+    try testing.expectEqual(@as(f32, 10), action_tile_mod.nameTop(.regular));
     try testing.expectEqual(@as(f32, 51), action_tile_mod.height(.compact));
+    try testing.expectEqual(@as(f32, 7), action_tile_mod.nameTop(.compact));
     // A regular generator adds its state line; a compact one rides it on the name row.
-    try testing.expectEqual(@as(f32, 87), generator_tile.height(.regular));
+    try testing.expectEqual(@as(f32, 83), generator_tile.height(.regular));
     try testing.expectEqual(@as(f32, 51), generator_tile.height(.compact));
 }
 
@@ -741,7 +745,7 @@ test "a grid row stands as tall as its tallest tile" {
     g.kind = .generator;
     // Two lanes: verb + generator, then verb + verb, then generator + generator, then a lone verb.
     const list = [_]Entry{ v, g, v, v, g, g, v };
-    const want = [_]f32{ 87, 87, 81, 81, 87, 87, 81 };
+    const want = [_]f32{ 83, 83, 75, 75, 83, 83, 75 };
     for (want, 0..) |h, pos| try testing.expectEqual(h, rowHeight(&list, pos, 2, .regular));
     // One lane (the compact breakpoint): every tile keeps its own height.
     for (list, 0..) |ent, pos| try testing.expectEqual(ownHeight(ent.kind, .regular), rowHeight(&list, pos, 1, .regular));
