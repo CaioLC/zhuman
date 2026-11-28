@@ -212,9 +212,9 @@ fn addGame(b: *std.Build, opts: GameOptions) Game {
         .root_module = exe_mod,
         .use_llvm = true,
     });
-    // A release build on Windows is a window with no console behind it; a debug build keeps
-    // the console, where `std.log` writes.
-    if (target.result.os.tag == .windows and optimize != .debug) exe.subsystem = .windows;
+    // A release or demo build on Windows is a window with no console behind it; a debug build
+    // of the full game keeps the console, where `std.log` writes.
+    if (target.result.os.tag == .windows and (optimize != .debug or opts.demo)) exe.subsystem = .windows;
 
     return .{ .exe = exe, .exe_mod = exe_mod, .ha_mod = ha_mod, .ui_mod = ui_mod, .ecs_mod = ecs_mod, .sdl3 = sdl3 };
 }
