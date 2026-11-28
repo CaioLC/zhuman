@@ -408,7 +408,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                     .w = .{ .fixed = t.build_lane_width - t.build_scroll_gutter }, .h = .fit_children,
                     .flow = .{ .dir = .column }, .tracks = set,
                 }, .{});
-                _ = try t.capital_row(demo, world, a[0], set, &ctx.res.game.catalog.goods[gi], q, .ready);
+                _ = try t.capital_row(demo, world, a[0], set, &ctx.res.game.catalog.goods[gi], &ha.sim.rules.effects.price(&ctx.res.game.catalog, gi, ctx.res.game.sim.difficulty), q, .ready);
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});

@@ -36,6 +36,7 @@ const condition = @import("./condition.zig");
 const World = world.World;
 const Entity = world.Entity;
 const Resources = res_mod.Resources;
+const Difficulty = res_mod.Difficulty;
 const Catalog = roster.Catalog;
 const Reason = events.Refused.Reason;
 
@@ -50,6 +51,8 @@ pub const Standing = comp.Quotes.BuildStanding;
 pub const Quote = struct {
     gi: u16,
     rec: *const roster.Good,
+    /// The build cost at the run's difficulty (`effects.price`): what `begin` charges.
+    price: roster.Requires,
     /// Units already owned. Owning some is no reason not to build more.
     count: u32,
     standing: Standing,
@@ -64,14 +67,16 @@ pub const Quote = struct {
     }
 };
 
-/// The quote for good `gi`, or null when it is not buildable or the agent has no holdings.
-pub fn quote(w: *const World, e: Entity, cat: *const Catalog, gi: u16) ?Quote {
+/// The quote for good `gi` at difficulty `d`, or null when it is not buildable or the agent has
+/// no holdings.
+pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, gi: u16) ?Quote {
     const rec = &cat.goods[gi];
     if (!rec.buildable) return null;
     const h = effects.holdingsOf(w, e) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    const req = &rec.requires;
-    var q = Quote{ .gi = gi, .rec = rec, .count = h.goods.count[gi], .standing = .ready, .reach = reachOf(w, e, req) };
+    var q = Quote{ .gi = gi, .rec = rec, .price = effects.price(cat, gi, d), .count = h.goods.count[gi], .standing = .ready, .reach = 1 };
+    const req = &q.price;
+    q.reach = reachOf(w, e, req);
     if (!effects.techMet(cat, h, req)) {
         q.standing = .tech;
     } else if (!effects.listsMet(cat, h, req)) {
@@ -183,12 +188,12 @@ pub fn capacity(w: *const World, e: Entity, cat: *const Catalog) u32 {
 pub fn begin(w: *World, e: Entity, res: *Resources, gi: u16) ?Reason {
     const cat = &res.catalog;
     if (gi >= cat.goods.len) return .unavailable;
-    const q = quote(w, e, cat, gi) orelse return .unavailable;
+    const q = quote(w, e, cat, res.sim.difficulty, gi) orelse return .unavailable;
     if (!q.ready()) return switch (q.standing) {
         .ready => unreachable,
         inline else => |t| @field(Reason, @tagName(t)),
     };
-    const price = &q.rec.requires;
+    const price = &q.price;
     const vigor = w.get(e, comp.Vigor).?;
     vigor.v -= price.energy;
     // The band the toll moves is the build's, not the metabolism's (`rules/condition`).
@@ -265,8 +270,8 @@ pub fn break_one(w: *World, e: Entity, res: *Resources, gi: u16) void {
     _ = res.events.writer(events.GoodBroke).push(.{ .agent = e, .gi = gi });
 }
 
-/// Abandon a build in progress: salvage `config.cancel_refund` of the build's resources and
-/// free the body. The energy and every hour already spent are gone — this is an exit from a
+/// Abandon a build in progress: salvage `config.cancel_refund` of the build's resources, at the
+/// price the run's difficulty sets now (`effects.price`), and free the body. The energy and every hour already spent are gone — this is an exit from a
 /// four-day build with an emptying larder, not an undo. The refund is flat rather than
 /// prorated because the resources are charged in full at `begin` and nothing draws them down
 /// over time. Refuses on a labor verb (half-foraging is not a thing you can take materials back
@@ -279,7 +284,8 @@ pub fn cancel_build(w: *World, e: Entity, res: *Resources) ?Reason {
         .labor => return .nothing_to_cancel,
     };
     const cat = &res.catalog;
-    const refund = ledger.refund(w, e, &cat.goods[gi].requires, res.config.cancel_refund);
+    const price = effects.price(cat, gi, res.sim.difficulty);
+    const refund = ledger.refund(w, e, &price, res.config.cancel_refund);
     w.remove(e, comp.Busy);
     _ = res.events.writer(events.BuildCancelled).push(.{ .agent = e, .gi = gi, .refund = refund, .act = migration.actOf(w, e) });
     return null;
@@ -370,10 +376,10 @@ fn gatedBy(cat: *const Catalog, id: []const u8, generator_only: bool) ?u16 {
 /// Quote collection without consulting `Busy`: generators mature beside body-occupying work.
 /// Null when `ai` is not a generator verb the agent holds, or the agent has no generator state
 /// or no body.
-pub fn generator_quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, ai: u16) ?GeneratorQuote {
+pub fn generator_quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, ai: u16) ?GeneratorQuote {
     const rec = &cat.actions[ai];
     if (!rec.generator) return null;
-    const v = actions.verbOf(w, e, cat, ai) orelse return null;
+    const v = actions.verbOf(w, e, cat, ai, d) orelse return null;
     const state = w.get(e, comp.Generators) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
     const total = res_mod.hours_to_secs(v.requires.hours, cfg.secs_per_day);
@@ -410,7 +416,7 @@ pub fn run_generators(w: *World, res: *Resources) void {
         var auto_full = false;
         for (cat.actions, 0..) |rec, i| {
             if (!rec.generator or state.mode[i] == .off) continue;
-            const v = actions.verbOf(w, e, cat, @intCast(i)) orelse continue;
+            const v = actions.verbOf(w, e, cat, @intCast(i), res.sim.difficulty) orelse continue;
             const total = res_mod.hours_to_secs(v.requires.hours, res.config.secs_per_day);
             state.progress[i] = @min(total, state.progress[i] + res.time.dt);
             if (state.mode[i] == .auto and state.progress[i] >= total) auto_full = true;
@@ -426,7 +432,7 @@ pub fn run_generators(w: *World, res: *Resources) void {
             const ai: u16 = @intCast(i);
             const state = w.get(e, comp.Generators) orelse break;
             if (state.mode[ai] != .auto) continue;
-            const gq = generator_quote(w, e, cat, res.config, ai) orelse continue;
+            const gq = generator_quote(w, e, cat, res.config, res.sim.difficulty, ai) orelse continue;
             if (gq.ready()) collect(w, e, res, gq);
         }
     }
@@ -450,7 +456,7 @@ pub fn toggle_generator(w: *World, e: Entity, cat: *const Catalog, ai: u16) ?Rea
 pub fn collect_generator(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     const cat = &res.catalog;
     if (ai >= cat.actions.len) return .unavailable;
-    const q = generator_quote(w, e, cat, res.config, ai) orelse return .unavailable;
+    const q = generator_quote(w, e, cat, res.config, res.sim.difficulty, ai) orelse return .unavailable;
     switch (q.standing) {
         .ready => {},
         .charging => return .not_ready,
@@ -561,21 +567,21 @@ test "begin refuses when unaffordable or busy; the quote says why" {
     const order = cat.goods[rod].requires.biomass;
     const e = spawn_test_agent(&w, order - 1); // one material short
 
-    try testing.expectEqual(Standing.short, quote(&w, e, cat, rod).?.standing);
-    try testing.expectEqual(roster.Resource.biomass, quote(&w, e, cat, rod).?.short.?);
+    try testing.expectEqual(Standing.short, quote(&w, e, cat, .temperate, rod).?.standing);
+    try testing.expectEqual(roster.Resource.biomass, quote(&w, e, cat, .temperate, rod).?.short.?);
     try testing.expectEqual(Reason.short, begin(&w, e, &res, rod).?);
     try testing.expect(!w.has(e, comp.Busy)); // refused, no work started
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v); // unpaid
 
     w.get(e, comp.InventoryBiomass).?.v = order + 12;
     _ = begin(&w, e, &res, rod); // starts the build
-    try testing.expectEqual(Standing.busy, quote(&w, e, cat, rod).?.standing);
+    try testing.expectEqual(Standing.busy, quote(&w, e, cat, .temperate, rod).?.standing);
     try testing.expectEqual(Reason.busy, begin(&w, e, &res, rod).?); // must refuse, not double-pay
     try testing.expectEqual(@as(f32, 12), w.get(e, comp.InventoryBiomass).?.v); // paid once
 
     w.remove(e, comp.Busy);
     finish(&w, e, &res, rod);
-    try testing.expectEqual(@as(u32, 1), quote(&w, e, cat, rod).?.count); // owned, and still buildable
+    try testing.expectEqual(@as(u32, 1), quote(&w, e, cat, .temperate, rod).?.count); // owned, and still buildable
     _ = begin(&w, e, &res, rod); // 12 materials short of a second
     try testing.expect(!w.has(e, comp.Busy));
 }
@@ -590,12 +596,12 @@ test "a repeat build is stock: the count rises, the effect does not" {
     const forage = cat.actionIndex("forage").?;
     const e = spawn_test_agent(&w, cat.goods[sandals].requires.biomass * 3);
     w.add(e, comp.Verbs.of(cat, &.{"forage"}));
-    const base = effects.verb(cat, effects.holdingsOf(&w, e).?, forage).?.requires.energy;
+    const base = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy;
 
     _ = begin(&w, e, &res, sandals);
     finish(&w, e, &res, sandals);
     w.remove(e, comp.Busy);
-    const once = effects.verb(cat, effects.holdingsOf(&w, e).?, forage).?.requires.energy;
+    const once = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy;
     try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "sandals"));
     try testing.expect(once < base); // the first pair is capital in use
 
@@ -603,7 +609,7 @@ test "a repeat build is stock: the count rises, the effect does not" {
     finish(&w, e, &res, sandals);
     w.remove(e, comp.Busy);
     try testing.expectEqual(@as(u32, 2), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage).?.requires.energy); // no second discount
+    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy); // no second discount
     logged(&w, &res);
     try testing.expectEqualStrings("Another sandals. You have 2.", res.sim.log.get(0).text());
     try testing.expectEqual(@as(u32, 1), goodsOwned(&w, e, cat)); // kinds, not units
@@ -611,10 +617,10 @@ test "a repeat build is stock: the count rises, the effect does not" {
     // Losing a spare keeps the discount; losing the last pair takes it back.
     break_one(&w, e, &res, sandals);
     try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage).?.requires.energy);
+    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy);
     break_one(&w, e, &res, sandals);
     try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(base, effects.verb(cat, effects.holdingsOf(&w, e).?, forage).?.requires.energy);
+    try testing.expectEqual(base, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy);
     logged(&w, &res);
     try testing.expectEqualStrings("Your sandals broke.", res.sim.log.get(0).text());
 }
@@ -644,7 +650,7 @@ test "the hatchet unlocks splitting wood; a modifier on it refuses until then" {
     try testing.expect(!heldVerb(&w, e, cat, "chop_wood")); // not held bare-handed
 
     // No hatchet ⟹ no Split wood ⟹ gloves have nothing to improve.
-    try testing.expectEqual(Standing.needs, quote(&w, e, cat, gloves).?.standing);
+    try testing.expectEqual(Standing.needs, quote(&w, e, cat, .temperate, gloves).?.standing);
     try testing.expectEqual(Reason.needs, begin(&w, e, &res, gloves).?);
     try testing.expect(!w.has(e, comp.Busy)); // refused, not a panic
     try testing.expectEqual(@as(f32, 100), w.get(e, comp.InventoryBiomass).?.v); // unpaid
@@ -680,15 +686,15 @@ test "a generator accumulates without moving resources and settles only when col
     run_generators(&w, &res); // halfway through the cycle
     try testing.expectApproxEqAbs(@as(f32, 0.2), w.get(e, comp.InventoryBiomass).?.v, 1e-6);
     try testing.expectApproxEqAbs(@as(f32, 0), w.get(e, comp.InventoryFood).?.v, 1e-6);
-    try testing.expectEqual(GeneratorStanding.charging, generator_quote(&w, e, &res.catalog, res.config, garden).?.standing);
+    try testing.expectEqual(GeneratorStanding.charging, generator_quote(&w, e, &res.catalog, res.config, .temperate, garden).?.standing);
 
     run_generators(&w, &res); // ready, but still no automatic settlement
-    try testing.expect(generator_quote(&w, e, &res.catalog, res.config, garden).?.ready());
+    try testing.expect(generator_quote(&w, e, &res.catalog, res.config, .temperate, garden).?.ready());
     try testing.expectApproxEqAbs(@as(f32, 0), w.get(e, comp.InventoryFood).?.v, 1e-6);
     try testing.expect(collect_generator(&w, e, &res, garden) == null);
     try testing.expectApproxEqAbs(@as(f32, 0), w.get(e, comp.InventoryBiomass).?.v, 1e-6);
     try testing.expect(w.get(e, comp.InventoryFood).?.v > 0);
-    try testing.expectEqual(GeneratorStanding.charging, generator_quote(&w, e, &res.catalog, res.config, garden).?.standing);
+    try testing.expectEqual(GeneratorStanding.charging, generator_quote(&w, e, &res.catalog, res.config, .temperate, garden).?.standing);
 }
 
 /// An agent owning one garden bed, its generator state fresh, with `biomass` on hand.
@@ -740,7 +746,7 @@ test "an off generator keeps its progress; on accumulates and waits for the play
 
     run_generators(&w, &res);
     try testing.expectEqual(@as(f32, 3), state.progress[garden]);
-    try testing.expectEqual(GeneratorStanding.off, generator_quote(&w, e, cat, res.config, garden).?.standing);
+    try testing.expectEqual(GeneratorStanding.off, generator_quote(&w, e, cat, res.config, .temperate, garden).?.standing);
 
     state.mode[garden] = .on;
     run_generators(&w, &res);
@@ -766,7 +772,7 @@ test "a generator whose good is gone keeps its progress and does not accumulate"
     run_generators(&w, &res);
     try testing.expectEqual(@as(f32, 3), state.progress[garden]);
     try testing.expectEqual(comp.Generators.Mode.auto, state.mode[garden]);
-    try testing.expect(generator_quote(&w, e, cat, res.config, garden) == null);
+    try testing.expect(generator_quote(&w, e, cat, res.config, .temperate, garden) == null);
     try testing.expectEqual(Reason.unavailable, collect_generator(&w, e, &res, garden).?);
 
     acquire(&w, e, &res, bed, 2); // a second bed is stock: one cycle runs
@@ -820,7 +826,7 @@ test "an auto generator the agent cannot pay for waits with its full cycle, then
 
     run_generators(&w, &res);
     run_generators(&w, &res);
-    try testing.expectEqual(GeneratorStanding.energy, generator_quote(&w, e, cat, res.config, garden).?.standing);
+    try testing.expectEqual(GeneratorStanding.energy, generator_quote(&w, e, cat, res.config, .temperate, garden).?.standing);
     try testing.expectEqual(total, state.progress[garden]);
     try testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryFood).?.v);
     try testing.expectEqual(spec.energy, w.get(e, comp.Vigor).?.v);
@@ -889,7 +895,7 @@ test "each standing condition refuses the shelter on its own" {
         w.get(e, comp.Goods).?.count[cat.goodIndex("rope_bag").?] = 0;
         w.get(e, comp.Goods).?.count[cat.goodIndex("spear").?] = 1; // five kinds still
         try testing.expect(unlockMet(&w, e, cat, shelter));
-        try testing.expectEqual(Standing.needs, quote(&w, e, cat, shelter).?.standing);
+        try testing.expectEqual(Standing.needs, quote(&w, e, cat, .temperate, shelter).?.standing);
         try testing.expectEqualStrings("rope_bag", firstUnmetGate(&w, e, cat, shelter).?);
         try testing.expectEqual(Reason.needs, begin(&w, e, &res, shelter).?);
     }
@@ -897,7 +903,7 @@ test "each standing condition refuses the shelter on its own" {
     {
         const e = spawn_settler(&w, cat);
         w.get(e, comp.Vigor).?.v = 7;
-        try testing.expectEqual(Standing.unlock, quote(&w, e, cat, shelter).?.standing);
+        try testing.expectEqual(Standing.unlock, quote(&w, e, cat, .temperate, shelter).?.standing);
         try testing.expectEqual(Reason.unlock, begin(&w, e, &res, shelter).?);
         try testing.expect(!w.has(e, comp.Busy));
     }
@@ -951,14 +957,14 @@ test "a recipe that names a technology waits on the board" {
     const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryBiomass{ .v = 2 }, comp.Goods{}, comp.Granted{} });
 
     // No board at all: nothing is researched.
-    try testing.expectEqual(Standing.tech, quote(&w, e, cat, oven).?.standing);
+    try testing.expectEqual(Standing.tech, quote(&w, e, cat, .temperate, oven).?.standing);
     // The curtain's board carries the tile at its authored state — offered, not established.
     w.add(e, comp.Research.entry(cat));
     try testing.expectEqual(roster.TechState.available, w.get(e, comp.Research).?.state[kilns]);
-    try testing.expectEqual(Standing.tech, quote(&w, e, cat, oven).?.standing);
+    try testing.expectEqual(Standing.tech, quote(&w, e, cat, .temperate, oven).?.standing);
     // Established: the recipe is offered, and `begin` runs.
     w.get(e, comp.Research).?.state[kilns] = .researched;
-    try testing.expectEqual(Standing.ready, quote(&w, e, cat, oven).?.standing);
+    try testing.expectEqual(Standing.ready, quote(&w, e, cat, .temperate, oven).?.standing);
     _ = begin(&w, e, &res, oven);
     try testing.expect(w.get(e, comp.Busy).?.isBuild(oven));
 }
@@ -972,7 +978,7 @@ test "a good with no unlock has no standing conditions, and a traded good has no
     const e = spawn_test_agent(&w, 0);
     try testing.expect(unlockMet(&w, e, cat, cat.goodIndex("fish_rod").?));
     try testing.expect(unlockMet(&w, e, cat, cat.goodIndex("chicken_coop").?));
-    try testing.expect(quote(&w, e, cat, cat.goodIndex("fish_rod").?) == null);
+    try testing.expect(quote(&w, e, cat, .temperate, cat.goodIndex("fish_rod").?) == null);
 }
 
 test "cancel salvages half the build order, frees the body, and opens nothing" {
@@ -1027,16 +1033,16 @@ test "a bought tool supersedes the built one; selling it restores the next-best 
     const e = spawn_test_agent(&w, 0);
     acquire(&w, e, &res, rod, 1);
     const base_energy = cat.actions[fish].requires.energy;
-    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish).?.requires.energy);
+    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.requires.energy);
 
     acquire(&w, e, &res, net, 1); // rank 2: the stats replace the rod's, not stack
-    try testing.expectApproxEqAbs(base_energy * 0.7, effects.verb(cat, effects.holdingsOf(&w, e).?, fish).?.requires.energy, 1e-6);
+    try testing.expectApproxEqAbs(base_energy * 0.7, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.requires.energy, 1e-6);
     try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "fish_rod")); // the rod is still owned (sellable)
 
     try testing.expectEqual(@as(u32, 1), release(&w, e, &res, net, 1)); // sell the net
-    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish).?.requires.energy); // the rod's rank
+    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.requires.energy); // the rod's rank
     try testing.expectEqual(@as(u32, 1), release(&w, e, &res, rod, 1)); // sell the rod too
-    try testing.expect(effects.verb(cat, effects.holdingsOf(&w, e).?, fish) == null); // no fishing tool left ⇒ the verb goes
+    try testing.expect(effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate) == null); // no fishing tool left ⇒ the verb goes
     try testing.expectEqual(@as(u32, 0), release(&w, e, &res, rod, 1)); // nothing left to release
 }
 

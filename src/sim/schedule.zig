@@ -26,6 +26,7 @@ const engine = @import("ecs");
 const ecs = @import("./ecs.zig");
 const GameState = @import("./state.zig").GameState;
 const Resources = @import("./res.zig").Resources;
+const Difficulty = @import("./res.zig").Difficulty;
 
 const tick_sys = @import("./systems/tick.zig");
 const labor = @import("./systems/labor.zig");
@@ -301,4 +302,52 @@ test "paused, a handler's fact still becomes its log line before it expires" {
     tick(&w, &res);
     tick(&w, &res); // the fact has expired; nothing was read twice
     try testing.expectEqual(lines + 1, res.sim.log.count);
+}
+
+test "a new run begins at the difficulty asked for; a change mid-run waits for the next day" {
+    var w = try ecs.World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try rig();
+    defer res.catalog.deinit();
+    const actions = @import("./rules/actions.zig");
+    const forage = res.catalog.actionIndex("forage").?;
+    const authored = res.catalog.actions[forage].requires.energy;
+
+    res.requested.difficulty = .harsh;
+    newRun(&w, &res);
+    try testing.expectEqual(Difficulty.harsh, res.sim.difficulty); // from the first breath
+    const e = player(&w);
+    const energy = struct {
+        fn of(wd: *ecs.World, r: *Resources, p: ecs.Entity, ai: u16) f32 {
+            return actions.verbOf(wd, p, &r.catalog, ai, r.sim.difficulty).?.requires.energy;
+        }
+    }.of;
+    try testing.expectEqual(Difficulty.harsh.costOf(authored, .tenth), energy(&w, &res, e, forage));
+
+    // Asked for mid-day: the terms hold until the clock enters the next day.
+    res.requested.difficulty = .barren;
+    for (0..10) |_| tick(&w, &res);
+    try testing.expect(res.sim.elapsed < res.config.secs_per_day);
+    try testing.expectEqual(Difficulty.harsh, res.sim.difficulty);
+    try testing.expectEqual(Difficulty.harsh.costOf(authored, .tenth), energy(&w, &res, e, forage));
+    // Paused, no day passes, and nothing changes either.
+    res.time.dt = 0;
+    tick(&w, &res);
+    try testing.expectEqual(Difficulty.harsh, res.sim.difficulty);
+
+    // The tick that crosses into day 2 makes it the run's, and the terms follow.
+    res.time.dt = res.config.secs_per_day - res.sim.elapsed - 0.01;
+    tick(&w, &res);
+    try testing.expectEqual(Difficulty.harsh, res.sim.difficulty); // a hair short of the day
+    res.time.dt = 0.05;
+    tick(&w, &res);
+    try testing.expectEqual(Difficulty.barren, res.sim.difficulty);
+    try testing.expectEqual(Difficulty.barren.costOf(authored, .tenth), energy(&w, &res, e, forage));
+
+    // Back to temperate the day after: the authored terms, bit for bit.
+    res.requested.difficulty = .temperate;
+    res.time.dt = res.config.secs_per_day;
+    tick(&w, &res);
+    try testing.expectEqual(Difficulty.temperate, res.sim.difficulty);
+    try testing.expectEqual(authored, energy(&w, &res, e, forage));
 }

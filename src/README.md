@@ -133,7 +133,8 @@ Each frame:
    interaction slot pool. No tree walk.
 3. **Update** — host `real_dt` advances roster watching and the tween registry, and a save or
    load the last build asked for is applied (see *Saves*). `Playback` derives simulation
-   `time.dt` at pause/1×/2×/3×. Then one call,
+   `time.dt` at pause/1×/2×/3×, and the difficulty setting is written as the run's request
+   (`game.requested`, see *Difficulty*). Then one call,
    `sim.schedule.tick(&world, &res.game)`, runs the simulation (see *The states and the
    schedule*). Then `pages.prepare(&ui, &world)`: with `HA_FIXTURE` set, the fixture harness
    seeds the world here, after the tick and before the build, so the seed is what renders;
@@ -181,11 +182,12 @@ read rules, and writes intents; a template that writes a component does not comp
 `tools/boundary_check.sh` fails a page or template whose `pub fn` takes a mutable world. The one
 exception is the fixture harness, which seeds the world before the build (`pages.prepare`).
 
-**Resources.** `sim/res.zig` holds `sim.Resources { sim, config, time, catalog, events }`:
+**Resources.** `sim/res.zig` holds `sim.Resources { sim, config, time, requested, catalog, events }`:
 exactly what a system may reach. `sim: Sim` is the run (the clock, the log, the prng behind `random()`, the
-reach seen-set, the passerby, the merchant, the stub neighbours, the Exchange and the
-population stand-in; `reset` starts a
+reach seen-set, the passerby, the merchant, the stub neighbours, the Exchange, the
+population stand-in and the difficulty; `reset` starts a
 fresh one), `config: Config` the tuning, `time: Time` this frame's real and simulation deltas,
+`requested: Requested` what the player has asked of the run (the difficulty, *Difficulty*),
 `catalog` the authored roster, `events` the intents and facts (*Events*, below); `hours_to_secs`
 lives beside them. Every field has a default, so
 a sim test builds `sim.Resources{}` whole. The host's `Resources` (`res.zig`) embeds it as the
@@ -216,7 +218,7 @@ through comptime introspection:
 | `Maybe(T)` | yields `?*T` |
 | `Entity` | yields the id; does not drive iteration |
 | `*sim.Resources` / `*World` | taken directly |
-| `*Sim`, `*const Config`, `*const Time`, `*const roster.Catalog`, `*Events` | one **resource group**: any struct-typed field of `sim.Resources` |
+| `*Sim`, `*const Config`, `*const Time`, `*const Requested`, `*const roster.Catalog`, `*Events` | one **resource group**: any struct-typed field of `sim.Resources` |
 | `EventWriter(T)` | appends `T` to the store on `sim.Resources.events` |
 | `EventReader(T, id)` | reads `T` with the cursor the store keeps for reader `id` |
 
@@ -306,7 +308,7 @@ is a restart). The transitions, and who requests them:
 
 | Transition | Requested by | On entering |
 |---|---|---|
-| any → `act_one` | `run.new_run`, reading `NewRun`, in every state's `handle` set | `run.begin_run`: retires any living player, spawns one holding the starting verbs (`spawn_player`), `Sim.reset` (the prng carries over), `RunBegun` |
+| any → `act_one` | `run.new_run`, reading `NewRun`, in every state's `handle` set | `run.begin_run`: retires any living player, spawns one holding the starting verbs (`spawn_player`), `Sim.reset` (the prng carries over), the requested difficulty made the run's, `RunBegun` |
 | `act_one` → `act_two` | `curtain.detect_shelter`, the tick the player owns the Act I milestone (`capital.ownsMilestone`); it emits `ActEnded{ .act_one }` with the request, once | `curtain.cross_curtain`: `migration.migrate_to_act_two` on the player, and the neighbour book emptied, so the Act I offers stay behind and the Act II market starts from its own seed |
 | `act_two` → `act_three` | `curtain.detect_exchange`, once `Sim.exchange` stands | — |
 | an act → `game_over` | `run.detect_death`, after `despawn_dead`, when no player remains | — |
@@ -356,7 +358,7 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 
 | System | `act_one` | `act_two` | `act_three` | Does |
 |---|---|---|---|---|
-| `tick.advance_clock` | ✓ | ✓ | ✓ | bumps `sim.elapsed`, only while a player exists |
+| `tick.advance_clock` | ✓ | ✓ | ✓ | bumps `sim.elapsed`, only while a player exists; on entering a new day, makes the requested difficulty the run's |
 | `tick.update_food` | ✓ | ✓ | ✓ | rots each larder by its `spoils` fraction per day, in proportion to what it holds |
 | `tick.metabolize` | ✓ | ✓ | ✓ | eats at the ration rate and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down on an empty larder at `starve_per_day × rate`; `FoodRanOut` once, on the frame the larder empties |
 | `tick.resolve_busy` | ✓ | ✓ | ✓ | ticks work in progress at the body's pace (`Config.pace`) and dispatches its finish half at completion (`WorkDone`, `WorkLost`), then drops the `Busy` |
@@ -404,9 +406,9 @@ ALIVE/WEARY/SPENT thresholds, applied in `rules/condition.refresh` alone.
 **An agent owns goods as counts, and everything it can do follows from them.** `comp.Goods`
 is one count per record of the authored roster (below); zero is not owned. `comp.Verbs` is
 the verbs the agent holds of its own, one flag per record. A verb's terms are never stored on
-the agent: `effects.verb` derives them from the base record and the goods owned, so each
-agent's Forage has its own price once it owns sandals, and a good is owned by exactly one
-agent and stacks only as a count. `comp.Granted` records what the goods contribute to the
+the agent: `effects.verb` derives them from the base record, the goods owned and the run's
+difficulty, so each agent's Forage has its own price once it owns sandals, and a good is owned
+by exactly one agent and stacks only as a count. `comp.Granted` records what the goods contribute to the
 body and larder, so those deltas stay relative.
 
 ### Actions
@@ -497,6 +499,29 @@ second unit of the good runs no second cycle.
 
 `goodsOwned` counts **kinds** — four pairs of sandals are never four goods built;
 `ownsMilestone` is what `detect_shelter` reads; `capacity` sums the housing of what is owned.
+
+### Difficulty
+
+**How hard the land is scales the terms, in one place.** `sim.Difficulty` (`res.zig`) is
+abundant, temperate, harsh or barren, each a cost multiplier (0.8, 1, 1.25, 1.5) and a yield
+multiplier (1.25, 1, 0.8, 0.65). `effects.terms` applies it last, after every good's effects:
+the energy and every resource a verb requires take the cost, rounded to the nearest tenth (the
+tile prints a verb's costs to the tenth), and every draw's scale and the vigor it restores take
+the yield, unrounded. `effects.price` is a good's build cost the same way, rounded to whole units
+(the BUILD row prints whole units); a nonzero cost never rounds to nothing. The hours are time,
+not something spent, and are never scaled; the gates are not amounts. Energy is scaled because
+the roster prices it beside the resources (`Requires.energy`): it is the price of the act, paid
+out of the body's vigor. Temperate returns every amount untouched, so it is the authored roster
+bit for bit. Every reader — the quotes, `begin`, `finish`, a collection, a cancel's refund,
+`track_reach`, the tiles and the BUILD rows — takes its terms from these two functions, so the
+cards print what the sim charges. A labor verb's yield is drawn at the difficulty of the frame it
+finishes, as its goods' effects are.
+
+The run's difficulty is `Sim.difficulty`. The host writes the settings panel's choice each frame
+as `Resources.requested.difficulty`, which nothing acts on directly: `begin_run` makes it the
+run's from a new run's first breath, and `advance_clock` makes it the run's on the frame the
+clock enters a new day, so a change mid-run applies from the next day onward and paused time
+changes nothing. A save keeps it (*Saves*).
 
 ## Passerby and barter (`sim/rules/market.zig`, `sim/rules/barter.zig`)
 
@@ -698,8 +723,9 @@ content is authored into the same files without leaking back; the Act II pages
 **The interpreter (`effects.zig`, `ledger.zig`).** What an agent can do, and on what
 terms, is a pure function of the catalog and its `Holdings` — the verbs it holds of its own,
 the goods it owns and its research: `effects.held` reads the gates, and `effects.verb` folds
-every applying good's effects into the base record, in roster order, and returns null when the
-agent does not hold the verb. Nothing is cached and there is no remove path — losing a good is
+every applying good's effects into the base record, in roster order, scales the result by the
+run's difficulty (`effects.terms`, below), and returns null when the agent does not hold the
+verb. A good's build cost is `effects.price`, scaled by the same difficulty. Nothing is cached and there is no remove path — losing a good is
 a different input to the same function, which is what keeps a build → sell → build cycle
 bit-exact. A family's best rank owned is the only member of that family that applies. The
 body and larder are the one exception to derive-never-store, because their components have
@@ -756,7 +782,9 @@ data, or a field of `Sim` it does not name is a compile error. `Sim` is saved fi
 prng's state is kept, so the run's luck carries over as it does across `Sim.reset`; the reach
 seen-set as good ids; the Act I offers as their holdings' ids (`food`, `biomass` or a good's id)
 with the quantity, a file without them loading with none and one naming a good the roster lacks
-dropped and counted; the log as its lines, oldest first, pushed back in order with each line's
+dropped and counted; the run's difficulty by name, a file without it loading as temperate, and a
+load making it the requested difficulty too, which the host copies into the settings panel; the
+log as its lines, oldest first, pushed back in order with each line's
 own time, and its count of lines ever pushed.
 
 `version` guards the shape: `read` parses the version alone first and refuses one outside
@@ -819,7 +847,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.log`, `sim.baselines`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.rules.*`, `sim.kernel.*`, `sim.data.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
-| `res.zig` | `sim.Resources { sim, config, time, catalog, events, states }`: exactly what a system may reach. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange and `population`, a stand-in (see `../docs/roadmap.md`); `Config`, `Time`, `Band` (the `comp.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng` |
+| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states }`: exactly what a system may reach. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `comp.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng` |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`), the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the intents and facts, `Refused.Intent` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the template audit harness's poke of one component) among them |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
@@ -858,7 +886,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `actions.zig` | per-agent labor: `quote`, `begin`/`finish`, `verbOf`, `yield_factor` |
 | `condition.zig` | `refresh`: the condition band from the vigor, the one caller of `Config.condition`, and the crossing it made |
 | `capital.zig` | the build path, ownership and settling, the generator system |
-| `effects.zig` | the interpreter: a verb's effective terms from the catalog and the owned goods; the body/larder delta |
+| `effects.zig` | the interpreter: a verb's effective terms from the catalog, the owned goods and the difficulty, and a good's price at it; the body/larder delta |
 | `ledger.zig` | where a line meets holdings: the `Resource` → inventory-component switch, good counts, `short`/`pay`/`draw` |
 | `barter.zig` | atomic resolution of a quote against the world |
 | `market.zig` | the passerby encounter, wares, bundles, quotes, refusals, the board's prices and a trader's memory (price levels, `reprice`); the merchant's visit clock, the lots taken in a visit and its price levels |

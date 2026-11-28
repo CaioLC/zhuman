@@ -25,6 +25,7 @@ const events = @import("../events.zig");
 const condition = @import("./condition.zig");
 
 const Resources = res_mod.Resources;
+const Difficulty = res_mod.Difficulty;
 const World = world.World;
 const Entity = world.Entity;
 const Catalog = roster.Catalog;
@@ -64,23 +65,25 @@ pub const Quote = struct {
 
 /// Verb `ai`'s effective terms for agent `e`, or null when the agent does not hold it: its own
 /// (`comp.Verbs`), or every gate passing on its goods, verbs and research (`effects.held`).
-/// Owned goods modify it the same way in every case. An agent without `comp.Goods` holds none.
-pub fn verbOf(w: *const World, e: Entity, cat: *const Catalog, ai: u16) ?effects.Verb {
+/// Owned goods modify it the same way in every case, and the run's difficulty `d` scales it
+/// (`effects.terms`). An agent without `comp.Goods` holds none.
+pub fn verbOf(w: *const World, e: Entity, cat: *const Catalog, ai: u16, d: Difficulty) ?effects.Verb {
     const h = effects.holdingsOf(w, e) orelse return null;
-    return effects.verb(cat, h, ai);
+    return effects.verb(cat, h, ai, d);
 }
 
 /// Whether agent `e` holds verb `ai` (see `verbOf`).
 pub fn holds(w: *const World, e: Entity, cat: *const Catalog, ai: u16) bool {
-    return verbOf(w, e, cat, ai) != null;
+    const h = effects.holdingsOf(w, e) orelse return false;
+    return effects.held(cat, h, ai);
 }
 
 /// The quote for verb `ai`, or null when the agent does not hold it, has no body (no `Vigor`
 /// or no `Condition`), or the verb is a generator, which is collected rather than begun
 /// (`capital.generator_quote`).
-pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, ai: u16) ?Quote {
+pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, ai: u16) ?Quote {
     if (cat.actions[ai].generator) return null;
-    const v = verbOf(w, e, cat, ai) orelse return null;
+    const v = verbOf(w, e, cat, ai, d) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
     const cond = w.get(e, comp.Condition) orelse return null;
     var q = Quote{ .verb = v, .standing = .ready, .quality = yield_factor(cond, cfg) };
@@ -102,7 +105,7 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Confi
 pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     const cat = &res.catalog;
     if (ai >= cat.actions.len) return .unavailable;
-    const q = quote(w, e, cat, res.config, ai) orelse return .unavailable;
+    const q = quote(w, e, cat, res.config, res.sim.difficulty, ai) orelse return .unavailable;
     if (!q.ready()) return refusal(q.standing);
     const vigor = w.get(e, comp.Vigor).?;
 
@@ -144,7 +147,7 @@ fn refusal(s: Standing) Reason {
 /// fishing) finishes as nothing, `WorkLost`, rather than a crash.
 pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32) void {
     const cat = &res.catalog;
-    const v = verbOf(w, e, cat, ai) orelse {
+    const v = verbOf(w, e, cat, ai, res.sim.difficulty) orelse {
         _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .labor = ai } });
         return;
     };
@@ -301,20 +304,20 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     const e = spawn_agent(&w, &res.catalog, 10, 0);
     const traps = cat.actionIndex("hunt").?;
     w.get(e, comp.Goods).?.count[cat.goodIndex("spear").?] = 1;
-    const q = quote(&w, e, cat, res.config, traps).?;
+    const q = quote(&w, e, cat, res.config, .temperate, traps).?;
     try testing.expectEqual(Standing.short, q.standing);
     try testing.expectEqual(roster.Resource.biomass, q.short.?);
     try testing.expectEqual(@as(f32, 1.0), q.quality);
 
     w.get(e, comp.InventoryBiomass).?.v = 1; // exactly the bait — spendable to 0
-    try testing.expect(quote(&w, e, cat, res.config, traps).?.ready());
+    try testing.expect(quote(&w, e, cat, res.config, .temperate, traps).?.ready());
     w.get(e, comp.Vigor).?.v = 1.0; // exactly the price — strict gate refuses
-    try testing.expectEqual(Standing.energy, quote(&w, e, cat, res.config, traps).?.standing);
+    try testing.expectEqual(Standing.energy, quote(&w, e, cat, res.config, .temperate, traps).?.standing);
     w.get(e, comp.Vigor).?.v = 3.0; // 30%: weary, so the quality drops a step
     settle_condition(&w, e);
-    try testing.expectEqual(res.config.weary_yield, quote(&w, e, cat, res.config, traps).?.quality);
+    try testing.expectEqual(res.config.weary_yield, quote(&w, e, cat, res.config, .temperate, traps).?.quality);
     w.add(e, comp.Busy{ .doing = .{ .labor = traps }, .total = 1, .remaining = 1, .quality = 1 });
-    try testing.expectEqual(Standing.busy, quote(&w, e, cat, res.config, traps).?.standing);
+    try testing.expectEqual(Standing.busy, quote(&w, e, cat, res.config, .temperate, traps).?.standing);
 }
 
 test "yield_factor: two stable levels split at the WEARY threshold" {
@@ -429,5 +432,5 @@ test "a verb that names a technology is held once that technology is researched"
     try testing.expect(!holds(&w, e, &cat, 0)); // offered on the board, not established
     w.get(e, comp.Research).?.state[0] = .researched;
     try testing.expect(holds(&w, e, &cat, 0));
-    try testing.expect(quote(&w, e, &cat, .{}, 0).?.ready());
+    try testing.expect(quote(&w, e, &cat, .{}, .temperate, 0).?.ready());
 }

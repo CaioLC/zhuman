@@ -1,6 +1,7 @@
 //! `sim.Resources`: the resources a system may reach, and nothing else. The run (`Sim`), the
-//! tuning (`Config`), this frame's timesteps (`Time`), the authored roster (`catalog`), the
-//! event store (`events`) and the run's state (`states`). The host's `Resources` embeds it as
+//! tuning (`Config`), this frame's timesteps (`Time`), what the player has asked of it
+//! (`Requested`), the authored roster (`catalog`), the event store (`events`) and the run's
+//! state (`states`). The host's `Resources` embeds it as
 //! the field `game`; a system, a rule and a sim test take `*sim.Resources`, and every field has
 //! a default, so `sim.Resources{}` is a complete value, on the title with an empty world.
 
@@ -25,6 +26,71 @@ pub fn hours_to_secs(h: f32, secs_per_day: f32) f32 {
 pub const Time = struct {
     real_dt: f32 = 0,
     dt: f32 = 0,
+};
+
+/// How hard the land is: the multipliers on what every verb and build costs and what every
+/// verb yields. `effects.terms` and `effects.price` apply them, so every reader of a verb's
+/// terms or a good's price (the rules, the quotes, the cards) sees the same scaled numbers.
+/// The run's active difficulty is `Sim.difficulty`; `Requested.difficulty` is the one the
+/// player has chosen, which becomes active when a run begins and at each day boundary.
+pub const Difficulty = enum {
+    abundant,
+    temperate,
+    harsh,
+    barren,
+
+    /// The multiplier on a verb's or a build's energy and resources. Hours are time, not a
+    /// cost, and are never scaled.
+    pub fn cost(self: Difficulty) f32 {
+        return switch (self) {
+            .abundant => 0.8,
+            .temperate => 1.0,
+            .harsh => 1.25,
+            .barren => 1.5,
+        };
+    }
+
+    /// The multiplier on a verb's yields: each draw's scale and its vigor restored.
+    pub fn yield(self: Difficulty) f32 {
+        return switch (self) {
+            .abundant => 1.25,
+            .temperate => 1.0,
+            .harsh => 0.8,
+            .barren => 0.65,
+        };
+    }
+
+    /// What a cost is rounded to once it is scaled: the step its card prints. A verb's tile
+    /// prints its costs to the tenth (`−1.7e −0.2ma`), a build's row prints whole units.
+    pub const Step = enum { tenth, whole };
+
+    /// An authored cost at this difficulty. Temperate returns it untouched. Otherwise the
+    /// scaled amount is rounded to the nearest `step` (half away from zero), so the amount
+    /// charged is the amount shown; a nonzero cost never rounds below one step.
+    pub fn costOf(self: Difficulty, authored: f32, step: Step) f32 {
+        if (self == .temperate or authored <= 0) return authored;
+        const per: f32 = switch (step) {
+            .tenth => 10,
+            .whole => 1,
+        };
+        return @max(@round(authored * self.cost() * per) / per, 1 / per);
+    }
+
+    /// An authored yield at this difficulty: the draw's scale, unrounded (a draw is not a
+    /// count). Temperate returns it untouched.
+    pub fn yieldOf(self: Difficulty, authored: f32) f32 {
+        if (self == .temperate) return authored;
+        return authored * self.yield();
+    }
+};
+
+/// What the player has asked of the simulation, written by the host each frame from its
+/// settings before the tick. Nothing in the sim acts on it directly: `begin_run` and the day
+/// boundary (`advance_clock`) copy it into the run.
+pub const Requested = struct {
+    /// The difficulty chosen in the settings panel: active from a new run's first breath, and
+    /// in a run under way from the next day onward.
+    difficulty: Difficulty = .temperate,
 };
 
 /// How tired an agent is, in bands: the `comp.Condition` component's enum. One vocabulary for
@@ -171,6 +237,11 @@ pub const Sim = struct {
     /// and the Act II header read it; a fixture sets it to reach every state of the Exchange card.
     population: f32 = 48,
 
+    /// The difficulty this run's terms are computed at (`Difficulty`): set from
+    /// `Requested.difficulty` by `begin_run` and at each day boundary by `advance_clock`, and
+    /// kept by a save.
+    difficulty: Difficulty = .temperate,
+
     pub const Exchange = struct {
         standing: bool = false,
     };
@@ -183,13 +254,15 @@ pub const Sim = struct {
 };
 
 /// What a system may reach. `run` binds a system's group params (`*Sim`, `*const Config`,
-/// `*const Time`, `*const roster.Catalog`, `*States`) and its event params from these fields.
-/// One writer each: `time` by the host loop, `sim` by systems, `config` by nobody, `catalog` by
-/// `reload.swap`, between frames, `states` by the transition systems and the schedule.
+/// `*const Time`, `*const Requested`, `*const roster.Catalog`, `*States`) and its event params
+/// from these fields. One writer each: `time` and `requested` by the host loop, `sim` by
+/// systems, `config` by nobody, `catalog` by `reload.swap`, between frames, `states` by the
+/// transition systems and the schedule.
 pub const Resources = struct {
     sim: Sim = .{},
     config: Config = .{},
     time: Time = .{},
+    requested: Requested = .{},
     /// The authored roster (`roster.zig`): loaded at init from `assets/roster/` where it has a file,
     /// the shipped copy for the rest, and replaced only by `reload.swap`, between frames. A
     /// system reads it as `*const roster.Catalog`. Defaults to no records, so a rig that never

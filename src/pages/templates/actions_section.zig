@@ -225,8 +225,9 @@ const ActionRow = struct {
 };
 
 /// Every entry of the shelf: the verbs the agent's `comp.Quotes` answers for in authored order,
-/// then the generators it quotes in authored order. Pure over world + catalog.
-pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf, buf: []Entry) []Entry {
+/// then the generators it quotes in authored order, on their terms at difficulty `d` (the
+/// run's, `Sim.difficulty`). Pure over world + catalog.
+pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, shelf: Shelf, buf: []Entry) []Entry {
     const quotes = world.get(e, comp.Quotes) orelse return buf[0..0];
     var n: usize = 0;
     for (cat.actions, 0..) |*rec, i| {
@@ -234,7 +235,7 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: S
         if (n == buf.len) break;
         const ai: u16 = @intCast(i);
         const q = quotes.verbs[ai] orelse continue;
-        const verb = actions.verbOf(world, e, cat, ai) orelse continue;
+        const verb = actions.verbOf(world, e, cat, ai, d) orelse continue;
         const state = verbState(q.standing);
         buf[n] = .{
             .kind = .verb, .index = ai, .id = rec.id, .name = rec.name, .state = state, .ready = q.standing == .ready,
@@ -249,7 +250,7 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: S
         if (n == buf.len) break;
         const ai: u16 = @intCast(i);
         const q = quotes.generators[ai] orelse continue;
-        const verb = actions.verbOf(world, e, cat, ai) orelse continue;
+        const verb = actions.verbOf(world, e, cat, ai, d) orelse continue;
         const state = generatorState(q);
         buf[n] = .{
             .kind = .generator, .index = ai, .id = rec.id, .name = rec.name, .state = state, .ready = q.ready(),
@@ -447,7 +448,7 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
 
     // The heading counts each kind the actor holds — the same set the summary counts against.
     var buf: [max_entries]Entry = undefined;
-    const all = held(world, e, cat, shelf, &buf);
+    const all = held(world, e, cat, ctx.res.game.sim.difficulty, shelf, &buf);
     const heading = try browser.browser_heading_bare(section, "heading", "ACTIONS", shelf.subtitle);
     try kindToggles(heading.top, all, st);
 
@@ -554,7 +555,7 @@ fn settler(w: *World, cat: *const roster.Catalog) Entity {
 
 /// Write the agent's quotes, as the `quotes` system does each frame.
 fn requote(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    ha.sim.systems.quotes.fill(w, e, cat, .{}, w.get(e, comp.Quotes).?);
+    ha.sim.systems.quotes.fill(w, e, cat, .{}, .temperate, w.get(e, comp.Quotes).?);
 }
 
 /// Research every technology and own the three goods that open a verb.
@@ -590,7 +591,7 @@ test "the curtain opens only the verbs its researched tiles establish" {
     defer cat.deinit();
     const e = settler(&w, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     try testing.expect(list.len > 0 and list.len < authoredTotal(&cat, act_two_test));
     for (list) |ent| {
         try testing.expectEqual(Kind.verb, ent.kind);
@@ -607,7 +608,7 @@ test "an established settlement lists every verb of the act in authored order" {
     const e = settler(&w, &cat);
     establishAll(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     try testing.expectEqual(authoredTotal(&cat, act_two_test), list.len);
     for (list[1..], 0..) |ent, i| try testing.expect(ent.index > list[i].index);
 }
@@ -621,7 +622,7 @@ test "the list is the verbs, then the held generators of the act and earlier one
     establishAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     const verbs = authoredTotal(&cat, act_two_test);
     try testing.expectEqual(verbs + 3, list.len);
     for (list[0..verbs]) |ent| try testing.expectEqual(Kind.verb, ent.kind);
@@ -634,7 +635,7 @@ test "the list is the verbs, then the held generators of the act and earlier one
     // The snares' round searches by its verb's name; Act I lists only its own generators.
     try testing.expectEqualStrings("Check traps", list[verbs].name);
     var one: [max_entries]Entry = undefined;
-    const act_one = held(&w, e, &cat, .{ .act = 1, .subtitle = "" }, &one);
+    const act_one = held(&w, e, &cat, .temperate, .{ .act = 1, .subtitle = "" }, &one);
     var gens: usize = 0;
     for (act_one) |ent| gens += @intFromBool(ent.kind == .generator);
     try testing.expectEqual(@as(usize, 2), gens);
@@ -649,7 +650,7 @@ test "type: and the catalog state's kind keep one kind" {
     establishAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     const verbs = authoredTotal(&cat, act_two_test);
     var work: [max_entries]Entry = undefined;
 
@@ -683,7 +684,7 @@ test "a generator answers in: and out: from its cycle's lines, state: from its s
     establishAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     var work: [max_entries]Entry = undefined;
 
     // Every generator eats biomass and yields food each cycle.
@@ -710,7 +711,7 @@ test "in: and out: match the verb's lines; state: its standing" {
     const e = settler(&w, &cat);
     establishAll(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     const n = list.len;
     var work: [max_entries]Entry = undefined;
 
@@ -838,7 +839,7 @@ test "the held entries carry their authored place, price and state rank" {
     establishAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     for (list, 0..) |ent, i| try testing.expectEqual(@as(u16, @intCast(i)), ent.order);
     const verbs = authoredTotal(&cat, act_two_test);
     // The generators: the snares accumulating, the ready bed, the bed switched off.
@@ -879,7 +880,7 @@ test "hiding moves an entry from the full grid to the hidden view; unhide all re
     establishAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     const verbs = authoredTotal(&cat, act_two_test);
     var work: [max_entries]Entry = undefined;
 
@@ -930,7 +931,7 @@ test "the kind, the query and the sort apply in the hidden view" {
     establishAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, act_two_test, &buf);
+    const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     const verbs = authoredTotal(&cat, act_two_test);
     var work: [max_entries]Entry = undefined;
 
@@ -960,4 +961,23 @@ test "the kind, the query and the sort apply in the hidden view" {
     st.dir = .descending;
     const reversed = viewed(&work, list, &st, "");
     for (reversed[1..], 0..) |ent, i| try testing.expect(ent.order < reversed[i].order);
+}
+
+test "the shelf lists every verb on its terms at the run's difficulty" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var cat = try roster.load(testing.allocator, roster.shipped, null);
+    defer cat.deinit();
+    const e = settler(&w, &cat);
+    establishAll(&w, e, &cat);
+    var buf: [max_entries]Entry = undefined;
+    var hard: [max_entries]Entry = undefined;
+    const authored = held(&w, e, &cat, .temperate, act_two_test, &buf);
+    const barren = held(&w, e, &cat, .barren, act_two_test, &hard);
+    try testing.expectEqual(authored.len, barren.len);
+    for (authored, barren) |a, b| {
+        try testing.expectEqual(a.index, b.index);
+        try testing.expectEqual(ha.sim.res.Difficulty.barren.costOf(a.energy, .tenth), b.energy);
+        try testing.expectEqual(a.hours, b.hours); // time is not a cost
+    }
 }

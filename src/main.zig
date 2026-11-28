@@ -383,6 +383,9 @@ pub fn main(process: std.process.Init) !void {
         const real_dt = app.frame_capper.delay();
         app.resources.game.time.real_dt = real_dt;
         app.resources.game.time.dt = app.resources.playback.simulationDelta(real_dt);
+        // The difficulty the settings hold is the run's request: a new run starts at it, and a
+        // run under way takes it at the next day boundary (`advance_clock`).
+        app.resources.game.requested.difficulty = app.resources.settings.difficulty;
         // 2. a changed `assets/roster/` file reloads the roster here, between frames: before the
         // systems read it and before the page build, so nothing holds the records being replaced.
         if (app.roster_watch.poll(app.io, real_dt)) ha.sim.data.reload.reload(app.io, &app.resources.game, &app.world);
@@ -416,7 +419,8 @@ pub fn main(process: std.process.Init) !void {
 /// Apply the save or load `saves.request` holds, between frames and before the tick
 /// (`sim/data/save.zig`). A save is refused unless the run is in an act with no transition
 /// pending and the curtain is closed; it leaves its outcome as the menu's flash and rereads the
-/// slots. A load replaces the world, `Sim` and the state, routes to the game with the menu and
+/// slots. A load replaces the world, `Sim` and the state, sets the difficulty setting to the
+/// save's, routes to the game with the menu and
 /// the curtain closed and the simulation paused, forgets the log lines already announced (the
 /// log's count came back from the file), and logs that it loaded.
 fn applySaveRequest(res: *Resources, world: *ha.sim.ecs.World, io: std.Io, gpa: std.mem.Allocator) void {
@@ -444,6 +448,8 @@ fn applySaveRequest(res: *Resources, world: *ha.sim.ecs.World, io: std.Io, gpa: 
             };
             defer loaded.deinit();
             const report = save.apply(&res.game, world, &loaded.save);
+            // The run's difficulty is the save's; the settings panel shows it and asks for it.
+            res.settings.difficulty = res.game.sim.difficulty;
             // Nothing written before the load is readable after it: an intent from the frame
             // before would name an entity of the run that is gone. Opening the store twice
             // expires every event; a reader's cursor stays valid by the store's own rule.

@@ -7,6 +7,7 @@ const world = @import("../ecs.zig");
 const actions = @import("../rules/actions.zig");
 const capital = @import("../rules/capital.zig");
 const ledger = @import("../rules/ledger.zig");
+const effects = @import("../rules/effects.zig");
 const roster = @import("../data/roster.zig");
 const events = @import("../events.zig");
 const Resources = res_mod.Resources;
@@ -20,13 +21,23 @@ const condition = @import("./condition.zig").condition;
 /// Advance the run clock while the actor lives. Driven by the player's presence — with no
 /// player (dead) the clock freezes, so the game-over screen shows the day you died. With one
 /// player this bumps `elapsed` once for the frame it finds one.
+///
+/// It is also the day boundary: on the frame the clock enters a new day, the difficulty the
+/// player has asked for becomes the run's (`Sim.difficulty`), so a change in the settings
+/// applies from the next day onward and every system after this one sees the new terms.
 pub fn advance_clock(
     sim: *res_mod.Sim,
     time: *const res_mod.Time,
+    cfg: *const res_mod.Config,
+    requested: *const res_mod.Requested,
     q: Query(.{ comp.Vigor, With(tag.Player) }),
 ) void {
     var it = q.iter();
-    if (it.next() != null) sim.elapsed += time.dt;
+    if (it.next() != null) {
+        const day = @floor(sim.elapsed / cfg.secs_per_day);
+        sim.elapsed += time.dt;
+        if (@floor(sim.elapsed / cfg.secs_per_day) != day) sim.difficulty = requested.difficulty;
+    }
     sim.log.now = sim.elapsed; // lines pushed this frame carry the current game time
 }
 
@@ -185,7 +196,7 @@ pub fn track_reach(
     var it = q.iter();
     while (it.next()) |entry| {
         const e: Entity = entry[0];
-        for (cat.goods, 0..) |rec, gi| {
+        for (0..cat.goods.len) |gi| {
             // A later act's recipe is announced by that act's own edge detector.
             if (!capital.listed(w, e, cat, @intCast(gi), 1)) {
                 // Absent: its gate failed (a tool sold or broke). Re-arm, so it is announced
@@ -193,7 +204,9 @@ pub fn track_reach(
                 res.sim.reach_seen[gi] = false;
                 continue;
             }
-            if (res.sim.reach_seen[gi] or ledger.short(w, e, &rec.requires, 1) != null) continue;
+            if (res.sim.reach_seen[gi]) continue;
+            const price = effects.price(cat, gi, res.sim.difficulty);
+            if (ledger.short(w, e, &price, 1) != null) continue;
             res.sim.reach_seen[gi] = true;
             _ = res.events.writer(events.RecipeInReach).push(.{ .agent = e, .gi = @intCast(gi) });
         }

@@ -1186,8 +1186,9 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
     // A seeded state is set, not reached: the Act I recipes already listed and affordable are
     // seen, so `track_reach` does not announce a fixture's stock as news.
     const cat = &res.game.catalog;
-    for (cat.goods, 0..) |rec, gi| {
-        if (ha.sim.rules.capital.listed(world, player, cat, @intCast(gi), 1) and ha.sim.rules.ledger.short(world, player, &rec.requires, 1) == null) res.game.sim.reach_seen[gi] = true;
+    for (0..cat.goods.len) |gi| {
+        const price = ha.sim.rules.effects.price(cat, gi, res.game.sim.difficulty);
+        if (ha.sim.rules.capital.listed(world, player, cat, @intCast(gi), 1) and ha.sim.rules.ledger.short(world, player, &price, 1) == null) res.game.sim.reach_seen[gi] = true;
     }
     derive(res, world);
 }

@@ -51,7 +51,7 @@ fn controlNamed(res: *const ha.res.Resources, name: []const u8) ?uic.SemanticNod
 
 /// Write the agent's quotes, as the `quotes` system does each frame.
 fn requote(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    ha.sim.systems.quotes.fill(w, e, cat, .{}, w.get(e, comp.Quotes).?);
+    ha.sim.systems.quotes.fill(w, e, cat, .{}, .temperate, w.get(e, comp.Quotes).?);
 }
 
 fn click(r: *uic.Replay, x: f32, y: f32) !void {

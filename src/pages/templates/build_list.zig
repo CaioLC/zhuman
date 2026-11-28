@@ -179,6 +179,9 @@ fn naturalDir(s: Sort) Direction {
 pub const Entry = struct {
     gi: u16,
     rec: *const roster.Good,
+    /// The build cost at the run's difficulty (`effects.price`): what the row prints and COST
+    /// sorts by.
+    price: roster.Requires,
     q: comp.Quotes.Build,
     kind: Kind,
     inputs: f32,
@@ -244,9 +247,9 @@ fn joinResources(out: []u8, req: *const roster.Requires) usize {
 }
 
 /// The units a build spends, for the COST sort.
-fn orderTotal(rec: *const roster.Good) f32 {
+fn orderTotal(price: *const roster.Requires) f32 {
     var n: f32 = 0;
-    for (std.enums.values(roster.Resource)) |r| n += rec.requires.get(r);
+    for (std.enums.values(roster.Resource)) |r| n += price.get(r);
     return n;
 }
 
@@ -264,9 +267,10 @@ fn kindOf(q: comp.Quotes.Build, building: bool) Kind {
     };
 }
 
-/// Classify the shelf for agent `e` and keep the rows `query_text` admits, into `buf`. Pure
-/// over world + catalog, so it is unit-testable. A build in progress is never filtered away.
-pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf, query_text: []const u8, buf: []Entry) []Entry {
+/// Classify the shelf for agent `e` and keep the rows `query_text` admits, into `buf`, each
+/// priced at difficulty `d` (the run's, `Sim.difficulty`). Pure over world + catalog, so it is
+/// unit-testable. A build in progress is never filtered away.
+pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, shelf: Shelf, query_text: []const u8, buf: []Entry) []Entry {
     const q = query.parse(query_text);
     const blank = query_text.len == 0;
     const busy = world.get(e, comp.Busy);
@@ -278,19 +282,21 @@ pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, shelf
         const gi: u16 = @intCast(i);
         const quote = quotes.builds[gi] orelse continue;
         const kind = kindOf(quote, busy != null and busy.?.isBuild(gi));
+        const price = ha.sim.rules.effects.price(cat, gi, d);
         var ent = Entry{
             .gi = gi,
             .rec = rec,
+            .price = price,
             .q = quote,
             .kind = kind,
-            .inputs = orderTotal(rec),
+            .inputs = orderTotal(&price),
             .hours = rec.requires.hours,
             .name = rec.name,
             .type_word = row_mod.recipeType(cat, rec),
             .state_word = stateWord(kind),
             .tech = if (rec.requires.tech) |t| (if (cat.technology(t)) |tr| tr.name else t) else "",
         };
-        ent.in_len = joinResources(&ent.in_buf, &rec.requires);
+        ent.in_len = joinResources(&ent.in_buf, &price);
         // A build yields one of itself; `out:` reads its effect copy.
         const n_copy = @min(rec.copy.effect.len, ent.out_buf.len);
         @memcpy(ent.out_buf[0..n_copy], rec.copy.effect[0..n_copy]);
@@ -364,7 +370,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     const blank = controls.query_text.len == 0;
 
     var buf: [roster.max_goods]Entry = undefined;
-    const entries = collect(world, e, cat, shelf, controls.query_text, &buf);
+    const entries = collect(world, e, cat, ctx.res.game.sim.difficulty, shelf, controls.query_text, &buf);
 
     // --- summary + aligned, sortable table header ------------------------------------------
     // Built before sorting so a header click re-sorts this same frame.
@@ -417,7 +423,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     for (entries) |ent| {
         // Keyed by the recipe's id, not its sorted position, so a row's focus and state follow
         // the recipe through a re-sort or a filter change.
-        const r = try capital_row(rows, world, e, set, ent.rec, ent.q, ent.kind);
+        const r = try capital_row(rows, world, e, set, ent.rec, &ent.price, ent.q, ent.kind);
         // A ready/owned click writes `BeginBuild`; the cancel corner writes `CancelBuild`, the
         // refund path. The lifecycle is the simulation's.
         if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .gi = ent.gi });
@@ -450,7 +456,8 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const quotes = world.get(e, comp.Quotes) orelse return;
     const quote = quotes.builds[gi] orelse return;
     const rec = &cat.goods[gi];
-    const price = &rec.requires;
+    const priced = ha.sim.rules.effects.price(cat, gi, ctx.res.game.sim.difficulty);
+    const price = &priced;
     const u = rec.unlock orelse return;
     const act = ha.sim.data.migration.actOf(world, e);
     const vigor = world.get(e, comp.Vigor).?;
@@ -786,7 +793,7 @@ fn settler(w: *World, cat: *const roster.Catalog, biomass: f32, minerals: f32) E
 
 /// Write the agent's quotes, as the `quotes` system does each frame.
 fn requote(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    ha.sim.systems.quotes.fill(w, e, cat, .{}, w.get(e, comp.Quotes).?);
+    ha.sim.systems.quotes.fill(w, e, cat, .{}, .temperate, w.get(e, comp.Quotes).?);
 }
 
 test "Act II: the blank shelf is every authored recipe, research-gated rows included" {
@@ -797,7 +804,7 @@ test "Act II: the blank shelf is every authored recipe, research-gated rows incl
     const e = settler(&w, &cat, 0, 0);
     try testing.expectEqual(@as(usize, 50), authoredTotal(&cat, act_two_test));
     var buf: [roster.max_goods]Entry = undefined;
-    const list = collect(&w, e, &cat, act_two_test, "", &buf);
+    const list = collect(&w, e, &cat, .temperate, act_two_test, "", &buf);
     try testing.expectEqual(@as(usize, 50), list.len);
 }
 
@@ -817,7 +824,7 @@ test "Act II carries owned Act I goods onto its shelf, unless it authors a recip
     try testing.expect(!onShelf(&w, e, &cat, act_two_test, cat.goodIndex("leaf_bed").?));
     try testing.expectEqual(authoredTotal(&cat, carrying) + 1, shelfTotal(&w, e, &cat, carrying));
     var buf: [roster.max_goods]Entry = undefined;
-    const list = collect(&w, e, &cat, carrying, "", &buf);
+    const list = collect(&w, e, &cat, .temperate, carrying, "", &buf);
     var found: ?Kind = null;
     for (list) |ent| if (std.mem.eql(u8, ent.name, "Leaf bed")) {
         found = ent.kind;
@@ -832,7 +839,7 @@ test "Act II: tech: finds recipes by technology; a build in progress pins first 
     defer cat.deinit();
     const e = settler(&w, &cat, 40, 40);
     var buf: [roster.max_goods]Entry = undefined;
-    const loom = collect(&w, e, &cat, act_two_test, "tech:loom", &buf);
+    const loom = collect(&w, e, &cat, .temperate, act_two_test, "tech:loom", &buf);
     try testing.expect(loom.len > 0);
     for (loom) |ent| try testing.expectEqualStrings("loom_ropewalk", ent.rec.requires.tech.?);
 
@@ -844,7 +851,7 @@ test "Act II: tech: finds recipes by technology; a build in progress pins first 
     requote(&w, e, &cat);
     for ([_]Sort{ .state, .inputs, .time, .name }) |s| {
         for ([_]Direction{ .ascending, .descending }) |d| {
-            const list = collect(&w, e, &cat, act_two_test, "", &buf);
+            const list = collect(&w, e, &cat, .temperate, act_two_test, "", &buf);
             sortEntries(list, s, d);
             try testing.expectEqual(Kind.building, list[0].kind);
         }
@@ -863,7 +870,7 @@ test "sortEntries: STATE groups by state (ready, reach, owned, blocked, locked) 
     w.get(e, comp.Goods).?.count[cat.goodIndex("spring_well").?] = 1;
     requote(&w, e, &cat);
     var buf: [roster.max_goods]Entry = undefined;
-    const list = collect(&w, e, &cat, act_two_test, "", &buf);
+    const list = collect(&w, e, &cat, .temperate, act_two_test, "", &buf);
 
     var seen: [6]bool = @splat(false);
     for (list) |ent| seen[stateRank(ent.kind)] = true;
@@ -890,7 +897,7 @@ test "sortEntries: name ascending is A–Z" {
     defer cat.deinit();
     const e = settler(&w, &cat, 10, 0);
     var buf: [roster.max_goods]Entry = undefined;
-    const list = collect(&w, e, &cat, act_two_test, "", &buf);
+    const list = collect(&w, e, &cat, .temperate, act_two_test, "", &buf);
     sortEntries(list, .name, .ascending);
     for (list[1..], 0..) |ent, i| try testing.expect(std.ascii.lessThanIgnoreCase(list[i].name, ent.name) or std.ascii.eqlIgnoreCase(list[i].name, ent.name));
 }
@@ -905,7 +912,7 @@ test "Act I: the shelf lists the recipes whose gates pass; a gated one appears w
     var buf: [roster.max_goods]Entry = undefined;
     // A fresh body: the crude recipes without a gate; the chicken coop, which gates on the
     // garden bed, is absent.
-    const fresh = collect(&w, e, &cat, act_one_test, "", &buf);
+    const fresh = collect(&w, e, &cat, .temperate, act_one_test, "", &buf);
     try testing.expectEqual(shelfTotal(&w, e, &cat, act_one_test), fresh.len);
     for (fresh) |ent| try testing.expectEqual(roster.Tier.crude, ent.rec.tier.?);
     const coop = cat.goodIndex("chicken_coop").?;
@@ -915,7 +922,7 @@ test "Act I: the shelf lists the recipes whose gates pass; a gated one appears w
     w.get(e, comp.Goods).?.count[cat.goodIndex("garden_bed").?] = 1;
     requote(&w, e, &cat);
     try testing.expect(onShelf(&w, e, &cat, act_one_test, coop));
-    const after = collect(&w, e, &cat, act_one_test, "", &buf);
+    const after = collect(&w, e, &cat, .temperate, act_one_test, "", &buf);
     try testing.expectEqual(fresh.len + 1, after.len);
     var kind: ?Kind = null;
     for (after) |ent| if (ent.gi == coop) {

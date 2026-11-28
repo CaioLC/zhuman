@@ -7,8 +7,9 @@
 //! The panel edits `Settings` in place and reports what changed; the caller applies a change
 //! the host owns (the window). The host reads UI scale, brightness and text from `Settings` each
 //! frame, so a drag of BRIGHTNESS lifts the screen live and a click on TEXT redraws every
-//! label. Difficulty is held only (`docs/roadmap.md`): the panel shows it exactly as the
-//! prototype does.
+//! label. The host writes DIFFICULTY each frame as the simulation's request: a new run starts at
+//! it, and a run under way takes it at the next day boundary, when every verb's and build's
+//! costs and yields move by the multipliers its note names (`sim.Difficulty`).
 
 const std = @import("std");
 const ha = @import("ha");
@@ -47,7 +48,7 @@ pub const Changed = struct {
 const difficulty_notes = [_][]const u8{
     "The valley is generous. Mistakes are survivable.",
     "The valley as it is.",
-    "Everything takes longer and gives less.",
+    "Everything costs more and gives less.",
     "You will not build everything. Choose.",
 };
 

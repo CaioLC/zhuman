@@ -85,7 +85,7 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, act: u8, ai: u1
     if (!rec.generator) return null;
     const quotes = world.get(e, comp.Quotes) orelse return null;
     const q = quotes.generators[ai] orelse return null;
-    const verb = actions.verbOf(world, e, cat, ai) orelse return null;
+    const verb = actions.verbOf(world, e, cat, ai, ctx.res.game.sim.difficulty) orelse return null;
 
     var cost_buf: [40]u8 = undefined;
     var duration_buf: [12]u8 = undefined;

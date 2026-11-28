@@ -17,7 +17,8 @@
 //! `Sim` is saved field by field: the prng's state is kept, so a load carries the run's luck as
 //! `Sim.reset` does; the reach seen-set as good ids; the Act I offers by their holdings' ids;
 //! the log as its lines, oldest first, which a load pushes back in order and then stamps with
-//! each line's own time. The merchant's visit is saved as it is: its array indexes a static
+//! each line's own time; the run's difficulty by name, which a file without it loads as
+//! temperate. The merchant's visit is saved as it is: its array indexes a static
 //! table in code, not the roster, so a change to that table is a change of `version`. The
 //! encounter's per-ware arrays are saved as lists in `market.Ware` order, so a ware appended to
 //! the end reads as zero from a file written before it.
@@ -84,7 +85,7 @@ const presence = .{comp.Quotes};
 const excluded = .{comp.Label};
 
 /// The fields of `Sim` the save holds; `log` among them, as lines.
-const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "merchant", "neighbours", "exchange", "population" };
+const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "merchant", "neighbours", "exchange", "population", "difficulty" };
 
 fn named(comptime T: type) bool {
     inline for (plain) |p| if (p[1] == T) return true;
@@ -200,6 +201,9 @@ pub const SimSave = struct {
     population: f32,
     neighbours: NeighboursSave,
     log: LogSave,
+    /// The run's active difficulty; a file written before it loads as temperate, the terms
+    /// every run had then.
+    difficulty: res_mod.Difficulty = .temperate,
 };
 
 pub const Save = struct {
@@ -321,6 +325,7 @@ fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
             .seeded = s.neighbours.seeded,
         },
         .log = .{ .pushed = s.log.pushed, .now = s.log.now, .lines = lines },
+        .difficulty = s.difficulty,
     };
 }
 
@@ -415,7 +420,8 @@ pub const Report = struct {
 };
 
 /// Replace the run with `s`: empty the world and spawn each agent afresh, resolving every id
-/// against the roster in `res.catalog`; rebuild `Sim`; set the state. The state is written
+/// against the roster in `res.catalog`; rebuild `Sim`, its difficulty also the one requested;
+/// set the state. The state is written
 /// directly, never requested through `States.set`: a transition would run its `on_enter`, and
 /// entering Act I begins a new run.
 pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
@@ -424,6 +430,9 @@ pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
     w.clear();
     for (s.agents[0..@min(s.agents.len, ecs.MAX_ENTITIES)]) |*a| applyAgent(w, cat, a, &report);
     applySim(&res.sim, cat, &s.sim, &report);
+    // The run's difficulty is also the one asked for, so no day boundary moves it before the
+    // host's setting follows the load.
+    res.requested.difficulty = s.sim.difficulty;
     res.states = .{ .current = s.state, .next = null };
     return report;
 }
@@ -510,6 +519,7 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, report: *R
     sim.merchant = s.merchant;
     sim.exchange = s.exchange;
     sim.population = s.population;
+    sim.difficulty = s.difficulty;
 
     const n = @min(s.neighbours.agents.len, neighbours.max_agents);
     @memcpy(sim.neighbours.agents[0..n], s.neighbours.agents[0..n]);
@@ -616,6 +626,7 @@ fn settle(res: *Resources, w: *World) Entity {
     sim.merchant = .{ .present = false, .id = 4, .remaining = 9.25 };
     sim.neighbours.seed(10);
     sim.population = 61;
+    sim.difficulty = .harsh;
     sim.exchange.standing = true;
     sim.log.now = 10;
     sim.log.push(.normal, "You wake alone. Cold. Hungry.");
@@ -657,6 +668,7 @@ fn expectSimsEqual(a: *Sim, b: *Sim) !void {
     try testing.expect(std.meta.eql(a.merchant, b.merchant));
     try testing.expectEqual(a.exchange, b.exchange);
     try testing.expectEqual(a.population, b.population);
+    try testing.expectEqual(a.difficulty, b.difficulty);
     const na = &a.neighbours;
     const nb = &b.neighbours;
     try testing.expectEqual(na.n, nb.n);
@@ -711,6 +723,38 @@ test "a run survives capture, ZON and apply exactly" {
     try expectSimsEqual(&res.sim, &res2.sim);
     try testing.expectEqual(GameState.act_two, res2.states.current);
     try testing.expectEqual(@as(?GameState, null), res2.states.next);
+}
+
+test "the run's difficulty survives a save; a file written without it loads as temperate" {
+    var res = Resources{ .catalog = try shipped(), .states = .{ .current = .act_one } };
+    defer res.catalog.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    _ = run.spawn_player(&w, &res.catalog);
+    res.sim.difficulty = .barren;
+
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const text = try encode(a, &(try capture(a, &res, &w)));
+    try testing.expect(std.mem.indexOf(u8, text, ".difficulty = .barren") != null);
+    var res2 = Resources{ .catalog = try shipped() };
+    defer res2.catalog.deinit();
+    var w2 = try World.init(testing.allocator);
+    defer w2.deinit();
+    _ = apply(&res2, &w2, &(try decode(a, try a.dupeSentinel(u8, text, 0))));
+    try testing.expectEqual(res_mod.Difficulty.barren, res2.sim.difficulty);
+    try testing.expectEqual(res_mod.Difficulty.barren, res2.requested.difficulty); // asked for too
+
+    // A version-3 file from before the field: the terms every run had then.
+    const old =
+        \\.{ .version = 3, .state = .act_one,
+        \\   .sim = .{ .elapsed = 0, .tutorial_done = false, .prng = .{ 1, 2, 3, 4 }, .reach_seen = .{}, .encounter = .{}, .merchant = .{}, .exchange = .{}, .population = 48, .neighbours = .{}, .log = .{} },
+        \\   .agents = .{} }
+    ;
+    _ = apply(&res2, &w2, &(try decode(a, try a.dupeSentinel(u8, old, 0))));
+    try testing.expectEqual(res_mod.Difficulty.temperate, res2.sim.difficulty);
+    try testing.expectEqual(res_mod.Difficulty.temperate, res2.requested.difficulty);
 }
 
 test "an Act I run's offers survive a save by their holdings' ids; one naming a good the roster lacks is dropped" {

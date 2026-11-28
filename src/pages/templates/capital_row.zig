@@ -316,11 +316,11 @@ fn techName(cat: *const roster.Catalog, rec: *const roster.Good) []const u8 {
 
 /// `24fu 36me 20mi` — the resources the build spends, in `Resource` order, the COST cell's
 /// lead. "" when the recipe spends none.
-fn orderText(act: u8, buf: []u8, rec: *const roster.Good) []const u8 {
+fn orderText(act: u8, buf: []u8, price: *const roster.Requires) []const u8 {
     var cw = std.Io.Writer.fixed(buf);
     var first = true;
     for (std.enums.values(roster.Resource)) |r| {
-        const n = rec.requires.get(r);
+        const n = price.get(r);
         if (n <= 0) continue;
         cw.print("{s}{d:.0}{s}", .{ if (first) "" else " ", n, info.letterOf(act, r) }) catch {};
         first = false;
@@ -329,25 +329,25 @@ fn orderText(act: u8, buf: []u8, rec: *const roster.Good) []const u8 {
 }
 
 /// `10e` — the energy, the COST cell's tail.
-fn energyText(buf: []u8, rec: *const roster.Good) []const u8 {
-    return std.mem.print(buf, "{d:.0}e", .{rec.requires.energy}) catch "?";
+fn energyText(buf: []u8, price: *const roster.Requires) []const u8 {
+    return std.mem.print(buf, "{d:.0}e", .{price.energy}) catch "?";
 }
 
-/// The build cost's length in characters — what an act's COST width must hold
+/// The authored build cost's length in characters — what an act's COST width must hold
 /// (`Widths.costFits`).
 pub fn orderChars(act: u8, rec: *const roster.Good) usize {
     var buf: [64]u8 = undefined;
-    return orderText(act, &buf, rec).len;
+    return orderText(act, &buf, &rec.requires).len;
 }
 
 /// The COST cell: the order then its energy on one line (`12m 4e`, the prototype's
 /// `.recipe-cost`), elided at the lane width when a long Act II order outruns it.
-fn cost_cell(parent: El, id: []const u8, act: u8, rec: *const roster.Good, ink: Style) !El {
+fn cost_cell(parent: El, id: []const u8, act: u8, price: *const roster.Requires, ink: Style) !El {
     var obuf: [48]u8 = undefined;
     var ebuf: [12]u8 = undefined;
     var lbuf: [64]u8 = undefined;
-    const order = orderText(act, &obuf, rec);
-    const energy = energyText(&ebuf, rec);
+    const order = orderText(act, &obuf, price);
+    const energy = energyText(&ebuf, price);
     const line = if (order.len > 0)
         std.mem.print(&lbuf, "{s} {s}", .{ order, energy }) catch order
     else
@@ -373,7 +373,8 @@ pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Good) []const u
     return "good";
 }
 
-/// One row over a recipe's record and its standing in the agent's `comp.Quotes`. `kind`
+/// One row over a recipe's record, its price at the run's difficulty (`effects.price`) and its
+/// standing in the agent's `comp.Quotes`. `kind`
 /// decides the colors and what the last two columns say; the caller has already decided the
 /// row belongs on screen at all (see `build_list`). The row spans `parent` (the scroll view's
 /// content column) and lays out by `set`.
@@ -383,6 +384,7 @@ pub fn capital_row(
     e: Entity,
     set: *uic.TrackSet,
     rec: *const roster.Good,
+    price: *const roster.Requires,
     q: comp.Quotes.Build,
     kind: Kind,
 ) !Row {
@@ -417,7 +419,7 @@ pub fn capital_row(
     const kind_label = if (rec.tier == .manufactured) try ctx.arena.print("{s} \u{00B7} manufactured", .{recipeType(cat, rec)}) else recipeType(cat, rec);
     place(try name_cell(row, "nm", rec.name, kind_label, look.name), .recipe, 1);
 
-    place(try cost_cell(row, "co", act, rec, look.ink), .cost, 1);
+    place(try cost_cell(row, "co", act, price, look.ink), .cost, 1);
 
     if (col(.time).visible(ctx)) {
         var dbuf: [16]u8 = undefined;
@@ -469,7 +471,7 @@ pub fn capital_row(
             var rbuf: [24]u8 = undefined;
             var txt: []const u8 = "";
             for (std.enums.values(roster.Resource)) |r| {
-                const n = rec.requires.get(r);
+                const n = price.get(r);
                 if (n <= 0) continue;
                 txt = std.mem.print(&rbuf, "{d:.0}/{d:.0}{s}", .{ ledger.balance(world, e, r), n, info.letterOf(act, r) }) catch "?";
                 break;
@@ -734,9 +736,9 @@ test "the cost cell is the order, then the energy" {
     var cat = try roster.load(std.testing.allocator, roster.shipped, null);
     defer cat.deinit();
     var buf: [40]u8 = undefined;
-    try std.testing.expectEqualStrings("10ma", orderText(1, &buf, cat.good("spear").?));
-    try std.testing.expectEqualStrings("5e", energyText(&buf, cat.good("spear").?));
-    try std.testing.expectEqualStrings("24fu 36me 20mi", orderText(2, &buf, cat.good("cold_store").?));
+    try std.testing.expectEqualStrings("10ma", orderText(1, &buf, &cat.good("spear").?.requires));
+    try std.testing.expectEqualStrings("5e", energyText(&buf, &cat.good("spear").?.requires));
+    try std.testing.expectEqualStrings("24fu 36me 20mi", orderText(2, &buf, &cat.good("cold_store").?.requires));
     try std.testing.expectEqualStrings("Burn charcoal", needsName(&cat, cat.good("charcoal_kiln").?));
     try std.testing.expectEqualStrings("Garden bed", needsName(&cat, cat.good("chicken_coop").?));
     try std.testing.expectEqualStrings("a tool", needsName(&cat, cat.good("sandals").?));

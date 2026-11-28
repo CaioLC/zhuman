@@ -62,11 +62,13 @@ pub fn new_run(intents: ecs.EventReader(events.NewRun, .run), states: *States) v
 
 /// Begin a fresh run, entering Act I: retire any living player (a settled actor is still alive
 /// at a restart, so spawning over them would leave two), spawn the new one, reset `Sim` (the
-/// clock, the log, the encounters; the prng carries over) and emit `RunBegun`.
-pub fn begin_run(w: *World, sim: *res_mod.Sim, cat: *const roster.Catalog, living: LivingPlayer, begun: ecs.EventWriter(events.RunBegun)) void {
+/// clock, the log, the encounters; the prng carries over), make the difficulty the player has
+/// chosen the run's from its first breath, and emit `RunBegun`.
+pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, cat: *const roster.Catalog, living: LivingPlayer, begun: ecs.EventWriter(events.RunBegun)) void {
     if (living.get()) |entry| w.despawn(entry[0]);
     _ = spawn_player(w, cat);
     sim.reset();
+    sim.difficulty = requested.difficulty;
     _ = begun.push(.{});
 }
 

@@ -262,33 +262,13 @@ pub const TitleState = struct {
 };
 
 /// The player's settings, shared by the title screen and the session menu. Held for the
-/// session. Window mode, UI scale, brightness and text act on the host; difficulty is held
-/// but has no effect (a stand-in; `docs/roadmap.md`).
+/// session. Window mode, UI scale, brightness and text act on the host. Difficulty acts on the
+/// simulation: the host writes it each frame as the run's request (`sim.Requested`), which a new
+/// run starts at and a run under way takes from the next day onward; a load sets it to the
+/// difficulty the save was at.
 pub const Settings = struct {
-    pub const Difficulty = enum {
-        abundant,
-        temperate,
-        harsh,
-        barren,
-
-        /// Input cost and yield multipliers the difficulty names (a stand-in: no system reads them).
-        pub fn cost(self: Difficulty) f32 {
-            return switch (self) {
-                .abundant => 0.8,
-                .temperate => 1.0,
-                .harsh => 1.25,
-                .barren => 1.5,
-            };
-        }
-        pub fn yield(self: Difficulty) f32 {
-            return switch (self) {
-                .abundant => 1.25,
-                .temperate => 1.0,
-                .harsh => 0.8,
-                .barren => 0.65,
-            };
-        }
-    };
+    /// The simulation's own type (`sim.Difficulty`): its multipliers are the ones the terms use.
+    pub const Difficulty = simres.Difficulty;
     pub const UiScale = enum {
         p90,
         p100,

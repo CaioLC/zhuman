@@ -27,19 +27,20 @@ pub fn quotes(
     w: *World,
     cat: *const Catalog,
     cfg: *const res_mod.Config,
+    sim: *const res_mod.Sim,
     q: ecs.Query(.{ Entity, comp.Quotes }),
 ) void {
     var it = q.iter();
-    while (it.next()) |entry| fill(w, entry[0], cat, cfg.*, entry[1]);
+    while (it.next()) |entry| fill(w, entry[0], cat, cfg.*, sim.difficulty, entry[1]);
 }
 
-/// Write every slot of agent `e`'s quotes: the verbs the catalog has, its generator verbs, then
-/// its goods; every slot past the catalog's records is null.
-pub fn fill(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, out: *Quotes) void {
+/// Write every slot of agent `e`'s quotes at difficulty `d`: the verbs the catalog has, its
+/// generator verbs, then its goods; every slot past the catalog's records is null.
+pub fn fill(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: res_mod.Difficulty, out: *Quotes) void {
     out.* = .{};
     for (0..cat.actions.len) |i| {
         const ai: u16 = @intCast(i);
-        const vq = actions.quote(w, e, cat, cfg, ai) orelse continue;
+        const vq = actions.quote(w, e, cat, cfg, d, ai) orelse continue;
         out.verbs[i] = .{
             .standing = vq.standing,
             .short = vq.short,
@@ -48,7 +49,7 @@ pub fn fill(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config
     }
     for (0..cat.actions.len) |i| {
         const ai: u16 = @intCast(i);
-        const gq = capital.generator_quote(w, e, cat, cfg, ai) orelse continue;
+        const gq = capital.generator_quote(w, e, cat, cfg, d, ai) orelse continue;
         out.generators[i] = .{
             .standing = gq.standing,
             .short = gq.short,
@@ -58,7 +59,7 @@ pub fn fill(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config
     }
     for (0..cat.goods.len) |i| {
         const gi: u16 = @intCast(i);
-        if (capital.quote(w, e, cat, gi)) |bq| out.builds[i] = .{
+        if (capital.quote(w, e, cat, d, gi)) |bq| out.builds[i] = .{
             .standing = bq.standing,
             .short = bq.short,
             .count = bq.count,
@@ -100,16 +101,16 @@ test "quotes answers what the rules answer, slot by slot" {
     ecs.run(&w, &res, quotes);
     const got = w.get(e, comp.Quotes).?;
     for (0..cat.actions.len) |i| {
-        const want = actions.quote(&w, e, cat, res.config, @intCast(i));
+        const want = actions.quote(&w, e, cat, res.config, .temperate, @intCast(i));
         try testing.expectEqual(want == null, got.verbs[i] == null);
         if (want) |v| {
             try testing.expectEqual(v.standing, got.verbs[i].?.standing);
             try testing.expectEqual(v.quality, got.verbs[i].?.quality);
         }
-        try testing.expectEqual(capital.generator_quote(&w, e, cat, res.config, @intCast(i)) == null, got.generators[i] == null);
+        try testing.expectEqual(capital.generator_quote(&w, e, cat, res.config, .temperate, @intCast(i)) == null, got.generators[i] == null);
     }
     for (0..cat.goods.len) |i| {
-        const want = capital.quote(&w, e, cat, @intCast(i));
+        const want = capital.quote(&w, e, cat, .temperate, @intCast(i));
         try testing.expectEqual(want == null, got.builds[i] == null);
         if (want) |b| {
             try testing.expectEqual(b.standing, got.builds[i].?.standing);

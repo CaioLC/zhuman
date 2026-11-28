@@ -369,7 +369,7 @@ Header (kicker + title + close) · direction tabs (+ lot search when busy) · bo
   game, Settings, Credits, Quit).
 - **[decided]** Settings are one shared panel in both: DIFFICULTY, UI SCALE, BRIGHTNESS, TEXT,
   WINDOW — gameplay first, then display. A setting the game does not act on is left out of the
-  panel; DIFFICULTY is the exception, shown and held with no effect.
+  panel.
 - **[decided]** BRIGHTNESS is a slider from 80% to 140% in steps of 5, default 100%: one linear
   multiply of every painted colour (text, lines, fills and the ground), 100% being the palette
   as authored and channels clamping at white, for monitors on which the dark palette reads too

@@ -120,19 +120,19 @@ fn owns(goods: *const comp.Goods, cat: *const roster.Catalog, id: []const u8) bo
 }
 
 /// The mean units of `resource` a verb yields the holder of `goods` for a unit of energy, on the
-/// terms those goods make of it (`effects.terms`).
-fn perEnergy(cat: *const roster.Catalog, goods: *const comp.Goods, verb: []const u8, comptime resource: []const u8) f32 {
-    const terms = effects.terms(cat, goods, cat.actionIndex(verb).?);
+/// terms those goods and the run's difficulty make of it (`effects.terms`).
+fn perEnergy(cat: *const roster.Catalog, goods: *const comp.Goods, d: res_mod.Difficulty, verb: []const u8, comptime resource: []const u8) f32 {
+    const terms = effects.terms(cat, goods, cat.actionIndex(verb).?, d);
     const draw = @field(terms.output, resource) orelse return 0;
     return dist.stats(draw.asDist()).mean / terms.requires.energy;
 }
 
 /// The food a unit of energy brings the agent on `path` with `kit`: what it catches or gathers,
 /// or for a woodcutter what its wood buys at the passerby's asking rate.
-fn foodPerEnergy(cat: *const roster.Catalog, goods: *const comp.Goods, path: Path, kit: Kit) f32 {
-    const gathered = perEnergy(cat, goods, if (kit.fishes()) "fish" else "forage", "food");
+fn foodPerEnergy(cat: *const roster.Catalog, goods: *const comp.Goods, d: res_mod.Difficulty, path: Path, kit: Kit) f32 {
+    const gathered = perEnergy(cat, goods, d, if (kit.fishes()) "fish" else "forage", "food");
     if (path != .woodcutter or !kit.axe) return gathered;
-    return @max(gathered, perEnergy(cat, goods, "chop_wood", "biomass") / market.food_ask);
+    return @max(gathered, perEnergy(cat, goods, d, "chop_wood", "biomass") / market.food_ask);
 }
 
 /// The ration at which one more unit of food stops paying for the energy it takes to get, for
@@ -172,7 +172,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     // The woodcutter's larder is bought once the hand axe makes wood cheap enough to live on;
     // it eats no more than the passerby carries.
     const buying = path == .woodcutter and kit.axe;
-    const priced_ration = rationFor(&res.config, met.base_rate, foodPerEnergy(cat, goods, path, kit));
+    const priced_ration = rationFor(&res.config, met.base_rate, foodPerEnergy(cat, goods, res.sim.difficulty, path, kit));
     const ration = if (buying) @min(priced_ration, suppliedRation(&res.config, met.base_rate)) else priced_ration;
     const rate: f32 = if (food < 0.5) res.config.metabolism_rate_min else ration;
     if (met.rate != rate) push(res, events.SetRation{ .agent = e, .rate = rate });
@@ -227,7 +227,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
                 const q = market.buy_quote(enc, .food);
                 const price = q.give.qtyOf(.biomass);
                 const short = @ceil(@max(0, want - food));
-                const purse = if (t == shelter) @max(0, biomass - cat.goods[shelter].requires.biomass) else biomass;
+                const purse = if (t == shelter) @max(0, biomass - effects.price(cat, shelter, res.sim.difficulty).biomass) else biomass;
                 const lots: u16 = @intFromFloat(@min(short, @min(@floor(purse / price), @as(f32, @floatFromInt(q.stock)))));
                 if (lots > 0 and food < want - 1) push(res, events.Barter{ .agent = e, .quote = q, .lots = lots });
             },
@@ -258,7 +258,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const tool_food: f32 = if (saving and biomass >= market.tool_price(next_tool.?.ware).biomass * dearest) market.tool_price(next_tool.?.ware).food * dearest + 1 else 0;
     // A bought larder is gathered for only when a visit is too far off.
     const floor: f32 = @max(tool_food, if (buying) bought_floor else food_floor);
-    const roof = cat.goods[shelter].requires.biomass;
+    const roof = effects.price(cat, shelter, res.sim.difficulty).biomass;
     const for_shelter = t == shelter and biomass >= roof;
 
     // Rested work only: a weary body yields less, so it waits for the larder to restore it.
@@ -272,7 +272,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     }
     if (food < floor) return begin(w, res, e, quotes, gather);
     // A woodcutter with its next build and its next larder paid for has wood enough: it forages.
-    if (buying and biomass >= cat.goods[t].requires.biomass + eats_a_day * bought_days * market.food_ask * dearest) return begin(w, res, e, quotes, gather);
+    if (buying and biomass >= effects.price(cat, t, res.sim.difficulty).biomass + eats_a_day * bought_days * market.food_ask * dearest) return begin(w, res, e, quotes, gather);
     begin(w, res, e, quotes, work);
 }
 
@@ -286,7 +286,7 @@ fn begin(w: *const World, res: *Resources, e: Entity, quotes: *const comp.Quotes
     if (!starving and vigor.v < res.config.weary_frac * vigor.max) return;
     // And with vigor to spare after the work is paid: a body worked to its last breath dies of
     // the first missed meal.
-    const energy = effects.terms(&res.catalog, w.get(e, comp.Goods).?, ai).requires.energy;
+    const energy = effects.terms(&res.catalog, w.get(e, comp.Goods).?, ai, res.sim.difficulty).requires.energy;
     if (!starving and vigor.v - energy < vigor_reserve) return;
     push(res, events.BeginLabor{ .agent = e, .ai = ai });
 }
