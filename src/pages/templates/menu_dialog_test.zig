@@ -220,14 +220,14 @@ test "menu: with no saves folder a slot click asks for nothing" {
     try testing.expectEqual(Screen.save, rig.res.menu.screen);
 }
 
-test "settings: the rows run DIFFICULTY, TUTORIAL, MUSIC, EFFECTS, UI SCALE, BRIGHTNESS, CONTRAST, TEXT, WINDOW down the panel" {
+test "settings: the rows run DIFFICULTY, UI SCALE, BRIGHTNESS, TEXT, WINDOW down the panel" {
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSettings(&r);
     // The first control of each row, in the prototype's order.
-    const firsts = [_][]const u8{ "ABUNDANT", "ON", "Music volume", "Effects volume", "90%", "Brightness", "NORMAL", "SHARP", "WINDOWED" };
+    const firsts = [_][]const u8{ "ABUNDANT", "90%", "Brightness", "SHARP", "WINDOWED" };
     var prev_y: f32 = -std.math.inf(f32);
     for (firsts) |name| {
         const box = try rig.rect(name);
@@ -236,21 +236,14 @@ test "settings: the rows run DIFFICULTY, TUTORIAL, MUSIC, EFFECTS, UI SCALE, BRI
     }
 }
 
-test "settings: TUTORIAL is on and BRIGHTNESS 100% by default; a click on OFF holds the flag off" {
+test "settings: BRIGHTNESS is 100% by default, the palette as authored" {
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSettings(&r);
-    try testing.expectEqual(res_mod.Settings.Tutorial.on, rig.res.settings.tutorial);
     try testing.expectEqual(@as(f32, 100), rig.res.settings.brightness);
     try testing.expectEqual(@as(f32, 1), rig.res.settings.brightnessFactor());
-    try testing.expect((try rig.node("ON")).state.checked);
-    try testing.expect(!(try rig.node("OFF")).state.checked);
-    try rig.click(&r, "OFF");
-    try r.idle(1);
-    try testing.expectEqual(res_mod.Settings.Tutorial.off, rig.res.settings.tutorial);
-    try testing.expect((try rig.node("OFF")).state.checked);
 }
 
 test "settings: TEXT is sharp by default; a click on SMOOTH holds smooth" {
@@ -285,8 +278,6 @@ test "settings: a press along BRIGHTNESS lands on the 80..140 grid of fives, fro
     try testing.expectEqual(@as(f32, 110), rig.res.settings.brightness);
     try rig.clickAt(&r, "Brightness", 0.55);
     try testing.expectEqual(@as(f32, 115), rig.res.settings.brightness);
-    // The volumes keep their 0..100 range beside it.
-    try testing.expectEqual(@as(f32, 60), rig.res.settings.music);
 }
 
 test "settings: the focused BRIGHTNESS slider steps by five on the arrows and stops at 80 and 140" {

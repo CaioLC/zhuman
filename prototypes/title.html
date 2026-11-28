@@ -170,7 +170,7 @@ const DIFFICULTIES = [
   { key: 'barren',    name: 'BARREN',    cost: 1.5,  yield: 0.65, note: 'You will not build everything. Choose.' },
 ];
 
-const settings = { difficulty: 'temperate', tutorial: 'on', music: 60, effects: 75, scale: '100', brightness: 100, contrast: 'normal', text: 'sharp', window: 'windowed' };
+const settings = { difficulty: 'temperate', scale: '100', brightness: 100, text: 'sharp', window: 'windowed' };
 
 function applyBrightness() {
   const root = document.documentElement;
@@ -218,29 +218,6 @@ function renderSettings() {
       </div>
 
       <div class="setting">
-        <span class="setting-label">TUTORIAL</span>
-        <span class="setting-field">
-          <span class="choices">${[['on', 'ON'], ['off', 'OFF']].map(([v, label]) =>
-            `<button type="button" data-tutorial="${v}" aria-pressed="${v === settings.tutorial}">${label}</button>`).join('')}</span>
-          <span class="setting-note">First-run guidance in the log.</span>
-        </span>
-      </div>
-
-      <div class="setting">
-        <span class="setting-label">MUSIC</span>
-        <span class="setting-field"><span class="level">
-          <input class="eating-slider" type="range" min="0" max="100" value="${settings.music}" data-level="music" aria-label="Music volume" style="--ration-position: ${settings.music}%">
-          <output>${settings.music}%</output></span></span>
-      </div>
-
-      <div class="setting">
-        <span class="setting-label">EFFECTS</span>
-        <span class="setting-field"><span class="level">
-          <input class="eating-slider" type="range" min="0" max="100" value="${settings.effects}" data-level="effects" aria-label="Effects volume" style="--ration-position: ${settings.effects}%">
-          <output>${settings.effects}%</output></span></span>
-      </div>
-
-      <div class="setting">
         <span class="setting-label">UI SCALE</span>
         <span class="setting-field">
           <span class="choices">${['90', '100', '110', '125'].map(v =>
@@ -256,15 +233,6 @@ function renderSettings() {
             <input class="eating-slider" type="range" min="80" max="140" step="5" value="${settings.brightness}" data-level="brightness" aria-label="Brightness" style="--ration-position: ${(settings.brightness - 80) / 60 * 100}%">
             <output>${settings.brightness}%</output></span>
           <span class="setting-note">Lifts every colour on screen together, for a dark monitor.</span>
-        </span>
-      </div>
-
-      <div class="setting">
-        <span class="setting-label">CONTRAST</span>
-        <span class="setting-field">
-          <span class="choices">${[['normal', 'NORMAL'], ['high', 'HIGH']].map(([v, label]) =>
-            `<button type="button" data-contrast="${v}" aria-pressed="${v === settings.contrast}">${label}</button>`).join('')}</span>
-          <span class="setting-note">Raises the palette and separates the resource colours for red-green vision.</span>
         </span>
       </div>
 
@@ -289,9 +257,7 @@ function renderSettings() {
 
   bodyEl.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
   bodyEl.querySelectorAll('[data-diff]').forEach(b => b.addEventListener('click', () => { settings.difficulty = b.dataset.diff; renderSettings(); }));
-  bodyEl.querySelectorAll('[data-tutorial]').forEach(b => b.addEventListener('click', () => { settings.tutorial = b.dataset.tutorial; renderSettings(); }));
   bodyEl.querySelectorAll('[data-scale]').forEach(b => b.addEventListener('click', () => { settings.scale = b.dataset.scale; renderSettings(); }));
-  bodyEl.querySelectorAll('[data-contrast]').forEach(b => b.addEventListener('click', () => { settings.contrast = b.dataset.contrast; renderSettings(); }));
   bodyEl.querySelectorAll('[data-text]').forEach(b => b.addEventListener('click', () => { settings.text = b.dataset.text; renderSettings(); }));
   bodyEl.querySelectorAll('[data-window]').forEach(b => b.addEventListener('click', () => { settings.window = b.dataset.window; renderSettings(); }));
   bodyEl.querySelectorAll('[data-level]').forEach(r => r.addEventListener('input', () => {
@@ -341,11 +307,10 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && screen !== 'menu') { screen = 'menu'; render(); }
 });
 
-/* Review controls: ?screen= picks the view; &brightness=80..140 and &tutorial=off seed settings. */
+/* Review controls: ?screen= picks the view; &brightness=80..140 seeds BRIGHTNESS. */
 const params = new URLSearchParams(location.search);
 screen = params.get('screen') || 'menu';
 if (params.has('brightness')) settings.brightness = Math.min(140, Math.max(80, Math.round(Number(params.get('brightness')) / 5) * 5 || 100));
-if (params.get('tutorial') === 'off') settings.tutorial = 'off';
 applyBrightness();
 render();
 tick(); pushLog(); clock += 23; pushLog(); clock += 31; pushLog();

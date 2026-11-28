@@ -262,9 +262,8 @@ pub const TitleState = struct {
 };
 
 /// The player's settings, shared by the title screen and the session menu. Held for the
-/// session. Window mode, UI scale, brightness and text act on the host; difficulty, the
-/// tutorial flag, the two volumes and contrast are held but have no effect (stand-ins;
-/// `docs/roadmap.md`).
+/// session. Window mode, UI scale, brightness and text act on the host; difficulty is held
+/// but has no effect (a stand-in; `docs/roadmap.md`).
 pub const Settings = struct {
     pub const Difficulty = enum {
         abundant,
@@ -309,14 +308,12 @@ pub const Settings = struct {
             });
         }
     };
-    pub const Tutorial = enum { on, off };
     /// BRIGHTNESS's range and step, in percent; 100 is the palette as authored.
     pub const Brightness = struct {
         pub const min: f32 = 80;
         pub const max: f32 = 140;
         pub const step: f32 = 5;
     };
-    pub const Contrast = enum { normal, high };
     /// How glyphs are rasterized: `sharp` is one-bit, every pixel ink or not; `smooth` is
     /// anti-aliased.
     pub const Text = enum { sharp, smooth };
@@ -324,13 +321,9 @@ pub const Settings = struct {
     pub const Window = enum { windowed, fullscreen };
 
     difficulty: Difficulty = .temperate,
-    tutorial: Tutorial = .on,
-    music: f32 = 60,
-    effects: f32 = 75,
     ui_scale: UiScale = .p100,
     /// Percent; the host multiplies every painted colour by `brightnessFactor` before present.
     brightness: f32 = 100,
-    contrast: Contrast = .normal,
     /// `build_ui` projects it onto `View.text_smooth` each frame.
     text: Text = .sharp,
     /// The window mode; the game launches windowed.

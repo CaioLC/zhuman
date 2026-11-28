@@ -1,14 +1,13 @@
 //! `settings_panel` — the one settings panel the title screen and the session menu share
 //! (`.panel-body`, `.setting`): one row per setting, a 13ch label lane beside its field, in the
-//! order DIFFICULTY, TUTORIAL, MUSIC, EFFECTS, UI SCALE, BRIGHTNESS, CONTRAST, TEXT, WINDOW. A field
+//! order DIFFICULTY, UI SCALE, BRIGHTNESS, TEXT, WINDOW. A field
 //! is a `choices` group (`.choices`, one pressed button), a `level` (a slider over its own
 //! range with its percentage), and an optional note under it (`.setting-note`).
 //!
 //! The panel edits `Settings` in place and reports what changed; the caller applies a change
 //! the host owns (the window). The host reads UI scale, brightness and text from `Settings` each
 //! frame, so a drag of BRIGHTNESS lifts the screen live and a click on TEXT redraws every
-//! label. Difficulty, the tutorial flag, the
-//! volumes and contrast are held only (`docs/roadmap.md`): the panel shows them exactly as the
+//! label. Difficulty is held only (`docs/roadmap.md`): the panel shows it exactly as the
 //! prototype does.
 
 const std = @import("std");
@@ -31,7 +30,7 @@ const level_out_w: f32 = 5 * 6.6;
 pub const Options = struct {
     /// The panel's width.
     width: f32,
-    /// The title screen's notes under TUTORIAL, UI SCALE, BRIGHTNESS, CONTRAST, TEXT and WINDOW; the
+    /// The title screen's notes under UI SCALE, BRIGHTNESS, TEXT and WINDOW; the
     /// menu shows only DIFFICULTY's.
     all_notes: bool = false,
 };
@@ -105,9 +104,8 @@ fn difficultyNote(parent: El, d: Settings.Difficulty) !void {
     try terms.label("c", ".", .{quiet});
 }
 
-/// A `.level`'s range: the volumes run 0..100 by 1, BRIGHTNESS its own range.
-const Range = struct { min: f32 = 0, max: f32 = 100, step: f32 = 1 };
-const volume: Range = .{};
+/// A `.level`'s range: BRIGHTNESS's, from `Settings.Brightness`.
+const Range = struct { min: f32, max: f32, step: f32 };
 const brightness: Range = .{ .min = Settings.Brightness.min, .max = Settings.Brightness.max, .step = Settings.Brightness.step };
 
 /// A `.level`: the slider filling the lane, its fill running from the range's min to its max,
@@ -138,19 +136,6 @@ pub fn settings_panel(parent: El, id: []const u8, s: *Settings, opts: Options) !
         try difficultyNote(f, s.difficulty);
     }
     {
-        const f = try settingRow(panel, "tutorial", "TUTORIAL", opts.width);
-        if (try choices(f, "choices", &.{ "ON", "OFF" }, @intFromEnum(s.tutorial))) |i| s.tutorial = @enumFromInt(i);
-        if (opts.all_notes) try note(f, "note", "First-run guidance in the log.");
-    }
-    {
-        const f = try settingRow(panel, "music", "MUSIC", opts.width);
-        try level(f, "level", "Music volume", &s.music, volume);
-    }
-    {
-        const f = try settingRow(panel, "effects", "EFFECTS", opts.width);
-        try level(f, "level", "Effects volume", &s.effects, volume);
-    }
-    {
         const f = try settingRow(panel, "scale", "UI SCALE", opts.width);
         if (try choices(f, "choices", &.{ "90%", "100%", "110%", "125%" }, @intFromEnum(s.ui_scale))) |i| {
             const next: Settings.UiScale = @enumFromInt(i);
@@ -164,11 +149,6 @@ pub fn settings_panel(parent: El, id: []const u8, s: *Settings, opts: Options) !
         const f = try settingRow(panel, "brightness", "BRIGHTNESS", opts.width);
         try level(f, "level", "Brightness", &s.brightness, brightness);
         if (opts.all_notes) try note(f, "note", "Lifts every colour on screen together, for a dark monitor.");
-    }
-    {
-        const f = try settingRow(panel, "contrast", "CONTRAST", opts.width);
-        if (try choices(f, "choices", &.{ "NORMAL", "HIGH" }, @intFromEnum(s.contrast))) |i| s.contrast = @enumFromInt(i);
-        if (opts.all_notes) try note(f, "note", "Raises the palette and separates the resource colours for red-green vision.");
     }
     {
         const f = try settingRow(panel, "text", "TEXT", opts.width);

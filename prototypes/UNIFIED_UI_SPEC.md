@@ -367,10 +367,9 @@ Header (kicker + title + close) · direction tabs (+ lot search when busy) · bo
 - **[decided]** `title.html` is the title screen: a canned attract loop behind a wordmark and
   the shared menu list (Continue disabled with its reason while no settlement exists, New
   game, Settings, Credits, Quit).
-- **[decided]** Settings are one shared panel in both: DIFFICULTY, TUTORIAL, MUSIC, EFFECTS,
-  UI SCALE, BRIGHTNESS, CONTRAST, TEXT, WINDOW — gameplay first, then sound, then display. A setting
-  with no backend is stubbed (held, no effect), not omitted.
-- **[decided]** TUTORIAL is an ON/OFF pair, on by default: the first-run guidance in the log.
+- **[decided]** Settings are one shared panel in both: DIFFICULTY, UI SCALE, BRIGHTNESS, TEXT,
+  WINDOW — gameplay first, then display. A setting the game does not act on is left out of the
+  panel; DIFFICULTY is the exception, shown and held with no effect.
 - **[decided]** BRIGHTNESS is a slider from 80% to 140% in steps of 5, default 100%: one linear
   multiply of every painted colour (text, lines, fills and the ground), 100% being the palette
   as authored and channels clamping at white, for monitors on which the dark palette reads too
