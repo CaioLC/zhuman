@@ -84,12 +84,14 @@ pub fn tileState(can: bool, running: bool) TileState {
 /// (`−2e · 4h`), the curve icon's tint and the payoff.
 pub const TileLook = struct { outline: Style, name: Style, state: Style, metric: Style, icon: Style, yield: Style };
 
-/// Every tile state's inks. An unaffordable tile flattens everything onto dim, one scan-off
-/// signal; a running one keeps the ready chrome and lights its state line. Only a ready tile is
-/// an enabled control, and its name lifts to accent while hot; the outline keeps its rest.
+/// Every tile state's inks. A ready tile's resting outline uses dim, matching the palette role
+/// behind the prototype's `--dim`, and lifts to accent while hot; an unaffordable tile pushes its
+/// outline back to the darker line2 while flattening every content ink onto dim. A running tile
+/// keeps the ready resting border and content chrome and lights its state line. Only a ready tile
+/// is an enabled control, and its name and outline lift to accent while hot.
 pub const tile_looks = std.EnumArray(TileState, TileLook).init(.{
     .ready = .{
-        .outline = .{ .outline_ink = .fg },
+        .outline = .{ .outline_ink = .dim, .on = &.{.{ .when = .hot, .outline_ink = .acc }} },
         .name = .{ .ink = .fg, .on = &.{.{ .when = .hot, .ink = .acc }} },
         .state = .{ .ink = .dim },
         .metric = .{ .ink = .dim },
@@ -97,7 +99,7 @@ pub const tile_looks = std.EnumArray(TileState, TileLook).init(.{
         .yield = .{ .ink = .fg },
     },
     .unaffordable = .{
-        .outline = .{ .outline_ink = .dim },
+        .outline = .{ .outline_ink = .line2 },
         .name = .{ .ink = .dim },
         .state = .{ .ink = .dim },
         .metric = .{ .ink = .dim },
@@ -105,7 +107,7 @@ pub const tile_looks = std.EnumArray(TileState, TileLook).init(.{
         .yield = .{ .ink = .dim },
     },
     .running = .{
-        .outline = .{ .outline_ink = .fg },
+        .outline = .{ .outline_ink = .dim },
         .name = .{ .ink = .fg },
         .state = .{ .ink = .acc },
         .metric = .{ .ink = .dim },
@@ -190,8 +192,8 @@ pub fn tile(
         .value = value,
         .ring = false, // a large tile shows hover and focus on its name, not a second outline
     });
-    // The look is the state's (`tile_looks`); the name's hover/focus lift is its rule, and the
-    // control publishes `disabled` on every other state.
+    // The look is the state's (`tile_looks`); the ready outline and name carry the hot/focus
+    // lift, and the control publishes `disabled` on every other state.
     const state_look = tile_looks.get(tileState(can, running));
     const look = if (hide == .hidden) hiddenLook(state_look) else state_look;
     // The box carries only the outline and a 1px bottom inset; the content padding lives
@@ -384,12 +386,20 @@ test "tileState: running wins over affordability" {
 
 test "tile_looks pins every state's inks" {
     const R = style.ThemeRole;
+    const ready = tile_looks.get(.ready);
+    try std.testing.expectEqual(R.dim, ready.outline.outline_ink.?); // ready rest
+    try std.testing.expectEqual(@as(usize, 1), ready.outline.on.len);
+    try std.testing.expectEqual(style.When.hot, ready.outline.on[0].when);
+    try std.testing.expectEqual(R.acc, ready.outline.on[0].outline_ink.?); // ready hot
+    try std.testing.expectEqual(R.line2, tile_looks.get(.unaffordable).outline.outline_ink.?);
+    try std.testing.expectEqual(R.dim, tile_looks.get(.running).outline.outline_ink.?);
+
     const Row = struct { TileState, R, R, R, R, R, R };
-    // outline, name, state line, metrics, icon, yield
+    // resting outline, name, state line, metrics, icon, yield
     const want = [_]Row{
-        .{ .ready, .fg, .fg, .dim, .dim, .dim, .fg },
-        .{ .unaffordable, .dim, .dim, .dim, .dim, .dim, .dim },
-        .{ .running, .fg, .fg, .acc, .dim, .dim, .fg },
+        .{ .ready, .dim, .fg, .dim, .dim, .dim, .fg },
+        .{ .unaffordable, .line2, .dim, .dim, .dim, .dim, .dim },
+        .{ .running, .dim, .fg, .acc, .dim, .dim, .fg },
     };
     for (want) |w| {
         const l = tile_looks.get(w[0]);
@@ -399,14 +409,21 @@ test "tile_looks pins every state's inks" {
         try std.testing.expectEqual(w[4], l.metric.ink.?);
         try std.testing.expectEqual(w[5], l.icon.tint_ink.?);
         try std.testing.expectEqual(w[6], l.yield.ink.?);
-        // Only the ready name carries a rule: hot lifts it to accent.
-        const rules = l.name.on;
+        // Only the ready name and outline carry rules: hot lifts both to accent.
+        const name_rules = l.name.on;
+        const outline_rules = l.outline.on;
         if (w[0] == .ready) {
-            try std.testing.expectEqual(@as(usize, 1), rules.len);
-            try std.testing.expectEqual(style.When.hot, rules[0].when);
-            try std.testing.expectEqual(R.acc, rules[0].ink.?);
-        } else try std.testing.expectEqual(@as(usize, 0), rules.len);
-        inline for (.{ "outline", "state", "metric", "icon", "yield" }) |f| {
+            try std.testing.expectEqual(@as(usize, 1), name_rules.len);
+            try std.testing.expectEqual(style.When.hot, name_rules[0].when);
+            try std.testing.expectEqual(R.acc, name_rules[0].ink.?);
+            try std.testing.expectEqual(@as(usize, 1), outline_rules.len);
+            try std.testing.expectEqual(style.When.hot, outline_rules[0].when);
+            try std.testing.expectEqual(R.acc, outline_rules[0].outline_ink.?);
+        } else {
+            try std.testing.expectEqual(@as(usize, 0), name_rules.len);
+            try std.testing.expectEqual(@as(usize, 0), outline_rules.len);
+        }
+        inline for (.{ "state", "metric", "icon", "yield" }) |f| {
             try std.testing.expectEqual(@as(usize, 0), @field(l, f).on.len);
         }
         // Hidden, every state wears the dashed line2 outline and dim inks; the name keeps its
@@ -416,7 +433,7 @@ test "tile_looks pins every state's inks" {
         try std.testing.expectEqual(style.dashed.outline_style.?, h.outline.outline_style.?);
         inline for (.{ "name", "state", "metric", "yield" }) |f| try std.testing.expectEqual(R.dim, @field(h, f).ink.?);
         try std.testing.expectEqual(R.dim, h.icon.tint_ink.?);
-        try std.testing.expectEqual(rules.len, h.name.on.len);
+        try std.testing.expectEqual(name_rules.len, h.name.on.len);
     }
     // The hide corner: line2 shown, dim hidden, accent while hot.
     try std.testing.expectEqual(R.line2, hideInk(.shown).ink.?);

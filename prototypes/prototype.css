@@ -762,7 +762,7 @@ button:disabled {
   min-height: 82px;
   padding: 11px 10px 9px;
   cursor: pointer;
-  border: 1px solid var(--fg);
+  border: 1px solid var(--dim);
   color: var(--fg);
   background: transparent;
   text-align: left;

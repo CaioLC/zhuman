@@ -348,15 +348,16 @@ fn oldSortLabel(f: Facts, q: Interaction) Want {
 
 fn OldTile(comptime can: bool, comptime running: bool) type {
     return struct {
-        // action_tile.zig `tile`: `enabled = !running and can`, `lit = can or running`,
-        //   chrome = if (running) fg else if (!enabled) dim else fg
-        //   name = if (enabled and q.hot()) acc else chrome; state = if (running) acc else dim
-        //   metric, icon tint = if (lit) dim else chrome; yield = if (lit) fg else chrome
+        // action_tile.zig `tile`: `enabled = !running and can`, `lit = can or running`;
+        //   the available outline rests dim and lifts to accent while hot
+        //   unavailable rests line2; running rests dim and remains disabled
+        //   name = if (enabled and q.hot()) acc else (lit ? fg : dim)
+        //   state = if (running) acc else dim; metric/icon = dim; yield = lit ? fg : dim
         const enabled = !running and can;
         const lit = can or running;
-        const chrome: Role = if (running) .fg else if (!enabled) .dim else .fg;
-        fn outline(_: Facts, _: Interaction) Want {
-            return .{ .outline = chrome };
+        const chrome: Role = if (lit) .fg else .dim;
+        fn outline(_: Facts, q: Interaction) Want {
+            return .{ .outline = if (enabled and q.hot()) .acc else if (lit) .dim else .line2 };
         }
         fn name(_: Facts, q: Interaction) Want {
             return .{ .text = if (enabled and q.hot()) .acc else chrome };
