@@ -2,9 +2,15 @@ const std = @import("std");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
-
     const demo = b.option(bool, "demo", "Build the Act I demo: the game ends on the thank-you after Act I") orelse false;
+    // `-Doptimize` and `--release` choose as usual; with neither, the demo builds `safe`, as
+    // `dist` does, and the full game `debug`.
+    const optimize = b.option(std.builtin.Optimize, "optimize", "Prioritize performance, safety, or binary size (default: debug; safe for the demo)") orelse switch (b.graph.release_mode) {
+        .off => if (demo) std.builtin.Optimize.safe else .debug,
+        .any, .safe => .safe,
+        .fast => .fast,
+        .small => .small,
+    };
 
     const game = addGame(b, .{ .target = target, .optimize = optimize, .demo = demo });
     const sdl3 = game.sdl3;
@@ -212,9 +218,9 @@ fn addGame(b: *std.Build, opts: GameOptions) Game {
         .root_module = exe_mod,
         .use_llvm = true,
     });
-    // A release or demo build on Windows is a window with no console behind it; a debug build
-    // of the full game keeps the console, where `std.log` writes.
-    if (target.result.os.tag == .windows and (optimize != .debug or opts.demo)) exe.subsystem = .windows;
+    // A release build on Windows is a window with no console behind it; a debug build keeps
+    // the console, where `std.log` writes.
+    if (target.result.os.tag == .windows and optimize != .debug) exe.subsystem = .windows;
 
     return .{ .exe = exe, .exe_mod = exe_mod, .ha_mod = ha_mod, .ui_mod = ui_mod, .ecs_mod = ecs_mod, .sdl3 = sdl3 };
 }

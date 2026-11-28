@@ -939,4 +939,5 @@ runs on its compiled-in copy without them. Saves live in SDL's per-user preferen
 
 `zig build dist` writes the Act I demo to `zig-out/dist/` as one release executable per
 platform, Windows and Linux x86_64 from any machine and the two macOS architectures on a Mac,
-with the typeface's license beside them. A release or demo build on Windows is a window with no console.
+with the typeface's license beside them. A release build on Windows is a window with no console,
+and `-Ddemo` builds `safe` unless `-Doptimize` or `--release` says otherwise.
