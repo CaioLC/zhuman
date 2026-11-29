@@ -261,11 +261,12 @@ pub const TitleState = struct {
     attract_s: f32 = 0,
 };
 
-/// The player's settings, shared by the title screen and the session menu. Held for the
-/// session. Window mode, UI scale, brightness and text act on the host. Difficulty acts on the
-/// simulation: the host writes it each frame as the run's request (`sim.Requested`), which a new
-/// run starts at and a run under way takes from the next day onward; a load sets it to the
-/// difficulty the save was at.
+/// The player's settings, shared by the title screen and the session menu. Kept between
+/// launches in the settings file (`settings_file.zig`), which the host reads before the window
+/// opens and writes when they change. Window mode, UI scale, brightness and text act on the
+/// host. Difficulty acts on the simulation: the host writes it each frame as the run's request
+/// (`sim.Requested`), which a new run starts at and a run under way takes from the next day
+/// onward; a load sets it to the difficulty the save was at.
 pub const Settings = struct {
     /// The simulation's own type (`sim.Difficulty`): its multipliers are the ones the terms use.
     pub const Difficulty = simres.Difficulty;
@@ -306,7 +307,8 @@ pub const Settings = struct {
     brightness: f32 = 100,
     /// `build_ui` projects it onto `View.text_smooth` each frame.
     text: Text = .sharp,
-    /// The window mode; the game launches windowed.
+    /// The window mode; the game launches in the one the settings file holds, windowed by
+    /// default.
     window: Window = .windowed,
 
     /// The multiply brightness asks of every painted colour: 1 at 100%.

@@ -182,12 +182,17 @@ pub fn applyWindow(ctx: *uic.UiCtx) void {
     }
 }
 
-/// Grow the window after UI SCALE moved to a larger factor, so the zoomed reference view
-/// (`view.ref_w`×`ref_h` × the factor) fits. Never shrinks, never grows past the display's
-/// usable bounds, and leaves a fullscreen or maximized window alone. A resized window is
-/// recentred on its display. SDL errors are swallowed, as in `applyWindow`.
+/// Grow the window after UI SCALE moved to a larger factor (`growWindow`).
 pub fn growWindowForScale(ctx: *uic.UiCtx) void {
-    const win = ctx.res.platform.window;
+    growWindow(ctx.res.platform.window, ctx.res.settings.ui_scale.factor());
+}
+
+/// Grow `win` so the reference view zoomed by `factor` (`view.ref_w`×`ref_h` × the factor)
+/// fits: after UI SCALE moved to a larger factor, and at launch for the scale the settings
+/// file holds. Never shrinks, never grows past the display's usable bounds, and leaves a
+/// fullscreen or maximized window alone. A resized window is recentred on its display. SDL
+/// errors are swallowed, as in `applyWindow`.
+pub fn growWindow(win: ha.sdl.video.Window, factor: f32) void {
     const flags = win.getFlags();
     if (flags.fullscreen or flags.maximized) return;
     const cur_w, const cur_h = win.getSize() catch return;
@@ -201,7 +206,7 @@ pub fn growWindowForScale(ctx: *uic.UiCtx) void {
     const g = uic.view.grownWindow(
         @floatFromInt(cur_w),
         @floatFromInt(cur_h),
-        ctx.res.settings.ui_scale.factor(),
+        factor,
         if (usable) |u| @as(f32, @floatFromInt(u.w)) - bw else null,
         if (usable) |u| @as(f32, @floatFromInt(u.h)) - bh else null,
     );

@@ -26,6 +26,10 @@ const p_thanks = @import("./thanks.zig").ui_thanks;
 const fixture = @import("./fixture.zig");
 const t = @import("./templates/root.zig");
 
+/// Grow the window to fit the reference view at a UI scale; the host calls it at launch for
+/// the scale the settings file holds, before the window is shown (`title.growWindow`).
+pub const growWindow = title_page.growWindow;
+
 /// The world work a developer harness does before the build. The host calls it once per frame
 /// between `sim.schedule.tick` and the frame driver's step, so what it sets is exactly what the
 /// build renders. With `HA_FIXTURE` naming a spec (and the debug page not requested, which takes

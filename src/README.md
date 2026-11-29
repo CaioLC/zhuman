@@ -104,8 +104,12 @@ in [`../docs/roadmap.md`](../docs/roadmap.md).
 
 ## Main loop (`main.zig`)
 
-`App` owns all state. `App.init` does SDL and window setup only; `App.setup` runs once after
-`App` is stable on the stack — font, `Resources`, the ECS `World` (its storages allocated from
+`App` owns all state. `App.init` does SDL and window setup: it opens the preference folder and
+reads the settings file (see *Settings*) before the window exists, then creates the window
+hidden, grows it to the UI scale the settings hold, puts it in their window mode, and shows it,
+so the first frame is already at both. `App.setup` runs once after
+`App` is stable on the stack — font, `Resources` (their `settings` the ones read), the ECS
+`World` (its storages allocated from
 the app's allocator, empty until a `NewRun` or a load begins a run), the saves folder (see
 *Saves*), the per-frame arena, and the `UiCtx` (safe here because internal pointers are
 taken after the struct's address is fixed). `main.zig` owns `App`, the event loop and the one
@@ -156,6 +160,9 @@ Each frame:
    double-buffer-swapping this frame's build into the completed prior snapshot the next
    event stage (and the accessibility bridge) reads — the semantic snapshot owns its
    strings by value, so it never borrows the frame arena that resets in step 4.
+8. **Settings** — the settings file sees this frame's `res.settings` and writes a change
+   that has held still (see *Settings*). When the loop ends, a change still settling is
+   written before the game closes.
 
 There is no retained tree between frames. The interaction slot pool is what bridges the
 boundary.
@@ -796,7 +803,7 @@ so a ware appended to the end reads as zero from an older file. A write goes to 
 (`std.Io.Dir.createFileAtomic`), so a failed write leaves the slot as it was.
 
 The host's side is `Resources.saves` (`res.zig`): the saves folder, SDL's per-user preference
-path for the game (`%APPDATA%\human_action\` on Windows) opened in `App.setup`; three slot
+path for the game (`%APPDATA%\human_action\` on Windows) opened in `App.init`; three slot
 files, `slot1.zon` to `slot3.zon`, read into the slot list by `refresh` (a missing file is an
 empty slot, an unreadable one or one of another version an empty slot and a warning); and
 `request`, a save or a load that a slot click in the session menu or the title's Continue (the
@@ -807,6 +814,39 @@ state directly, never through `States.set`, whose transition into Act I would be
 then the host routes to the game with the menu and the curtain closed and the simulation paused,
 forgets the log lines already announced (`log_heard`), and logs the load and any records it
 dropped. With no saves folder every slot is disabled and the game runs without saving.
+
+## Settings (`settings_file.zig`)
+
+`Resources.settings` — difficulty, UI scale, brightness, text and window — are kept between
+launches in `settings.zon`, in the same preference folder as the saves. The file is ZON, a
+`version` and one field per setting, enums by name and brightness as its percent:
+
+```zig
+.{
+    .version = 1,
+    .difficulty = .harsh,
+    .ui_scale = .p110,
+    .brightness = 120,
+    .text = .smooth,
+    .window = .fullscreen,
+}
+```
+
+`App.init` reads it before the window exists. A missing file is every default, silently. The
+text is parsed once and each field read on its own, so a bad field keeps its default and the
+good ones load: a value of the wrong type, an enum name this build lacks, or a brightness off
+80–140 or its 5-step grid is rejected (not clamped); an unknown field is ignored; text that is
+not ZON is every default. What was wrong is logged once, and the file is not written until a
+setting changes. Under `HA_FIXTURE` or `HA_DEBUG_PAGE` the file is neither read nor written.
+
+The pages edit `res.settings` in place; the host compares it each frame with what
+the file holds (`settings_file.Store`) and writes a change once the settings have held still
+for a second of real time (`settle_s`), so a BRIGHTNESS drag of many frames, or a run of key
+steps, is one write, whatever control made it. The loop's end writes a change still settling.
+A write goes to a temporary file renamed over the old one, so a failed write leaves the file as
+it was; it is logged and the game goes on. A load sets the difficulty setting to the save's
+(*Saves*), which is a change like any other and is written. With no preference folder the
+settings hold for the session and nothing is written.
 
 ## Shared text and search
 
@@ -833,10 +873,11 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `main.zig` | `App`, the event loop, the saves folder and the save or load a request asks for, the web address a link asks to open, and the frame's one `sim.schedule.tick` |
-| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font`, `palette`, `tokens`, `res` (the host resources) and `sim` (the simulation root) |
+| `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the save or load a request asks for, the web address a link asks to open, and the frame's one `sim.schedule.tick` |
+| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font`, `palette`, `tokens`, `res` (the host resources), `settings_file` and `sim` (the simulation root) |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
 | `font.zig` | `Fonts`, a lazy size → `ttf.Font` cache. One font per point size |
+| `settings_file.zig` | the settings file: its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written (see *Settings*) |
 | `res.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves`, `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
 | `palette.zig` | the game's palette — the ten `Theme` roles, the terminal ground, and the six resource hues |
 | `tokens.zig` | the non-color design tokens, in logical px |
@@ -936,7 +977,8 @@ Every file under `sim/` imports its siblings by relative path, and nothing in `s
 The typeface, the icon sheet and the curves are compiled into the binary (`assets.zig`, over the
 files `build.zig` lists in `asset_files`) and decoded from memory, so the executable reads
 nothing from `assets/` to draw; the roster's files are the only ones it looks for on disk, and it
-runs on its compiled-in copy without them. Saves live in SDL's per-user preference path.
+runs on its compiled-in copy without them. Saves and the settings file live in SDL's per-user
+preference path.
 
 `zig build dist` writes the Act I demo to `zig-out/dist/` as one release executable per
 platform, Windows and Linux x86_64 from any machine and the two macOS architectures on a Mac,

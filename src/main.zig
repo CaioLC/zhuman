@@ -155,19 +155,34 @@ const App = struct {
     /// The `assets/roster/` files' modification times; a change reloads the roster between
     /// frames.
     roster_watch: ha.sim.data.reload.Watch = .{},
+    /// The per-user preference folder (`SDL_GetPrefPath`), which holds the saves and the
+    /// settings file; null when there is none.
+    pref_dir: ?std.Io.Dir = null,
+    /// The settings file and when to write it (`settings_file.zig`); `setup` copies what it read
+    /// into `resources.settings`.
+    settings_file: ha.settings_file.Store = .{},
 
     fn init(process: std.process.Init) !App {
         try sdl.init(.{ .video = true, .events = true });
         try sdl.ttf.init();
+        // The settings are read before the window exists, so it opens at their size and mode.
+        const pref_dir = openPrefDir(process.io);
+        const settings_store = openSettings(process.io, process.gpa, process.environ_map, pref_dir);
+        const settings = settings_store.written;
         // Sized to the BUILD panel, the tallest screen: five shelves of tiles, wide enough
         // from the manufactured tier's three-digit prices that they wrap two to a row.
-        // Resizable; the columns do not reflow (docs/roadmap.md, Act I).
+        // Resizable; the columns do not reflow (docs/roadmap.md, Act I). Created hidden, grown
+        // to the UI scale and put in the window mode the settings hold, then shown, so the
+        // first frame is already at both.
         const window, const renderer = try sdl.render.Renderer.initWithWindow(
             "Human Action",
             990,
             902,
-            .{ .resizable = true },
+            .{ .resizable = true, .hidden = true },
         );
+        pages.growWindow(window, settings.ui_scale.factor());
+        if (settings.window == .fullscreen) window.setFullscreen(true) catch {};
+        window.show() catch {};
         var frame_capper = sdl.extras.FramerateCapper(f32){ .mode = .{ .unlimited = {} } };
         renderer.setVSync(.{ .on_each_num_refresh = 1 }) catch {
             frame_capper.mode = .{ .limited = fps };
@@ -191,13 +206,43 @@ const App = struct {
             .frame_arena = undefined,
             .ui = undefined,
             .platform_cursors = ui_client.PlatformCursors.init(ha.palette.theme),
+            .pref_dir = pref_dir,
+            .settings_file = settings_store,
         };
+    }
+
+    /// Open SDL's per-user preference folder for the game, which holds the saves and the
+    /// settings file. A failure says why once and returns null: the game runs without saving,
+    /// and the settings hold for the session.
+    fn openPrefDir(io: std.Io) ?std.Io.Dir {
+        const path = sdl.filesystem.getPrefPath("", "human_action") catch |err| {
+            std.log.warn("saves and settings are not kept: no preference path ({s})", .{@errorName(err)});
+            return null;
+        };
+        defer sdl.free(path);
+        return std.Io.Dir.openDirAbsolute(io, path, .{}) catch |err| {
+            std.log.warn("saves and settings are not kept: {s} did not open ({s})", .{ path, @errorName(err) });
+            return null;
+        };
+    }
+
+    /// Read the settings file from the preference folder. Under a developer harness
+    /// (`HA_FIXTURE`, `HA_DEBUG_PAGE`) the player's file is neither read nor written: the
+    /// harness renders at the defaults, and what it sets is not the player's choice.
+    fn openSettings(io: std.Io, gpa: std.mem.Allocator, environ: *const std.process.Environ.Map, pref_dir: ?std.Io.Dir) ha.settings_file.Store {
+        const fixture = environ.get("HA_FIXTURE") orelse "";
+        const debug = environ.get("HA_DEBUG_PAGE") orelse "";
+        if (fixture.len > 0) return .{};
+        if (debug.len > 0 and !std.mem.eql(u8, debug, "0") and !std.ascii.eqlIgnoreCase(debug, "false")) return .{};
+        const dir = pref_dir orelse return .{};
+        return .init(dir, ha.settings_file.read(io, dir, gpa));
     }
 
     fn setup(self: *App) !void {
         const allocator = self.gpa;
         self.font = try ha.font.Fonts.init(allocator, ha.assets.font, ui_client.style.default_font);
         self.resources = try Resources.init(allocator, self.io, self.environ, &self.font, &self.renderer, self.window);
+        self.resources.settings = self.settings_file.written;
         // Resolve the reduced-motion policy once here: on only when `HA_REDUCED_MOTION`
         // asks for it. `build_ui` projects it onto `view.reduced_motion` each frame.
         self.resources.motion = ui_client.resolveMotionFromEnv(self.environ);
@@ -215,24 +260,16 @@ const App = struct {
         self.driver = ui_client.FrameDriver.init(&self.ui, &self.frame_arena, self.io, sdlPlatform(&self.window));
     }
 
-    /// Open the saves folder, SDL's per-user preference path for the game, and read its slots.
-    /// A failure leaves `saves.dir` null and says why; the game runs without saving.
+    /// Point the saves at the preference folder and read its slots. With no folder
+    /// `saves.dir` stays null; the game runs without saving.
     fn openSaves(self: *App) void {
-        const path = sdl.filesystem.getPrefPath("", "human_action") catch |err| {
-            std.log.warn("saving is unavailable: no preference path ({s})", .{@errorName(err)});
-            return;
-        };
-        defer sdl.free(path);
-        const dir = std.Io.Dir.openDirAbsolute(self.io, path, .{}) catch |err| {
-            std.log.warn("saving is unavailable: {s} did not open ({s})", .{ path, @errorName(err) });
-            return;
-        };
+        const dir = self.pref_dir orelse return;
         self.resources.saves.dir = dir;
         self.resources.saves.refresh(self.io, self.gpa, &self.resources.game.config);
     }
 
     fn deinit(self: *App) void {
-        if (self.resources.saves.dir) |d| d.close(self.io);
+        if (self.pref_dir) |d| d.close(self.io);
         self.ui.deinit();
         self.frame_arena.deinit();
         self.world.deinit();
@@ -413,7 +450,11 @@ pub fn main(process: std.process.Init) !void {
         // stamp, draw, endFrame, registry/a11y publication — is the driver's fixed sequence.
         var host_ctx = FrameHost{ .app = &app };
         try app.driver.step(host_ctx.host());
+        // A settings change is written once it has held still (`settings_file.Store`).
+        app.settings_file.update(app.io, app.gpa, app.resources.settings, real_dt);
     }
+    // A change still settling is written before the game closes.
+    app.settings_file.flush(app.io, app.gpa, app.resources.settings);
 }
 
 /// Open the address `open_url` holds in the system's default browser, and clear it. A failure
@@ -605,4 +646,31 @@ test "a save request writes the slot's file, and a load request restores it and 
     try testing.expect(!res.menu.open);
     try testing.expectEqual(@as(?u64, null), res.log_heard);
     try testing.expectEqualStrings("Loaded slot 1.", res.game.sim.log.get(0).text());
+}
+
+test "a load sets the difficulty setting to the save's, and the settings file keeps it" {
+    const testing = std.testing;
+    var res = ui_client.replay.headlessResources();
+    res.game.catalog = try ha.sim.data.roster.load(testing.allocator, ha.sim.data.roster.shipped, null);
+    defer res.game.catalog.deinit();
+    var world = try ha.sim.ecs.World.init(testing.allocator);
+    defer world.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    res.saves.dir = tmp.dir;
+    var store: ha.settings_file.Store = .init(tmp.dir, res.settings);
+
+    _ = ha.sim.systems.run.spawn_player(&world, &res.game.catalog);
+    res.game.states = .{ .current = .act_one };
+    res.game.sim.difficulty = .harsh;
+    res.saves.request = .{ .save = 0 };
+    applySaveRequest(&res, &world, testing.io, testing.allocator);
+    res.game.sim.difficulty = .temperate;
+    try testing.expectEqual(ha.res.Settings.Difficulty.temperate, res.settings.difficulty);
+
+    res.saves.request = .{ .load = 0 };
+    applySaveRequest(&res, &world, testing.io, testing.allocator);
+    try testing.expectEqual(ha.res.Settings.Difficulty.harsh, res.settings.difficulty);
+    store.flush(testing.io, testing.allocator, res.settings);
+    try testing.expectEqual(ha.res.Settings.Difficulty.harsh, ha.settings_file.read(testing.io, tmp.dir, testing.allocator).difficulty);
 }
