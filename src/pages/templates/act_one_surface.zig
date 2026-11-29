@@ -48,7 +48,7 @@ pub const build_shelf = build_section_mod.Shelf{
         .which = .act_one,
         .kicker = "A PLACE FOR OTHERS",
         .copy = "a roof with room for four. you're not alone anymore.",
-        // The card leads with the record's order (`Hold 240 materials`, `build_list.holdSentence`).
+        // The card leads with the record's order (`Hold 120 materials`, `build_list.holdSentence`).
         .explanation = "with a settled body and five kinds of goods, a rope bag and a leaf bed among them.",
         .building = "The Shelter is going up.",
         .waiting = "Everything is on hand; the Shelter waits for free hands.",

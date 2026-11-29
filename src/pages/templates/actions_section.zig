@@ -687,9 +687,11 @@ test "a generator answers in: and out: from its cycle's lines, state: from its s
     const list = held(&w, e, &cat, .temperate, act_two_test, &buf);
     var work: [max_entries]Entry = undefined;
 
-    // The gardens eat biomass and yield food each cycle; the snares are baited with food.
+    // The gardens eat biomass and the snares' round eats food, and every one yields food.
     try testing.expectEqual(@as(usize, 2), filtered(&work, list, "type:generator in:biomass out:food", .all).len);
-    try testing.expectEqual(@as(usize, 1), filtered(&work, list, "type:generator in:food out:food", .all).len);
+    const baited = filtered(&work, list, "type:generator in:food out:food", .all);
+    try testing.expectEqual(@as(usize, 1), baited.len);
+    try testing.expectEqualStrings("check_traps", baited[0].id);
 
     const ready = filtered(&work, list, "type:generator state:ready", .all);
     try testing.expectEqual(@as(usize, 1), ready.len);

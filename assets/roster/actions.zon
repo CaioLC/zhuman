@@ -36,7 +36,7 @@
     },
     // Fish: held with a fishing rod or a net. The best food per hour and per energy a lone
     // actor has, the yield of a bought tool; poisson-lumpy, so it wants a larder buffer under
-    // the metabolism.
+    // the metabolism. The bait is paid at begin.
     .{
         .id = "fish",
         .name = "Fish",

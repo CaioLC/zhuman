@@ -95,7 +95,8 @@ test "quotes answers what the rules answer, slot by slot" {
     const spear = cat.goodIndex("spear").?;
     const garden = cat.actionIndex("tend_garden").?;
     const fish = cat.actionIndex("fish").?;
-    w.get(e, comp.Goods).?.count[cat.goodIndex("fish_rod").?] = 1; // the rod opens fishing, whose bait is short
+    w.get(e, comp.Goods).?.count[spear] = 1;
+    w.get(e, comp.Goods).?.count[cat.goodIndex("fish_rod").?] = 1; // the rod opens Fish, whose bait is short
     w.get(e, comp.Goods).?.count[cat.goodIndex("garden_bed").?] = 1;
 
     ecs.run(&w, &res, quotes);
