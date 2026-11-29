@@ -142,9 +142,7 @@ test "coverage and recovery divide the base by rate; recovery floors at 0.1" {
     try std.testing.expectApproxEqAbs(@as(f32, 0.112), recovery(cfg, 2.0), 1e-3);
 }
 
-test "act two config differs from act one" {
-    try std.testing.expectApproxEqAbs(@as(f32, 10.3), Config.act_two.base_coverage, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.448), Config.act_two.base_recovery, 1e-4);
-    // Recovery floor: a tiny base over a big rate still clamps to 0.1.
+test "recovery floors at 0.1" {
+    // A tiny base over a big rate still clamps to 0.1.
     try std.testing.expectApproxEqAbs(@as(f32, 0.1), recovery(.{ .base_coverage = 1, .base_recovery = 0.05 }, 2.0), 1e-4);
 }

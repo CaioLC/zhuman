@@ -841,8 +841,6 @@ test "the shipped files load and validate" {
     try testing.expect(cat.goods.len > 0);
     try testing.expect(cat.actionIndex("forage") != null);
     try testing.expect(cat.goodIndex("shelter") != null);
-    try testing.expect(cat.technologies.len > 0);
-    try testing.expectEqual(TechState.researched, cat.technology("foraging").?.initial);
 }
 
 test "a record's demands and yields read by resource" {
@@ -1015,91 +1013,6 @@ test "a roster over the verb cap is refused" {
         break :blk std.fmt.comptimePrint("{s}}}", .{s});
     };
     try expectRule(many, ok_goods, .too_many);
-}
-
-// —— technologies ———————————————————————————————————————————————————————————————————————
-
-const ok_techs =
-    \\.{
-    \\    .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 },
-    \\       .cost = .{ .food = 2.0 }, .initial = .available },
-    \\}
-;
-
-fn expectTechRule(goods_src: [:0]const u8, techs_src: [:0]const u8, rule: Rule) !void {
-    var d = Diagnostics{};
-    if (load(testing.allocator, .{ .actions = ok_actions, .goods = goods_src, .technologies = techs_src }, &d)) |*cat| {
-        var c = cat.*;
-        c.deinit();
-        return error.ExpectedInvalid;
-    } else |err| {
-        try testing.expectEqual(Error.Invalid, err);
-        try testing.expectEqual(rule, d.rule.?);
-    }
-}
-
-test "a recipe names a technology that exists, of its own act or earlier" {
-    var cat = try load(testing.allocator, .{ .actions = ok_actions, .goods =
-        \\.{ .{ .id = "oven", .name = "Oven", .act = 2, .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0, .tech = "kilns" } } }
-    , .technologies = ok_techs }, null);
-    defer cat.deinit();
-    try testing.expectEqual(@as(u16, 0), cat.techIndex("kilns").?);
-    try testing.expectEqualStrings("kilns", cat.good("oven").?.requires.tech.?);
-
-    try expectTechRule(
-        \\.{ .{ .id = "oven", .name = "Oven", .act = 2, .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0, .tech = "glass" } } }
-    , ok_techs, .unknown_tech);
-    // Act I has no research: a first-act recipe cannot wait on a second-act tile.
-    try expectTechRule(
-        \\.{ .{ .id = "oven", .name = "Oven", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0, .tech = "kilns" } } }
-    , ok_techs, .later_act);
-}
-
-test "a verb names a technology that exists, of its own act or earlier" {
-    var cat = try load(testing.allocator, .{ .actions =
-        \\.{ .{ .id = "fire", .name = "Fire", .act = 2, .requires = .{ .energy = 1.0, .hours = 1.0, .tech = "kilns" } } }
-    , .goods = ".{}", .technologies = ok_techs }, null);
-    defer cat.deinit();
-    try testing.expectEqualStrings("kilns", cat.action("fire").?.requires.tech.?);
-
-    var d = Diagnostics{};
-    try testing.expectError(error.Invalid, load(testing.allocator, .{ .actions =
-        \\.{ .{ .id = "fire", .name = "Fire", .act = 2, .requires = .{ .energy = 1.0, .hours = 1.0, .tech = "glass" } } }
-    , .goods = ".{}", .technologies = ok_techs }, &d));
-    try testing.expectEqual(Rule.unknown_tech, d.rule.?);
-    try testing.expectError(error.Invalid, load(testing.allocator, .{ .actions =
-        \\.{ .{ .id = "fire", .name = "Fire", .requires = .{ .energy = 1.0, .hours = 1.0, .tech = "kilns" } } }
-    , .goods = ".{}", .technologies = ok_techs }, &d));
-    try testing.expectEqual(Rule.later_act, d.rule.?);
-}
-
-test "technologies keep their shape" {
-    try expectTechRule(ok_goods,
-        \\.{ .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 0, .r = 0 }, .cost = .{ .food = 1.0 } } }
-    , .bad_coord);
-    try expectTechRule(ok_goods,
-        \\.{
-        \\    .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 1.0 } },
-        \\    .{ .id = "wells", .name = "Wells", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 1.0 } },
-        \\}
-    , .bad_coord);
-    try expectTechRule(ok_goods,
-        \\.{
-        \\    .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 1.0 } },
-        \\    .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 0, .r = 1 }, .cost = .{ .food = 1.0 } },
-        \\}
-    , .duplicate_id);
-    // A tile priced at nothing is refused unless it opens established.
-    try expectTechRule(ok_goods,
-        \\.{ .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 } } }
-    , .bad_number);
-    try expectTechRule(ok_goods,
-        \\.{ .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = -2.0 } } }
-    , .bad_number);
-    var cat = try load(testing.allocator, .{ .actions = ok_actions, .goods = ok_goods, .technologies =
-        \\.{ .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 }, .initial = .researched } }
-    }, null);
-    cat.deinit();
 }
 
 test "a coordinate's ring is its distance from the foundation" {

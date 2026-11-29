@@ -366,70 +366,6 @@ pub fn verdict(a: Agent, give: [bundle_len]u16, take: [bundle_len]u16, spare: [i
 
 const testing = std.testing;
 
-test "seeding is deterministic and every neighbour sells what its trade makes" {
-    var a: Market = .{};
-    var b: Market = .{};
-    a.seed(24);
-    b.seed(24);
-    try testing.expectEqual(@as(u8, 24), a.n);
-    for (a.people(), b.people()) |x, y| {
-        try testing.expectEqual(x.sells, y.sells);
-        try testing.expect(x.sells[x.trade.makes()] > 0);
-        try testing.expect(x.ask[x.trade.makes()] > 0);
-    }
-    try testing.expect(a.history_len > 0);
-}
-
-test "a fair deal is accepted and settles both sides of the neighbour's books" {
-    var m: Market = .{};
-    m.seed(6);
-    const a = m.agents[0]; // a forager: sells biomass, buys food and water
-    var give: [bundle_len]u16 = @splat(0);
-    var take: [bundle_len]u16 = @splat(0);
-    take[5] = 1;
-    give[coin] = a.ask[5];
-    var spare: [item_count]f32 = @splat(0);
-    try testing.expectEqual(Verdict.accept, verdict(a, give, take, spare));
-    const before = m.agents[0].sells[5];
-    m.settle(0, give, take);
-    try testing.expectEqual(before - 1, m.agents[0].sells[5]);
-    try testing.expect(m.evidence(5) != null);
-    // Nothing spare it buys and no coin: refused in its own terms.
-    give[coin] = 0;
-    give[3] = 1; // metal, which a forager does not buy
-    spare[3] = 5;
-    try testing.expectEqual(Verdict.refuse, verdict(a, give, take, spare));
-}
-
-test "the market's standing offers and wants count the neighbours' and the player's" {
-    var m: Market = .{};
-    m.seed(0);
-    try testing.expectEqual(@as(u32, 0), m.standing().offers);
-    try testing.expectEqual(@as(u32, 0), m.standing().wants);
-    m.sell_posts[5] = .{ .qty = 3, .price = 4 };
-    m.buy_posts[0] = .{ .qty = 0, .price = 4 }; // priced but not posted: no want
-    try testing.expectEqual(@as(u32, 1), m.standing().offers);
-    try testing.expectEqual(@as(u32, 0), m.standing().wants);
-
-    m.seed(6);
-    var offers: u32 = 0;
-    var wants: u32 = 0;
-    for (m.people()) |a| for (0..item_count) |i| {
-        offers += @intFromBool(a.sells[i] > 0);
-        wants += @intFromBool(a.buys[i] > 0);
-    };
-    m.buy_posts[1] = .{ .qty = 2, .price = 3 };
-    try testing.expectEqual(offers, m.standing().offers);
-    try testing.expectEqual(wants + 1, m.standing().wants);
-    // A neighbour sold out of a want no longer counts it.
-    const a = &m.agents[0];
-    const first = for (0..item_count) |i| {
-        if (a.buys[i] > 0) break i;
-    } else unreachable;
-    a.buys[first] = 0;
-    try testing.expectEqual(wants, m.standing().wants);
-}
-
 test "an Act I offer is keyed by its holding, capped at the spare and counted in the market's standing" {
     var m: Market = .{};
     const sandals: Holding = .{ .good = 7 };
@@ -455,11 +391,4 @@ test "an Act I offer is keyed by its holding, capped at the spare and counted in
     // Taken down, it stands no more.
     _ = m.act_one.post(sandals, 0, 1);
     try testing.expectEqual(@as(u32, 0), m.standing().offers);
-}
-
-test "posts read who would take them" {
-    var m: Market = .{};
-    m.seed(24);
-    try testing.expect(m.buyersFor(0, 1) >= m.buyersFor(0, 50));
-    try testing.expect(m.sellersFor(5, 50) >= m.sellersFor(5, 1));
 }

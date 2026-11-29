@@ -934,41 +934,6 @@ test "each standing condition refuses the shelter on its own" {
     }
 }
 
-test "a recipe that names a technology waits on the board" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = try test_res_over(.{
-        .actions =
-        \\.{ .{ .id = "forage", .name = "Forage", .requires = .{ .energy = 1.0, .hours = 1.0 } } }
-        ,
-        .goods =
-        \\.{ .{ .id = "oven", .name = "Oven", .act = 2, .tier = .crude,
-        \\     .requires = .{ .energy = 1.0, .hours = 1.0, .biomass = 2.0, .tech = "kilns" } } }
-        ,
-        .technologies =
-        \\.{ .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 },
-        \\     .cost = .{ .food = 2.0 }, .initial = .available } }
-        ,
-    });
-    defer res.catalog.deinit();
-    const cat = &res.catalog;
-    const oven = cat.goodIndex("oven").?;
-    const kilns = cat.techIndex("kilns").?;
-    const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryBiomass{ .v = 2 }, comp.Goods{}, comp.Granted{} });
-
-    // No board at all: nothing is researched.
-    try testing.expectEqual(Standing.tech, quote(&w, e, cat, .temperate, oven).?.standing);
-    // The curtain's board carries the tile at its authored state — offered, not established.
-    w.add(e, comp.Research.entry(cat));
-    try testing.expectEqual(roster.TechState.available, w.get(e, comp.Research).?.state[kilns]);
-    try testing.expectEqual(Standing.tech, quote(&w, e, cat, .temperate, oven).?.standing);
-    // Established: the recipe is offered, and `begin` runs.
-    w.get(e, comp.Research).?.state[kilns] = .researched;
-    try testing.expectEqual(Standing.ready, quote(&w, e, cat, .temperate, oven).?.standing);
-    _ = begin(&w, e, &res, oven);
-    try testing.expect(w.get(e, comp.Busy).?.isBuild(oven));
-}
-
 test "a good with no unlock has no standing conditions, and a traded good has no quote" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();

@@ -610,9 +610,6 @@ test "Act I's default lane widths fill the expanded content lane" {
     try std.testing.expectEqual(lane_width, (Widths{}).laneTotal());
 }
 
-/// Act II's lane widths (`act_two/page.zig`'s BUILD shelf), for the track tests.
-const act_two_widths = Widths{ .cost = 112, .effect = 140 - scroll_gutter };
-
 /// The tracks of `spec` solved for a row on a `surface_w` surface, as the engine solves a
 /// participant (its content box: the surface less the scroll gutter and the row padding).
 fn solveFor(spec: []const uic.Track, surface_w: f32) [columns.len]f32 {
@@ -682,41 +679,35 @@ fn oldFitted(lw: Widths, shown: [columns.len]bool, stacked: bool, surface_w: f32
     return .{ .lanes = lanes, .table = table_w };
 }
 
-test "framed, every act's tracks fill the lane exactly and nothing shrinks" {
-    for ([_]Widths{ .{}, act_two_widths }) |lw| {
-        try std.testing.expectEqual(lane_width, lw.laneTotal());
-        const spec = trackSpec(lw, shownAt(.full));
-        const want = oldFitted(lw, shownAt(.full), false, lane_width);
-        try std.testing.expectEqualSlices(f32, &want.lanes, &solveFor(&spec, lane_width));
-        try std.testing.expectEqual(lane_width - scroll_gutter, rowWidth(&spec, solveFor(&spec, lane_width)));
-        try std.testing.expectEqual(lane_width - scroll_gutter, extentOf(&spec).max);
-        try std.testing.expectEqual(lane_width - scroll_gutter, clampedTable(&spec, lane_width));
-    }
+test "framed, the tracks fill the lane exactly and nothing shrinks" {
+    const lw = Widths{};
+    try std.testing.expectEqual(lane_width, lw.laneTotal());
+    const spec = trackSpec(lw, shownAt(.full));
+    const want = oldFitted(lw, shownAt(.full), false, lane_width);
+    try std.testing.expectEqualSlices(f32, &want.lanes, &solveFor(&spec, lane_width));
+    try std.testing.expectEqual(lane_width - scroll_gutter, rowWidth(&spec, solveFor(&spec, lane_width)));
+    try std.testing.expectEqual(lane_width - scroll_gutter, extentOf(&spec).max);
+    try std.testing.expectEqual(lane_width - scroll_gutter, clampedTable(&spec, lane_width));
 }
 
 test "stacked, the solved tracks and the clamped table width are the old fitted lanes at every surface" {
-    for ([_]Widths{ .{}, act_two_widths }) |lw| {
-        for ([_]uic.view.WidthClass{ .w760, .w560, .w440 }) |class| {
-            const shown = shownAt(class);
-            const spec = trackSpec(lw, shown);
-            // From past every act's lanes (nothing shrinks) down past their floors (overflow).
-            var surface_w: f32 = 260;
-            while (surface_w <= 760) : (surface_w += 1) {
-                const want = oldFitted(lw, shown, true, surface_w);
-                const solved = solveFor(&spec, surface_w);
-                try std.testing.expectEqualSlices(f32, &want.lanes, &solved);
-                try std.testing.expectEqual(want.table, rowWidth(&spec, solved));
-                // The section's clamp gives the row that width, so the engine's solve against
-                // the row's content box is the solve above.
-                try std.testing.expectEqual(want.table, clampedTable(&spec, surface_w));
-            }
+    const lw = Widths{};
+    for ([_]uic.view.WidthClass{ .w760, .w560, .w440 }) |class| {
+        const shown = shownAt(class);
+        const spec = trackSpec(lw, shown);
+        // From past the lanes (nothing shrinks) down past their floors (overflow).
+        var surface_w: f32 = 260;
+        while (surface_w <= 760) : (surface_w += 1) {
+            const want = oldFitted(lw, shown, true, surface_w);
+            const solved = solveFor(&spec, surface_w);
+            try std.testing.expectEqualSlices(f32, &want.lanes, &solved);
+            try std.testing.expectEqual(want.table, rowWidth(&spec, solved));
+            // The section's clamp gives the row that width, so the engine's solve against
+            // the row's content box is the solve above.
+            try std.testing.expectEqual(want.table, clampedTable(&spec, surface_w));
         }
     }
-    // Spot values, Act II at 560 (window 560: the 534 surface): WHAT CHANGES gives 10.
-    const spec = trackSpec(act_two_widths, shownAt(.w560));
-    try std.testing.expectEqualSlices(f32, &.{ 118, 112, 0, 122, 76, 54 }, &solveFor(&spec, 534));
-    try std.testing.expectEqual(@as(f32, 526), clampedTable(&spec, 534));
-    // Act I at 440 (TIME and WHAT CHANGES dropped): 358 at most, the slack outside; 274 + 36
+    // Spot values, Act I at 440 (TIME and WHAT CHANGES dropped): 358 at most, the slack outside; 274 + 36
     // at the floors, which a 320 window's 294 surface cannot hold.
     const a1_440 = extentOf(&trackSpec(.{}, shownAt(.w440)));
     try std.testing.expectEqual(@as(f32, 358), a1_440.max);
@@ -738,8 +729,6 @@ test "the cost cell is the order, then the energy" {
     var buf: [40]u8 = undefined;
     try std.testing.expectEqualStrings("10ma", orderText(1, &buf, &cat.good("spear").?.requires));
     try std.testing.expectEqualStrings("5e", energyText(&buf, &cat.good("spear").?.requires));
-    try std.testing.expectEqualStrings("24fu 36me 20mi", orderText(2, &buf, &cat.good("cold_store").?.requires));
-    try std.testing.expectEqualStrings("Burn charcoal", needsName(&cat, cat.good("charcoal_kiln").?));
     try std.testing.expectEqualStrings("Garden bed", needsName(&cat, cat.good("chicken_coop").?));
     try std.testing.expectEqualStrings("a tool", needsName(&cat, cat.good("sandals").?));
 }

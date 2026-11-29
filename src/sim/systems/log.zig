@@ -343,20 +343,16 @@ test "a cancelled build names its salvage; a collected cycle lists its yield and
     try expectLine(&rig, 0, .good, "Tend garden cycle collected.");
 }
 
-test "arrivals and departures of the passerby and the merchant; Refused says nothing" {
+test "the passerby's arrival and departure; Refused says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
     rig.emit(events.Arrived{ .who = .passerby });
-    rig.emit(events.Arrived{ .who = .merchant });
     rig.emit(events.Departed{ .who = .passerby });
-    rig.emit(events.Departed{ .who = .merchant });
     rig.emit(events.Refused{ .agent = 0, .intent = .begin_build, .reason = .busy });
     try rig.run();
-    try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
-    try expectLine(&rig, 3, .good, "A passerby stops, and opens a satchel of odds and ends.");
-    try expectLine(&rig, 2, .good, "The merchant's cart is back, restocked from downriver.");
-    try expectLine(&rig, 1, .dim, "The passerby shoulders the satchel and moves on.");
-    try expectLine(&rig, 0, .dim, "The merchant packs the cart and takes the river road.");
+    try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
+    try expectLine(&rig, 1, .good, "A passerby stops, and opens a satchel of odds and ends.");
+    try expectLine(&rig, 0, .dim, "The passerby shoulders the satchel and moves on.");
 }
 
 test "Traded with the passerby: a buy, and a sell naming the materials paid in the act's word" {
@@ -371,91 +367,6 @@ test "Traded with the passerby: a buy, and a sell naming the materials paid in t
     try expectLine(&rig, 2, .good, "You trade with the passerby.");
     try expectLine(&rig, 0, .good, rig.res.catalog.goods[hatchet].copy.built);
     try expectLine(&rig, 1, .good, "You sell to the passerby for 5.0 materials.");
-}
-
-test "Traded with the merchant names the lot, its direction and a count past one" {
-    var rig = try Rig.init();
-    defer rig.deinit();
-    rig.emit(events.Traded{ .agent = 0, .with = .merchant, .direction = .buy, .lot = 0, .lots = 1 });
-    rig.emit(events.Traded{ .agent = 0, .with = .merchant, .direction = .buy, .lot = 4, .lots = 3 });
-    const food_sell: u32 = for (merchant.lots, 0..) |l, i| {
-        if (l.id == 102) break @intCast(i);
-    } else unreachable;
-    rig.emit(events.Traded{ .agent = 0, .with = .merchant, .direction = .sell, .lot = food_sell, .lots = 1 });
-    rig.emit(events.Traded{ .agent = 0, .with = .merchant, .direction = .sell, .lot = food_sell, .lots = 2 });
-    try rig.run();
-    try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
-    try expectLine(&rig, 3, .good, "You trade for Water \u{00d7}6.");
-    try expectLine(&rig, 2, .good, "You trade for Food \u{00d7}10, 3 lots.");
-    try expectLine(&rig, 1, .good, "You sell Food \u{00d7}8.");
-    try expectLine(&rig, 0, .good, "You sell Food \u{00d7}8, 2 lots.");
-}
-
-test "Researched: the research with its cost and what it opened, then each recipe and verb it enables" {
-    var rig = try Rig.init();
-    defer rig.deinit();
-    const cat = &rig.res.catalog;
-    // A tile that some recipe or verb names, and two tiles it opened.
-    const ti: u16 = blk: for (cat.technologies, 0..) |t, i| {
-        if (t.cost.isEmpty()) continue;
-        for (cat.goods) |g| if (g.requires.tech) |gt| if (std.mem.eql(u8, gt, t.id)) break :blk @intCast(i);
-        for (cat.actions) |a| if (a.requires.tech) |at| if (std.mem.eql(u8, at, t.id)) break :blk @intCast(i);
-    } else unreachable;
-    const tech = cat.technologies[ti];
-    rig.emit(events.Researched{ .agent = 0, .ti = ti, .newly = 0b11 });
-    try rig.run();
-
-    var cost: [256]u8 = undefined;
-    var cw = std.Io.Writer.fixed(&cost);
-    costText(&cw, &tech);
-    var want: [512]u8 = undefined;
-    const first = try std.fmt.bufPrint(&want, "{s} researched. {s} paid. {s}, {s} now available.", .{ tech.name, cw.buffered(), cat.technologies[0].name, cat.technologies[1].name });
-    var enabled: usize = 0;
-    for (cat.goods) |g| if (g.requires.tech) |gt| if (std.mem.eql(u8, gt, tech.id)) {
-        enabled += 1;
-    };
-    for (cat.actions) |a| if (a.requires.tech) |at| if (std.mem.eql(u8, at, tech.id)) {
-        enabled += 1;
-    };
-    try testing.expect(enabled > 0);
-    try testing.expectEqual(1 + enabled, rig.res.sim.log.count);
-    try expectLine(&rig, enabled, .good, first);
-    var buf: [8]roster.Resource = undefined;
-    try testing.expect(std.mem.indexOf(u8, first, " \u{00b7} ") != null or @import("../rules/research.zig").costResources(&tech, buf[0..7]).len == 1);
-    const last = rig.line(0);
-    try testing.expect(std.mem.endsWith(u8, last, " can now be built.") or std.mem.endsWith(u8, last, " is now open."));
-    try testing.expectEqual(Tone.normal, rig.res.sim.log.get(0).tone);
-}
-
-test "a research cost reads in whole units and lowercase words, or as known from Act I" {
-    var buf: [128]u8 = undefined;
-    var wr = std.Io.Writer.fixed(&buf);
-    const two = roster.Technology{ .id = "t", .name = "T", .short = "T", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 8, .biomass = 5.6 } };
-    costText(&wr, &two);
-    try testing.expectEqualStrings("8 food \u{00b7} 6 materials", wr.buffered());
-    var cbuf: [32]u8 = undefined;
-    var cw = std.Io.Writer.fixed(&cbuf);
-    const carried = roster.Technology{ .id = "c", .name = "C", .short = "C", .coord = .{ .q = 1, .r = 0 } };
-    costText(&cw, &carried);
-    try testing.expectEqualStrings("known from Act I", cw.buffered());
-}
-
-test "ExchangeRaised: the Exchange stands" {
-    var rig = try Rig.init();
-    defer rig.deinit();
-    rig.emit(events.ExchangeRaised{ .agent = 0 });
-    try rig.run();
-    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
-    try expectLine(&rig, 0, .good, "The Exchange stands. Passing merchants become a permanent market; Act III opens.");
-}
-
-test "NeighbourSettled: both sides settle" {
-    var rig = try Rig.init();
-    defer rig.deinit();
-    rig.emit(events.NeighbourSettled{ .agent = 0, .neighbour = 3 });
-    try rig.run();
-    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
-    try expectLine(&rig, 0, .good, "A neighbour takes your deal. Both sides settle.");
 }
 
 test "a broken good, a recipe in reach; GoodsChanged says nothing" {

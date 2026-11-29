@@ -196,15 +196,6 @@ test "market identity map mirrors prototype signal copy action and tone" {
     try std.testing.expectEqualStrings("Fishing rod, hatchet, preserved food.", passerby.copy);
     try std.testing.expectEqualStrings("TRADE \u{2192}", passerby.action);
     try std.testing.expectEqual(Tone.warn, passerby.tone);
-
-    const merchant = marketIdentity(.merchant);
-    try std.testing.expectEqualStrings("\u{25CF} MERCHANT", merchant.signal);
-    try std.testing.expectEqualStrings("9 lots \u{00B7} water, fuel, metal, minerals, goods.", merchant.copy);
-    try std.testing.expectEqualStrings("TRADE \u{2192}", merchant.action);
-    try std.testing.expectEqual(Tone.warn, merchant.tone);
-
-    try std.testing.expectEqualStrings("\u{25C6} EXCHANGE", marketIdentity(.exchange).signal);
-    try std.testing.expectEqual(Tone.good, marketIdentity(.exchange).tone);
 }
 
 test "market strip geometry mirrors prototype border box" {

@@ -384,9 +384,6 @@ test "venue identity map matches the authored trade chrome" {
     try std.testing.expectEqualStrings("PASSERBY", venueIdentity(.passerby).kicker);
     try std.testing.expectEqualStrings("TRADE \u{2192}", venueIdentity(.passerby).sell_cta);
     try std.testing.expectEqualStrings("YOU GIVE", venueIdentity(.passerby).buy_head.price);
-    try std.testing.expectEqualStrings("YOU PAY", venueIdentity(.merchant).buy_give);
-    try std.testing.expectEqualStrings("THEY PAY", venueIdentity(.merchant).sell_head.price);
-    try std.testing.expectEqualStrings("SELL \u{2192}", venueIdentity(.merchant).sell_cta);
 }
 
 test "the ledger's tracks fill its width, wide and narrow" {

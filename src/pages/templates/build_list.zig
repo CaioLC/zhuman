@@ -683,7 +683,6 @@ fn verbHeld(world: *const World, e: Entity, cat: *const roster.Catalog, id: []co
 const testing = std.testing;
 
 const act_one_test = Shelf{ .act = 1, .gates_hide = true, .subtitle = "" };
-const act_two_test = Shelf{ .act = 2, .subtitle = "" };
 
 test "the milestone card names the good its gate still needs" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
@@ -723,22 +722,16 @@ test "a raise under way names the price's resources paid, in the act's words" {
     var buf: [160]u8 = undefined;
     const shelter: roster.Requires = .{ .energy = 8, .hours = 144, .biomass = 120 };
     try testing.expectEqualStrings("The Shelter is going up. Materials are paid.", paidSentence(&buf, "The Shelter is going up.", &shelter, 1));
-    const three: roster.Requires = .{ .energy = 8, .hours = 1, .biomass = 80, .minerals = 40, .metal = 24 };
-    const got = paidSentence(&buf, "The Exchange is going up.", &three, 2);
-    try testing.expect(std.mem.startsWith(u8, got, "The Exchange is going up. "));
-    try testing.expect(std.mem.endsWith(u8, got, " are paid."));
-    try testing.expect(std.mem.indexOf(u8, got, ", ") != null and std.mem.indexOf(u8, got, " and ") != null);
+    const two: roster.Requires = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
+    try testing.expectEqualStrings("The Cellar is going up. Food and materials are paid.", paidSentence(&buf, "The Cellar is going up.", &two, 1));
 }
 
 test "the explanation holds the price's order, in the act's words, then the authored rest" {
     var buf: [160]u8 = undefined;
     const shelter: roster.Requires = .{ .energy = 8, .hours = 144, .biomass = 240 };
     try testing.expectEqualStrings("Hold 240 materials with a settled body.", holdSentence(&buf, &shelter, 1, "with a settled body."));
-    const three: roster.Requires = .{ .energy = 8, .hours = 1, .biomass = 80, .minerals = 40, .metal = 24 };
-    const got = holdSentence(&buf, &three, 2, "now.");
-    try testing.expect(std.mem.startsWith(u8, got, "Hold 80 "));
-    try testing.expect(std.mem.endsWith(u8, got, " now."));
-    try testing.expect(std.mem.indexOf(u8, got, ", ") != null and std.mem.indexOf(u8, got, " and ") != null);
+    const two: roster.Requires = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
+    try testing.expectEqualStrings("Hold 2 food and 80 materials now.", holdSentence(&buf, &two, 1, "now."));
     try testing.expectEqualStrings("240ma 8e \u{00B7} 6.0d", costText(&buf, &shelter, 1, 1));
 }
 
@@ -771,22 +764,12 @@ test "the authored total counts this shelf's recipes only" {
     }, null);
     defer cat.deinit();
     try testing.expectEqual(@as(usize, 1), authoredTotal(&cat, act_one_test));
-    try testing.expectEqual(@as(usize, 1), authoredTotal(&cat, act_two_test));
 }
 
-/// An agent carried across the curtain, holding the given stocks of biomass and minerals.
-fn settler(w: *World, cat: *const roster.Catalog, biomass: f32, minerals: f32) Entity {
-    const e = w.spawn(.{
-        comp.Vigor{ .v = 15, .max = 15 },
-        comp.InventoryFood{ .v = 20, .quality = 1, .spoils = 0 },
-        comp.InventoryBiomass{ .v = biomass },
-        comp.Goods{},
-        comp.Granted{},
-        comp.Condition{},
-        comp.Quotes{},
-    });
-    _ = ha.sim.data.migration.migrate_to_act_two(w, e, cat);
-    _ = ha.sim.rules.ledger.move(w, e, .minerals, minerals);
+/// A fresh player holding `biomass` materials, its quotes written.
+fn actor(w: *World, cat: *const roster.Catalog, biomass: f32) Entity {
+    const e = ha.sim.systems.run.spawn_player(w, cat);
+    w.get(e, comp.InventoryBiomass).?.v = biomass;
     requote(w, e, cat);
     return e;
 }
@@ -796,81 +779,19 @@ fn requote(w: *World, e: Entity, cat: *const roster.Catalog) void {
     ha.sim.systems.quotes.fill(w, e, cat, .{}, .temperate, w.get(e, comp.Quotes).?);
 }
 
-test "Act II: the blank shelf is every authored recipe, research-gated rows included" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var cat = try roster.load(testing.allocator, roster.shipped, null);
-    defer cat.deinit();
-    const e = settler(&w, &cat, 0, 0);
-    try testing.expectEqual(@as(usize, 50), authoredTotal(&cat, act_two_test));
-    var buf: [roster.max_goods]Entry = undefined;
-    const list = collect(&w, e, &cat, .temperate, act_two_test, "", &buf);
-    try testing.expectEqual(@as(usize, 50), list.len);
-}
-
-test "Act II carries owned Act I goods onto its shelf, unless it authors a recipe of that name" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var cat = try roster.load(testing.allocator, roster.shipped, null);
-    defer cat.deinit();
-    const e = settler(&w, &cat, 0, 0);
-    const carrying = Shelf{ .act = 2, .subtitle = "", .carry_owned = true };
-    const goods = w.get(e, comp.Goods).?;
-    goods.count[cat.goodIndex("leaf_bed").?] = 1; // no Act II recipe of that name
-    goods.count[cat.goodIndex("garden_bed").?] = 1; // shadowed by Act II's Garden bed
-    requote(&w, e, &cat);
-    try testing.expect(onShelf(&w, e, &cat, carrying, cat.goodIndex("leaf_bed").?));
-    try testing.expect(!onShelf(&w, e, &cat, carrying, cat.goodIndex("garden_bed").?));
-    try testing.expect(!onShelf(&w, e, &cat, act_two_test, cat.goodIndex("leaf_bed").?));
-    try testing.expectEqual(authoredTotal(&cat, carrying) + 1, shelfTotal(&w, e, &cat, carrying));
-    var buf: [roster.max_goods]Entry = undefined;
-    const list = collect(&w, e, &cat, .temperate, carrying, "", &buf);
-    var found: ?Kind = null;
-    for (list) |ent| if (std.mem.eql(u8, ent.name, "Leaf bed")) {
-        found = ent.kind;
-    };
-    try testing.expectEqual(@as(?Kind, .owned), found);
-}
-
-test "Act II: tech: finds recipes by technology; a build in progress pins first under every sort" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var cat = try roster.load(testing.allocator, roster.shipped, null);
-    defer cat.deinit();
-    const e = settler(&w, &cat, 40, 40);
-    var buf: [roster.max_goods]Entry = undefined;
-    const loom = collect(&w, e, &cat, .temperate, act_two_test, "tech:loom", &buf);
-    try testing.expect(loom.len > 0);
-    for (loom) |ent| try testing.expectEqualStrings("loom_ropewalk", ent.rec.requires.tech.?);
-
-    // Establish the loom and begin the ropewalk: it is pinned above everything.
-    w.get(e, comp.Research).?.state[cat.techIndex("loom_ropewalk").?] = .researched;
-    const ropewalk = cat.goodIndex("ropewalk").?;
-    const total = ha.sim.hours_to_secs(cat.goods[ropewalk].requires.hours, 20);
-    w.add(e, comp.Busy{ .doing = .{ .build = ropewalk }, .total = total, .remaining = total, .quality = 1 });
-    requote(&w, e, &cat);
-    for ([_]Sort{ .state, .inputs, .time, .name }) |s| {
-        for ([_]Direction{ .ascending, .descending }) |d| {
-            const list = collect(&w, e, &cat, .temperate, act_two_test, "", &buf);
-            sortEntries(list, s, d);
-            try testing.expectEqual(Kind.building, list[0].kind);
-        }
-    }
-}
-
 test "sortEntries: STATE groups by state (ready, reach, owned, blocked, locked) in either direction" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = settler(&w, &cat, 14, 0);
-    // Own a firepit and a spring well, so the shelf carries owned rows beside ready, in-reach
-    // and research-gated ones: the STATE sort must group them, not interleave by reach.
-    w.get(e, comp.Goods).?.count[cat.goodIndex("firepit").?] = 1;
-    w.get(e, comp.Goods).?.count[cat.goodIndex("spring_well").?] = 1;
+    const e = actor(&w, &cat, 14);
+    // Own sandals, and list the gated recipes too, so the shelf carries owned rows beside ready,
+    // in-reach and gated ones: the STATE sort must group them, not interleave by reach.
+    w.get(e, comp.Goods).?.count[cat.goodIndex("sandals").?] = 1;
     requote(&w, e, &cat);
+    const every = Shelf{ .act = 1, .subtitle = "" };
     var buf: [roster.max_goods]Entry = undefined;
-    const list = collect(&w, e, &cat, .temperate, act_two_test, "", &buf);
+    const list = collect(&w, e, &cat, .temperate, every, "", &buf);
 
     var seen: [6]bool = @splat(false);
     for (list) |ent| seen[stateRank(ent.kind)] = true;
@@ -895,9 +816,9 @@ test "sortEntries: name ascending is A–Z" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = settler(&w, &cat, 10, 0);
+    const e = actor(&w, &cat, 10);
     var buf: [roster.max_goods]Entry = undefined;
-    const list = collect(&w, e, &cat, .temperate, act_two_test, "", &buf);
+    const list = collect(&w, e, &cat, .temperate, Shelf{ .act = 1, .subtitle = "" }, "", &buf);
     sortEntries(list, .name, .ascending);
     for (list[1..], 0..) |ent, i| try testing.expect(std.ascii.lessThanIgnoreCase(list[i].name, ent.name) or std.ascii.eqlIgnoreCase(list[i].name, ent.name));
 }

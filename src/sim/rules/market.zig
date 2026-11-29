@@ -897,19 +897,3 @@ test "a sell the satchel cannot pay for is out of stock" {
     try testing.expectEqual(@as(u16, 0), q.stock);
     try testing.expectEqual(Refusal.sold_out, q.refusal(&enc, 5, 0));
 }
-
-test "the merchant stays, leaves, and returns as a new visit" {
-    var v = MerchantVisit{};
-    const sched = MerchantSchedule{};
-    try testing.expectEqual(Event.none, tickMerchant(&v, 1, sched, secs_per_day));
-    try testing.expect(v.dealable());
-    try testing.expectApproxEqAbs(sched.stay_days * secs_per_day - 1, v.remaining, 1e-3);
-
-    try testing.expectEqual(Event.departed, tickMerchant(&v, sched.stay_days * secs_per_day, sched, secs_per_day));
-    try testing.expect(!v.dealable());
-    try testing.expectEqual(@as(u32, 1), v.id);
-
-    try testing.expectEqual(Event.arrived, tickMerchant(&v, sched.away_days * secs_per_day, sched, secs_per_day));
-    try testing.expect(v.dealable());
-    try testing.expectEqual(@as(u32, 2), v.id); // a fresh visit
-}

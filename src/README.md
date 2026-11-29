@@ -570,8 +570,8 @@ offers, which the page lists and a scripted test takes alike. The passerby value
 from either tab, so a round trip loses a third. The two rates sit either side of what bare
 hands make of an hour, about a material for a food, so an actor good at making one of the two
 gains by trading for the other: that is what makes living by the rod or by the axe a way
-through the act beside making both (`sim/playthrough.zig` plays all three and holds each
-specialist ahead of the generalist). A good costs food and materials (`market.tool_price`);
+through the act beside making both (`sim/playthrough.zig` plays all three and reports the
+day each stands the shelter). A good costs food and materials (`market.tool_price`);
 a rank-2 tool is offered only to the
 holder of the rank-1 tool of its family, and the work gloves only to the holder of the hatchet
 (`market.prerequisite`, `barter.offered`), each absent otherwise.
@@ -903,7 +903,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame |
 | `log.zig` | `Log`, a 64-entry ring buffer of toned event lines; refuses an over-long line whole. Leaf module |
 | `baselines.zig` | the fresh-agent baseline, read from the component defaults |
-| `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the pages' intents under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds: each raises the shelter without dying, and the mean day each path takes is printed |
+| `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the pages' intents under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
 `sim/systems/` holds the systems the schedule runs.
 
@@ -955,7 +955,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `roster.zig` | the authored roster: the record grammar for verbs, goods and technologies, the ZON loader and validator. Reaches only `std` and `dist`, since `sim/res.zig` carries it |
 | `reload.zig` | live reload: the `assets/roster/` watch, and the swap that carries index-keyed state to a new catalog by id |
-| `migration.zig` | the Act I → II curtain, run by `cross_curtain`: Biomass from Materials, the other Act II stocks opened, the board's entry state, the version stamp; the cross-act cost parity test |
+| `migration.zig` | the Act I → II curtain, run by `cross_curtain`: Biomass from Materials, the other Act II stocks opened, the board's entry state, the version stamp |
 | `save.zig` | a run as a ZON file: `capture`/`apply` between the world, `Sim`, the state and the `Save` shape, `write`/`read` through a caller's directory, `summary`/`peek` for a slot, `canSave` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.

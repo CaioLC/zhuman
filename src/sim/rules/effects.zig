@@ -498,12 +498,12 @@ test "a scale on an absent output is nothing to scale; an add inserts it, or add
     try testing.expectEqual(roster.Draw{ .normal = 7 }, v.output.food.?);
 }
 
-test "a gate passes on one unit of a good, a held verb or a researched technology" {
+test "a gate passes on one unit of a good or a held verb" {
     var cat = try roster.load(testing.allocator, .{
         .actions =
         \\.{
         \\    .{ .id = "fish", .name = "Fish", .requires = .{ .energy = 1.0, .any = .{ "rod", "net" } } },
-        \\    .{ .id = "smoke", .name = "Smoke", .act = 2, .requires = .{ .energy = 1.0, .tech = "kilns", .all = .{ "fish", "rack" } } },
+        \\    .{ .id = "smoke", .name = "Smoke", .requires = .{ .energy = 1.0, .all = .{ "fish", "rack" } } },
         \\    .{ .id = "idle", .name = "Idle", .requires = .{ .energy = 1.0 } },
         \\}
         ,
@@ -511,26 +511,20 @@ test "a gate passes on one unit of a good, a held verb or a researched technolog
         \\.{
         \\    .{ .id = "rod", .name = "Rod", .tier = .crude },
         \\    .{ .id = "net", .name = "Net", .tier = .crude },
-        \\    .{ .id = "rack", .name = "Rack", .act = 2, .tier = .crude },
+        \\    .{ .id = "rack", .name = "Rack", .tier = .crude },
         \\}
-        ,
-        .technologies =
-        \\.{ .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 1.0 } } }
         ,
     }, null);
     defer cat.deinit();
     var goods = comp.Goods{};
-    var research = comp.Research.entry(&cat);
-    const h = Holdings{ .goods = &goods, .research = &research };
+    const h = Holdings{ .goods = &goods };
     const fish = cat.actionIndex("fish").?;
     const smoke = cat.actionIndex("smoke").?;
     try testing.expect(!held(&cat, h, fish));
     goods.count[cat.goodIndex("net").?] = 2; // any one of the list; a second unit is stock
     try testing.expect(held(&cat, h, fish));
+    try testing.expect(!held(&cat, h, smoke)); // no rack yet
     goods.count[cat.goodIndex("rack").?] = 1;
-    try testing.expect(!held(&cat, h, smoke)); // the board has not established the kilns
-    try testing.expectEqualStrings("kilns", cat.action("smoke").?.requires.tech.?);
-    research.state[cat.techIndex("kilns").?] = .researched;
     try testing.expect(held(&cat, h, smoke)); // the verb gate passes through the fish
     goods.count[cat.goodIndex("net").?] = 0;
     try testing.expect(!held(&cat, h, smoke));

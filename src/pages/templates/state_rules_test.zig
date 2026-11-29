@@ -38,7 +38,6 @@ const milestone_goal = @import("./milestone_goal.zig");
 const paginator = @import("./paginator.zig");
 const quantity_stepper = @import("./quantity_stepper.zig");
 const rail = @import("./rail.zig");
-const research_board = @import("./research_board.zig");
 const settings_panel = @import("./settings_panel.zig");
 const speed_controls = @import("./speed_controls.zig");
 const tabs = @import("./tabs.zig");
@@ -289,28 +288,6 @@ fn oldRailInk(_: Facts, q: Interaction) Want {
     return .{ .text = if (q.hot()) .acc else .fg };
 }
 
-// research_board.zig viewButton: `hot = enabled and q.hover_focus()`, outline = if (hot) line2 else bg
-fn oldViewButtonOutline(f: Facts, q: Interaction) Want {
-    const hot = f.enabled and q.hover_focus();
-    return .{ .outline = if (hot) .line2 else .bg };
-}
-
-// research_board.zig chip: `.ink = if (pressed) .acc else .dim, .on = hover_focus → acc`.
-fn oldChip(f: Facts, q: Interaction) Want {
-    return .{ .text = if (!q.disabled and q.hover_focus()) .acc else if (f.on) .acc else .dim };
-}
-
-// research_board.zig RESEARCH →: `lit = can and bq.hot()`,
-//   outline = if (!can) line2 else if (lit) acc else fg; ink = if (!can) dim else if (lit) acc else fg
-fn oldResearchOutline(f: Facts, q: Interaction) Want {
-    const lit = f.enabled and q.hot();
-    return .{ .outline = if (!f.enabled) .line2 else if (lit) .acc else .fg };
-}
-fn oldResearchLabel(f: Facts, q: Interaction) Want {
-    const lit = f.enabled and q.hot();
-    return .{ .text = if (!f.enabled) .dim else if (lit) .acc else .fg };
-}
-
 // settings_panel.zig choices: `hot = q.hover_focus()`,
 //   line = if (on) acc else if (hot) line2 else line; text = if (on) acc else if (hot) fg else dim
 fn oldChoiceOutline(f: Facts, q: Interaction) Want {
@@ -458,9 +435,6 @@ test "state rules: calls to action, steppers and page buttons" {
     _ = try rig.expectLook("paginator glyph", paginator.page_glyph, .child, gated, oldStepGlyph);
     _ = try rig.expectLook("stepper outline", quantity_stepper.step_outline, .owner, gated, oldStepOutline);
     _ = try rig.expectLook("stepper glyph", quantity_stepper.step_glyph, .child, gated, oldStepGlyph);
-    _ = try rig.expectLook("research action outline", research_board.research_outline, .owner, gated, oldResearchOutline);
-    _ = try rig.expectLook("research action label", research_board.research_label, .child, gated, oldResearchLabel);
-    _ = try rig.expectLook("research view button outline", research_board.view_button_outline, .owner, gated, oldViewButtonOutline);
     _ = try rig.expectLook("speed chevron", speed_controls.chevron_glyph, .child, gated, oldChevron);
 }
 
@@ -491,7 +465,6 @@ test "state rules: chips, choices, tabs, sort headers and the generator mode cor
     const pressed = Publish{ .selected = true, .checked = true };
     _ = try rig.expectLook("market seg outline", market_view.seg_outline, .owner, pressed, oldSegOutline);
     _ = try rig.expectLook("market seg label", market_view.seg_label, .child, pressed, oldSegLabel);
-    _ = try rig.expectLook("research chip", research_board.chip_label, .child, pressed, oldChip);
     _ = try rig.expectLook("settings choice outline", settings_panel.choice_outline, .owner, pressed, oldChoiceOutline);
     _ = try rig.expectLook("settings choice label", settings_panel.choice_label, .child, pressed, oldChoiceLabel);
     _ = try rig.expectLook("tab label", tabs.tab_label, .child, .{ .selected = true }, oldTab);

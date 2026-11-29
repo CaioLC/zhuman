@@ -1489,34 +1489,18 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     }
 }
 
-test "an Act II fixture seeds a settlement holding every verb of the act" {
-    var rig = try seedRig(find("act_two_actions").?);
-    defer freeRig(&rig);
-    const e = rig.player;
-    const cat = &rig.res.game.catalog;
-    try testing.expect(ha.sim.data.migration.is_migrated(&rig.world, e));
-    try testing.expectEqual(@as(f32, 31), ha.sim.rules.ledger.balance(&rig.world, e, .biomass));
-    try testing.expectEqual(@as(f32, 9), ha.sim.rules.ledger.balance(&rig.world, e, .water));
-    try testing.expect(rig.world.get(e, comp.Busy).?.isBuild(cat.goodIndex("granary").?));
-    for (cat.actions, 0..) |a, ai| {
-        if (a.act != 2 or a.generator) continue;
-        try testing.expect(ha.sim.rules.actions.holds(&rig.world, e, cat, @intCast(ai)));
-    }
-}
-
-test "the Act II build fixture opens on BUILD" {
-    try testing.expectEqual(@as(usize, 0), find("act_two_actions").?.view);
-    try testing.expectEqual(@as(usize, 1), find("act_two_build").?.view);
-}
-
 test "the ACTIONS fixtures open on the kind and the hidden view they name" {
-    var rig = try seedRig(find("act_two_actions_hidden").?);
+    var rig = try seedRig(find("act_one_actions_generators").?);
     defer freeRig(&rig);
     const cat = &rig.res.game.catalog;
-    const hidden = catalogOf(find("act_two_actions_hidden").?, cat).?;
+    var spec = find("act_one_actions_generators").?;
+    spec.kind = .all;
+    spec.hidden = &.{ "scavenge", "tend_garden" };
+    spec.show_hidden = true;
+    const hidden = catalogOf(spec, cat).?;
     try testing.expect(hidden.show_hidden);
     try testing.expectEqual(@as(usize, 2), hidden.hidden.count());
-    try testing.expect(hidden.hidden.isSet(t.actionsSlotOf(cat, "draw_water").?));
+    try testing.expect(hidden.hidden.isSet(t.actionsSlotOf(cat, "scavenge").?));
     try testing.expect(hidden.hidden.isSet(t.actionsSlotOf(cat, "tend_garden").?));
     const kind = catalogOf(find("act_one_actions_generators").?, cat).?;
     try testing.expectEqual(@as(u8, @intFromEnum(t.ActionsShow.generators)), kind.kind);
@@ -1578,11 +1562,8 @@ test "seeding is deterministic: the same spec yields identical state twice" {
 
 test "each screen's fixture puts the run in the state that screen shows" {
     try testing.expectEqual(ha.sim.GameState.act_one, stateOf(find("act_one_low_stock").?));
-    try testing.expectEqual(ha.sim.GameState.act_two, stateOf(find("act_one_end").?));
     try testing.expectEqual(ha.sim.GameState.game_over, stateOf(find("gameover").?));
-    try testing.expectEqual(ha.sim.GameState.act_three, stateOf(find("act_two_exchange_standing").?));
     for (catalog) |spec| switch (spec.screen) {
-        .act_two => try testing.expect(stateOf(spec) == .act_two or stateOf(spec) == .act_three),
         .title => try testing.expectEqual(ha.sim.GameState.title, stateOf(spec)),
         else => {},
     };

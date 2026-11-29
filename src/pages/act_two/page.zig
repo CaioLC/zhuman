@@ -229,12 +229,6 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
     });
 }
 
-test {
-    _ = @import("./fixtures.zig");
-    _ = @import("./coin_merchant.zig");
-    _ = @import("./status.zig");
-}
-
 const nb = ha.sim.rules.neighbours;
 const neighbours = ha.sim.systems.neighbours;
 
@@ -375,15 +369,4 @@ fn market(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, initial:
     } else s.view;
     const r = try t.market_view(host, "a2_market", m, st, player, s.owner, stall_owner);
     if (r.settled) |deal| _ = ctx.res.game.events.writer(ha.sim.events.NeighbourDeal).push(.{ .agent = e, .neighbour = deal.neighbour, .give = deal.give, .take = deal.take });
-}
-
-test "Act II's BUILD widths fill the lane and hold every Act II build order unelided" {
-    const roster = ha.sim.data.roster;
-    var cat = try roster.load(std.testing.allocator, roster.shipped, null);
-    defer cat.deinit();
-    try std.testing.expectEqual(t.build_lane_width, build_shelf.widths.laneTotal());
-    if (t.buildCostOverflow(&cat, build_shelf)) |g| {
-        std.debug.print("{s}'s order elides in Act II's COST lane\n", .{g.id});
-        return error.TestUnexpectedResult;
-    }
 }

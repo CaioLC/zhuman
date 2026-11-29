@@ -83,7 +83,6 @@ const comp = @import("./components.zig");
 const tag = @import("./tags.zig");
 const events = @import("./events.zig");
 const roster = @import("./data/roster.zig");
-const migration = @import("./data/migration.zig");
 const states_list = @typeInfo(GameState).@"enum".field_names;
 
 /// Whether system `f` reads an intent or fact through a scheduled reader: a handler.
@@ -174,11 +173,7 @@ test "the band is current before the frame's last readers in every act's sets" {
     }
 }
 
-test "the merchant's clock and the Exchange detector run in Act II only" {
-    try testing.expect(comptime schedule.indexOf(.act_two, .update, merchant.merchant) != null);
-    try testing.expect(comptime schedule.indexOf(.act_three, .update, merchant.merchant) == null);
-    try testing.expect(comptime schedule.indexOf(.act_two, .update, curtain.detect_exchange) != null);
-    try testing.expect(comptime schedule.indexOf(.act_three, .update, curtain.detect_exchange) == null);
+test "death is detected after the dead are despawned" {
     try testing.expect(comptime schedule.indexOf(.act_one, .update, run.detect_death).? >
         schedule.indexOf(.act_one, .update, tick_sys.despawn_dead).?);
 }
@@ -211,7 +206,7 @@ fn newRun(w: *ecs.World, res: *Resources) void {
     tick(w, res);
 }
 
-test "a run begins, crosses the Act I curtain once, and restarts whole" {
+test "a run begins in Act I, and a new run restarts it whole" {
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig();
@@ -224,31 +219,14 @@ test "a run begins, crosses the Act I curtain once, and restarts whole" {
     try testing.expectEqual(@as(usize, 1), players(&w));
     try testing.expect(logHas(&res, "You wake alone. Cold. Hungry."));
 
-    // The shelter stands: the act ends this tick and Act II is entered on the next.
+    // Later, a new run: one fresh player, a fresh Sim.
     const e = player(&w);
-    for (res.catalog.goods, 0..) |g, gi| if (g.milestone == .act_one) {
-        w.get(e, comp.Goods).?.count[gi] = 1;
-    };
-    var heard: u64 = 0;
-    tick(&w, &res);
-    try testing.expect(res.states.in(.act_one));
-    try testing.expectEqual(@as(?GameState, .act_two), res.states.next);
-    try testing.expectEqual(events.ActEnded{ .act = .act_one }, res.events.readerAt(events.ActEnded, &heard).next().?);
-
-    tick(&w, &res);
-    try testing.expect(res.states.in(.act_two));
-    try testing.expect(migration.is_migrated(&w, e));
-    try testing.expect(res.events.readerAt(events.ActEnded, &heard).next() == null);
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.ActEnded));
-
-    // A new run from Act II: one fresh player, a fresh Sim.
-    res.sim.exchange.standing = true;
+    for (0..10) |_| tick(&w, &res);
+    try testing.expect(res.sim.elapsed > res.time.dt);
     newRun(&w, &res);
     try testing.expect(res.states.in(.act_one));
     try testing.expectEqual(@as(usize, 1), players(&w));
     try testing.expect(player(&w) != e);
-    try testing.expect(!migration.is_migrated(&w, player(&w)));
-    try testing.expect(!res.sim.exchange.standing);
     try testing.expect(res.sim.elapsed <= res.time.dt);
 }
 

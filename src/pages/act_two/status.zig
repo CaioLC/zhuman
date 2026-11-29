@@ -14,7 +14,6 @@ const std = @import("std");
 const ha = @import("ha");
 const fx = @import("./fixtures.zig");
 
-const comp = ha.sim.comp;
 const ledger = ha.sim.rules.ledger;
 const uic = ha.ui_client;
 const vd = uic.style.verdict;
@@ -63,59 +62,4 @@ fn settlement(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusSettleme
 /// Project agent `e` and its settlement into the rail's content for this frame.
 pub fn content(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusContent {
     return .{ .settlement = try settlement(ctx, world, e), .player = try player.project(ctx.arena, world, e) };
-}
-
-test "SETTLEMENT is the population against its housing, then both sides of energy and every stock" {
-    var res = uic.replay.headlessResources();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    var ctx = uic.UiCtx.init(&res, std.testing.allocator, arena.allocator());
-    defer ctx.deinit();
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    const e = w.spawn(.{ comp.InventoryFood{ .v = 22.9 }, comp.Goods{} });
-    res.game.sim.population = 520;
-
-    const s = (try content(&ctx, &w, e)).settlement.?;
-    // The population, then energy, the six stocks of the header, and coin, in one list.
-    try std.testing.expectEqual(@as(usize, 9), s.lines.len);
-    try std.testing.expectEqualStrings("population", s.lines[0].key);
-    try std.testing.expectEqualStrings("520/640", s.lines[0].value);
-    try std.testing.expectEqualStrings("energy", s.lines[1].key);
-    try std.testing.expectEqualStrings("+7 / \u{2212}5", s.lines[1].value);
-    // More produced than demanded reads as a gain, less as a loss, even as flat.
-    try std.testing.expect(s.lines[1].verdict.? == vd.marginDelta(1, .higher));
-    // The population and energy hold nothing; a stock shows its stockpile, floored.
-    try std.testing.expect(s.lines[0].stock == null);
-    try std.testing.expectEqualStrings("", s.lines[1].stock.?);
-    try std.testing.expectEqualStrings("food", s.lines[2].key);
-    try std.testing.expectEqualStrings("22", s.lines[2].stock.?);
-    try std.testing.expect(s.lines[2].stock_verdict == null);
-    for (s.lines) |l| {
-        if (std.mem.eql(u8, l.key, "water")) {
-            try std.testing.expectEqualStrings("+9 / \u{2212}12", l.value);
-            try std.testing.expect(l.verdict.? == vd.marginDelta(-1, .higher));
-            // None held reads low.
-            try std.testing.expectEqualStrings("0", l.stock.?);
-            try std.testing.expect(l.stock_verdict.? == vd.when(true, .low).?);
-        }
-        if (std.mem.eql(u8, l.key, "metal")) try std.testing.expect(l.verdict.? == vd.marginDelta(0, .higher));
-    }
-}
-
-test "PLAYER is the player's own, the projection Act I shows" {
-    var res = uic.replay.headlessResources();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    var ctx = uic.UiCtx.init(&res, std.testing.allocator, arena.allocator());
-    defer ctx.deinit();
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    const e = w.spawn(.{comp.Outlook{ .food_days = 5.2, .recovery = .at_ceiling, .pace = 1 }});
-
-    const c = try content(&ctx, &w, e);
-    try std.testing.expectEqual(@as(usize, 3), c.player.lines.len);
-    try std.testing.expectEqualStrings("coverage", c.player.lines[0].key);
-    try std.testing.expectEqualStrings("5.2d", c.player.lines[0].value);
-    try std.testing.expectEqualStrings("pace", c.player.lines[2].key);
 }

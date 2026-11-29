@@ -148,7 +148,7 @@ test "the log's new lines are announced once each, in order, without moving focu
     try std.testing.expectEqual(@as(usize, 1), ch.pending().len);
     // Two lines in one frame are both heard, oldest first, whether a view shows the log or not.
     res.game.sim.log.push(.good, "A passerby stops, and opens a satchel of odds and ends.");
-    res.game.sim.log.push(.dim, "The merchant packs the cart and takes the river road.");
+    res.game.sim.log.push(.dim, "The passerby shoulders the satchel and moves on.");
     announceLog(&ctx);
     try std.testing.expectEqual(@as(usize, 3), ch.pending().len);
     try std.testing.expectEqualStrings("A passerby stops, and opens a satchel of odds and ends.", ch.pending()[1].slice());

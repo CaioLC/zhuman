@@ -291,19 +291,19 @@ test "UIE-12 scroll keys reach the innermost scroll view around the focused cont
     try testing.expect(rig.ctx.interactionOf(page).scroll_down);
 }
 
-test "QA-15 Act II keyboard journey: search focus, tab the catalog controls, roving sort" {
+test "QA-15 catalog keyboard journey: search focus, tab the catalog controls, roving sort" {
     var rig: Rig = undefined;
     rig.init();
     defer rig.deinit();
     var scene = Scene.init(&rig.ctx);
 
-    // Act II catalog controls: a search field (the `/` shortcut target), a sort select, and
-    // the two view tabs as a roving group.
+    // Catalog controls: a search field (the `/` shortcut target), a sort select, and two view
+    // tabs as a roving group.
     const search = key_of(0, "catalog.search");
     const sort = key_of(0, "catalog.sort");
-    const nav = key_of(0, "act2.nav");
-    const tab_actions = key_of(0, "act2.actions");
-    const tab_build = key_of(0, "act2.build");
+    const nav = key_of(0, "views.nav");
+    const tab_actions = key_of(0, "views.actions");
+    const tab_build = key_of(0, "views.build");
 
     // Register with the search field as the `/` shortcut target and a text owner.
     rig.ctx.beginFrame();

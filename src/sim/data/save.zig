@@ -625,15 +625,13 @@ pub fn canSave(res: *const Resources) bool {
 
 const testing = std.testing;
 const run = @import("../systems/run.zig");
-const migration = @import("./migration.zig");
 
 fn shipped() !roster.Catalog {
     return roster.load(testing.allocator, roster.shipped, null);
 }
 
-/// An Act II settlement with a little of everything: goods, a generator part-way, a build in
-/// progress, research, a second entity with tags, and a `Sim` with lines, reach, a passerby, the
-/// merchant away, neighbours seeded and the Exchange standing.
+/// An Act I run with a little of everything: goods, a generator part-way, a build in progress,
+/// a second entity with tags, and a `Sim` with lines, reach, a passerby and an offer standing.
 fn settle(res: *Resources, w: *World) Entity {
     const cat = &res.catalog;
     const e = run.spawn_player(w, cat);
@@ -647,10 +645,6 @@ fn settle(res: *Resources, w: *World) Entity {
     gens.mode[cat.actionIndex("check_traps").?] = .off;
     gens.mode[cat.actionIndex("tend_garden").?] = .auto;
     w.add(e, comp.Busy{ .doing = .{ .build = cat.goodIndex("hatchet").? }, .total = 5, .remaining = 2.125, .quality = 0.7 });
-    _ = migration.migrate_to_act_two(w, e, cat);
-    const research = w.get(e, comp.Research).?;
-    research.state[cat.techIndex("spring_well").?] = .researched;
-    research.state[cat.techIndex("surface_ore").?] = .available;
     w.get(e, comp.Vigor).?.v = 7.3;
     w.get(e, comp.Outlook).?.recovery = .{ .partial = .{ .days = 2.5, .restored = 1.25 } };
 
@@ -662,11 +656,8 @@ fn settle(res: *Resources, w: *World) Entity {
     _ = res.random().int(u64);
     sim.reach_seen[cat.goodIndex("hatchet").?] = true;
     sim.encounter = .{ .phase = .present, .id = 3, .remaining = 17.5, .stock = .{ 1, 2.5, 3, 4, 1, 0, 1, 1 }, .visit = .{ -1, 2.5, 0, 1, 0, 0, 0, -1 }, .sold = .{ 2, 0, 0, 0, 0, 1, 0, 1 }, .bought = .{ 0, 3, 1, 0, 0, 0, 0, 0 }, .level = .{ -2, 0, 4, 1, 0, 0, -4, 0 } };
-    sim.merchant = .{ .present = false, .id = 4, .remaining = 9.25 };
-    sim.neighbours.seed(10);
-    sim.population = 61;
+    _ = sim.neighbours.act_one.post(.{ .good = cat.goodIndex("sandals").? }, 1, 1);
     sim.difficulty = .harsh;
-    sim.exchange.standing = true;
     sim.log.now = 10;
     sim.log.push(.normal, "You wake alone. Cold. Hungry.");
     sim.log.now = 20.5;
@@ -677,7 +668,7 @@ fn settle(res: *Resources, w: *World) Entity {
     sim.log.now = 30;
     sim.log.push(.danger, "\"Quoted\" and \\ escaped.");
     sim.log.now = 1234.5;
-    res.states = .{ .current = .act_two };
+    res.states = .{ .current = .act_one };
     return e;
 }
 
@@ -739,7 +730,7 @@ test "a run survives capture, ZON and apply exactly" {
     var w = try World.init(testing.allocator);
     defer w.deinit();
     _ = settle(&res, &w);
-    try testing.expect(res.sim.neighbours.seeded and res.sim.neighbours.n == 10);
+    try testing.expectEqual(@as(u32, 1), res.sim.neighbours.act_one.count());
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -760,7 +751,7 @@ test "a run survives capture, ZON and apply exactly" {
     try testing.expectEqual(w.next_id, w2.next_id);
     try expectWorldsEqual(&w, &w2);
     try expectSimsEqual(&res.sim, &res2.sim);
-    try testing.expectEqual(GameState.act_two, res2.states.current);
+    try testing.expectEqual(GameState.act_one, res2.states.current);
     try testing.expectEqual(@as(?GameState, null), res2.states.next);
 }
 
@@ -974,9 +965,9 @@ test "write then read through a directory; peek gives the act, the day and the p
     try expectWorldsEqual(&w, &w2);
     try expectSimsEqual(&res.sim, &res2.sim);
 
-    // 1234.5 game-seconds at 20 a day is day 62; Act II reads the population.
+    // 1234.5 game-seconds at 20 a day is day 62; Act I is one person.
     const got = peek(testing.io, tmp.dir, "slot1.zon", testing.allocator, &res.config).?;
-    try testing.expectEqual(Summary{ .act = 2, .day = 62, .people = 61 }, got);
+    try testing.expectEqual(Summary{ .act = 1, .day = 62, .people = 1 }, got);
 }
 
 test "canSave is false off an act and with a transition pending" {

@@ -26,8 +26,9 @@
         .requires = .{ .energy = 2.0, .hours = 5.0 },
         .output = .{ .food = .{ .exponential = 0.5 }, .biomass = .{ .exponential = 2.5 } },
     },
-    // Split wood: held with a hatchet or a hand axe. The materials engine: about twice
-    // scavenging's materials per energy, an even uniform spread.
+    // Split wood: held with a hatchet or a hand axe. The materials engine: a mean of about 1.3
+    // materials per energy, a little above scavenging's 1.25, in an even uniform spread where
+    // scavenging's is a lumpy exponential.
     .{
         .id = "chop_wood",
         .name = "Split wood",

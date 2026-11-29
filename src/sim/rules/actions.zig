@@ -456,26 +456,3 @@ test "with no payment recorded, the labor line names only what landed" {
     r.len = 0;
     try testing.expectEqualStrings("You gathered nothing.", workText(&buf, &cat, null, r, 1));
 }
-
-test "a verb that names a technology is held once that technology is researched" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var cat = try roster.load(testing.allocator, .{
-        .actions =
-        \\.{ .{ .id = "fire", .name = "Fire", .act = 2, .requires = .{ .energy = 1.0, .hours = 1.0, .tech = "kilns" } } }
-        ,
-        .goods = ".{}",
-        .technologies =
-        \\.{ .{ .id = "kilns", .name = "Kilns", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 1.0 }, .initial = .available } }
-        ,
-    }, null);
-    defer cat.deinit();
-    const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Goods{}, comp.Granted{}, comp.Condition{} });
-
-    try testing.expect(!holds(&w, e, &cat, 0)); // no board at all
-    w.add(e, comp.Research.entry(&cat));
-    try testing.expect(!holds(&w, e, &cat, 0)); // offered on the board, not established
-    w.get(e, comp.Research).?.state[0] = .researched;
-    try testing.expect(holds(&w, e, &cat, 0));
-    try testing.expect(quote(&w, e, &cat, .{}, .temperate, 0).?.ready());
-}

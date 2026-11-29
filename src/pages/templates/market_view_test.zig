@@ -1,8 +1,7 @@
 //! The MARKET view headless through the replay rig, over the stand-in neighbour book. The view
 //! carries text, so the test opens the real font (SDL_ttf needs no window) and builds the real
 //! view; synthetic clicks go through the router onto controls' stamped geometry, found by their
-//! accessible names. It walks THE DEAL's back button both ways: a deal opened from a good's
-//! detail returns there, one opened from a person row closes.
+//! accessible names.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -51,89 +50,6 @@ fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, res: *const ha.res.Resources, name
     try r.idle(2);
 }
 
-test "market: THE DEAL's back returns to the good it was opened from, and closes a deal opened from a person" {
-    try ha.sdl.ttf.init();
-    defer ha.sdl.ttf.quit();
-    var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
-    defer fonts.deinit();
-    var res = uic.replay.headlessResources();
-    res.platform.font = &fonts;
-    res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
-    defer res.game.catalog.deinit();
-
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    var ui = uic.UiCtx.init(&res, testing.allocator, arena.allocator());
-    defer ui.deinit();
-    var driver = uic.FrameDriver.init(&ui, &arena, testing.io, .none);
-    var fx = MarketFixture{ .player = .{ .trade = "forager", .held = @splat(0), .reserved = @splat(0), .coin = 40 } };
-    fx.player.held[0] = 20;
-    fx.player.held[5] = 30;
-    fx.m.seed(24);
-    fx.st.group = 2; // by good
-    var r = uic.Replay.init(&driver, uic.replay.hostOf(MarketFixture, &fx));
-    try r.frame(&.{.{ .resize = .{ .logical_w = 900, .logical_h = 820 } }});
-    try r.idle(2);
-
-    // The cheapest seller of food heads its detail's CHEAPEST SELLING.
-    var cheapest: ?usize = null;
-    for (fx.m.people(), 0..) |a, k| {
-        if (a.sells[0] == 0) continue;
-        if (cheapest == null or a.ask[0] < fx.m.agents[cheapest.?].ask[0]) cheapest = k;
-    }
-    const seller = fx.m.agents[cheapest.?];
-    // The frame driver resets `arena` every frame, so the names the test holds live on the stack.
-    var seller_buf: [64]u8 = undefined;
-    const seller_line = try std.fmt.bufPrint(&seller_buf,"{s} {s} \u{00d7}{d}", .{ seller.firstName(), seller.lastName(), seller.sells[0] });
-
-    // Open food's detail, then pick its cheapest seller: the deal opens with a way back to food,
-    // and food's row stays chosen while it is open.
-    try clickNamed(&r, &ui, &res, "food");
-    try testing.expectEqual(@as(u8, 2), fx.st.pick_kind);
-    try testing.expectEqual(@as(u8, 0), fx.st.pick);
-    try testing.expect(control(&res, "Back to food") == null);
-    try clickNamed(&r, &ui, &res, seller_line);
-    try testing.expectEqual(@as(u8, 1), fx.st.pick_kind);
-    try testing.expectEqual(@as(u8, @intCast(cheapest.?)), fx.st.pick);
-    try testing.expectEqual(@as(?u8, 0), fx.st.from);
-    try testing.expect(control(&res, "Back to food") != null);
-    try testing.expect(control(&res, "Propose") != null);
-    try testing.expect((control(&res, "food") orelse return error.NoSuchControl).state.selected);
-
-    // Back: food's detail again, its names offered once more.
-    try clickNamed(&r, &ui, &res, "Back to food");
-    try testing.expectEqual(@as(u8, 2), fx.st.pick_kind);
-    try testing.expectEqual(@as(u8, 0), fx.st.pick);
-    try testing.expectEqual(@as(?u8, null), fx.st.from);
-    try testing.expect(control(&res, "Back to food") == null);
-    try testing.expect(control(&res, "Propose") == null);
-    try testing.expect(control(&res, seller_line) != null);
-    try testing.expect((control(&res, "food") orelse return error.NoSuchControl).state.selected);
-
-    // With the deal open again, clicking food's highlighted row clears the pick.
-    try clickNamed(&r, &ui, &res, seller_line);
-    try testing.expectEqual(@as(u8, 1), fx.st.pick_kind);
-    try clickNamed(&r, &ui, &res, "food");
-    try testing.expectEqual(@as(u8, 0), fx.st.pick_kind);
-    try testing.expectEqual(@as(?u8, null), fx.st.from);
-    try testing.expect(!(control(&res, "food") orelse return error.NoSuchControl).state.selected);
-
-    // By person: a deal opened from a person row has nothing to return to, so back closes it.
-    try clickNamed(&r, &ui, &res, "PERSON");
-    const first = fx.m.agents[0];
-    var name_buf: [64]u8 = undefined;
-    const name = try std.fmt.bufPrint(&name_buf,"{s} {s}", .{ first.firstName(), first.lastName() });
-    try clickNamed(&r, &ui, &res, name);
-    try testing.expectEqual(@as(u8, 1), fx.st.pick_kind);
-    try testing.expectEqual(@as(u8, 0), fx.st.pick);
-    try testing.expectEqual(@as(?u8, null), fx.st.from);
-    try testing.expect(control(&res, "Propose") != null);
-    try clickNamed(&r, &ui, &res, "Close the deal");
-    try testing.expectEqual(@as(u8, 0), fx.st.pick_kind);
-    try testing.expect(control(&res, "Close the deal") == null);
-    try testing.expect(control(&res, "Propose") == null);
-}
-
 test "market: with no neighbours the view builds every mode, the player's own row in the list" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
@@ -173,11 +89,9 @@ test "market: the header counts every standing offer and want, singular at one" 
     defer arena.deinit();
     const a = arena.allocator();
     var m: nb.Market = .{};
-    m.seed(0);
     try testing.expectEqualStrings("0 offers \u{00b7} 0 wants", try mv.standingLine(a, &m));
-    m.sell_posts[5] = .{ .qty = 2, .price = 4 };
-    m.buy_posts[0] = .{ .qty = 1, .price = 5 };
-    try testing.expectEqualStrings("1 offer \u{00b7} 1 want", try mv.standingLine(a, &m));
+    _ = m.act_one.post(.{ .good = 7 }, 1, 1);
+    try testing.expectEqualStrings("1 offer \u{00b7} 0 wants", try mv.standingLine(a, &m));
 }
 
 /// The view as Act I hosts it: the lone actor's inventory, its offers on the book's `act_one`,
