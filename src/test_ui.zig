@@ -54,7 +54,7 @@ test {
     _ = replay; // full-frame headless input replay through frame.Driver + route.Router
     _ = journey; // keyboard-only Act I/II interaction journeys over the shared route policy
     _ = frame_lifecycle; // the frame lifecycle locked as an SDL-free integration test (positive + misordered)
-    _ = cursor; // cursor request lifecycle and SDL system-shape mappings
+    _ = cursor; // cursor request lifecycle, the drawn art, and the system fallbacks
     _ = drag; // strict threshold and capture-backed scrollbar drag tests
     _ = editor; // authoritative single-line editor model: UTF-8/selection/refusal tests
     _ = semantics; // host-side semantic registry + announcement channel tests

@@ -190,7 +190,7 @@ const App = struct {
             .world = undefined,
             .frame_arena = undefined,
             .ui = undefined,
-            .platform_cursors = ui_client.PlatformCursors.init(),
+            .platform_cursors = ui_client.PlatformCursors.init(ha.palette.theme),
         };
     }
 

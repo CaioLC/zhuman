@@ -1,6 +1,9 @@
 const std = @import("std");
 const sdl = @import("sdl3");
-const hand = @import("./hand_cursor.zig");
+const cursor_art = @import("./cursor_art.zig");
+const Theme = @import("./theme.zig").Theme;
+
+const log = std.log.scoped(.cursor);
 
 /// Host cursor vocabulary. Widgets request one during build; the last hovered control
 /// built wins, matching paint order without leaking cursor meaning into the generic UI.
@@ -26,20 +29,21 @@ pub const State = struct {
     }
 };
 
-/// The shapes the host draws itself because SDL 3 has no system cursor for them.
-pub const Custom = enum { open_hand, closed_hand };
-
-/// The custom shape `kind` shows, or null when a system cursor serves it.
-pub fn customCursor(kind: Kind) ?Custom {
+/// The drawn art `kind` shows.
+pub fn art(comptime kind: Kind) cursor_art.Art {
     return switch (kind) {
-        .grab => .open_hand,
-        .grabbing => .closed_hand,
-        .default, .pointer, .text, .horizontal_resize, .not_allowed => null,
+        .default => cursor_art.arrow,
+        .pointer => cursor_art.pointer,
+        .text => cursor_art.text,
+        .grab => cursor_art.grab,
+        .grabbing => cursor_art.grabbing,
+        .horizontal_resize => cursor_art.ew_resize,
+        .not_allowed => cursor_art.not_allowed,
     };
 }
 
-/// The SDL system cursor for `kind`. For a custom kind it is the stand-in shown when the
-/// custom cursor cannot be created: grab and grabbing both fall back to the four-way move.
+/// The SDL system cursor shown for `kind` when its drawn cursor cannot be created. SDL 3
+/// has no grab or grabbing shape, so both stand in with the four-way move.
 pub fn systemCursor(kind: Kind) sdl.mouse.SystemCursor {
     return switch (kind) {
         .default => .default,
@@ -51,87 +55,61 @@ pub fn systemCursor(kind: Kind) sdl.mouse.SystemCursor {
     };
 }
 
-/// Main-thread SDL cursor resources. A cursor SDL cannot create stays null: a custom hand
-/// falls back to the move cursor, and anything else to the platform default, rather than
-/// making application startup fail.
+/// Main-thread SDL cursor resources: one drawn colour cursor per kind. A kind whose drawn
+/// cursor SDL cannot create logs once and takes its system cursor instead; one SDL cannot
+/// create either stays null and shows the platform default, rather than making application
+/// startup fail.
 pub const PlatformCursors = struct {
-    pointer: ?sdl.mouse.Cursor = null,
-    text: ?sdl.mouse.Cursor = null,
-    move: ?sdl.mouse.Cursor = null,
-    horizontal_resize: ?sdl.mouse.Cursor = null,
-    not_allowed: ?sdl.mouse.Cursor = null,
-    open_hand: ?sdl.mouse.Cursor = null,
-    closed_hand: ?sdl.mouse.Cursor = null,
+    cursors: std.EnumArray(Kind, ?sdl.mouse.Cursor) = .initFill(null),
     active: ?Kind = null,
 
-    pub fn init() PlatformCursors {
-        return .{
-            .pointer = sdl.mouse.Cursor.initSystem(.pointer) catch null,
-            .text = sdl.mouse.Cursor.initSystem(.text) catch null,
-            .move = sdl.mouse.Cursor.initSystem(.move) catch null,
-            .horizontal_resize = sdl.mouse.Cursor.initSystem(.east_west_resize) catch null,
-            .not_allowed = sdl.mouse.Cursor.initSystem(.not_allowed) catch null,
-            .open_hand = initHand(hand.open_hand),
-            .closed_hand = initHand(hand.closed_hand),
-        };
+    /// Every kind's cursor, its art inked from `theme`.
+    pub fn init(comptime theme: Theme) PlatformCursors {
+        var self: PlatformCursors = .{};
+        inline for (comptime std.enums.values(Kind)) |kind| {
+            self.cursors.set(kind, initDrawn(art(kind), theme) orelse fallback(kind));
+        }
+        return self;
     }
 
     pub fn deinit(self: *PlatformCursors) void {
         // Stop SDL from referring to a cursor before destroying our owned handles.
         sdl.mouse.set(sdl.mouse.getDefault() catch null) catch {};
-        if (self.pointer) |cursor| cursor.deinit();
-        if (self.text) |cursor| cursor.deinit();
-        if (self.move) |cursor| cursor.deinit();
-        if (self.horizontal_resize) |cursor| cursor.deinit();
-        if (self.not_allowed) |cursor| cursor.deinit();
-        if (self.open_hand) |cursor| cursor.deinit();
-        if (self.closed_hand) |cursor| cursor.deinit();
+        for (self.cursors.values) |maybe| {
+            if (maybe) |cursor| cursor.deinit();
+        }
         self.* = .{};
     }
 
     pub fn apply(self: *PlatformCursors, kind: Kind) void {
         if (self.active == kind) return;
-        sdl.mouse.set(self.forKind(kind)) catch return;
+        sdl.mouse.set(self.cursors.get(kind) orelse (sdl.mouse.getDefault() catch null)) catch return;
         self.active = kind;
     }
 
-    fn forKind(self: *const PlatformCursors, kind: Kind) ?sdl.mouse.Cursor {
-        const fallback = sdl.mouse.getDefault() catch null;
-        return switch (kind) {
-            .default => fallback,
-            .pointer => self.pointer orelse fallback,
-            .text => self.text orelse fallback,
-            .grab, .grabbing => self.drawn(customCursor(kind).?) orelse self.move orelse fallback,
-            .horizontal_resize => self.horizontal_resize orelse fallback,
-            .not_allowed => self.not_allowed orelse fallback,
-        };
-    }
-
-    fn drawn(self: *const PlatformCursors, custom: Custom) ?sdl.mouse.Cursor {
-        return switch (custom) {
-            .open_hand => self.open_hand,
-            .closed_hand => self.closed_hand,
-        };
+    fn fallback(kind: Kind) ?sdl.mouse.Cursor {
+        log.warn("the drawn {s} cursor could not be created; using the system cursor", .{@tagName(kind)});
+        return sdl.mouse.Cursor.initSystem(systemCursor(kind)) catch null;
     }
 };
 
-/// A colour cursor from `art`, with its doubled image attached as the alternate SDL uses
-/// on a 2x display; null when SDL cannot build it. A missing alternate leaves the 1x image,
-/// which SDL scales.
-fn initHand(comptime art: hand.Art) ?sdl.mouse.Cursor {
-    const base = handSurface(art, 1) catch return null;
+/// A colour cursor from `a`, with its doubled image attached as the alternate SDL uses on a
+/// 2x display; null when SDL cannot build it. A missing alternate leaves the 1x image, which
+/// SDL scales.
+fn initDrawn(comptime a: cursor_art.Art, comptime theme: Theme) ?sdl.mouse.Cursor {
+    const base = artSurface(a, 1, theme) catch return null;
     // SDL_CreateColorCursor copies the images; the surfaces are ours to release.
     defer base.deinit();
-    if (handSurface(art, 2)) |double| {
+    if (artSurface(a, 2, theme)) |double| {
         defer double.deinit();
         base.addAlternateImage(double) catch {};
     } else |_| {}
-    return sdl.mouse.Cursor.initColor(base, art.hot_x, art.hot_y) catch null;
+    return sdl.mouse.Cursor.initColor(base, a.hot_x, a.hot_y) catch null;
 }
 
-fn handSurface(comptime art: hand.Art, comptime scale: usize) !sdl.surface.Surface {
-    const side = hand.size * scale;
-    const bytes = comptime hand.rgba(art, scale);
+fn artSurface(comptime a: cursor_art.Art, comptime scale: usize, comptime theme: Theme) !sdl.surface.Surface {
+    const side = cursor_art.size * scale;
+    const bytes = comptime cursor_art.rgba(a, scale, theme);
     const surface = try sdl.surface.Surface.init(side, side, sdl.pixels.Format.array_rgba_32);
     errdefer surface.deinit();
     const pixels = surface.getPixels() orelse return error.SurfaceNotWritable;
@@ -143,7 +121,7 @@ fn handSurface(comptime art: hand.Art, comptime scale: usize) !sdl.surface.Surfa
 }
 
 test {
-    _ = hand;
+    _ = cursor_art;
 }
 
 test "cursor requests reset to default and later hovered controls win" {
@@ -155,15 +133,14 @@ test "cursor requests reset to default and later hovered controls win" {
     try std.testing.expectEqual(Kind.default, state.requested);
 }
 
-test "grab and grabbing are custom hands; every other kind is a system cursor" {
-    try std.testing.expectEqual(@as(?Custom, .open_hand), customCursor(.grab));
-    try std.testing.expectEqual(@as(?Custom, .closed_hand), customCursor(.grabbing));
-    for ([_]Kind{ .default, .pointer, .text, .horizontal_resize, .not_allowed }) |kind| {
-        try std.testing.expectEqual(@as(?Custom, null), customCursor(kind));
+test "every kind has drawn art, its hotspot on the glyph" {
+    inline for (comptime std.enums.values(Kind)) |kind| {
+        const a = art(kind);
+        try std.testing.expect(a.rows[a.hot_y][a.hot_x] != '.');
     }
 }
 
-test "cursor vocabulary maps to SDL system cursors, the hands falling back to move" {
+test "each kind falls back to its SDL system cursor, the hands to move" {
     try std.testing.expectEqual(sdl.mouse.SystemCursor.default, systemCursor(.default));
     try std.testing.expectEqual(sdl.mouse.SystemCursor.pointer, systemCursor(.pointer));
     try std.testing.expectEqual(sdl.mouse.SystemCursor.text, systemCursor(.text));
