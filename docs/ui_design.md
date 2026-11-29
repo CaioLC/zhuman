@@ -335,6 +335,15 @@ last of them the AI disclosure) and the line naming Mises and Rothbard come up i
 line at a time, clearing the stars behind them. The caption says the demo ends here and where
 to subscribe, and `MAIN MENU →` goes back to the title screen.
 
+The two web addresses, the subscription in the caption and the disclosure's in the sky, are
+links, and so is the disclosure's in the title screen's Credits. Only the address is the link,
+never the line around it: it takes a text link's inks (dim, the accent while hovered or
+focused) over a hairline underline that lifts with it, because a resting dim word inside a
+sentence does not read as a link on its own. It shows the pointer, takes keyboard focus, and
+opens in the system's browser on a click or Enter. The caption's address types in the link's ink with
+no underline and answers nothing, and becomes a link, without moving, once it has typed out; the sky's once its line has
+fully risen. A click on the sky's address opens it and does not skip the scene.
+
 ## The market strip and the trade dialog
 
 One strip and one dialog serve every counterparty the game will have; an identity map supplies

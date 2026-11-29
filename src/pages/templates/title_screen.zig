@@ -18,6 +18,10 @@ const terminal_mod = @import("./terminal.zig");
 const menu_list_mod = @import("./menu_list.zig");
 const settings_mod = @import("./settings_panel.zig");
 const button_mod = @import("./button.zig");
+const web_link_mod = @import("./web_link.zig");
+
+/// The address in the credits' AI disclosure, opened in the system's browser.
+const disclosure_url: [:0]const u8 = "https://0rwx.com/";
 
 pub const Work = struct { name: []const u8, fraction: f32, pct: []const u8 };
 pub const RailRow = struct { label: []const u8, value: []const u8 };
@@ -204,7 +208,7 @@ fn credits(parent: El) !void {
     const rows = [_][2][]const u8{
         .{ "Design and code", "Caio Lacerda de Castro" },
         .{ "Built from scratch with", "Zig and SDL3" },
-        .{ "Disclosure", "AI:W (see https://0rwx.com/)" },
+        .{ "Disclosure", "AI:W (see " ++ disclosure_url ++ ")" },
     };
     for (rows, 0..) |r, i| {
         const row = try meta.boxi("m", i, .{
@@ -212,7 +216,10 @@ fn credits(parent: El) !void {
             .margin = .{ .before = if (i == 0) @as(f32, 9 + 3) else 0 },
         }, .{});
         try row.label("k", r[0], .{style.caption});
-        try row.label("v", try parent.ctx.arena.print(" \u{00b7} {s}", .{r[1]}), .{style.caption_faint});
+        const v = try parent.ctx.arena.print(" \u{00b7} {s}", .{r[1]});
+        // The disclosure's address is a link; the row's other words are plain.
+        const value = try row.box("v", .{ .flow = .{ .dir = .row, .cross = .center } }, .{});
+        try web_link_mod.linked_line(value, v, v.len, disclosure_url, .{style.caption_faint});
     }
 }
 

@@ -372,6 +372,28 @@ button:disabled {
   color: var(--acc);
 }
 
+/* A web address in running text. Only the address is the link: the text link's inks (dim,
+   the accent while hovered or focused) over a hairline that lifts with it, because a resting
+   dim word inside a sentence does not read as a link on its own. */
+.text-link {
+  color: var(--dim);
+  text-decoration: underline 1px var(--line-2);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.text-link:hover,
+.text-link:focus-visible {
+  color: var(--acc);
+  text-decoration-color: var(--acc);
+  outline: none;
+}
+
+/* An address still typing itself out: the same ink, no hairline, not yet a link. */
+.text-link-pending {
+  color: var(--dim);
+}
+
 .text-button[aria-pressed="true"],
 .tab[aria-selected="true"],
 .chip[aria-pressed="true"] {

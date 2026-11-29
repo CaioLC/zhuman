@@ -6,7 +6,8 @@
    every run.
 
    The page supplies #stage, #scene, #cap-1, #cap-2 and #replay, and calls Scene.run().
-   Keys: R or Space replays, Enter or a click on the scene skips to the end.
+   Keys: R or Space replays, Enter or a click on the scene skips to the end. A click on a link
+   (a web address in the caption or among the cells) opens it and skips nothing.
    `?t=12` freezes the scene at that many seconds, for a still. */
 
 const Scene = (() => {
@@ -60,19 +61,37 @@ const Scene = (() => {
        compose(s, g)   writes the moving things over the backdrop already in g
        done(s)         true once the scene has played out
        caption         two lines, typed out below the scene
-       captionClock(s) seconds since the caption began, negative before it has */
+       captionClock(s) seconds since the caption began, negative before it has
+       captionLink     optional: a web address in the caption, a link once it has typed out
+       links(s)        optional: web addresses among the cells, [{ x, y, url }], each a link
+                       over its own run of cells. The links sit in a layer of their own over
+                       the grid, rewritten only when they change, so the grid repainting every
+                       tick never replaces a link under the pointer or holding focus. */
   function run(scene) {
     const sceneEl = document.getElementById('scene');
     const capEls = [document.getElementById('cap-1'), document.getElementById('cap-2')];
-    const escape = { '<': '&lt;', '>': '&gt;', '&': '&amp;' };
+    const escape = { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' };
+    const esc = (text) => text.replace(/[<>&"]/g, (c) => escape[c]);
+    const anchor = (url) => `<a class="text-link" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>`;
     const grid = makeGrid(scene.width, scene.height);
     let sim, frozen = false, looping = false, last = 0, owed = 0;
+
+    // The link layer: a second grid of the same cells, empty but for the links.
+    const wrap = document.createElement('div');
+    wrap.className = 'scene-wrap';
+    sceneEl.replaceWith(wrap);
+    wrap.append(sceneEl);
+    const linkEl = document.createElement('pre');
+    linkEl.className = 'scene scene-links';
+    wrap.append(linkEl);
+    let linkMarkup = '';
 
     function paint() {
       const g = grid, w = g.w;
       for (let i = 0; i < g.ch.length; i++) { g.ch[i] = scene.backdrop.ch[i]; g.ink[i] = scene.backdrop.ink[i]; }
       scene.compose(sim, g);
 
+      const links = scene.links ? scene.links(sim) : [];
       let html = '';
       for (let y = 0; y < g.h; y++) {
         let text = '', ink = 0;
@@ -81,6 +100,13 @@ const Scene = (() => {
           text = '';
         };
         for (let x = 0; x < w; x++) {
+          // A link's cells are the link layer's; the grid leaves them empty.
+          const link = links.find((l) => l.y === y && x >= l.x && x < l.x + l.url.length);
+          if (link) {
+            if (ink !== 0) { flush(); ink = 0; }
+            text += ' ';
+            continue;
+          }
           const i = y * w + x;
           if (g.ink[i] !== ink) { flush(); ink = g.ink[i]; }
           text += escape[g.ch[i]] || g.ch[i];
@@ -90,10 +116,33 @@ const Scene = (() => {
       }
       sceneEl.innerHTML = html;
 
+      let layer = '';
+      for (let y = 0; y < g.h; y++) {
+        let col = 0;
+        for (const l of links.filter((k) => k.y === y).sort((a, b) => a.x - b.x)) {
+          layer += ' '.repeat(Math.max(0, l.x - col)) + anchor(l.url);
+          col = l.x + l.url.length;
+        }
+        layer += '\n';
+      }
+      if (layer !== linkMarkup) { linkEl.innerHTML = layer; linkMarkup = layer; }
+
       const since = scene.captionClock(sim);
       [0, 1.4].forEach((start, n) => {
-        const shown = scene.caption[n].slice(0, Math.max(0, Math.floor((since - start) * 18)));
-        if (capEls[n].textContent !== shown) capEls[n].textContent = shown;
+        const line = scene.caption[n];
+        const shown = line.slice(0, Math.max(0, Math.floor((since - start) * 18)));
+        const at = scene.captionLink ? line.indexOf(scene.captionLink) : -1;
+        let markup = esc(shown);
+        if (at >= 0 && shown.length > at) {
+          const end = at + scene.captionLink.length;
+          markup = esc(shown.slice(0, at)) + (shown.length >= end
+            ? anchor(scene.captionLink) + esc(shown.slice(end))
+            : `<span class="text-link-pending">${esc(shown.slice(at))}</span>`);
+        }
+        if (capEls[n].dataset.shown !== markup) {
+          capEls[n].innerHTML = markup;
+          capEls[n].dataset.shown = markup;
+        }
       });
     }
 
@@ -124,7 +173,10 @@ const Scene = (() => {
     }
 
     document.getElementById('replay').addEventListener('click', play);
-    document.getElementById('stage').addEventListener('click', () => runTo(() => scene.done(sim)));
+    document.getElementById('stage').addEventListener('click', (event) => {
+      if (event.target.closest('a')) return;
+      runTo(() => scene.done(sim));
+    });
     addEventListener('keydown', (event) => {
       if (event.target.closest('a, button')) return;
       if (event.key === 'r' || event.key === 'R' || event.key === ' ') { event.preventDefault(); play(); }

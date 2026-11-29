@@ -392,6 +392,8 @@ pub fn main(process: std.process.Init) !void {
         // A save or a load the menu or the title asked for, here for the same reason: a load
         // replaces the world before the tick refills its derived components and the build reads it.
         applySaveRequest(&app.resources, &app.world, app.io, app.gpa);
+        // An address a link asked for opens in the system's browser.
+        applyOpenUrl(&app.resources);
         // Host-layer UI transitions advance by real time and follow the reduced-motion policy
         // (a transition started this frame snaps when reduced motion is on). Presentation only.
         app.resources.tween.setPolicy(app.resources.motion);
@@ -412,6 +414,14 @@ pub fn main(process: std.process.Init) !void {
         var host_ctx = FrameHost{ .app = &app };
         try app.driver.step(host_ctx.host());
     }
+}
+
+/// Open the address `open_url` holds in the system's default browser, and clear it. A failure
+/// is logged and the game goes on.
+fn applyOpenUrl(res: *Resources) void {
+    const url = res.open_url orelse return;
+    res.open_url = null;
+    sdl.openURL(url) catch |err| std.log.err("could not open {s}: {s} ({s})", .{ url, @errorName(err), sdl.errors.get() orelse "no reason given" });
 }
 
 // ---- Saves ------------------------------------------------------------------------------

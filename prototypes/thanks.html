@@ -82,7 +82,7 @@ const SKY = [
   { row: 4, at: 5, text: 'HUMAN ACTION, a game about human nature and ingenuity', ink: INK.near },
   { row: 6, at: 8, role: 'Design and code', name: 'Caio Lacerda de Castro' },
   { row: 7, at: 9, role: 'Built from scratch with', name: 'Zig and SDL3' },
-  { row: 8, at: 10, role: 'Disclosure', name: 'AI:W (see https://0rwx.com/)' },
+  { row: 8, at: 10, role: 'Disclosure', name: 'AI:W (see https://0rwx.com/)', link: 'https://0rwx.com/' },
   { row: 10, at: 13, text: 'Inspired by the smart brains of Professors Ludwig von Mises and Murray N. Rothbard', ink: INK.far },
 ];
 
@@ -170,6 +170,9 @@ Scene.run({
   done: (s) => s.t > CAPTION_AT + 6,
   caption: ['HUMAN ACTION · Act I demo ends here', 'Like what you see? Subscribe to https://substack.com/@humanactiongame'],
   captionClock: (s) => s.t - CAPTION_AT,
+  captionLink: 'https://substack.com/@humanactiongame',
+  // The disclosure's address is a link once its line has fully risen.
+  links: (s) => SKY.filter((l) => l.link && s.t - l.at >= 1.2).map((l) => ({ x: 51 + l.name.indexOf(l.link), y: l.row, url: l.link })),
 });
 </script>
 </body>

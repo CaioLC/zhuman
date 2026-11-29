@@ -138,6 +138,7 @@ pub const button_variant = button_mod.button_variant;
 pub const fade = @import("./fade.zig").fade;
 pub const scene = @import("./scene.zig").scene;
 pub const SceneCells = @import("./scene.zig").Cells;
+pub const SceneCellLink = @import("./scene.zig").CellLink;
 pub const SceneInk = @import("./scene.zig").Ink;
 pub const SceneClip = @import("./scene.zig").Clip;
 pub const scene_cols = @import("./scene.zig").cols;
@@ -212,6 +213,7 @@ test {
     _ = @import("./pointer_conflicts_test.zig");
     _ = @import("./state_rules_test.zig");
     _ = @import("./menu_dialog_test.zig");
+    _ = @import("./web_link_test.zig");
     _ = @import("./trade_dialog_test.zig");
     _ = @import("./milestone_goal_test.zig");
     _ = @import("./market_view_test.zig");
@@ -226,6 +228,7 @@ test {
     _ = tabs_mod;
     _ = curtain_mod;
     _ = @import("./scene.zig");
+    _ = @import("./web_link.zig");
     _ = @import("./fade.zig");
     _ = @import("./act_page.zig");
     _ = act_surface_mod;

@@ -21,3 +21,8 @@
 .scene-controls { display: flex; flex: none; gap: 16px; font-size: 11px; letter-spacing: 0.06em; }
 .scene-controls button, .scene-controls a { padding: 0; color: var(--dim); background: transparent; text-decoration: none; cursor: pointer; }
 .scene-controls button:hover, .scene-controls a:hover { color: var(--acc); }
+
+/* The links among the cells, in a layer of the same cells laid over the grid. */
+.scene-wrap { position: relative; }
+.scene-links { position: absolute; inset: 0; pointer-events: none; }
+.scene-links a { pointer-events: auto; }

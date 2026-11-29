@@ -8,7 +8,8 @@
 //!
 //! The scene is a pure function of how long it has been showing (`SceneState.seconds`).
 //! `MAIN MENU \u{2192}` goes back to the title screen, `REPLAY` starts the scene over, and a click on
-//! the scene skips to its end.
+//! the scene skips to its end. The two web addresses, the subscription in the caption and the
+//! disclosure's in the sky, are links once they are on screen (`templates/web_link.zig`).
 
 const std = @import("std");
 const ha = @import("ha");
@@ -26,7 +27,9 @@ const hut_foot: i32 = 27;
 const fire_x: i32 = 36;
 const fire_foot: i32 = 29;
 
-const caption = [2][]const u8{ "HUMAN ACTION \u{00b7} Act I demo ends here", "Like what you see? Subscribe to https://substack.com/@humanactiongame" };
+const subscribe_url: [:0]const u8 = "https://substack.com/@humanactiongame";
+const disclosure_url: [:0]const u8 = "https://0rwx.com/";
+const caption = [2][]const u8{ "HUMAN ACTION \u{00b7} Act I demo ends here", "Like what you see? Subscribe to " ++ subscribe_url };
 const caption_s: f32 = 16;
 // Long enough after the caption starts for both of its lines to have typed themselves out.
 const played_s: f32 = caption_s + 6;
@@ -75,14 +78,18 @@ const SkyLine = struct {
     ink: Ink = .near,
     role: []const u8 = "",
     name: []const u8 = "",
+    /// A web address inside `name`, a link once the line has fully risen.
+    link: ?[:0]const u8 = null,
 };
+/// Where a credit's name begins.
+const name_x: i32 = 51;
 // Every sky row stays above row 11, where the highest puffs of smoke reach.
 const sky = [_]SkyLine{
     .{ .row = 1, .at = 2, .text = "T H A N K   Y O U   F O R   P L A Y I N G", .ink = .bright },
     .{ .row = 5, .at = 5, .text = "HUMAN ACTION, a game about human nature and ingenuity", .ink = .near },
     .{ .row = 7, .at = 8, .role = "Design and code", .name = "Caio Lacerda de Castro" },
     .{ .row = 8, .at = 9, .role = "Built from scratch with", .name = "Zig and SDL3" },
-    .{ .row = 9, .at = 10, .role = "Disclosure", .name = "AI:W (see https://0rwx.com/)" },
+    .{ .row = 9, .at = 10, .role = "Disclosure", .name = "AI:W (see " ++ disclosure_url ++ ")", .link = disclosure_url },
     .{ .row = 10, .at = 13, .text = "Inspired by the smart brains of Professors Ludwig von Mises and Murray N. Rothbard", .ink = .far },
 };
 /// The days-taken line, between the thanks and the tagline. It is formatted per call, so it
@@ -102,11 +109,14 @@ fn solid(g: *Cells, lines: []const []const u8, x: i32, foot: i32) void {
     }
 }
 
+/// How long a line of the sky takes to rise out of the dark into its own ink.
+const risen_s: f32 = 1.2;
+
 /// A line of the sky, coming up out of the dark: `shown` is how long it has been showing.
 /// It clears its own span and a cell either side, so no star twinkles between its words.
 fn write(g: *Cells, x: i32, row: i32, text: []const u8, ink: Ink, shown: f32) void {
     if (shown < 0) return;
-    const risen: Ink = if (shown < 0.4) .faint else if (shown < 0.8) .far else if (shown < 1.2) .near else .bright;
+    const risen: Ink = if (shown < 0.4) .faint else if (shown < 0.8) .far else if (shown < risen_s) .near else .bright;
     // Once fully risen a line is in its own ink, which may be a firelight one past `bright`.
     const now = if (risen == .bright) ink.id() else @min(ink.id(), risen.id());
     g.put(x - 1, row, ' ', 0);
@@ -126,7 +136,7 @@ fn compose(seconds: f32, days: u64) Cells {
             // Roles end and names begin either side of the middle column.
             write(&g, 48 - @as(i32, @intCast(line.role.len)), line.row, line.role, .far, shown);
             write(&g, 49, line.row, "\u{00b7}", .far, shown);
-            write(&g, 51, line.row, line.name, .near, shown);
+            write(&g, name_x, line.row, line.name, .near, shown);
         } else {
             write(&g, @divFloor(valley.w - @as(i32, @intCast(line.text.len)), 2), line.row, line.text, line.ink, shown);
         }
@@ -186,6 +196,19 @@ fn compose(seconds: f32, days: u64) Cells {
     return g;
 }
 
+/// The sky's web addresses that are links `seconds` in: those on a line that has fully risen.
+fn skyLinks(seconds: f32, buf: *[sky.len]t.SceneCellLink) []const t.SceneCellLink {
+    var n: usize = 0;
+    for (sky) |line| {
+        const url = line.link orelse continue;
+        if (seconds - line.at < risen_s) continue;
+        const at = std.mem.indexOf(u8, line.name, url) orelse continue;
+        buf[n] = .{ .col = @intCast(name_x + @as(i32, @intCast(at))), .row = @intCast(line.row), .url = url };
+        n += 1;
+    }
+    return buf[0..n];
+}
+
 /// Which of `per_second` equal slices of a second `seconds` is in: the seed for something
 /// that changes that many times a second.
 fn tick(seconds: f32, per_second: f32) u32 {
@@ -199,11 +222,14 @@ pub fn ui_thanks(ctx: *uic.UiCtx) !uic.Trees {
     // Playback is held from the tick the shelter went up, so `elapsed` is Act I's end.
     const days = 1 + @as(u64, @intFromFloat(ctx.res.game.sim.elapsed / ctx.res.game.config.secs_per_day));
     const cells = compose(clock.*, days);
+    var links: [sky.len]t.SceneCellLink = undefined;
     const s = try t.scene(ctx, "thanks", .{
         .cells = &cells,
         .caption = caption,
         .caption_s = clock.* - caption_s,
         .go = "MAIN MENU \u{2192}",
+        .caption_link = subscribe_url,
+        .cell_links = skyLinks(clock.*, &links),
     });
     if (s.skip) clock.* = @max(clock.*, played_s);
     if (s.replay) clock.* = 0;
@@ -254,6 +280,17 @@ test "thanks: the sky is empty of words at first and holds every line at the end
     try testing.expectEqualStrings("Built from scratch with ? Zig and SDL3", rowText(&late, 8, 25, &buf)[0..38]);
     try testing.expectEqualStrings("Disclosure ? AI:W (see https://0rwx.com/)", rowText(&late, 9, 38, &buf)[0..41]);
     try testing.expect(std.mem.indexOf(u8, rowText(&late, 10, 0, &buf), "Professors Ludwig von Mises and Murray N. Rothbard") != null);
+}
+
+test "thanks: the disclosure's address is a link over its own cells once its line has risen" {
+    var buf: [sky.len]t.SceneCellLink = undefined;
+    try testing.expectEqual(@as(usize, 0), skyLinks(10 + risen_s - 0.01, &buf).len);
+    const links = skyLinks(10 + risen_s + 0.01, &buf);
+    try testing.expectEqual(@as(usize, 1), links.len);
+    try testing.expectEqualStrings(disclosure_url, links[0].url);
+    var row: [100]u8 = undefined;
+    const g = compose(played_s, test_days);
+    try testing.expectEqualStrings(disclosure_url, rowText(&g, links[0].row, links[0].col, &row)[0..disclosure_url.len]);
 }
 
 test "thanks: a line comes up out of the dark" {

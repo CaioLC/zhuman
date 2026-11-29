@@ -579,6 +579,12 @@ The glyph textures belong to one device size, one rasterizer and one renderer ge
 `draw` frees them on a new size or TEXT setting and abandons them after a renderer reset, and
 the pool's eviction hook frees them when the node disappears.
 
+Because the node is exactly `cols` × `rows` cells, a box sized by fractions of the grid lands on
+whole cells, so a control can sit over a run of cells with no geometry read back: the `scene`
+template lays an out-of-flow layer the grid's size over it and places a web address's link
+(`templates/web_link.zig`) `row / rows` down and `col / cols` in, then recolors those cells in
+the link's inks before attaching them.
+
 Clipping is *not* a feature. It is `Layout.overflow` in the engine, because it is geometry
 two consumers read (the render walk and hit-testing), not a paint the backend
 applies.

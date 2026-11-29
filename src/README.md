@@ -132,7 +132,9 @@ Each frame:
 2. **Mark** — `ui.mark(.hovering, …)` hit-tests *last* frame's stamped rects by iterating the
    interaction slot pool. No tree walk.
 3. **Update** — host `real_dt` advances roster watching and the tween registry, and a save or
-   load the last build asked for is applied (see *Saves*). `Playback` derives simulation
+   load the last build asked for is applied (see *Saves*), then a web address a link asked
+   for (`res.open_url`) is opened in the system's browser with `SDL_OpenURL`, a failure
+   logged and the game going on. `Playback` derives simulation
    `time.dt` at pause/1×/2×/3×, and the difficulty setting is written as the run's request
    (`game.requested`, see *Difficulty*). Then one call,
    `sim.schedule.tick(&world, &res.game)`, runs the simulation (see *The states and the
@@ -832,11 +834,11 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `main.zig` | `App`, the event loop, the saves folder and the save or load a request asks for, and the frame's one `sim.schedule.tick` |
+| `main.zig` | `App`, the event loop, the saves folder and the save or load a request asks for, the web address a link asks to open, and the frame's one `sim.schedule.tick` |
 | `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font`, `palette`, `tokens`, `res` (the host resources) and `sim` (the simulation root) |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
 | `font.zig` | `Fonts`, a lazy size → `ttf.Font` cache. One font per point size |
-| `res.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
+| `res.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves`, `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
 | `palette.zig` | the game's palette — the ten `Theme` roles, the terminal ground, and the six resource hues |
 | `tokens.zig` | the non-color design tokens, in logical px |
 | `ecs/` | the ECS engine package: `World(comps, tags)`, the queries, `Events`, `run`, `States`, `Schedule` (see `ecs/README.md`) |

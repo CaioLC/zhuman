@@ -474,6 +474,10 @@ pub const Resources = struct {
     demo: bool = false,
     settings: Settings = .{},
     saves: SaveSlots = .{},
+    /// A web address a link asked to open this frame (`pages/templates/web_link.zig`), a
+    /// string that outlives the frame. The host opens it in the system's browser between
+    /// frames and clears it (`main.zig`); a page never opens one itself.
+    open_url: ?[:0]const u8 = null,
     view: View = .{},
     /// The simulation's resources (`sim/res.zig`): the run, the tuning, this frame's timesteps
     /// and the authored roster. A system reaches only these, through `ecs.run(world, &res.game,

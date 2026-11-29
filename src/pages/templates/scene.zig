@@ -8,6 +8,11 @@
 //! the colors are the theme's, chosen here. The caption types itself out from the moment the
 //! caller says it began, and each line holds its row from the first frame, so nothing moves
 //! when the words arrive. A click on the scene itself asks to skip to its end.
+//!
+//! A web address can be a link (`web_link`): one in the caption once it has typed out, and
+//! one among the cells over its own run of cells, which the template recolors in the link's
+//! inks (resting `near`, hot `warm`, the `dim` and the accent of a text link) under the same
+//! hairline. A click on a link opens it and does not skip the scene.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -20,6 +25,7 @@ const UiCtx = uic.UiCtx;
 const El = el.El;
 
 const terminal_mod = @import("./terminal.zig");
+const web_link = @import("./web_link.zig");
 
 pub const Cells = el.GlyphCells;
 pub const Clip = el.GlyphClip;
@@ -83,7 +89,14 @@ pub const Options = struct {
     caption_s: f32,
     /// The link that moves on (`BEGIN →`).
     go: []const u8,
+    /// A web address in the caption, a link once it has typed out.
+    caption_link: ?[:0]const u8 = null,
+    /// Web addresses among the cells, each a link over its run of cells.
+    cell_links: []const CellLink = &.{},
 };
+
+/// A web address written in the cells: its first cell, on one row, one cell a byte (ASCII).
+pub const CellLink = struct { col: u16, row: u16, url: [:0]const u8 };
 
 /// The built screen and what was asked of it this frame.
 pub const Scene = struct {
@@ -105,13 +118,17 @@ pub fn scene(ctx: *UiCtx, id: []const u8, opts: Options) !Scene {
     const stage = try sh.content.box("stage", .{
         .w = .{ .pct_of_parent = 1.0 }, .h = .grow, .flow = .{ .dir = .column, .cross = .center }, .overflow = .clip,
     }, .{});
-    const skip = stage.query().clicked;
     const centre = try stage.box("centre", .{ .w = .fit_children, .h = .fit_children }, .{});
     centre.set(.{ .anchor = .center }, .{});
+    // The links among the cells come first, so the cells can take their hot state.
+    var cells = opts.cells.*;
+    for (opts.cell_links) |l| try cellLink(centre, &cells, l);
     // Indexed by `Ink`.
     const palette = [_]uic.Color{ th.bg, th.line, th.line2, th.dim, th.fg, th.acc, th.warn, th.danger };
     const px = fitPx(ctx.res.view.metrics.terminal.w, opts.cells.cols);
-    _ = try centre.glyph_grid("grid", opts.cells, &palette, px, line_em);
+    _ = try centre.glyph_grid("grid", &cells, &palette, px, line_em);
+    // Read after the links have consumed their clicks, so a click on one does not skip.
+    const skip = stage.query().clicked;
 
     try sh.content.leaf("rule", .{ .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = 1 } }, .{Style{ .fill_ink = .line }});
 
@@ -124,7 +141,12 @@ pub fn scene(ctx: *UiCtx, id: []const u8, opts: Options) !Scene {
     inline for (.{ "line_1", "line_2" }, .{ style.muted, style.ink(.fg) }, 0..) |lid, ink, n| {
         const row = try words.box(lid, .{ .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = caption_line_h }, .flow = .{ .dir = .row, .cross = .center } }, .{});
         const since = opts.caption_s - @as(f32, @floatFromInt(n)) * second_line_s;
-        try row.label("text", typed(opts.caption[n], since), .{ style.body, ink });
+        const shown = typed(opts.caption[n], since);
+        if (opts.caption_link) |url| {
+            try web_link.linked_line(row, opts.caption[n], shown.len, url, .{ style.body, ink });
+        } else {
+            try row.label("text", shown, .{ style.body, ink });
+        }
     }
 
     const links = try foot.box("links", .{ .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row, .cross = .end }, .gap = link_gap }, .{});
@@ -132,6 +154,30 @@ pub fn scene(ctx: *UiCtx, id: []const u8, opts: Options) !Scene {
     const go = try link(links, "go", opts.go);
 
     return .{ .root = sh.root.get(), .replay = replay, .go = go, .skip = skip };
+}
+
+/// A link over the run of cells `l` names, placed by fractions of the grid (which is
+/// `cols` × `rows` cells exactly), so no geometry is read back: an out-of-flow layer the size of
+/// the grid, `row` cells down, `col` cells in. The cells under it take the link's ink.
+fn cellLink(centre: El, cells: *Cells, l: CellLink) !void {
+    if (cells.cols == 0 or cells.rows == 0 or l.col >= cells.cols or l.row >= cells.rows) return;
+    const cols_f: f32 = @floatFromInt(cells.cols);
+    const rows_f: f32 = @floatFromInt(cells.rows);
+    const len: u16 = @intCast(@min(l.url.len, cells.cols - l.col));
+    const layer = try centre.box(l.url, .{
+        .anchor = .top_left, .w = .{ .pct_of_parent = 1.0 }, .h = .{ .pct_of_parent = 1.0 }, .flow = .{ .dir = .column },
+    }, .{});
+    _ = try layer.box("above", .{ .w = .{ .fixed = 0 }, .h = .{ .pct_of_parent = @as(f32, @floatFromInt(l.row)) / rows_f } }, .{});
+    const line = try layer.box("line", .{ .w = .{ .pct_of_parent = 1.0 }, .h = .{ .pct_of_parent = 1 / rows_f }, .flow = .{ .dir = .row } }, .{});
+    _ = try line.box("before", .{ .w = .{ .pct_of_parent = @as(f32, @floatFromInt(l.col)) / cols_f }, .h = .{ .fixed = 0 } }, .{});
+    const b = try line.box("link", .{ .w = .{ .pct_of_parent = @as(f32, @floatFromInt(len)) / cols_f }, .h = .{ .pct_of_parent = 1.0 } }, .{});
+    const hot = web_link.activate(b, l.url).hot();
+    try web_link.rule(b);
+    const at = @as(usize, l.row) * cells.cols + l.col;
+    const ink: Ink = if (hot) .warm else .near;
+    for (cells.ink[at .. at + len]) |*k| {
+        if (k.* != 0) k.* = ink.id();
+    }
 }
 
 /// A text link: a small tracked label that lifts to the accent while hot. Whether it was
