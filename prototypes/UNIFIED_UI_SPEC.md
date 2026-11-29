@@ -57,7 +57,7 @@ separator. Tokens present depend on the act.
 - **[decided]** Costs and yields in running notation use the same two letters in lowercase:
   food `fo`, materials `ma`, water `wa`, fuel `fu`, metal `me`, minerals `mi`, coin `co`.
   Energy stays `e`, hours `h`, days `d`: a cost reads `12ma 4e`, a yield `+1–3fo`, a log line
-  `You spend 1.7e 1ma to begin.`
+  `You spent 1.7e 1ma and gathered 3 food.`
 - Low/zero stocks keep the `low` value class.
 - **[decided]** Order: Act I `VI FO MA`; Act II `VI FO MA WA FU ME MI CO`. Materials sits
   directly after food in both acts.

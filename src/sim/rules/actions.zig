@@ -100,8 +100,9 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Confi
 
 /// The **begin** half: gate → pay → start the work. The yield resolves only at completion.
 /// Quality is locked here: the band the tile advertised at the click is the band the draw
-/// will use, even if the metabolism drains the body while working. Emits `WorkBegun` and
-/// returns null; when the quote is not ready it changes nothing and returns why.
+/// will use, even if the metabolism drains the body while working. What it paid is kept on the
+/// `Busy` for the line the finish writes. Emits `WorkBegun` and returns null; when the quote is
+/// not ready it changes nothing and returns why.
 pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     const cat = &res.catalog;
     if (ai >= cat.actions.len) return .unavailable;
@@ -116,18 +117,18 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     const crossing = condition.refresh(&res.config, vigor, w.get(e, comp.Condition).?);
     ledger.pay(w, e, &q.verb.requires, 1);
 
-    // The feed shows the debit the moment the work begins; the yield is the receipt later.
+    const payment = comp.Busy.Payment{ .energy = q.verb.requires.energy, .paid = ledger.receiptOf(&q.verb.requires, 1) };
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
         .doing = .{ .labor = ai },
         .weary = condition.wearied(crossing),
-        .energy = q.verb.requires.energy,
-        .paid = ledger.receiptOf(&q.verb.requires, 1),
+        .energy = payment.energy,
+        .paid = payment.paid,
         .act = migration.actOf(w, e),
     });
 
     const total = res_mod.hours_to_secs(q.verb.requires.hours, res.config.secs_per_day);
-    w.add(e, comp.Busy{ .doing = .{ .labor = ai }, .total = total, .remaining = total, .quality = q.quality });
+    w.add(e, comp.Busy{ .doing = .{ .labor = ai }, .total = total, .remaining = total, .quality = q.quality, .payment = payment });
 
     res.sim.tutorial_done = true; // remember that this run has successfully begun an action
     return null;
@@ -143,9 +144,9 @@ fn refusal(s: Standing) Reason {
 
 /// The **finish** half: draw each yield at the quality locked at begin (the spread *is* the
 /// risk — no separate success roll), deposit, restore the verb's `vigor` up to the ceiling,
-/// and emit `WorkDone` with the receipt. A verb lost mid-task (the tool was sold while
-/// fishing) finishes as nothing, `WorkLost`, rather than a crash.
-pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32) void {
+/// and emit `WorkDone` with the receipt and the `payment` made at begin. A verb lost mid-task
+/// (the tool was sold while fishing) finishes as nothing, `WorkLost`, rather than a crash.
+pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32, payment: ?comp.Busy.Payment) void {
     const cat = &res.catalog;
     const v = verbOf(w, e, cat, ai, res.sim.difficulty) orelse {
         _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .labor = ai } });
@@ -159,6 +160,7 @@ pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32) void
         .agent = e,
         .doing = .{ .labor = ai },
         .receipt = receipt,
+        .payment = payment,
         .act = migration.actOf(w, e),
     });
 }
@@ -177,9 +179,7 @@ pub fn is_build(d: comp.Busy.Doing) bool {
     return d == .build;
 }
 
-// --- the receipt and the payment line -------------------------------------------------
-
-pub const nothing_text = "You gathered nothing.";
+// --- the labor line ---------------------------------------------------------------------
 
 /// The display word for an item in a sentence: a resource's word, a good's name.
 pub fn itemWordOf(cat: *const Catalog, it: ledger.Item, act: u8) []const u8 {
@@ -189,16 +189,25 @@ pub fn itemWordOf(cat: *const Catalog, it: ledger.Item, act: u8) []const u8 {
     };
 }
 
-/// "You gathered 3 food and 2 materials." Amounts are rounded the way the HUD displays
-/// them; a rounded-to-zero draw reads as the miss it felt like.
-pub fn receiptText(buf: []u8, cat: *const Catalog, r: ledger.Receipt, act: u8) []const u8 {
-    var n: usize = 0;
-    for (r.slice()) |d| if (@round(d.qty) > 0) {
-        n += 1;
-    };
-    if (n == 0) return nothing_text;
+/// The one line labor writes when it finishes: what it paid to begin, then what landed.
+/// "You spent 1.7e 1ma and gathered 3 food and 2 materials." The energy reads to a tenth, each
+/// amount paid as `1ma` (a good as `1 rope`); what landed is rounded the way the HUD displays
+/// it, and a rounded-to-zero draw reads as the miss it felt like ("and gathered nothing.").
+/// With no `payment` recorded (labor begun in an older save) the line names only what landed:
+/// "You gathered 3 food."
+pub fn workText(buf: []u8, cat: *const Catalog, payment: ?comp.Busy.Payment, r: ledger.Receipt, act: u8) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
-    wr.writeAll("You gathered ") catch {};
+    if (payment) |p| {
+        wr.print("You spent {d:.1}e", .{p.energy}) catch {};
+        for (p.paid.slice()) |l| switch (l.item) {
+            .resource => |res| wr.print(" {d:.0}{s}", .{ l.qty, res.letterIn(act) }) catch {},
+            .good => wr.print(" {d:.0} {s}", .{ l.qty, itemWordOf(cat, l.item, act) }) catch {},
+        };
+        wr.writeAll(" and gathered ") catch {};
+    } else wr.writeAll("You gathered ") catch {};
+
+    const n = landed(r);
+    if (n == 0) wr.writeAll("nothing") catch {};
     var i: usize = 0;
     for (r.slice()) |d| {
         const amt = @round(d.qty);
@@ -211,16 +220,14 @@ pub fn receiptText(buf: []u8, cat: *const Catalog, r: ledger.Receipt, act: u8) [
     return wr.buffered();
 }
 
-/// "You spend 1.7e 1ma to begin." — the energy, then every amount paid.
-pub fn paymentText(buf: []u8, cat: *const Catalog, energy: f32, paid: ledger.Receipt, act: u8) []const u8 {
-    var wr = std.Io.Writer.fixed(buf);
-    wr.print("You spend {d:.1}e", .{energy}) catch {};
-    for (paid.slice()) |l| switch (l.item) {
-        .resource => |r| wr.print(" {d:.0}{s}", .{ l.qty, r.letterIn(act) }) catch {},
-        .good => wr.print(" {d:.0} {s}", .{ l.qty, itemWordOf(cat, l.item, act) }) catch {},
+/// How many of a receipt's lines the labor line names: those that round to a whole unit. None
+/// is the miss the line words as "gathered nothing".
+pub fn landed(r: ledger.Receipt) usize {
+    var n: usize = 0;
+    for (r.slice()) |d| if (@round(d.qty) > 0) {
+        n += 1;
     };
-    wr.writeAll(" to begin.") catch {};
-    return wr.buffered();
+    return n;
 }
 
 // ============================ Tests ==========================================
@@ -262,7 +269,7 @@ fn settle_condition(w: *World, e: Entity) void {
     _ = condition.refresh(&res_mod.Config{}, w.get(e, comp.Vigor).?, w.get(e, comp.Condition).?);
 }
 
-test "begin pays upfront and starts the work; finish deposits and logs the receipt" {
+test "begin pays upfront and starts the work silently; finish deposits and logs the one line" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
@@ -281,18 +288,20 @@ test "begin pays upfront and starts the work; finish deposits and logs the recei
     try testing.expectEqual(res_mod.hours_to_secs(4, res.config.secs_per_day), b.total); // Forage's 4h
     try testing.expectEqual(@as(f32, 1.0), b.quality); // locked at full strength
     try testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryFood).?.v); // no deposit
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count); // the upfront-payment line
-    try testing.expectEqualStrings("You spend 1.7e to begin.", res.sim.log.get(0).text());
+    try testing.expectEqual(@as(usize, 0), res.sim.log.count); // the line waits for the finish
+    try testing.expectApproxEqAbs(@as(f32, 1.7), b.payment.?.energy, 1e-5); // what it paid, kept for that line
+    try testing.expectEqual(@as(usize, 0), b.payment.?.paid.len);
     try testing.expect(res.sim.tutorial_done); // a successful begin sets run-progression memory
 
     // A second begin while busy must refuse, leaving no trace.
     try testing.expectEqual(Reason.busy, begin(&w, e, &res, forage).?);
     try testing.expectApproxEqAbs(@as(f32, 8.3), w.get(e, comp.Vigor).?.v, 1e-5); // unpaid
 
-    finish(&w, e, &res, forage, b.quality);
+    finish(&w, e, &res, forage, b.quality, b.payment);
     logged(&w, &res);
     try testing.expect(w.get(e, comp.InventoryFood).?.v >= 0); // yield deposited (≥ 0 draw)
-    try testing.expectEqual(@as(usize, 2), res.sim.log.count); // payment + the receipt line
+    try testing.expectEqual(@as(usize, 1), res.sim.log.count); // the payment and the yield, one line
+    try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You spent 1.7e and gathered "));
 }
 
 test "quote: not held, then short, ready, energy, weary quality, busy" {
@@ -347,7 +356,8 @@ test "begin warns once when its own toll crosses into weakness, and locks pre-pa
     _ = begin(&w, e, &res, forage);
     logged(&w, &res);
     try testing.expectApproxEqAbs(@as(f32, 2.3), w.get(e, comp.Vigor).?.v, 1e-5); // 4 − 1.7
-    try testing.expectEqual(@as(usize, 2), res.sim.log.count); // the weakness warning + payment
+    try testing.expectEqual(@as(usize, 1), res.sim.log.count); // the weakness warning, and no payment line
+    try testing.expectEqualStrings("You feel weak. Work will yield less.", res.sim.log.get(0).text());
     // Quality was judged before paying: 40% was not weak, so the locked factor is 1.0.
     try testing.expectEqual(@as(f32, 1.0), w.get(e, comp.Busy).?.quality);
 }
@@ -369,7 +379,7 @@ test "begin refuses when energy would hit zero, leaving no trace" {
     try testing.expect(!res.sim.tutorial_done); // a refused action records no progress
 }
 
-test "a resource amount is paid at begin and named in the payment line" {
+test "a resource amount is paid at begin and named in the line the finish writes" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
@@ -380,7 +390,12 @@ test "a resource amount is paid at begin and named in the payment line" {
     _ = begin(&w, e, &res, traps);
     logged(&w, &res);
     try testing.expectEqual(@as(f32, 2), w.get(e, comp.InventoryBiomass).?.v); // the hunting supply
-    try testing.expectEqualStrings("You spend 4.0e 1ma to begin.", res.sim.log.get(0).text());
+    try testing.expectEqual(@as(usize, 0), res.sim.log.count);
+    const b = w.get(e, comp.Busy).?.*;
+    finish(&w, e, &res, traps, b.quality, b.payment);
+    logged(&w, &res);
+    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
+    try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You spent 4.0e 1ma and gathered "));
 }
 
 test "a verb lost mid-task finishes as nothing" {
@@ -391,25 +406,51 @@ test "a verb lost mid-task finishes as nothing" {
     const e = spawn_agent(&w, &res.catalog, 10, 0);
     const fish = res.catalog.actionIndex("fish").?;
     // Never held the rod: the busy marker is stale, and finishing it must not crash.
-    finish(&w, e, &res, fish, 1);
+    finish(&w, e, &res, fish, 1, null);
     logged(&w, &res);
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
     try testing.expectEqualStrings("The work came to nothing.", res.sim.log.get(0).text());
 }
 
-test "the receipt names what landed, in line order" {
+test "the labor line names what was paid, then what landed, in line order" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    var buf: [96]u8 = undefined;
+    var buf: [192]u8 = undefined;
+    var paid = ledger.Receipt{};
+    paid.add(.{ .resource = .biomass }, 1);
+    const spent = comp.Busy.Payment{ .energy = 1.7, .paid = paid };
     var r = ledger.Receipt{};
     r.add(.{ .resource = .food }, 2.6);
     r.add(.{ .resource = .biomass }, 0.2); // rounds to nothing
-    try testing.expectEqualStrings("You gathered 3 food.", receiptText(&buf, &cat, r, 1));
+    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food.", workText(&buf, &cat, spent, r, 1));
     r.lines[1].qty = 1.5;
-    try testing.expectEqualStrings("You gathered 3 food and 2 materials.", receiptText(&buf, &cat, r, 1));
-    try testing.expectEqualStrings("You gathered 3 food and 2 materials.", receiptText(&buf, &cat, r, 2));
+    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food and 2 materials.", workText(&buf, &cat, spent, r, 1));
+    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food and 2 materials.", workText(&buf, &cat, spent, r, 2));
+    try testing.expectEqual(@as(usize, 2), landed(r));
+    r.add(.{ .resource = .water }, 4);
+    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food, 2 materials and 4 water.", workText(&buf, &cat, spent, r, 2));
+
+    // A good paid reads by its name; energy alone reads as energy alone.
+    var tool = ledger.Receipt{};
+    tool.add(.{ .good = cat.goodIndex("spear").? }, 1);
+    var want: [96]u8 = undefined;
+    const with_good = try std.fmt.bufPrint(&want, "You spent 4.0e 1 {s} and gathered 3 food, 2 materials and 4 water.", .{cat.goods[cat.goodIndex("spear").?].name});
+    try testing.expectEqualStrings(with_good, workText(&buf, &cat, .{ .energy = 4, .paid = tool }, r, 2));
+
     r.len = 0;
-    try testing.expectEqualStrings(nothing_text, receiptText(&buf, &cat, r, 1));
+    try testing.expectEqualStrings("You spent 1.7e and gathered nothing.", workText(&buf, &cat, .{ .energy = 1.7 }, r, 1));
+    try testing.expectEqual(@as(usize, 0), landed(r));
+}
+
+test "with no payment recorded, the labor line names only what landed" {
+    var cat = try roster.load(testing.allocator, roster.shipped, null);
+    defer cat.deinit();
+    var buf: [192]u8 = undefined;
+    var r = ledger.Receipt{};
+    r.add(.{ .resource = .food }, 2.6);
+    try testing.expectEqualStrings("You gathered 3 food.", workText(&buf, &cat, null, r, 1));
+    r.len = 0;
+    try testing.expectEqualStrings("You gathered nothing.", workText(&buf, &cat, null, r, 1));
 }
 
 test "a verb that names a technology is held once that technology is researched" {

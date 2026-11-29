@@ -7,6 +7,7 @@
 //! will fail compilation.
 // Relative, like every sim file's imports: `test-ui` and `test-sim` compile this file without `ha`.
 const roster = @import("./data/roster.zig");
+const ledger = @import("./rules/ledger.zig");
 
 // Components.
 pub const Label = struct { v: []const u8 };
@@ -165,6 +166,15 @@ pub const Busy = struct {
     remaining: f32,
     /// Labor quality locked at begin (see `actions.yield_factor`).
     quality: f32,
+    /// What labor paid at begin, which the finish line names (`actions.workText`); null for a
+    /// build, and for labor begun in a save written before it was recorded.
+    payment: ?Payment = null,
+
+    /// The energy and the amounts a labor verb paid to begin.
+    pub const Payment = struct {
+        energy: f32 = 0,
+        paid: ledger.Receipt = .{},
+    };
 
     pub fn isLabor(self: Busy, ai: u16) bool {
         return switch (self.doing) {

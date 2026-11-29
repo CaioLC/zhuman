@@ -128,7 +128,7 @@ pub fn resolve_busy(
         w.remove(e, comp.Busy);
         switch (b.doing) {
             // labor: draw at the locked quality, deposit, receipt
-            .labor => |ai| actions.finish(w, e, res, ai, b.quality),
+            .labor => |ai| actions.finish(w, e, res, ai, b.quality, b.payment),
             // capital: own the good, settle what it does, receipt
             .build => |gi| capital.finish(w, e, res, gi),
         }

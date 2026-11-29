@@ -293,6 +293,9 @@ test "paused, a handler's fact still becomes its log line before it expires" {
     newRun(&w, &res);
     const e = player(&w);
     res.time.dt = 0;
+    // Low enough that Forage's toll wearies, so beginning it writes a line.
+    const vigor = w.get(e, comp.Vigor).?;
+    vigor.v = vigor.max * 0.4;
     const lines = res.sim.log.count;
     const forage = res.catalog.actionIndex("forage").?;
     _ = res.events.writer(events.BeginLabor).push(.{ .agent = e, .ai = forage });

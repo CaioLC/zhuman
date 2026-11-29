@@ -6,9 +6,12 @@
 //! components are saved as they are. The components kept by catalog index (`Verbs`, `Goods`,
 //! `Generators`, `Research`, `Busy`) are saved as records keyed by the roster's ids, so a save
 //! survives a roster edit: a load resolves each id against the roster it finds, and a record
-//! naming an id the roster no longer has is dropped and counted (`Report.dropped`). `Quotes` is
-//! derived, so a save says only that the agent carries it; the `quotes` writer in every act's
-//! `handle` set refills it on the load frame's tick, before the build. `Label` is not saved.
+//! naming an id the roster no longer has is dropped and counted (`Report.dropped`). Labor's
+//! `Busy.payment` is saved with it, each amount keyed by the resource's or the good's id; a
+//! record written without it loads with none, and the finish line then names only what landed.
+//! `Quotes` is derived, so a save says only that the agent carries it; the `quotes` writer in
+//! every act's `handle` set refills it on the load frame's tick, before the build. `Label` is
+//! not saved.
 //!
 //! A component this module does not name is a compile error (the `comptime` block below), and
 //! so is a field of `Sim` it does not name, so neither can be forgotten silently. Every tag is
@@ -39,6 +42,7 @@ const market = @import("../rules/market.zig");
 const neighbours = @import("../rules/neighbours.zig");
 const effects = @import("../rules/effects.zig");
 const capital = @import("../rules/capital.zig");
+const ledger = @import("../rules/ledger.zig");
 const GameState = @import("../state.zig").GameState;
 
 const Allocator = std.mem.Allocator;
@@ -118,10 +122,15 @@ pub const GeneratorSave = struct { id: []const u8, progress: f32 = 0, mode: comp
 pub const ResearchSave = struct { id: []const u8, state: roster.TechState };
 pub const BusySave = struct {
     pub const Doing = union(enum) { labor: []const u8, build: []const u8 };
+    /// One amount paid, by the resource's name or the good's id (`ledger.item`).
+    pub const Paid = struct { id: []const u8, qty: f32 };
+    pub const Payment = struct { energy: f32 = 0, paid: []const Paid = &.{} };
     doing: Doing,
     total: f32,
     remaining: f32,
     quality: f32,
+    /// `Busy.payment`; a file written without it loads with none.
+    payment: ?Payment = null,
 };
 
 /// One live entity. A null field is a component the entity does not carry.
@@ -281,10 +290,34 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
             .total = b.total,
             .remaining = b.remaining,
             .quality = b.quality,
+            .payment = if (b.payment) |p| try capturePayment(arena, cat, p) else null,
         };
     }
     a.quotes = w.has(e, comp.Quotes);
     return a;
+}
+
+/// Labor's payment with each amount keyed by its item's id.
+fn capturePayment(arena: Allocator, cat: *const roster.Catalog, p: comp.Busy.Payment) !BusySave.Payment {
+    const list = try arena.alloc(BusySave.Paid, p.paid.len);
+    for (p.paid.slice(), list) |l, *out| out.* = .{
+        .id = try arena.dupe(u8, switch (l.item) {
+            .resource => |r| @tagName(r),
+            .good => |gi| cat.goods[gi].id,
+        }),
+        .qty = l.qty,
+    };
+    return .{ .energy = p.energy, .paid = list };
+}
+
+/// A saved payment against the roster; an amount naming an item the roster lacks is dropped
+/// and counted.
+fn applyPayment(cat: *const roster.Catalog, s: BusySave.Payment, report: *Report) comp.Busy.Payment {
+    var p = comp.Busy.Payment{ .energy = s.energy };
+    for (s.paid) |l| {
+        if (ledger.item(cat, l.id)) |it| p.paid.add(it, l.qty) else report.dropped += 1;
+    }
+    return p;
 }
 
 fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
@@ -415,7 +448,7 @@ pub fn read(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator) !
 /// What a load could not place.
 pub const Report = struct {
     /// Records naming an id the roster no longer has: a verb, a good, a generator, a
-    /// technology, a reach bit, or the work in progress.
+    /// technology, a reach bit, the work in progress, or an item labor in progress paid.
     dropped: u32 = 0,
 };
 
@@ -493,7 +526,13 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
             .build => |id| if (cat.goodIndex(id)) |gi| .{ .build = gi } else null,
         };
         if (doing) |d| {
-            w.add(e, comp.Busy{ .doing = d, .total = b.total, .remaining = b.remaining, .quality = b.quality });
+            w.add(e, comp.Busy{
+                .doing = d,
+                .total = b.total,
+                .remaining = b.remaining,
+                .quality = b.quality,
+                .payment = if (b.payment) |p| applyPayment(cat, p, report) else null,
+            });
         } else report.dropped += 1;
     }
     if (a.quotes) w.add(e, comp.Quotes{});
@@ -818,6 +857,47 @@ test "a record naming an id the roster no longer has is dropped and counted" {
     try testing.expectEqual(@as(u32, 1), w.get(0, comp.Goods).?.count[res.catalog.goodIndex("sandals").?]);
     try testing.expect(!w.has(0, comp.Busy));
     try testing.expect(w.has(0, tags.Player));
+}
+
+test "labor in progress keeps what it paid across a save; a record written without it loads with none" {
+    var res = Resources{ .catalog = try shipped(), .states = .{ .current = .act_one } };
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    const e = run.spawn_player(&w, cat);
+    var paid = ledger.Receipt{};
+    paid.add(.{ .resource = .biomass }, 1);
+    paid.add(.{ .good = cat.goodIndex("spear").? }, 1);
+    w.add(e, comp.Busy{ .doing = .{ .labor = cat.actionIndex("hunt").? }, .total = 4, .remaining = 1.5, .quality = 1, .payment = .{ .energy = 4, .paid = paid } });
+
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const text = try encode(a, &(try capture(a, &res, &w)));
+    try testing.expect(std.mem.indexOf(u8, text, "\"biomass\"") != null and std.mem.indexOf(u8, text, "\"spear\"") != null);
+    var res2 = Resources{ .catalog = try shipped() };
+    defer res2.catalog.deinit();
+    var w2 = try World.init(testing.allocator);
+    defer w2.deinit();
+    try testing.expectEqual(@as(u32, 0), apply(&res2, &w2, &(try decode(a, try a.dupeSentinel(u8, text, 0)))).dropped);
+    try expectWorldsEqual(&w, &w2);
+    const back = w2.get(0, comp.Busy).?.payment.?;
+    try testing.expectEqual(@as(f32, 4), back.energy);
+    try testing.expectEqual(@as(u8, 2), back.paid.len);
+
+    // A version-3 file from before the payment was recorded: the work goes on, with none.
+    const old =
+        \\.{ .version = 3, .state = .act_one,
+        \\   .sim = .{ .elapsed = 0, .tutorial_done = false, .prng = .{ 1, 2, 3, 4 }, .reach_seen = .{}, .encounter = .{}, .merchant = .{}, .exchange = .{}, .population = 48, .neighbours = .{}, .log = .{} },
+        \\   .agents = .{ .{ .busy = .{ .doing = .{ .labor = "forage" }, .total = 4, .remaining = 2, .quality = 1 } } } }
+    ;
+    var w3 = try World.init(testing.allocator);
+    defer w3.deinit();
+    try testing.expectEqual(@as(u32, 0), apply(&res2, &w3, &(try decode(a, try a.dupeSentinel(u8, old, 0)))).dropped);
+    const busy = w3.get(0, comp.Busy).?;
+    try testing.expect(busy.isLabor(cat.actionIndex("forage").?));
+    try testing.expectEqual(@as(?comp.Busy.Payment, null), busy.payment);
 }
 
 test "a version-2 generator record, keyed by its good, loads as the verb; a capture keys it by the verb" {

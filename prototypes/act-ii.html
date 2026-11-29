@@ -625,15 +625,15 @@
         onActivityChange();
       }
 
-      // A tile's click begins its work: the log reads the debit as the game's does
-      // (`You spend 1.7e to begin.`) and the strip counts down the tile's own duration.
+      // A tile's click begins its work and the strip counts down the tile's own duration. The
+      // log is silent until the work finishes, when the game writes one line for the debit and
+      // the yield (`You spent 1.7e and gathered 3 food.`); the prototype does not finish work.
       document.querySelectorAll('[data-action]').forEach(cell => {
         cell.addEventListener('click', event => {
           const tile = event.target.closest('.action-tile');
           if (!tile || tile.getAttribute('aria-disabled') === 'true') return;
-          const [cost, time] = tile.querySelector('.action-metrics span').textContent.split(' · ');
+          const [, time] = tile.querySelector('.action-metrics span').textContent.split(' · ');
           setActivity('working', cell.dataset.action, `${time} left`);
-          addLog(`You spend ${cost.replaceAll('−', '')} to begin.`);
         });
       });
 

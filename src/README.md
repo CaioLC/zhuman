@@ -301,11 +301,15 @@ itself, through `events.readerAt(T, &cursor)`: the trade dialogs read `Traded` o
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads every fact with
 the `.log` cursor, in the order the frame writes the types, and words each with the rules' text
-helpers (`actions.paymentText`, `actions.receiptText`, `actions.itemWordOf`,
-`capital.lowerName`) and the catalog (the roster's authored `copy.built`, a technology's cost,
-the merchant's lot records); `RunBegun` is the opening line, "You wake alone. Cold. Hungry." A
-fact no line describes, such as `GoodsChanged`, an upward `BandCrossed` or `ActEnded`, is
-passed over.
+helpers (`actions.workText`, `actions.itemWordOf`, `capital.lowerName`) and the catalog (the
+roster's authored `copy.built`, a technology's cost, the merchant's lot records); `RunBegun`
+is the opening line, "You wake alone. Cold. Hungry." Labor writes one line, when it finishes:
+what it paid to begin and what landed, "You spent 1.7e 1ma and gathered 3 food and 2
+materials." (dim when it reads "and gathered nothing."); its `WorkBegun` writes only the
+weariness warning, when the toll crossed out of `alive`. Labor whose payment was not recorded,
+begun in a save written before `Busy.payment`, finishes with what landed alone: "You gathered
+3 food." A fact no line describes, such as `GoodsChanged`, an upward `BandCrossed` or
+`ActEnded`, is passed over.
 
 ## The states and the schedule (`sim/state.zig`, `sim/schedule.zig`)
 
@@ -441,11 +445,11 @@ has no quote, and a generator verb has none: it is collected, not begun.
 - `begin` — refuse unless the quote is ready (one body, one act; energy strict; resources
   payable), returning the `Refused.Reason`; pay the energy and the resources upfront; lock
   `quality` at the *advertised* pre-payment band; refresh the agent's `Condition`; add
-  `comp.Busy{ .doing = .{ .labor = index } }`; emit `WorkBegun`, `weary` when the toll crossed
-  out of `alive`.
+  `comp.Busy{ .doing = .{ .labor = index } }` with its `payment` (the energy and the amounts
+  paid); emit `WorkBegun`, `weary` when the toll crossed out of `alive`.
 - `finish` — draw each yield at the locked quality (**the spread is the risk**, there is no
   separate success roll), deposit through `ledger.draw`, restore the verb's `vigor` up to the
-  ceiling, emit `WorkDone` with the receipt of what landed. A verb lost mid-task — the rod sold while fishing — finishes as
+  ceiling, emit `WorkDone` with the receipt of what landed and the `Busy.payment`. A verb lost mid-task — the rod sold while fishing — finishes as
   nothing, `WorkLost`.
 
 Both take a catalog index; `systems.resolve_busy` dispatches on the busy marker's tag.
@@ -781,7 +785,8 @@ order; entity ids are not saved, and a load spawns fresh ones into a cleared wor
 (`World.clear`). Plain components are saved as they are. The components kept by catalog index
 (`Verbs`, `Goods`, `Generators`, `Research`, `Busy`) are saved as records keyed by the roster's
 ids — the verbs as a list of ids — so a save survives a roster edit: a load resolves each id against the roster it finds, drops and
-counts a record whose id is gone (a `Busy` on one is dropped whole), reads a generator record's
+counts a record whose id is gone (a `Busy` on one is dropped whole; labor's payment is keyed
+by each item's id, and a `Busy` written without it loads with none), reads a generator record's
 `off = true`, the older word for its mode, as mode `off`, reads a version-2 generator record,
 keyed by the good that ran it, as the generator verb that good opens, opens a technology new to
 the roster at its authored initial, and resettles each agent's body and larder through

@@ -150,12 +150,14 @@ pub const WorkBegun = struct {
     act: u8 = 1,
 };
 
-/// `agent` finished `doing` and `receipt` landed. For a build, `owned` is the count of the good
-/// held after it.
+/// `agent` finished `doing` and `receipt` landed. For labor, `payment` is what it paid to begin
+/// (`Busy.payment`), null when that was not recorded. For a build, `owned` is the count of the
+/// good held after it.
 pub const WorkDone = struct {
     agent: Entity,
     doing: comp.Busy.Doing,
     receipt: Receipt = .{},
+    payment: ?comp.Busy.Payment = null,
     owned: u32 = 0,
     act: u8 = 1,
 };

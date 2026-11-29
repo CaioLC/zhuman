@@ -118,7 +118,8 @@ pub fn give(w: *World, e: Entity, cat: *const Catalog, id: []const u8, amount: f
 /// one per resource. Plain fixed-size data naming items by `Item`, so a fact event can carry
 /// it (`sim/events.zig`).
 pub const Receipt = struct {
-    lines: [@typeInfo(Resource).@"enum".field_names.len]Deposit = undefined,
+    /// Zeroed past `len`, so two receipts with the same lines compare equal (`std.meta.eql`).
+    lines: [@typeInfo(Resource).@"enum".field_names.len]Deposit = @splat(.{ .item = .{ .resource = .food }, .qty = 0 }),
     len: u8 = 0,
 
     /// One moved amount of one item.
