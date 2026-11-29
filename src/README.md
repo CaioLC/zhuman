@@ -106,8 +106,10 @@ in [`../docs/roadmap.md`](../docs/roadmap.md).
 
 `App` owns all state. `App.init` does SDL and window setup: it opens the preference folder and
 reads the settings file (see *Settings*) before the window exists, then creates the window
-hidden, grows it to the UI scale the settings hold, puts it in their window mode, and shows it,
-so the first frame is already at both. `App.setup` runs once after
+hidden, grows it to the UI scale the settings hold, and shows it, so the first frame is already
+at it; a saved fullscreen is entered after that first frame, as the settings panel enters it,
+because a window made fullscreen before it has presented leaves the screen frozen for seconds
+on Windows. `App.setup` runs once after
 `App` is stable on the stack — font, `Resources` (their `settings` the ones read), the ECS
 `World` (its storages allocated from
 the app's allocator, empty until a `NewRun` or a load begins a run), the saves folder (see

@@ -161,6 +161,11 @@ const App = struct {
     /// The settings file and when to write it (`settings_file.zig`); `setup` copies what it read
     /// into `resources.settings`.
     settings_file: ha.settings_file.Store = .{},
+    /// The saved window mode is fullscreen and not yet entered. It is entered after the first
+    /// frame is presented, the way the settings panel enters it, because a window made
+    /// fullscreen before it has presented leaves the screen frozen for seconds on Windows
+    /// while the game runs on.
+    fullscreen_at_launch: bool = false,
 
     fn init(process: std.process.Init) !App {
         try sdl.init(.{ .video = true, .events = true });
@@ -172,8 +177,8 @@ const App = struct {
         // Sized to the BUILD panel, the tallest screen: five shelves of tiles, wide enough
         // from the manufactured tier's three-digit prices that they wrap two to a row.
         // Resizable; the columns do not reflow (docs/roadmap.md, Act I). Created hidden, grown
-        // to the UI scale and put in the window mode the settings hold, then shown, so the
-        // first frame is already at both.
+        // to the UI scale the settings hold, then shown, so the first frame is already at it.
+        // A saved fullscreen is entered after the first frame (`fullscreen_at_launch`).
         const window, const renderer = try sdl.render.Renderer.initWithWindow(
             "Human Action",
             990,
@@ -181,7 +186,6 @@ const App = struct {
             .{ .resizable = true, .hidden = true },
         );
         pages.growWindow(window, settings.ui_scale.factor());
-        if (settings.window == .fullscreen) window.setFullscreen(true) catch {};
         window.show() catch {};
         var frame_capper = sdl.extras.FramerateCapper(f32){ .mode = .{ .unlimited = {} } };
         renderer.setVSync(.{ .on_each_num_refresh = 1 }) catch {
@@ -208,6 +212,7 @@ const App = struct {
             .platform_cursors = ui_client.PlatformCursors.init(ha.palette.theme),
             .pref_dir = pref_dir,
             .settings_file = settings_store,
+            .fullscreen_at_launch = settings.window == .fullscreen,
         };
     }
 
@@ -450,6 +455,10 @@ pub fn main(process: std.process.Init) !void {
         // stamp, draw, endFrame, registry/a11y publication — is the driver's fixed sequence.
         var host_ctx = FrameHost{ .app = &app };
         try app.driver.step(host_ctx.host());
+        if (app.fullscreen_at_launch) {
+            app.fullscreen_at_launch = false;
+            if (app.resources.settings.window == .fullscreen) app.window.setFullscreen(true) catch {};
+        }
         // A settings change is written once it has held still (`settings_file.Store`).
         app.settings_file.update(app.io, app.gpa, app.resources.settings, real_dt);
     }
