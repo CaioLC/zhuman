@@ -1,0 +1,152 @@
+HUMAN ACTION - CHANGING THE GAME'S NUMBERS
+==========================================
+
+What you do, what it costs and what it yields are not fixed in the program.
+They are read from three text files in the folder assets/roster/, next to the
+game:
+
+  assets/roster/actions.zon       the actions: Forage, Fish, Hunt ...
+  assets/roster/goods.zon         the things you build or trade for
+  assets/roster/technologies.zon  the research board of Act II, which this
+                                  demo does not reach
+
+Open one in any text editor, change a number, save it.
+
+WHERE THE GAME LOOKS
+--------------------
+The game looks for assets/roster/ in the folder it was started from. On
+Windows, double-clicking the game starts it from its own folder. From a
+terminal, change to the game's folder first and start it from there.
+
+A file that is missing is no problem: the game uses its own built-in copy of
+that file. Deleting the folder gives you the original game.
+
+WHILE THE GAME RUNS
+-------------------
+The game checks the files twice a second. When one changes it reads all three
+again, and the line "The roster reloaded from assets/roster/." appears in the
+log under ACTIONS and BUILD. Your goods, your actions and the work in
+hand carry over. If you remove something you own or are working on, it is
+gone: you lose it, and work on it stops.
+
+If a file has a mistake, nothing changes. The log says
+"The roster did not load (<file>); the old roster stays." and the game keeps
+the numbers it had. Fix the file and save it again. The exact reason (line
+and column, or the rule broken and the name involved) is printed to the
+console; the Windows build has no console, but on Linux you see it when you
+start the game from a terminal.
+
+If a file has a mistake when the game starts, the game starts on its
+built-in copies of all three files instead, and says why only on the console.
+
+THE FORMAT
+----------
+Each file is a list of records, .{ record, record, ... }. Text after // is a
+comment. A record is fields written .name = value; text goes in "quotes".
+The files are full of comments explaining each record. Examples from them:
+
+From actions.zon:
+
+    .{
+        .id = "forage",
+        .name = "Forage",
+        .requires = .{ .energy = 1.7, .hours = 4.0 },
+        .output = .{ .food = .{ .normal = 1.8 } },
+    },
+
+From goods.zon:
+
+    .{
+        .id = "root_cellar",
+        .name = "Root cellar",
+        .tier = .crude,
+        .requires = .{ .energy = 4.0, .hours = 12.0, .biomass = 10.0 },
+        .effects = .{
+            .{ .spoil_scale = 0.5 },
+        },
+        .copy = .{
+            .effect = "food keeps twice as long",
+            .short = "food keeps 2×",
+            .built = "You dug a root cellar. Food keeps twice as long.",
+        },
+    },
+
+From technologies.zon:
+
+    .{
+        .id = "foraging",
+        .name = "Foraging",
+        .short = "FORAGE",
+        .coord = .{ .q = 1, .r = 0 },
+        .initial = .researched,
+        .effect = "You gather food from the wild.",
+    },
+
+THE WORDS THE FILES USE
+-----------------------
+id        lowercase letters, digits and _, starting with a letter. Actions and
+          goods share one set of ids, and none may be a resource's name.
+act       1 or 2: the act it first appears in. This demo shows act 1 only.
+resources food, biomass (shown as "materials"), water, fuel, metal,
+          minerals, coin. Only food and biomass exist in act 1.
+
+requires  what an action or a build asks: energy (you need more vigor than
+          this to start), hours, an amount of any resource, and gates:
+            .tech = "id"            a technology must be researched
+            .any = .{ "a", "b" }    you own one of these goods or hold one
+                                    of these actions
+            .all = .{ "a", "b" }    the same, for every one of them
+          An action with a gate is yours while its gates pass. A recipe
+          whose gates fail is not on the BUILD list.
+output    what an action yields: per resource, a kind and a number, as in
+          .food = .{ .poisson = 4.5 }, and .vigor = n restored directly.
+            fixed        exactly the number
+            normal       around the number
+            poisson      around the number, in whole units
+            exponential  usually little, sometimes a lot; the number is the
+                         average (at least 0.5)
+            uniform      evenly from a quarter of the number to 1.6 times it
+generator .generator = true: the action runs on its own; every "hours" it
+          is ready to collect, and collecting pays its requires and draws its
+          output.
+effects   what owning a good does, a list of:
+            .{ .scale = .{ .target = "fish", .stat = .energy, .by = 0.85 } }
+            .{ .add = .{ .target = "fish", .stat = .hours, .by = -1.0 } }
+              target is an action's id. stat is .energy, .hours,
+              .{ .input = .biomass } (a resource it costs) or
+              .{ .output = .food } (a resource it yields). scale multiplies,
+              add adds; adding to a yield the action lacks gives it a fixed one.
+            .{ .vigor_ceiling = 2.0 }  raises the most vigor you can have
+            .{ .food_quality = 1 }     raises the larder's quality (a whole
+                                       number of steps)
+            .{ .spoil_scale = 0.5 }    multiplies how fast food spoils
+goods     .tier = .crude for a good you build. A good only the passerby sells
+          has .buildable = false and no tier or requires. .family with a
+          .name and a .rank: you get only the best rank of a family you own.
+          .unlock asks standing conditions to begin (vigor_abs, food in the
+          larder, goods kinds owned); .capacity and .milestone are the
+          shelter's, and building the act_one milestone ends Act I. .copy is
+          the text the BUILD list shows. What the passerby offers and asks is
+          set in the program, not in these files.
+
+Amounts may not be negative; a yield's number, a scale, a vigor_ceiling and a
+spoil_scale must be above zero, and a generator needs hours above zero. A
+reference to anything that does not exist, or to something of a later act,
+is a mistake. The numbers you write are the base: what the game shows also
+counts the goods you own and the chosen difficulty, rounded, and an action's
+hours stretch or shrink with your work pace.
+
+SAVES
+-----
+A save names your goods, actions and research by their ids; what they cost
+and yield is not in it, so a loaded game plays by the files there now.
+If you load a save while an id it names is missing from the files (you
+renamed or removed something, or went back to the original files after
+adding your own), that part of the save is dropped, and the log says how
+many records "are gone from the roster". The rest loads.
+
+UNDOING IT
+----------
+Delete assets/roster/ (or the one file), or put back the copies from the
+download. The game then uses its built-in roster again, at once if it is
+running.

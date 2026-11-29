@@ -11,7 +11,7 @@ zig build test-ui # just the UI layer (engine + host binding, no game content)
 zig build test-sim # the simulation alone: src/ecs + the sim files, no UI host, no SDL
 zig build         # build only
 zig build -Ddemo  # the Act I demo (ReleaseSafe by default): the game ends on the thank-you after Act I
-zig build dist    # the demo packaged for handing out: one release executable per platform in zig-out/dist/
+zig build dist    # the demo packaged for handing out: one release executable per platform in zig-out/dist/, the roster + MODDING.txt beside them, and the .zip/.tar.gz archives packed from them (tools/pack.zig)
 sh tools/boundary_check.sh   # composition boundary: no lifecycle wiring or geometry reads outside approved components, no painting in a page, no page or template taking a mutable world, and neither engine (src/ui, src/ecs) imports anything outside its own package
 (cd src/ui && zig build test)    # the UI engine package on its own
 (cd src/ecs && zig build test)   # the ECS engine package on its own

@@ -969,6 +969,7 @@ Every file under `sim/` imports its siblings by relative path, and nothing in `s
 - `assets/roster/actions.zon`, `assets/roster/goods.zon`, `assets/roster/technologies.zon` — the
   authored roster, compiled in by `build.zig`, and read from `assets/roster/` at startup and
   whenever a file changes.
+- `assets/MODDING.txt` — the player's guide to editing the roster, shipped by `zig build dist`.
 - `assets/fonts/` — TTF variants; `JetBrainsMonoNL-Regular.ttf` is the one in use.
 - `assets/icons.png` — a 2×2 sheet of 512px capital-good icons, sampled by
   `ui_client.icon_sprite`. Unused.
@@ -982,5 +983,11 @@ preference path.
 
 `zig build dist` writes the Act I demo to `zig-out/dist/` as one release executable per
 platform, Windows and Linux x86_64 from any machine and the two macOS architectures on a Mac,
-with the typeface's license beside them. A release build on Windows is a window with no console,
-and `-Ddemo` builds `safe` unless `-Doptimize` or `--release` says otherwise.
+with the typeface's license, `MODDING.txt` and the roster's files at `assets/roster/` beside
+them, so a player can edit the roster the game reads from its working directory. It also writes
+the archives that are handed out, packed by `tools/pack.zig` from the executables the same step
+builds: `HumanAction-demo-windows.zip`, `HumanAction-demo-linux.tar.gz` and, on a Mac,
+`HumanAction-demo-macos.tar.gz` (both architectures), each holding its platform's executables
+(mode 0755) and the files beside them at its root, every entry stamped 1980-01-01, so the same
+inputs give the same bytes. A release build on Windows is a window with no console, and
+`-Ddemo` builds `safe` unless `-Doptimize` or `--release` says otherwise.

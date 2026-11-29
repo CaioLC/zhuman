@@ -22,32 +22,73 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(exe);
 
     // `zig build dist`: the Act I demo as one file per platform under `zig-out/dist/`, ready to
-    // hand to someone. Each is a release build that needs nothing beside it at runtime (the
-    // roster, the typeface and the images are compiled in, `src/assets.zig`). The typeface's
-    // license sits in the same folder because SIL OFL 1.1 §2 has it travel with the font
-    // (provenance: `docs/fonts.md`). A macOS build links Apple's frameworks, which SDL's build
-    // takes from the SDK on the machine, so the macOS files are built on a Mac only.
-    const dist_step = b.step("dist", "Package the Act I demo for Windows and Linux (and macOS, on a Mac) into zig-out/dist/");
+    // hand to someone, and beside them the archives that are handed out. Each executable is a
+    // release build that needs nothing beside it at runtime (the roster, the typeface and the
+    // images are compiled in, `src/assets.zig`). The typeface's license sits in the same folder
+    // and in every archive because SIL OFL 1.1 §2 has it travel with the font (provenance:
+    // `docs/fonts.md`); so do the roster's files and `assets/MODDING.txt`, the player's guide to
+    // editing them. The archives are packed by `tools/pack.zig` from the executables this
+    // same step builds, so they cannot fall behind them. A macOS build links Apple's frameworks,
+    // which SDL's build takes from the SDK on the machine, so the macOS files are built on a Mac
+    // only.
+    const dist_step = b.step("dist", "Package the Act I demo for Windows and Linux (and macOS, on a Mac) into zig-out/dist/, with the hand-out archives");
     const dist_dir: std.Build.InstallDir = .{ .custom = "dist" };
-    const everywhere = [_]DistTarget{
-        .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }, .file = "HumanAction-demo-windows-x86_64.exe" },
-        .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu }, .file = "HumanAction-demo-linux-x86_64" },
-    };
-    const on_a_mac = [_]DistTarget{
-        .{ .query = .{ .cpu_arch = .aarch64, .os_tag = .macos }, .file = "HumanAction-demo-macos-arm64" },
-        .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .macos }, .file = "HumanAction-demo-macos-x86_64" },
-    };
-    const mac_targets: []const DistTarget = if (b.graph.host.result.os.tag == .macos) &on_a_mac else &.{};
-    for ([_][]const DistTarget{ &everywhere, mac_targets }) |group| for (group) |t| {
-        const packed_game = addGame(b, .{
-            .target = b.resolveTargetQuery(t.query),
+    // What travels beside the executables, at the same path in the folder and in each archive:
+    // the license, and the roster with its guide, so a player can mod the game (the game reads
+    // `assets/roster/` from its working directory, `src/sim/data/roster.zig`).
+    const beside = [_]Beside{
+        .{ .name = "JetBrainsMono-OFL.txt", .path = "assets/fonts/JetBrainsMono-OFL.txt" },
+        .{ .name = "MODDING.txt", .path = "assets/MODDING.txt" },
+    } ++ roster_beside;
+    for (beside) |f| dist_step.dependOn(&b.addInstallFileWithDir(b.path(f.path), dist_dir, f.name).step);
+    const pack = b.addExecutable(.{
+        .name = "pack",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/pack.zig"),
+            .target = b.graph.host,
             .optimize = .safe,
-            .demo = true,
-            .strip = true,
-        });
-        dist_step.dependOn(&b.addInstallFileWithDir(packed_game.exe.getEmittedBin(), dist_dir, t.file).step);
+        }),
+        .use_llvm = true,
+    });
+    const everywhere = [_]DistArchive{
+        .{ .file = "HumanAction-demo-windows.zip", .format = "zip", .targets = &.{
+            .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .windows, .abi = .gnu }, .file = "HumanAction-demo-windows-x86_64.exe" },
+        } },
+        .{ .file = "HumanAction-demo-linux.tar.gz", .format = "tgz", .targets = &.{
+            .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu }, .file = "HumanAction-demo-linux-x86_64" },
+        } },
     };
-    dist_step.dependOn(&b.addInstallFileWithDir(b.path("assets/fonts/JetBrainsMono-OFL.txt"), dist_dir, "JetBrainsMono-OFL.txt").step);
+    const on_a_mac = [_]DistArchive{
+        .{ .file = "HumanAction-demo-macos.tar.gz", .format = "tgz", .targets = &.{
+            .{ .query = .{ .cpu_arch = .aarch64, .os_tag = .macos }, .file = "HumanAction-demo-macos-arm64" },
+            .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .macos }, .file = "HumanAction-demo-macos-x86_64" },
+        } },
+    };
+    const mac_archives: []const DistArchive = if (b.graph.host.result.os.tag == .macos) &on_a_mac else &.{};
+    for ([_][]const DistArchive{ &everywhere, mac_archives }) |group| for (group) |archive| {
+        // pack <format> <output> (<name> <mode> <input>)...: the executables at the archive's
+        // root with the executable bit, then what travels beside them.
+        const run_pack = b.addRunArtifact(pack);
+        run_pack.addArg(archive.format);
+        const packed_archive = run_pack.addOutputFileArg(archive.file);
+        for (archive.targets) |t| {
+            const packed_game = addGame(b, .{
+                .target = b.resolveTargetQuery(t.query),
+                .optimize = .safe,
+                .demo = true,
+                .strip = true,
+            });
+            const bin = packed_game.exe.getEmittedBin();
+            dist_step.dependOn(&b.addInstallFileWithDir(bin, dist_dir, t.file).step);
+            run_pack.addArgs(&.{ t.file, "755" });
+            run_pack.addFileArg(bin);
+        }
+        for (beside) |f| {
+            run_pack.addArgs(&.{ f.name, "644" });
+            run_pack.addFileArg(b.path(f.path));
+        }
+        dist_step.dependOn(&b.addInstallFileWithDir(packed_archive, dist_dir, archive.file).step);
+    };
 
     // Run App
     const run_exe = b.addRunArtifact(exe);
@@ -60,6 +101,10 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_unit_tests.step);
+
+    // The archive packer `dist` runs (`tools/pack.zig`).
+    const pack_tests = b.addTest(.{ .root_module = pack.root_module, .use_llvm = true });
+    test_step.dependOn(&b.addRunArtifact(pack_tests).step);
 
     // Game-content tests. `src/pages/` sits outside the `ha` library (it imports `ha` and
     // `main.zig`), so its test blocks need a root of their own: the executable module. The
@@ -120,6 +165,9 @@ pub fn build(b: *std.Build) void {
 
 const DistTarget = struct { query: std.Target.Query, file: []const u8 };
 
+/// One hand-out archive of `zig build dist`: `format` is `tools/pack.zig`'s (`zip` or `tgz`).
+const DistArchive = struct { file: []const u8, format: []const u8, targets: []const DistTarget };
+
 /// A file under `assets/` compiled into a module: `name` is what `@embedFile` asks for.
 const Embedded = struct { name: []const u8, path: []const u8 };
 
@@ -129,6 +177,18 @@ const roster_files = [_]Embedded{
     .{ .name = "actions.zon", .path = "assets/roster/actions.zon" },
     .{ .name = "goods.zon", .path = "assets/roster/goods.zon" },
     .{ .name = "technologies.zon", .path = "assets/roster/technologies.zon" },
+};
+
+/// A file `zig build dist` ships beside the executables: `name` is its path in the folder and
+/// in each archive, `path` its source in the repository.
+const Beside = struct { name: []const u8, path: []const u8 };
+
+/// The roster's files as they travel in `zig build dist`: at their repository path, which is
+/// where the game looks for them from its working directory.
+const roster_beside = blk: {
+    var files: [roster_files.len]Beside = undefined;
+    for (roster_files, &files) |r, *f| f.* = .{ .name = r.path, .path = r.path };
+    break :blk files;
 };
 
 /// What the game draws with (`src/assets.zig`): the typeface and the images.
