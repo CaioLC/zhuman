@@ -191,8 +191,9 @@ pub fn itemWordOf(cat: *const Catalog, it: ledger.Item, act: u8) []const u8 {
 
 /// The one line labor writes when it finishes: what it paid to begin, then what landed.
 /// "You spent 1.7e 1ma and gathered 3 food and 2 materials." The energy reads to a tenth, each
-/// amount paid as `1ma` (a good as `1 rope`); what landed is rounded the way the HUD displays
-/// it, and a rounded-to-zero draw reads as the miss it felt like ("and gathered nothing.").
+/// amount paid as `1ma` (a fraction to a tenth, `0.2ma`; a good as `1 rope`); what landed is
+/// rounded the way the HUD displays it, and a rounded-to-zero draw reads as the miss it felt
+/// like ("and gathered nothing.").
 /// With no `payment` recorded (labor begun in an older save) the line names only what landed:
 /// "You gathered 3 food."
 pub fn workText(buf: []u8, cat: *const Catalog, payment: ?comp.Busy.Payment, r: ledger.Receipt, act: u8) []const u8 {
@@ -200,7 +201,10 @@ pub fn workText(buf: []u8, cat: *const Catalog, payment: ?comp.Busy.Payment, r: 
     if (payment) |p| {
         wr.print("You spent {d:.1}e", .{p.energy}) catch {};
         for (p.paid.slice()) |l| switch (l.item) {
-            .resource => |res| wr.print(" {d:.0}{s}", .{ l.qty, res.letterIn(act) }) catch {},
+            .resource => |res| if (l.qty == @round(l.qty))
+                wr.print(" {d:.0}{s}", .{ l.qty, res.letterIn(act) }) catch {}
+            else
+                wr.print(" {d:.1}{s}", .{ l.qty, res.letterIn(act) }) catch {},
             .good => wr.print(" {d:.0} {s}", .{ l.qty, itemWordOf(cat, l.item, act) }) catch {},
         };
         wr.writeAll(" and gathered ") catch {};
