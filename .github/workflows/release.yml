@@ -21,6 +21,17 @@ jobs:
       # The version is read from `minimum_zig_version` in build.zig.zon.
       - uses: mlugg/setup-zig@v2
 
+      # FreeType (under SDL_ttf) is pinned to a tarball on savannah.gnu.org, whose TLS Zig's
+      # fetcher fails to open from the runner. curl fetches it instead, from savannah or the
+      # SourceForge mirror, and `zig fetch` puts it in the cache under the hash the package pins,
+      # so the build finds it there.
+      - name: Fetch FreeType ahead of the build
+        run: |
+          tarball="$RUNNER_TEMP/freetype-2.14.3.tar.xz"
+          curl -sSfL --retry 5 -o "$tarball" https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz \
+            || curl -sSfL --retry 5 -o "$tarball" https://downloads.sourceforge.net/project/freetype/freetype2/2.14.3/freetype-2.14.3.tar.xz
+          test "$(zig fetch "$tarball")" = "N-V-__8AAJo-LAHFNfa0p0oMQqmwlBEAZMOeo03azXgrKLTT"
+
       - name: Build the demo
         run: zig build dist
 
