@@ -29,8 +29,9 @@ pub fn build(b: *std.Build) void {
     // `docs/fonts.md`); so do the roster's files and `assets/MODDING.txt`, the player's guide to
     // editing them. The archives are packed by `tools/pack.zig` from the executables this
     // same step builds, so they cannot fall behind them. A macOS build links Apple's frameworks,
-    // which SDL's build takes from the SDK on the machine, so the macOS files are built on a Mac
-    // only.
+    // which SDL's build takes from the SDK on the machine only for the machine's own CPU, so the
+    // macOS file is built on a Mac only, and for that Mac's architecture (arm64 on Apple
+    // silicon, x86_64 on Intel).
     const dist_step = b.step("dist", "Package the Act I demo for Windows and Linux (and macOS, on a Mac) into zig-out/dist/, with the hand-out archives");
     const dist_dir: std.Build.InstallDir = .{ .custom = "dist" };
     // What travels beside the executables, at the same path in the folder and in each archive:
@@ -58,13 +59,18 @@ pub fn build(b: *std.Build) void {
             .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu }, .file = "HumanAction-demo-linux-x86_64" },
         } },
     };
-    const on_a_mac = [_]DistArchive{
+    const on_apple_silicon = [_]DistArchive{
         .{ .file = "HumanAction-demo-macos.tar.gz", .format = "tgz", .targets = &.{
             .{ .query = .{ .cpu_arch = .aarch64, .os_tag = .macos }, .file = "HumanAction-demo-macos-arm64" },
+        } },
+    };
+    const on_an_intel_mac = [_]DistArchive{
+        .{ .file = "HumanAction-demo-macos.tar.gz", .format = "tgz", .targets = &.{
             .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .macos }, .file = "HumanAction-demo-macos-x86_64" },
         } },
     };
-    const mac_archives: []const DistArchive = if (b.graph.host.result.os.tag == .macos) &on_a_mac else &.{};
+    const host = b.graph.host.result;
+    const mac_archives: []const DistArchive = if (host.os.tag != .macos) &.{} else if (host.cpu.arch == .aarch64) &on_apple_silicon else &on_an_intel_mac;
     for ([_][]const DistArchive{ &everywhere, mac_archives }) |group| for (group) |archive| {
         // pack <format> <output> (<name> <mode> <input>)...: the executables at the archive's
         // root with the executable bit, then what travels beside them.
