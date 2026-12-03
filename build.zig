@@ -59,18 +59,16 @@ pub fn build(b: *std.Build) void {
             .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .gnu }, .file = "HumanAction-demo-linux-x86_64" },
         } },
     };
-    const on_apple_silicon = [_]DistArchive{
-        .{ .file = "HumanAction-demo-macos.tar.gz", .format = "tgz", .targets = &.{
-            .{ .query = .{ .cpu_arch = .aarch64, .os_tag = .macos }, .file = "HumanAction-demo-macos-arm64" },
-        } },
-    };
-    const on_an_intel_mac = [_]DistArchive{
-        .{ .file = "HumanAction-demo-macos.tar.gz", .format = "tgz", .targets = &.{
-            .{ .query = .{ .cpu_arch = .x86_64, .os_tag = .macos }, .file = "HumanAction-demo-macos-x86_64" },
-        } },
-    };
+    // The macOS target is the native query (`.{}`), not one naming macOS and the CPU: SDL's
+    // build finds the SDK on its own only for a target that is native as queried.
     const host = b.graph.host.result;
-    const mac_archives: []const DistArchive = if (host.os.tag != .macos) &.{} else if (host.cpu.arch == .aarch64) &on_apple_silicon else &on_an_intel_mac;
+    const mac_targets = [_]DistTarget{
+        .{ .query = .{}, .file = if (host.cpu.arch == .aarch64) "HumanAction-demo-macos-arm64" else "HumanAction-demo-macos-x86_64" },
+    };
+    const on_a_mac = [_]DistArchive{
+        .{ .file = "HumanAction-demo-macos.tar.gz", .format = "tgz", .targets = &mac_targets },
+    };
+    const mac_archives: []const DistArchive = if (host.os.tag == .macos) &on_a_mac else &.{};
     for ([_][]const DistArchive{ &everywhere, mac_archives }) |group| for (group) |archive| {
         // pack <format> <output> (<name> <mode> <input>)...: the executables at the archive's
         // root with the executable bit, then what travels beside them.
