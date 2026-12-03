@@ -1,4 +1,4 @@
-// The capital goods — recipes for the BUILD shelf, plus the tools only the passerby carries.
+// The capital goods — recipes for the BUILD shelf.
 // The grammar is described in `src/README.md` ("The authored roster"). `requires` is the build
 // cost — energy, hours and an amount of each resource, spent at begin — and its gates: a
 // researched `tech`, `any` or `all` of a list of goods and verbs. A build yields one unit of the
@@ -6,11 +6,12 @@
 // which tool a better one supersedes. A good opens a verb by being named in that verb's gate
 // (`assets/roster/actions.zon`). `copy` is the player's words.
 //
-// Crude goods are what one person builds from scratch; every Act I recipe is crude. The goods
+// At act-i, player can only build things from scratch (.family.rank = 0). At act-ii, buildable ranks are higher. At act-iii, all things are buildable. 
+// There's a passerby that may carry higher rank 'action unlockers'
 // the passerby carries (`buildable = false`) are acquired from it instead. The manufactured
 // tier is Act II's.
 .{
-    // —— Manufactured unlockers: passerby-only in Act I ———————————————————————————————
+    // —— Action unlockers ———————————————————————————————
     .{
         .id = "fish_rod",
         .name = "Fishing rod",
@@ -31,18 +32,6 @@
             .effect = "you can split wood",
             .short = "can split wood",
             .built = "The passerby's hatchet is yours. You can split wood now.",
-        },
-    },
-    // Wire snares open Check traps, a round collected without occupying the body.
-    .{
-        .id = "wire_snares",
-        .name = "Wire snares",
-        .tier = .crude,
-        .requires = .{ .energy = 6.0, .hours = 16.0, .biomass = 14.0 },
-        .copy = .{
-            .effect = "readies game to collect",
-            .short = "traps game",
-            .built = "You set wire snares. They will ready game without occupying you.",
         },
     },
     .{
@@ -86,12 +75,11 @@
             .built = "You dug a root cellar. Food keeps twice as long.",
         },
     },
-    // —— Health goods: capacity capital — each raises the vigor ceiling ——————————————————
     .{
         .id = "leaf_bed",
         .name = "Leaf bed",
         .tier = .crude,
-        .requires = .{ .energy = 4.0, .hours = 10.0, .biomass = 8.0 },
+        .requires = .{ .energy = 4.0, .hours = 10.0, .biomass = 14.0 },
         .effects = .{
             .{ .vigor_ceiling = 1.0 },
         },
@@ -115,6 +103,9 @@
             .built = "You knotted a rope bag. Carrying is easier now.",
         },
     },
+
+
+    // —— Generators: each opens the generator verb whose cycle it runs ———————————————————
     .{
         .id = "medicinal_herb_bed",
         .name = "Medicinal herb bed",
@@ -123,16 +114,14 @@
         .copy = .{
             .effect = "readies a small vigor remedy",
             .short = "grows remedies",
-            .built = "You planted medicinal herbs. A small remedy will mature every two days.",
+            .built = "You planted medicinal herbs. A small remedy will mature every three days.",
         },
     },
-
-    // —— Generators: each opens the generator verb whose cycle it runs ———————————————————
     .{
         .id = "garden_bed",
         .name = "Garden bed",
         .tier = .crude,
-        .requires = .{ .energy = 8.0, .hours = 16.0, .biomass = 8.0 },
+        .requires = .{ .energy = 8.0, .hours = 16.0, .biomass = 20.0 },
         .copy = .{
             .effect = "grows food on its own",
             .short = "grows food",
@@ -150,7 +139,17 @@
             .built = "You raised a chicken coop. The hens lay without you.",
         },
     },
-
+    .{
+        .id = "wire_snares",
+        .name = "Wire snares",
+        .tier = .crude,
+        .requires = .{ .energy = 4.0, .hours = 16.0, .biomass = 8.0 },
+        .copy = .{
+            .effect = "readies game to collect",
+            .short = "traps game",
+            .built = "You set wire snares. They will ready game without occupying you.",
+        },
+    },
     // —— Shelter: the roof that ends Act I ————————————————————————————————————————————————
     // `unlock` is what it asks of the builder (absolute current vigor, a larder, goods already
     // owned) as against its `requires`, which is what the build spends.
@@ -158,7 +157,7 @@
         .id = "shelter",
         .name = "Shelter",
         .tier = .crude,
-        .requires = .{ .energy = 8.0, .hours = 144.0, .biomass = 240.0, .all = .{ "rope_bag", "leaf_bed" } },
+        .requires = .{ .energy = 8.0, .hours = 144.0, .biomass = 120.0, .all = .{ "rope_bag", "leaf_bed" } },
         .unlock = .{ .vigor_abs = 12.0, .food = 15.0, .goods = 5 },
         .capacity = 4,
         .milestone = .act_one,
@@ -283,7 +282,7 @@
         .name = "Garden bed",
         .act = 2,
         .tier = .crude,
-        .requires = .{ .energy = 4.0, .hours = 7.0, .biomass = 8.0 },
+        .requires = .{ .energy = 4.0, .hours = 7.0, .biomass = 20.0 },
         .copy = .{
             .effect = "grows food on its own",
             .short = "grows food",

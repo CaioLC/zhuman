@@ -94,8 +94,8 @@ test "quotes answers what the rules answer, slot by slot" {
     });
     const spear = cat.goodIndex("spear").?;
     const garden = cat.actionIndex("tend_garden").?;
-    const hunt = cat.actionIndex("hunt").?;
-    w.get(e, comp.Goods).?.count[spear] = 1; // the spear opens the hunt, whose bait is short
+    const fish = cat.actionIndex("fish").?;
+    w.get(e, comp.Goods).?.count[cat.goodIndex("fish_rod").?] = 1; // the rod opens fishing, whose bait is short
     w.get(e, comp.Goods).?.count[cat.goodIndex("garden_bed").?] = 1;
 
     ecs.run(&w, &res, quotes);
@@ -121,9 +121,9 @@ test "quotes answers what the rules answer, slot by slot" {
     for (cat.actions.len..roster.max_actions) |i| try testing.expect(got.verbs[i] == null);
 
     // The short slot names the resource that is short.
-    const hunt_q = got.verbs[hunt].?;
-    try testing.expectEqual(Quotes.VerbStanding.short, hunt_q.standing);
-    try testing.expectEqual(roster.Resource.biomass, hunt_q.short.?);
+    const fish_q = got.verbs[fish].?;
+    try testing.expectEqual(Quotes.VerbStanding.short, fish_q.standing);
+    try testing.expectEqual(roster.Resource.biomass, fish_q.short.?);
     const spear_q = got.builds[spear].?;
     try testing.expectEqual(Quotes.BuildStanding.short, spear_q.standing);
     try testing.expectEqual(roster.Resource.biomass, spear_q.short.?);

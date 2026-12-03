@@ -31,8 +31,8 @@
     .{
         .id = "chop_wood",
         .name = "Split wood",
-        .requires = .{ .energy = 4.0, .hours = 5.0, .any = .{ "hatchet", "hand_axe" } },
-        .output = .{ .biomass = .{ .uniform = 8.0 } },
+        .requires = .{ .energy = 5.0, .hours = 5.0, .any = .{ "hatchet", "hand_axe" } },
+        .output = .{ .biomass = .{ .uniform = 7.0 } },
     },
     // Fish: held with a fishing rod or a net. The best food per hour and per energy a lone
     // actor has, the yield of a bought tool; poisson-lumpy, so it wants a larder buffer under
@@ -40,41 +40,41 @@
     .{
         .id = "fish",
         .name = "Fish",
-        .requires = .{ .energy = 2.0, .hours = 6.0, .any = .{ "fish_rod", "fish_net" } },
+        .requires = .{ .energy = 3.0, .hours = 6.0, .biomass = 0.2, .any = .{ "fish_rod", "fish_net" } },
         .output = .{ .food = .{ .poisson = 4.5 } },
     },
-    // Check traps: the wire snares' daily round, a generator. Passive and baited: collecting
-    // pays the energy and the bait and draws a lumpy catch.
+    // Check traps: the wire snares' daily round, a generator. Passive and baited with food:
+    // collecting pays the energy and the bait and draws a lumpy catch.
     .{
         .id = "check_traps",
         .name = "Check traps",
         .generator = true,
-        .requires = .{ .energy = 2.0, .hours = 24.0, .biomass = 2.0, .all = .{"wire_snares"} },
+        .requires = .{ .energy = 2.0, .hours = 24.0, .food = 0.3, .all = .{"wire_snares"} },
         .output = .{ .food = .{ .exponential = 1.5 } },
     },
     // Hunt: held with the crude spear. The biggest single lump, but less food per hour and per
     // energy than Fish: a home-made tool against a bought one. Costly in energy, so it wants a
-    // vigor reserve above it. The bait is paid at begin.
+    // vigor reserve above it.
     .{
         .id = "hunt",
         .name = "Hunt",
-        .requires = .{ .energy = 4.0, .hours = 8.0, .biomass = 1.0, .all = .{"spear"} },
+        .requires = .{ .energy = 6.0, .hours = 8.0, .all = .{"spear"} },
         .output = .{ .food = .{ .poisson = 5.5 } },
     },
-    // Tend garden: the garden bed's two-day crop, a generator. Slow, steady and cheap.
+    // Tend garden: the garden bed's week-long crop, a generator. Slow, steady and cheap.
     .{
         .id = "tend_garden",
         .name = "Tend garden",
         .generator = true,
-        .requires = .{ .energy = 2.0, .hours = 72.0, .biomass = 0.2, .all = .{"garden_bed"} },
-        .output = .{ .food = .{ .uniform = 1.5 } },
+        .requires = .{ .energy = 2.0, .hours = 168.0, .biomass = 0.2, .all = .{"garden_bed"} },
+        .output = .{ .food = .{ .uniform = 12.0 } },
     },
     // Gather remedy: the medicinal herb bed's remedy, a generator. Vigor restored directly.
     .{
         .id = "gather_remedy",
         .name = "Gather remedy",
         .generator = true,
-        .requires = .{ .energy = 0.25, .hours = 48.0, .all = .{"medicinal_herb_bed"} },
+        .requires = .{ .energy = 0.25, .hours = 72.0, .all = .{"medicinal_herb_bed"} },
         .output = .{ .vigor = 1.5 },
     },
     // Collect eggs: the chicken coop's daily lay, a generator. The late-act food staple.

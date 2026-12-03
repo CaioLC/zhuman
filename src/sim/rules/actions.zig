@@ -315,14 +315,14 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const e = spawn_agent(&w, &res.catalog, 10, 0);
-    const traps = cat.actionIndex("hunt").?;
-    w.get(e, comp.Goods).?.count[cat.goodIndex("spear").?] = 1;
+    const traps = cat.actionIndex("fish").?;
+    w.get(e, comp.Goods).?.count[cat.goodIndex("fish_rod").?] = 1;
     const q = quote(&w, e, cat, res.config, .temperate, traps).?;
     try testing.expectEqual(Standing.short, q.standing);
     try testing.expectEqual(roster.Resource.biomass, q.short.?);
     try testing.expectEqual(@as(f32, 1.0), q.quality);
 
-    w.get(e, comp.InventoryBiomass).?.v = 1; // exactly the bait — spendable to 0
+    w.get(e, comp.InventoryBiomass).?.v = 0.2; // exactly the bait — spendable to 0
     try testing.expect(quote(&w, e, cat, res.config, .temperate, traps).?.ready());
     w.get(e, comp.Vigor).?.v = 1.0; // exactly the price — strict gate refuses
     try testing.expectEqual(Standing.energy, quote(&w, e, cat, res.config, .temperate, traps).?.standing);
@@ -389,17 +389,17 @@ test "a resource amount is paid at begin and named in the line the finish writes
     var res = try test_res();
     defer res.catalog.deinit();
     const e = spawn_agent(&w, &res.catalog, 10, 3);
-    w.get(e, comp.Goods).?.count[res.catalog.goodIndex("spear").?] = 1;
-    const traps = res.catalog.actionIndex("hunt").?;
+    w.get(e, comp.Goods).?.count[res.catalog.goodIndex("fish_rod").?] = 1;
+    const traps = res.catalog.actionIndex("fish").?;
     _ = begin(&w, e, &res, traps);
     logged(&w, &res);
-    try testing.expectEqual(@as(f32, 2), w.get(e, comp.InventoryBiomass).?.v); // the hunting supply
+    try testing.expectEqual(@as(f32, 2.8), w.get(e, comp.InventoryBiomass).?.v); // the bait
     try testing.expectEqual(@as(usize, 0), res.sim.log.count);
     const b = w.get(e, comp.Busy).?.*;
     finish(&w, e, &res, traps, b.quality, b.payment);
     logged(&w, &res);
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You spent 4.0e 1ma and gathered "));
+    try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You spent 3.0e 0.2ma and gathered "));
 }
 
 test "a verb lost mid-task finishes as nothing" {

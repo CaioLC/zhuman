@@ -396,13 +396,13 @@ test "goods on one verb stack; a spare carries no second effect" {
     own(&w, e, &cat, "hand_axe");
     own(&w, e, &cat, "work_gloves");
     const both = verbOf(&w, e, &cat, "chop_wood").?.requires.energy;
-    try testing.expectApproxEqAbs(@as(f32, 4.0 * 0.7) * gloves_energy, both, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7) * gloves_energy, both, 1e-5);
     own(&w, e, &cat, "work_gloves"); // a second pair is stock
     try testing.expectEqual(both, verbOf(&w, e, &cat, "chop_wood").?.requires.energy);
     lose(&w, e, &cat, "work_gloves"); // the spare goes first, the discount stays
     try testing.expectEqual(both, verbOf(&w, e, &cat, "chop_wood").?.requires.energy);
     lose(&w, e, &cat, "work_gloves");
-    try testing.expectApproxEqAbs(@as(f32, 4.0 * 0.7), verbOf(&w, e, &cat, "chop_wood").?.requires.energy, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7), verbOf(&w, e, &cat, "chop_wood").?.requires.energy, 1e-5);
     lose(&w, e, &cat, "hand_axe");
     try testing.expect(verbOf(&w, e, &cat, "chop_wood") == null);
 }
@@ -416,11 +416,11 @@ test "the chopping stack: hatchet, gloves, then the hand axe supersedes the hatc
     own(&w, e, &cat, "hatchet");
     own(&w, e, &cat, "work_gloves");
     const with_hatchet = verbOf(&w, e, &cat, "chop_wood").?;
-    try testing.expectApproxEqAbs(@as(f32, 4.0) * gloves_energy, with_hatchet.requires.energy, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 5.0) * gloves_energy, with_hatchet.requires.energy, 1e-5);
     own(&w, e, &cat, "hand_axe");
     const chop = verbOf(&w, e, &cat, "chop_wood").?;
-    try testing.expectApproxEqAbs(@as(f32, 4.0 * 0.7) * gloves_energy, chop.requires.energy, 1e-5);
-    try testing.expectApproxEqAbs(@as(f32, 8.0) * axe_yield, chop.output.biomass.?.scale(), 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7) * gloves_energy, chop.requires.energy, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 7.0) * axe_yield, chop.output.biomass.?.scale(), 1e-4);
     lose(&w, e, &cat, "hand_axe"); // back to the hatchet's rank, modifiers kept
     const again = verbOf(&w, e, &cat, "chop_wood").?;
     try expectTerms(&with_hatchet, &again);
@@ -545,20 +545,20 @@ test "difficulty scales a verb's energy and resources by its cost and its yields
     var cat = try fixture();
     defer cat.deinit();
     const none = comp.Goods{};
-    const hunt = cat.actionIndex("hunt").?;
-    const rec = cat.actions[hunt];
-    // As authored: 4e, 8h, 1ma for a Poisson 5.5 of food.
-    try testing.expectEqual(@as(f32, 4), rec.requires.energy);
-    try testing.expectEqual(@as(f32, 1), rec.requires.biomass);
-    try testing.expectEqual(@as(f32, 5.5), rec.output.food.?.scale());
+    const fish = cat.actionIndex("fish").?;
+    const rec = cat.actions[fish];
+    // As authored: 3e, 6h, 0.2ma for a Poisson 4.5 of food.
+    try testing.expectEqual(@as(f32, 3), rec.requires.energy);
+    try testing.expectEqual(@as(f32, 0.2), rec.requires.biomass);
+    try testing.expectEqual(@as(f32, 4.5), rec.output.food.?.scale());
 
     const Want = struct { d: Difficulty, energy: f32, biomass: f32, food: f32 };
     for ([_]Want{
-        .{ .d = .abundant, .energy = 3.2, .biomass = 0.8, .food = 6.875 },
-        .{ .d = .harsh, .energy = 5, .biomass = 1.3, .food = 4.4 }, // 1.25 rounds half away, to 1.3
-        .{ .d = .barren, .energy = 6, .biomass = 1.5, .food = 3.575 },
+        .{ .d = .abundant, .energy = 2.4, .biomass = 0.2, .food = 5.625 },
+        .{ .d = .harsh, .energy = 3.8, .biomass = 0.3, .food = 3.6 }, // 3.75 and 0.25 round half away
+        .{ .d = .barren, .energy = 4.5, .biomass = 0.3, .food = 2.925 },
     }) |want| {
-        const v = terms(&cat, &none, hunt, want.d);
+        const v = terms(&cat, &none, fish, want.d);
         try testing.expectEqual(want.energy, v.requires.energy);
         try testing.expectEqual(want.biomass, v.requires.biomass);
         try testing.expectEqual(rec.requires.hours, v.requires.hours); // time is not a cost
