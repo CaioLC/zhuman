@@ -1,0 +1,46 @@
+# The demo release: `zig build dist` on a Mac, which builds every archive — Windows and Linux
+# cross-compiled, macOS against the SDK there, where SDL's build finds Apple's frameworks
+# (`build.zig`, the `dist` step). A pushed `v*` tag publishes the archives as that tag's GitHub
+# release; a run started by hand from the Actions tab keeps them as the run's artifact only.
+name: Demo release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  dist:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The version is read from `minimum_zig_version` in build.zig.zon.
+      - uses: mlugg/setup-zig@v2
+
+      - name: Build the demo
+        run: zig build dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HumanAction-demo
+          path: |
+            zig-out/dist/HumanAction-demo-windows.zip
+            zig-out/dist/HumanAction-demo-linux.tar.gz
+            zig-out/dist/HumanAction-demo-macos.tar.gz
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME"
+          zig-out/dist/HumanAction-demo-windows.zip
+          zig-out/dist/HumanAction-demo-linux.tar.gz
+          zig-out/dist/HumanAction-demo-macos.tar.gz
+          --title "Human Action $GITHUB_REF_NAME — Act I demo"
+          --generate-notes
