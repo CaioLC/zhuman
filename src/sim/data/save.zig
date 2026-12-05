@@ -43,6 +43,7 @@ const neighbours = @import("../rules/neighbours.zig");
 const effects = @import("../rules/effects.zig");
 const capital = @import("../rules/capital.zig");
 const ledger = @import("../rules/ledger.zig");
+const stacks = @import("../rules/stacks.zig");
 const GameState = @import("../state.zig").GameState;
 
 const Allocator = std.mem.Allocator;
@@ -84,7 +85,10 @@ const plain = .{
     .{ "outlook", comp.Outlook },
 };
 /// Kept by catalog index, saved as records keyed by id.
-const keyed = .{ comp.Verbs, comp.Goods, comp.Buildings, comp.Generators, comp.Research, comp.Busy };
+const keyed = .{ comp.Verbs, comp.Buildings, comp.Generators, comp.Research, comp.Busy };
+/// A good's stack and what its blueprint gives it: saved under its holder, as the holder's
+/// `goods`, and spawned again from the roster on load.
+const held = .{ comp.Stack, comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay };
 /// Derived: saved as presence only.
 const presence = .{comp.Quotes};
 /// Not saved.
@@ -95,7 +99,7 @@ const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "
 
 fn named(comptime T: type) bool {
     inline for (plain) |p| if (p[1] == T) return true;
-    inline for (keyed ++ presence ++ excluded) |K| if (K == T) return true;
+    inline for (keyed ++ held ++ presence ++ excluded) |K| if (K == T) return true;
     return false;
 }
 
@@ -116,7 +120,8 @@ comptime {
     }
 }
 
-pub const GoodSave = struct { id: []const u8, count: u32 };
+/// One good held or one building raised, by id: a good's amount, or a building's count.
+pub const GoodSave = struct { id: []const u8, count: f32 };
 /// A generator verb whose progress or mode differs from the default, by the verb's id. `off` is
 /// the older record's word for the mode: a load reads `off = true` as `mode = .off`; a capture
 /// never writes it.
@@ -245,7 +250,8 @@ pub fn capture(arena: Allocator, res: *const Resources, w: *const World) !Save {
     var agents: std.ArrayList(AgentSave) = .empty;
     var e: Entity = 0;
     while (e < w.next_id) : (e += 1) {
-        if (!alive(w, e)) continue;
+        // A stack is saved under its holder.
+        if (!alive(w, e) or w.has(e, comp.Stack)) continue;
         try agents.append(arena, try captureAgent(arena, &res.catalog, w, e));
     }
     return .{ .version = version, .state = res.states.current, .sim = try captureSim(arena, res), .agents = agents.items };
@@ -268,17 +274,18 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
         }
         a.verbs = list.items;
     }
-    if (w.get(e, comp.Goods)) |g| {
+    if (w.has(e, comp.Granted)) {
+        const h = stacks.of(w, e);
         var list: std.ArrayList(GoodSave) = .empty;
         for (cat.goods, 0..) |rec, gi| {
-            if (g.count[gi] > 0) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .count = g.count[gi] });
+            if (h.has(gi)) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .count = h.amount[gi] });
         }
         a.goods = list.items;
     }
     if (w.get(e, comp.Buildings)) |b| {
         var list: std.ArrayList(GoodSave) = .empty;
         for (cat.buildings, 0..) |rec, bi| {
-            if (b.count[bi] > 0) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .count = b.count[bi] });
+            if (b.count[bi] > 0) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .count = @floatFromInt(b.count[bi]) });
         }
         a.buildings = list.items;
     }
@@ -510,16 +517,14 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
         w.add(e, verbs);
     }
     if (a.goods != null or a.buildings != null) {
-        var goods = comp.Goods{};
         var buildings = comp.Buildings{};
         for ([_]?[]const GoodSave{ a.goods, a.buildings }) |maybe| for (maybe orelse &.{}) |r| {
             if (cat.goodIndex(r.id)) |gi| {
-                goods.count[gi] = r.count;
+                stacks.set(w, cat, e, gi, r.count);
             } else if (cat.buildingIndex(r.id)) |bi| {
-                buildings.count[bi] = r.count;
+                buildings.count[bi] = @intFromFloat(@round(r.count));
             } else report.dropped += 1;
         };
-        if (a.goods != null) w.add(e, goods);
         w.add(e, buildings);
     }
     if (a.generators) |list| {
@@ -656,10 +661,9 @@ fn shipped() !roster.Catalog {
 fn settle(res: *Resources, w: *World) Entity {
     const cat = &res.catalog;
     const e = run.spawn_player(w, cat);
-    const goods = w.get(e, comp.Goods).?;
-    goods.count[cat.goodIndex("sandals").?] = 2;
-    goods.count[cat.goodIndex("hatchet").?] = 1;
-    goods.count[cat.buildingIndex("garden_bed").?] = 1;
+    stacks.set(w, cat, e, cat.goodIndex("sandals").?, 2);
+    stacks.set(w, cat, e, cat.goodIndex("hatchet").?, 1);
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
     effects.apply(w, e, cat);
     const gens = w.get(e, comp.Generators).?;
     gens.progress[cat.actionIndex("tend_garden").?] = 3.75;
@@ -866,7 +870,7 @@ test "a record naming an id the roster no longer has is dropped and counted" {
     const report = apply(&res, &w, &s);
     try testing.expectEqual(@as(u32, 4), report.dropped);
     try testing.expect(w.get(0, comp.Verbs).?.held[res.catalog.actionIndex("forage").?]);
-    try testing.expectEqual(@as(u32, 1), w.get(0, comp.Goods).?.count[res.catalog.goodIndex("sandals").?]);
+    try testing.expectEqual(@as(f32, 1), stacks.amount(&w, 0, res.catalog.goodIndex("sandals").?));
     try testing.expect(!w.has(0, comp.Busy));
     try testing.expect(w.has(0, tags.Player));
 }

@@ -8,6 +8,7 @@
 // Relative, like every sim file's imports: `test-ui` and `test-sim` compile this file without `ha`.
 const roster = @import("./data/roster.zig");
 const ledger = @import("./rules/ledger.zig");
+const Entity = @import("ecs").Entity;
 
 // Components.
 pub const Label = struct { v: []const u8 };
@@ -33,11 +34,57 @@ pub const InventoryBiomass = struct {
     v: f32 = 0,
 };
 
-/// The goods an agent holds, as a count per catalog index of the authored roster
-/// (`roster.zig`); zero is not held. Only holding carries an effect (a second pair of sandals is
-/// stock), so what the goods *do* is derived, never stored here (`effects.zig`).
-pub const Goods = struct {
-    count: [roster.max_goods]u32 = @splat(0),
+/// One good an agent holds: a stack, an entity of its own, of `amount` units of good `good` (a
+/// catalog index), held by `holder`. One stack per good per holder; it spawns from the good's
+/// record, its blueprint, with one component per resource the good counts toward and `Decay`
+/// when the good wears, and despawns at zero (`rules/stacks.zig`). Only holding carries an
+/// effect (a second pair of sandals is stock), so what the goods *do* is derived, never stored
+/// (`effects.zig`).
+pub const Stack = struct {
+    good: u16,
+    holder: Entity,
+    amount: f32,
+};
+
+/// How much food one unit of a stack counts for: its good's `food`.
+pub const Food = struct {
+    per_unit: f32,
+};
+
+/// How many materials one unit of a stack counts for: its good's `biomass`.
+pub const Biomass = struct {
+    per_unit: f32,
+};
+
+/// How much fiber one unit of a stack counts for: its good's `fiber`.
+pub const Fiber = struct {
+    per_unit: f32,
+};
+
+/// How much fuel one unit of a stack counts for: its good's `fuel`.
+pub const Fuel = struct {
+    per_unit: f32,
+};
+
+/// How much metal one unit of a stack counts for: its good's `metal`.
+pub const Metal = struct {
+    per_unit: f32,
+};
+
+/// How many minerals one unit of a stack counts for: its good's `minerals`.
+pub const Minerals = struct {
+    per_unit: f32,
+};
+
+/// How much coin one unit of a stack counts for: its good's `coin`.
+pub const Coin = struct {
+    per_unit: f32,
+};
+
+/// How a stack wears: its good's `decay`. Nothing reads it yet.
+pub const Decay = struct {
+    time: f32,
+    kind: roster.Decay.Kind,
 };
 
 /// The buildings an agent has raised, as a count per catalog index of the authored roster; zero

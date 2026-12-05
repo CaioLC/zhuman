@@ -69,8 +69,8 @@ test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer
 
     // Two hatchets, one spare; one pair of sandals, none spare.
     const e = ha.sim.systems.run.spawn_player(&w, cat);
-    w.get(e, comp.Goods).?.count[cat.goodIndex("hatchet").?] = 2;
-    w.get(e, comp.Goods).?.count[cat.goodIndex("sandals").?] = 1;
+    @import("ha").sim.rules.stacks.set(&w, cat, e, cat.goodIndex("hatchet").?, 2);
+    @import("ha").sim.rules.stacks.set(&w, cat, e, cat.goodIndex("sandals").?, 1);
     ha.sim.rules.capital.settle(&w, e, cat);
     // More lines than the log shows, so the log is a scroll stop the test can find by name.
     for (0..6) |_| res.game.sim.log.push(.normal, "You return with 3 food.");

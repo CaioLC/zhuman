@@ -77,7 +77,7 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     w.get(e, comp.Vigor).?.* = .{ .v = 15, .max = 15 };
     w.get(e, comp.InventoryFood).?.v = 16;
     w.get(e, comp.InventoryBiomass).?.v = cat.buildings[cat.buildingIndex("shelter").?].input.consumes.biomass + 10;
-    w.get(e, comp.Goods).?.count[cat.goodIndex("rope_bag").?] = 1;
+    @import("ha").sim.rules.stacks.set(&w, cat, e, cat.goodIndex("rope_bag").?, 1);
     for ([_][]const u8{ "root_cellar", "leaf_bed", "garden_bed", "wire_snares", "chicken_coop" }) |id| w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?] = 1;
     capital.settle(&w, e, cat);
     const shelter = cat.buildingIndex("shelter").?;

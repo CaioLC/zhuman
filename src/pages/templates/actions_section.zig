@@ -542,7 +542,6 @@ fn actor(w: *World, cat: *const roster.Catalog) Entity {
         comp.Vigor{ .v = 15, .max = 15 },
         comp.InventoryFood{ .v = 20, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 30 },
-        comp.Goods{},
         comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
@@ -561,8 +560,7 @@ fn requote(w: *World, e: Entity, cat: *const roster.Catalog) void {
 
 /// Own the three goods that open the Act I verbs the actor does not start with.
 fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    const goods = w.get(e, comp.Goods).?;
-    for ([_][]const u8{ "hatchet", "fish_rod", "spear" }) |id| goods.count[cat.goodIndex(id).?] = 1;
+    for ([_][]const u8{ "hatchet", "fish_rod", "spear" }) |id| @import("ha").sim.rules.stacks.set(w, cat, e, cat.goodIndex(id).?, 1);
     requote(w, e, cat);
 }
 

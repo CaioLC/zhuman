@@ -1,16 +1,17 @@
 //! `ledger` — where a record's amounts meet an agent's holdings.
 //!
-//! A resource is held on that resource's inventory component; a good, as a count on
-//! `comp.Goods`; a building, as a count on `comp.Buildings`. This module is the one switch over
-//! `Resource` to those components, so the labor, build, generator and barter paths can check,
-//! pay and deposit a `roster.Consumes` or a `roster.Output` — its resources and its item lines —
-//! without naming a stock. An amount may be spent to exactly zero — the strict gate is
-//! energy's, and energy is the body's, not the ledger's. A good moves in whole units, rounded.
+//! A resource is held on that resource's inventory component; a good, as a stack
+//! (`rules/stacks.zig`); a building, as a count on `comp.Buildings`. This module is the one
+//! switch over `Resource` to those components, so the labor, build, generator and barter paths
+//! can check, pay and deposit a `roster.Consumes` or a `roster.Output` — its resources and its
+//! item lines — without naming a stock. An amount may be spent to exactly zero — the strict gate
+//! is energy's, and energy is the body's, not the ledger's. A good's amount is fractional.
 
 const std = @import("std");
 const comp = @import("../components.zig");
 const dist = @import("../kernel/dist.zig");
 const roster = @import("../data/roster.zig");
+const stacks = @import("./stacks.zig");
 
 const World = @import("../ecs.zig").World;
 const Entity = @import("../ecs.zig").Entity;
@@ -78,10 +79,7 @@ pub fn item(cat: *const Catalog, id: []const u8) ?Item {
 pub fn heldItem(w: *const World, e: Entity, it: Item) f32 {
     switch (it) {
         .resource => |r| return balance(w, e, r),
-        .good => |gi| {
-            const g = w.get(e, comp.Goods) orelse return 0;
-            return @floatFromInt(g.count[gi]);
-        },
+        .good => |gi| return stacks.amount(w, e, gi),
         .building => |bi| {
             const b = w.get(e, comp.Buildings) orelse return 0;
             return @floatFromInt(b.count[bi]);
@@ -89,19 +87,9 @@ pub fn heldItem(w: *const World, e: Entity, it: Item) f32 {
     }
 }
 
-/// The count of good `gi` the agent holds.
-fn goodCount(w: *const World, e: Entity, gi: u16) f32 {
-    const g = w.get(e, comp.Goods) orelse return 0;
-    return @floatFromInt(g.count[gi]);
-}
-
-/// Move `units` of good `gi` (negative to take), rounded to whole units and never below zero.
-/// Returns false, moving nothing, when the agent holds no goods.
-fn moveGood(w: *World, e: Entity, gi: u16, units: f32) bool {
-    const g = w.get(e, comp.Goods) orelse return false;
-    const n: i64 = @intFromFloat(@round(units));
-    g.count[gi] = @intCast(@max(0, @as(i64, g.count[gi]) + n));
-    return true;
+/// Move `n` of good `gi` (negative to take), never below zero.
+fn moveGood(w: *World, cat: *const Catalog, e: Entity, gi: u16, n: f32) void {
+    stacks.put(w, cat, e, gi, n);
 }
 
 /// The first resource, in `Resource` order, whose amount in `req` at `scale` the agent cannot
@@ -119,7 +107,7 @@ pub fn short(w: *const World, e: Entity, req: *const roster.Consumes, scale: f32
 pub fn shortGood(w: *const World, e: Entity, cat: *const Catalog, req: *const roster.Consumes, scale: f32) ?u16 {
     for (req.items) |it| {
         const gi = cat.goodIndex(it.id) orelse continue;
-        if (goodCount(w, e, gi) < @round(it.n * scale)) return gi;
+        if (stacks.amount(w, e, gi) < it.n * scale) return gi;
     }
     return null;
 }
@@ -138,17 +126,19 @@ pub fn pay(w: *World, e: Entity, cat: *const Catalog, req: *const roster.Consume
     }
     for (req.items) |it| {
         const gi = cat.goodIndex(it.id) orelse continue;
-        _ = moveGood(w, e, gi, -(it.n * scale));
+        moveGood(w, cat, e, gi, -(it.n * scale));
     }
 }
 
-/// Deposit `amount` of `id` (negative to take). A good moves in whole units, rounded, and
-/// never below zero. Returns false, moving nothing, for an item the agent cannot hold — a
-/// building is raised, never given.
+/// Deposit `amount` of `id` (negative to take). A good never goes below zero. Returns false,
+/// moving nothing, for an item the agent cannot hold — a building is raised, never given.
 pub fn give(w: *World, e: Entity, cat: *const Catalog, id: []const u8, amount: f32) bool {
     switch (item(cat, id) orelse return false) {
         .resource => |r| return move(w, e, r, amount),
-        .good => |gi| return moveGood(w, e, gi, amount),
+        .good => |gi| {
+            moveGood(w, cat, e, gi, amount);
+            return true;
+        },
         .building => return false,
     }
 }
@@ -190,7 +180,7 @@ pub const Receipt = struct {
 };
 
 /// `req`'s resource amounts and goods at `scale` as a receipt: the resources in `Resource`
-/// order, then the goods, a good's amount rounded to whole units.
+/// order, then the goods.
 pub fn receiptOf(cat: *const Catalog, req: *const roster.Consumes, scale: f32) Receipt {
     var r = Receipt{};
     for (std.enums.values(Resource)) |res| {
@@ -199,7 +189,7 @@ pub fn receiptOf(cat: *const Catalog, req: *const roster.Consumes, scale: f32) R
     }
     for (req.items) |it| {
         const gi = cat.goodIndex(it.id) orelse continue;
-        r.add(.{ .good = gi }, @round(it.n * scale));
+        r.add(.{ .good = gi }, it.n * scale);
     }
     return r;
 }
@@ -210,15 +200,15 @@ pub fn refund(w: *World, e: Entity, cat: *const Catalog, req: *const roster.Cons
     const r = receiptOf(cat, req, scale);
     for (r.slice()) |d| switch (d.item) {
         .resource => |res| _ = move(w, e, res, d.qty),
-        .good => |gi| _ = moveGood(w, e, gi, d.qty),
+        .good => |gi| moveGood(w, cat, e, gi, d.qty),
         .building => {},
     };
     return r;
 }
 
 /// Draw every yield of `out` at `quality` and `scale` and deposit what comes up: the
-/// resources, then the goods, a good in whole units. Returns what landed, in that order, so
-/// the caller can write the receipt. `out.vigor` is the caller's.
+/// resources, then the goods. Returns what landed, in that order, so the caller can write the
+/// receipt. `out.vigor` is the caller's.
 pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output, rng: std.Random, quality: f32, scale: f32) Receipt {
     var r = Receipt{};
     for (std.enums.values(Resource)) |res| {
@@ -229,9 +219,9 @@ pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output
     }
     for (out.items) |it| {
         const gi = cat.goodIndex(it.id) orelse continue;
-        const units = @round(quality * dist.sample(it.draw.asDist(), rng) * scale);
-        _ = moveGood(w, e, gi, units);
-        r.add(.{ .good = gi }, units);
+        const n = quality * dist.sample(it.draw.asDist(), rng) * scale;
+        moveGood(w, cat, e, gi, n);
+        r.add(.{ .good = gi }, n);
     }
     return r;
 }
@@ -282,18 +272,17 @@ test "short names the first unpayable resource; an amount may be spent to exactl
     try testing.expectEqual(@as(f32, 2.5), r.slice()[1].qty);
 }
 
-test "a good item counts units on Goods, rounded and never negative" {
+test "a good item moves a fractional amount on its stack, never below zero" {
     var cat = try fixture();
     defer cat.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = w.spawn(.{comp.Goods{}, comp.Buildings{}});
+    const e = w.spawn(.{comp.Granted{}});
     const gi = cat.goodIndex("sandals").?;
     try testing.expect(give(&w, e, &cat, "sandals", 2.4));
-    try testing.expectEqual(@as(u32, 2), w.get(e, comp.Goods).?.count[gi]);
-    try testing.expectEqual(@as(f32, 2), heldItem(&w, e, .{ .good = gi }));
+    try testing.expectApproxEqAbs(@as(f32, 2.4), heldItem(&w, e, .{ .good = gi }), 1e-6);
     try testing.expect(give(&w, e, &cat, "sandals", -5));
-    try testing.expectEqual(@as(u32, 0), w.get(e, comp.Goods).?.count[gi]);
+    try testing.expectEqual(@as(f32, 0), heldItem(&w, e, .{ .good = gi }));
     try testing.expect(!give(&w, e, &cat, "nothing", 1)); // unknown item
 }
 
@@ -311,13 +300,13 @@ test "draw samples each yield at quality and scale and reports what landed" {
     try testing.expectEqual(Item{ .resource = .biomass }, r.slice()[1].item);
 }
 
-test "a cost's goods are short, paid and refunded in whole units, and a yield deposits them" {
+test "a cost's goods are short, paid and refunded, and a yield deposits them" {
     var cat = try fixture();
     defer cat.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var prng = std.Random.DefaultPrng.init(5);
-    const e = w.spawn(.{ comp.Goods{}, comp.Buildings{}, comp.InventoryBiomass{ .v = 4 } });
+    const e = w.spawn(.{ comp.Granted{}, comp.Buildings{}, comp.InventoryBiomass{ .v = 4 } });
     const plank = cat.goodIndex("plank").?;
     const cost = roster.Consumes{ .biomass = 1, .items = &.{.{ .id = "plank", .n = 2 }} };
     try testing.expectEqual(plank, shortGood(&w, e, &cat, &cost, 1).?);
@@ -328,8 +317,8 @@ test "a cost's goods are short, paid and refunded in whole units, and a yield de
     try testing.expectEqual(Item{ .good = plank }, landed.slice()[0].item);
     try testing.expect(affords(&w, e, &cat, &cost, 1));
     pay(&w, e, &cat, &cost, 1);
-    try testing.expectEqual(@as(u32, 1), w.get(e, comp.Goods).?.count[plank]);
+    try testing.expectEqual(@as(f32, 1), heldItem(&w, e, .{ .good = plank }));
     const back = refund(&w, e, &cat, &cost, 0.5);
     try testing.expectEqual(@as(f32, 1), back.slice()[1].qty); // 2 × 0.5, after the resource line
-    try testing.expectEqual(@as(u32, 2), w.get(e, comp.Goods).?.count[plank]);
+    try testing.expectEqual(@as(f32, 2), heldItem(&w, e, .{ .good = plank }));
 }

@@ -36,8 +36,7 @@ fn spawn_agent(world: *World, cat: *const roster.Catalog) Entity {
         comp.InventoryBiomass{ .v = 0 }, // nothing stockpiled yet
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
         comp.Verbs.of(cat, &starting_verbs), // the starting verbs; an id the catalog lacks is skipped
-        comp.Goods{}, // holds nothing yet; what else it can do is derived from this and the roster
-        comp.Buildings{}, // has raised nothing yet; what costs nothing stands without a count
+        comp.Buildings{}, // has raised nothing yet and holds no goods; what else it can do is derived from these and the roster
         comp.Generators{}, // collectable capital accumulates independently of the body's work
         comp.Granted{}, // and the goods and buildings contribute nothing to the body or larder yet
         comp.Condition{}, // rested; the `condition` system keeps the band
@@ -66,7 +65,7 @@ pub fn new_run(intents: ecs.EventReader(events.NewRun, .run), states: *States) v
 /// clock, the log, the encounters; the prng carries over), make the difficulty the player has
 /// chosen the run's from its first breath, and emit `RunBegun`.
 pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, cat: *const roster.Catalog, living: LivingPlayer, begun: ecs.EventWriter(events.RunBegun)) void {
-    if (living.get()) |entry| w.despawn(entry[0]);
+    if (living.get()) |entry| @import("../rules/stacks.zig").despawnWith(w, entry[0]);
     _ = spawn_player(w, cat);
     sim.reset();
     sim.difficulty = requested.difficulty;

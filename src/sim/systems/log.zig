@@ -133,7 +133,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
             var buf: [192]u8 = undefined;
             sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.workText(&buf, cat, f.payment, f.receipt, f.act));
             // The first unit of a good says what it is for, in the good's own words.
-            if (actions.firstGood(f.receipt, f.owned)) |gi| if (cat.goods[gi].copy.built.len > 0) sim.log.push(.good, cat.goods[gi].copy.built);
+            if (f.first_good) |gi| if (cat.goods[gi].copy.built.len > 0) sim.log.push(.good, cat.goods[gi].copy.built);
         },
         .build => |bi| {
             const rec = &cat.buildings[bi];

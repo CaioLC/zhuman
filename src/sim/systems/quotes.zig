@@ -86,7 +86,6 @@ test "quotes answers what the rules answer, slot by slot" {
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 0 },
-        comp.Goods{},
         comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
@@ -96,8 +95,8 @@ test "quotes answers what the rules answer, slot by slot" {
     const bed = cat.buildingIndex("leaf_bed").?;
     const garden = cat.actionIndex("tend_garden").?;
     const fish = cat.actionIndex("fish").?;
-    w.get(e, comp.Goods).?.count[cat.goodIndex("spear").?] = 1;
-    w.get(e, comp.Goods).?.count[cat.goodIndex("fish_rod").?] = 1; // the rod opens Fish, whose bait is short
+    @import("../rules/stacks.zig").set(&w, cat, e, cat.goodIndex("spear").?, 1);
+    @import("../rules/stacks.zig").set(&w, cat, e, cat.goodIndex("fish_rod").?, 1); // the rod opens Fish, whose bait is short
     w.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
 
     ecs.run(&w, &res, quotes);
@@ -141,14 +140,13 @@ test "quotes is idempotent: a second run on an unchanged world writes the same a
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 3, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 7 },
-        comp.Goods{},
         comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
         comp.Condition{},
         comp.Quotes{},
     });
-    w.get(e, comp.Goods).?.count[res.catalog.goodIndex("hatchet").?] = 1;
+    @import("../rules/stacks.zig").set(&w, &res.catalog, e, res.catalog.goodIndex("hatchet").?, 1);
 
     ecs.run(&w, &res, quotes);
     const once = w.get(e, comp.Quotes).?.*;

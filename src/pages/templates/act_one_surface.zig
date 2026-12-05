@@ -120,11 +120,12 @@ pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u
 pub fn inventory(ctx: *uic.UiCtx, world: *const World, e: Entity) ![]const market_view_mod.Own {
     var list: std.ArrayList(market_view_mod.Own) = .empty;
     for ([_]nb.Holding{ .food, .biomass }) |h| try list.append(ctx.arena, .{ .item = h, .held = nb_sys.heldOf(world, e, h), .spare = nb_sys.spareOf(world, e, h) });
-    if (world.get(e, comp.Goods)) |goods| for (ctx.res.game.catalog.goods, 0..) |_, gi| {
-        if (goods.count[gi] == 0) continue;
+    const goods = ha.sim.rules.stacks.of(world, e);
+    for (ctx.res.game.catalog.goods, 0..) |_, gi| {
+        if (!goods.has(gi)) continue;
         const h: nb.Holding = .{ .good = @intCast(gi) };
         try list.append(ctx.arena, .{ .item = h, .held = nb_sys.heldOf(world, e, h), .spare = nb_sys.spareOf(world, e, h) });
-    };
+    }
     return list.items;
 }
 

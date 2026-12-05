@@ -39,15 +39,15 @@ pub fn poke(
         .biomass => |v| if (w.get(it.agent, comp.InventoryBiomass)) |stock| {
             stock.v = v;
         },
-        .good => |g| if (w.get(it.agent, comp.Goods)) |goods| {
-            if (g.gi < goods.count.len) goods.count[g.gi] = g.count;
+        .good => |g| if (w.has(it.agent, comp.Granted) and g.gi < cat.goods.len) {
+            @import("../rules/stacks.zig").set(w, cat, it.agent, g.gi, @floatFromInt(g.count));
         },
         .building => |b| {
             if (!w.has(it.agent, comp.Buildings)) w.add(it.agent, comp.Buildings{});
             const blds = w.get(it.agent, comp.Buildings).?;
             if (b.bi < blds.count.len) blds.count[b.bi] = b.count;
         },
-        .settle => if (w.has(it.agent, comp.Goods)) capital.settle(w, it.agent, cat),
+        .settle => if (w.has(it.agent, comp.Granted)) capital.settle(w, it.agent, cat),
         .generator_mode => |g| if (w.get(it.agent, comp.Generators)) |gens| {
             if (g.ai < gens.mode.len) gens.mode[g.ai] = g.mode;
         },
@@ -63,7 +63,7 @@ test "a poke sets the named component, the rate clamped into the band" {
     defer w.deinit();
     var res = res_mod.Resources{};
     res.events.update();
-    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Metabolism{}, comp.Goods{}, comp.Buildings{}, comp.Generators{} });
+    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Metabolism{}, comp.Granted{}, comp.Buildings{}, comp.Generators{} });
     const poker = res.events.writer(events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .food = 7.8 } });
     _ = poker.push(.{ .agent = e, .what = .{ .vigor = .{ .v = 14.4, .max = 15 } } });
@@ -76,7 +76,7 @@ test "a poke sets the named component, the rate clamped into the band" {
     try testing.expectEqual(comp.Vigor{ .v = 14.4, .max = 15 }, w.get(e, comp.Vigor).?.*);
     try testing.expectEqual(res.config.metabolism_rate_max, w.get(e, comp.Metabolism).?.rate);
     try testing.expectEqual(@as(f32, 31), w.get(e, comp.InventoryBiomass).?.v);
-    try testing.expectEqual(@as(u32, 3), w.get(e, comp.Goods).?.count[2]);
+    try testing.expectEqual(@as(f32, 3), @import("../rules/stacks.zig").amount(&w, e, 2));
     try testing.expectEqual(comp.Generators.Mode.auto, w.get(e, comp.Generators).?.mode[4]);
     // Read once: a second run applies nothing again.
     w.get(e, comp.InventoryFood).?.v = 1;
@@ -103,7 +103,7 @@ test "a poke at a missing agent or a missing component changes nothing" {
     try testing.expectEqual(comp.Vigor{}, w.get(e, comp.Vigor).?.*);
     try testing.expect(!w.has(e, comp.InventoryFood));
     try testing.expect(!w.has(e, comp.Metabolism));
-    try testing.expect(!w.has(e, comp.Goods));
+    try testing.expect(!w.has(e, comp.Granted));
     try testing.expect(!w.has(e, comp.Generators));
     try testing.expect(w.get(gone, comp.InventoryFood) == null);
 }

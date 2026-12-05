@@ -49,7 +49,7 @@ fn rig() !Resources {
 }
 
 fn agent(w: *World, materials: f32) ecs.Entity {
-    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.InventoryBiomass{ .v = materials }, comp.Goods{}, comp.Buildings{}, comp.Granted{} });
+    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.InventoryBiomass{ .v = materials }, comp.Buildings{}, comp.Granted{} });
 }
 
 /// The one live event of `T`, or null when there is none.

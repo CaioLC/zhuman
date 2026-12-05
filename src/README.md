@@ -417,15 +417,21 @@ ALIVE/WEARY/SPENT thresholds, applied in `rules/condition.refresh` alone.
 
 ## Actions and capital (`sim/rules/actions.zig`, `sim/rules/capital.zig`)
 
-**An agent owns goods and buildings as counts, and everything it can do follows from them.**
-`comp.Goods` is one count per good of the authored roster (below), `comp.Buildings` one per
-building; zero is not owned, and a building that costs nothing stands for every agent without
-a count. `comp.Verbs` is the verbs the agent holds of its own, one flag per record. A verb's
-terms are never stored on the agent: `effects.verb` derives them from the base record, the
-goods and buildings owned and the run's difficulty, so each agent's Forage has its own price
-once it owns sandals, and a good is owned by exactly one agent and stacks only as a count.
-`comp.Granted` records what the goods and buildings contribute to the body and larder, so those
-deltas stay relative.
+**An agent holds goods and buildings, and everything it can do follows from them.** A good
+held is a stack: an entity of its own (`rules/stacks.zig`), `comp.Stack { good, holder, amount }`
+with a fractional amount, plus one component per resource the good's record counts toward
+(`comp.Food`, `comp.Fuel` …, each the record's `per_unit`) and `comp.Decay` when the record
+wears — the good's record is the blueprint the stack is spawned from. A holder has one stack
+per good; `stacks.put` spawns it the first time the good lands and despawns it when it comes to
+zero, and a holder's stacks despawn with it (`stacks.despawnWith`). `stacks.of` folds a holder's
+stacks into a `Held`, an amount per good, which the gates and effects read. `comp.Buildings` is
+one count per building of the authored roster (below); zero is not owned, and a building that
+costs nothing stands for every agent without a count. `comp.Verbs` is the verbs the agent holds
+of its own, one flag per record. A verb's terms are never stored on the agent: `effects.verb`
+derives them from the base record, the goods and buildings held and the run's difficulty, so
+each agent's Forage has its own price once it owns sandals. `comp.Granted` records what the
+goods and buildings contribute to the body and larder, so those deltas stay relative, and marks
+an agent that holds.
 
 ### Actions
 
@@ -784,11 +790,11 @@ and applies the delta — a raised ceiling fills what it adds, a lowered one onl
 `ledger.zig` is where an amount meets holdings: the one switch over `Resource` to the inventory
 components — the Act II ones opened at the curtain, none for coin, since the simulation
 recognizes no medium of exchange (a stand-in; see [`../docs/roadmap.md`](../docs/roadmap.md))
-— plus `comp.Goods` counts for a good and `comp.Buildings` counts for a building, with
+— plus the stacks for a good and `comp.Buildings` counts for a building, with
 `short`/`shortGood`/`affords`/`pay`/`refund` over a `Consumes` and `draw` over an `Output`, the
-resources in `Resource` order and then the item lines, a good moving in whole units. Per agent
-that leaves `Verbs` (a flag per catalog index), `Goods` and `Buildings` (a count per catalog
-index), `Generators` and `Granted`; the catalog
+resources in `Resource` order and then the item lines, a good moving in fractional amounts. Per
+agent that leaves `Verbs` (a flag per catalog index), `Buildings` (a count per catalog index),
+`Generators` and `Granted`, and its stacks beside it; the catalog
 itself sits on `sim.Resources` as `catalog`, so a system declares `*const roster.Catalog`.
 
 **Validation.** `roster.load` refuses a file whole: a parse error carries its line and
@@ -821,8 +827,10 @@ a file.
 A run is the world, `Sim` and the state, and a save holds those three as one ZON file, written
 by `std.zon.stringify` and read by `std.zon.parse`. Each live entity is one record, in entity
 order; entity ids are not saved, and a load spawns fresh ones into a cleared world
-(`World.clear`). Plain components are saved as they are. The components kept by catalog index
-(`Verbs`, `Goods`, `Buildings`, `Generators`, `Research`, `Busy`) are saved as records keyed by the roster's
+(`World.clear`). Plain components are saved as they are. A stack is not a record of its own:
+its holder's record lists its goods as ids with their amounts, and a load spawns the stacks
+again through `stacks.set`. The components kept by catalog index
+(`Verbs`, `Buildings`, `Generators`, `Research`, `Busy`) and the goods are saved as records keyed by the roster's
 ids — the verbs as a list of ids — so a save survives a roster edit: a load resolves each id
 against the roster it finds (an id an older file lists among its goods that names a building
 is placed among the buildings), drops and

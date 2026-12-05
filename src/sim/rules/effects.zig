@@ -27,6 +27,7 @@ const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../data/roster.zig");
 const dist = @import("../kernel/dist.zig");
+const stacks = @import("./stacks.zig");
 const Difficulty = @import("../res.zig").Difficulty;
 
 const World = @import("../ecs.zig").World;
@@ -47,7 +48,7 @@ pub const Verb = struct {
 /// when null).
 pub const Holdings = struct {
     verbs: ?*const comp.Verbs = null,
-    goods: *const comp.Goods,
+    goods: stacks.Held = .{},
     buildings: ?*const comp.Buildings = null,
     research: ?*const comp.Research = null,
 
@@ -59,21 +60,23 @@ pub const Holdings = struct {
     }
 };
 
-/// Agent `e`'s holdings, or null when it holds no `comp.Goods`.
+/// Agent `e`'s holdings — its stacks folded into `goods` (`stacks.of`) — or null when it is no
+/// agent: no `comp.Granted`, so nothing it could own settles on it.
 pub fn holdingsOf(w: *const World, e: Entity) ?Holdings {
+    if (!w.has(e, comp.Granted)) return null;
     return .{
         .verbs = w.get(e, comp.Verbs),
-        .goods = w.get(e, comp.Goods) orelse return null,
+        .goods = stacks.of(w, e),
         .buildings = w.get(e, comp.Buildings),
         .research = w.get(e, comp.Research),
     };
 }
 
 /// The best rank of `family` the agent owns; 0 when it owns none of it.
-pub fn bestRank(cat: *const Catalog, goods: *const comp.Goods, family: []const u8) u8 {
+pub fn bestRank(cat: *const Catalog, goods: *const stacks.Held, family: []const u8) u8 {
     var best: u8 = 0;
     for (cat.goods, 0..) |g, gi| {
-        if (goods.count[gi] == 0) continue;
+        if (!goods.has(gi)) continue;
         const f = g.family orelse continue;
         if (std.mem.eql(u8, f.name, family) and f.rank > best) best = f.rank;
     }
@@ -82,8 +85,8 @@ pub fn bestRank(cat: *const Catalog, goods: *const comp.Goods, family: []const u
 
 /// Whether the good at `gi` currently has its effect: owned, and if it is in a family, the
 /// best rank of that family owned.
-pub fn applies(cat: *const Catalog, goods: *const comp.Goods, gi: usize) bool {
-    if (goods.count[gi] == 0) return false;
+pub fn applies(cat: *const Catalog, goods: *const stacks.Held, gi: usize) bool {
+    if (!goods.has(gi)) return false;
     const f = cat.goods[gi].family orelse return true;
     return f.rank == bestRank(cat, goods, f.name);
 }
@@ -92,7 +95,7 @@ pub fn applies(cat: *const Catalog, goods: *const comp.Goods, gi: usize) bool {
 /// counts), a verb held, or a technology researched on the agent's board. An id the catalog
 /// lacks never passes, and an agent without a board has researched nothing.
 pub fn gatePasses(cat: *const Catalog, h: Holdings, id: []const u8) bool {
-    if (cat.goodIndex(id)) |gi| return h.goods.count[gi] > 0;
+    if (cat.goodIndex(id)) |gi| return h.goods.has(gi);
     if (cat.buildingIndex(id)) |bi| return h.hasBuilding(cat, bi);
     if (cat.actionIndex(id)) |ai| return held(cat, h, ai);
     if (cat.techIndex(id)) |ti| {
@@ -149,13 +152,13 @@ pub fn holdsGenerator(cat: *const Catalog, h: Holdings) bool {
 /// if not held.
 pub fn verb(cat: *const Catalog, h: Holdings, ai: usize, d: Difficulty) ?Verb {
     if (!held(cat, h, ai)) return null;
-    return terms(cat, h.goods, h.buildings, ai, d);
+    return terms(cat, &h.goods, h.buildings, ai, d);
 }
 
 /// Verb `ai`'s terms with every applying good's effects, then every standing building's,
 /// folded in, then scaled by difficulty `d` (`harden`), without asking whether the agent holds
 /// it.
-pub fn terms(cat: *const Catalog, goods: *const comp.Goods, buildings: ?*const comp.Buildings, ai: usize, d: Difficulty) Verb {
+pub fn terms(cat: *const Catalog, goods: *const stacks.Held, buildings: ?*const comp.Buildings, ai: usize, d: Difficulty) Verb {
     const rec = cat.actions[ai];
     var v = Verb{ .consumes = rec.input.consumes, .output = rec.output };
     for (cat.goods, 0..) |g, gi| {
@@ -253,7 +256,7 @@ pub const Contribution = struct {
 };
 
 /// What the held goods and the standing buildings contribute to the body and the larder.
-pub fn contribution(cat: *const Catalog, goods: *const comp.Goods, buildings: ?*const comp.Buildings) Contribution {
+pub fn contribution(cat: *const Catalog, goods: *const stacks.Held, buildings: ?*const comp.Buildings) Contribution {
     var c = Contribution{};
     for (cat.goods, 0..) |g, gi| {
         if (applies(cat, goods, gi)) addBody(&c, g.effects);
@@ -278,9 +281,9 @@ fn addBody(c: *Contribution, effects: []const Effect) void {
 /// (a first night in a real bed), a fall only clamps (a night's rest is kept) — the
 /// asymmetry is the designed lifecycle. Quality moves by its delta; spoilage is rescaled.
 pub fn apply(w: *World, e: Entity, cat: *const Catalog) void {
-    const goods = w.get(e, comp.Goods) orelse return;
     const granted = w.get(e, comp.Granted) orelse return;
-    const now = contribution(cat, goods, w.get(e, comp.Buildings));
+    const goods = stacks.of(w, e);
+    const now = contribution(cat, &goods, w.get(e, comp.Buildings));
     if (w.get(e, comp.Vigor)) |vigor| {
         const delta = now.vigor_ceiling - granted.vigor_ceiling;
         if (delta > 0) {
@@ -318,24 +321,28 @@ fn fixture() !Catalog {
 
 /// An agent holding the starting pair of its own, as the player spawns.
 fn spawnAgent(w: *World, cat: *const Catalog) Entity {
-    return w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Goods{}, comp.Buildings{}, comp.Granted{}, comp.Verbs.of(cat, &.{ "forage", "scavenge" }) });
+    return w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Buildings{}, comp.Granted{}, comp.Verbs.of(cat, &.{ "forage", "scavenge" }) });
 }
 
-/// The count of good or building `id` the agent holds.
-fn countOf(w: *World, e: Entity, cat: *const Catalog, id: []const u8) *u32 {
-    if (cat.goodIndex(id)) |gi| return &w.get(e, comp.Goods).?.count[gi];
-    return &w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?];
+/// Move one of good or building `id` by `by` units.
+fn moveOne(w: *World, e: Entity, cat: *const Catalog, id: []const u8, by: i32) void {
+    if (cat.goodIndex(id)) |gi| {
+        stacks.put(w, cat, e, gi, @floatFromInt(by));
+    } else {
+        const c = &w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?];
+        c.* = @intCast(@as(i64, c.*) + by);
+    }
 }
 
 /// Own one more of good or building `id`, settling the body and larder as the build path does.
 fn own(w: *World, e: Entity, cat: *const Catalog, id: []const u8) void {
-    countOf(w, e, cat, id).* += 1;
+    moveOne(w, e, cat, id, 1);
     apply(w, e, cat);
 }
 
 /// Lose one of good or building `id`, spares first.
 fn lose(w: *World, e: Entity, cat: *const Catalog, id: []const u8) void {
-    countOf(w, e, cat, id).* -= 1;
+    moveOne(w, e, cat, id, -1);
     apply(w, e, cat);
 }
 
@@ -574,31 +581,30 @@ test "a gate passes on one unit of a good, a held verb or a researched technolog
         ,
     }, null);
     defer cat.deinit();
-    var goods = comp.Goods{};
-    const h = Holdings{ .goods = &goods };
+    var h = Holdings{};
     const fish = cat.actionIndex("fish").?;
     const smoke = cat.actionIndex("smoke").?;
     try testing.expect(!held(&cat, h, fish));
-    goods.count[cat.goodIndex("net").?] = 2; // any one of the list; a second unit is stock
+    h.goods.amount[cat.goodIndex("net").?] = 2; // any one of the list; a second unit is stock
     try testing.expect(held(&cat, h, fish));
     try testing.expect(!held(&cat, h, smoke)); // no rack yet
-    goods.count[cat.goodIndex("rack").?] = 1;
+    h.goods.amount[cat.goodIndex("rack").?] = 1;
     try testing.expect(held(&cat, h, smoke)); // the verb gate passes through the fish
-    goods.count[cat.goodIndex("net").?] = 0;
+    h.goods.amount[cat.goodIndex("net").?] = 0;
     try testing.expect(!held(&cat, h, smoke));
     try testing.expectEqualStrings("fish", firstUnmet(&cat, h, &cat.actions[smoke].input.requires).?);
     // A verb with no gate is held only as an agent's own.
     try testing.expect(!held(&cat, h, cat.actionIndex("idle").?));
     // A technology passes once researched; it stands in the way before a good does.
     const cure = cat.actionIndex("cure").?;
-    goods.count[cat.goodIndex("rack").?] = 0;
+    h.goods.amount[cat.goodIndex("rack").?] = 0;
     try testing.expectEqualStrings("salting", firstUnmet(&cat, h, &cat.actions[cure].input.requires).?);
     try testing.expect(!techMet(&cat, h, &cat.actions[cure].input.requires));
     var board = comp.Research{};
     board.state[cat.techIndex("salting").?] = .researched;
-    const h2 = Holdings{ .goods = &goods, .research = &board };
+    var h2 = Holdings{ .goods = h.goods, .research = &board };
     try testing.expectEqualStrings("rack", firstUnmet(&cat, h2, &cat.actions[cure].input.requires).?);
-    goods.count[cat.goodIndex("rack").?] = 1;
+    h2.goods.amount[cat.goodIndex("rack").?] = 1;
     try testing.expect(held(&cat, h2, cure));
 }
 
@@ -607,7 +613,7 @@ test "a gate passes on one unit of a good, a held verb or a researched technolog
 test "difficulty scales a verb's energy and resources by its cost and its yields by its yield; never the hours" {
     var cat = try fixture();
     defer cat.deinit();
-    const none = comp.Goods{};
+    const none = stacks.Held{};
     const fish = cat.actionIndex("fish").?;
     const rec = cat.actions[fish];
     // As authored: 3e, 6h, 0.2ma for a Poisson 4.5 of food.
@@ -655,11 +661,11 @@ test "difficulty scales a build's price to whole units; never its hours" {
 test "temperate is the authored terms bit for bit, for every verb, owned goods or not, and every price" {
     var cat = try fixture();
     defer cat.deinit();
-    var goods = comp.Goods{};
+    var goods = stacks.Held{};
     var buildings = comp.Buildings{};
     for (0..2) |pass| {
         if (pass == 1) {
-            for (&goods.count) |*c| c.* = 1; // every good owned: every tweak folded in
+            for (&goods.amount) |*c| c.* = 1; // every good owned: every tweak folded in
             for (&buildings.count) |*c| c.* = 1;
         }
         for (cat.actions, 0..) |rec, ai| {

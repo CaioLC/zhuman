@@ -58,8 +58,8 @@ pub fn actOf(w: *const World, e: Entity) u8 {
 ///
 ///  - carries the existing `InventoryBiomass` balance unchanged (or adds it empty if missing);
 ///  - opens the other Act II stocks (fiber, fuel, metal, minerals) at zero;
-///  - leaves `InventoryFood` and `comp.Goods` untouched, so every good, its count, and what it
-///    opens crosses unchanged;
+///  - leaves `InventoryFood`, the goods' stacks and `comp.Buildings` untouched, so every good and
+///    building, its amount, and what it opens crosses unchanged;
 ///  - seeds the Act II research board as a single `comp.Research`, seeded by `Research.entry(cat)`
 ///    from every tile's authored `initial` state (Foraging/Woodcutting Researched, the other four
 ///    ring-1 tiles Available, the rest Locked) if not already present;
@@ -86,8 +86,9 @@ pub fn migrate_to_act_two(w: *World, e: Entity, cat: *const roster.Catalog) bool
     // The stand-in Coin purse opens with a little to spend (`docs/roadmap.md`).
     if (!w.has(e, comp.InventoryCoin)) w.add(e, comp.InventoryCoin{ .v = curtain_coin });
 
-    // 4. Goods/counts/effects: nothing to do, because the counts live on `comp.Goods` and what
-    // they open derives from them. The test asserts the no-op explicitly.
+    // 4. Goods/counts/effects: nothing to do, because the amounts live on the stacks and
+    // `comp.Buildings`, and what they open derives from them. The test asserts the no-op
+    // explicitly.
 
     // 5. Seed the Act II research board. One `comp.Research` carries every tile's state by
     // catalog index, seeded from each tile's authored `initial` (Foraging/Woodcutting

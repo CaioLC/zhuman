@@ -57,6 +57,7 @@ pub const rules = struct {
     pub const capital = @import("./rules/capital.zig");
     pub const effects = @import("./rules/effects.zig");
     pub const ledger = @import("./rules/ledger.zig");
+    pub const stacks = @import("./rules/stacks.zig");
     pub const barter = @import("./rules/barter.zig");
     pub const market = @import("./rules/market.zig");
     pub const neighbours = @import("./rules/neighbours.zig");

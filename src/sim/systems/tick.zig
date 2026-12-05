@@ -160,8 +160,8 @@ pub fn mark_dead(
     }
 }
 
-/// Reap every entity tagged `Dead`. Collects ids first, then despawns: `despawn`
-/// swap-removes from the `Dead` storage this query iterates, so mutating mid-walk
+/// Reap every entity tagged `Dead`, and the stacks it held. Collects ids first, then despawns:
+/// `despawn` swap-removes from the `Dead` storage this query iterates, so mutating mid-walk
 /// would shuffle the dense array and skip entities. Once the actor is gone, the UI
 /// (which queries it with `MaybeSingle`) shows the "start over" screen.
 pub fn despawn_dead(
@@ -175,7 +175,7 @@ pub fn despawn_dead(
         dead[n] = entry[0]; // entry = .{ Entity, *Dead }; we only need the id
         n += 1;
     }
-    for (dead[0..n]) |e| w.despawn(e);
+    for (dead[0..n]) |e| @import("../rules/stacks.zig").despawnWith(w, e);
 }
 
 /// **Eligibility transition tracking.** For each Act I building, when it is first both listed on
@@ -238,7 +238,6 @@ test "resolve_busy ticks the work and resolves it exactly once, at completion" {
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 0 },
-        comp.Goods{},
         comp.Buildings{},
         comp.Granted{},
         comp.Busy{ .doing = .{ .labor = forage }, .total = res_mod.hours_to_secs(4, res.config.secs_per_day), .remaining = res_mod.hours_to_secs(4, res.config.secs_per_day), .quality = 1 },
@@ -425,7 +424,7 @@ test "track_reach logs a recipe once it is listed and affordable, not on repeats
     defer res.catalog.deinit();
     const garden = res.catalog.buildingIndex("garden_bed").?;
     // Nothing stockpiled: every recipe is short, so nothing is in reach.
-    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryBiomass{ .v = 0 }, comp.Goods{}, comp.Buildings{}, comp.Granted{}, tag.Player{} });
+    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryBiomass{ .v = 0 }, comp.Buildings{}, comp.Granted{}, tag.Player{} });
     ecs.run(&w, &res, track_reach);
     logged(&w, &res);
     try std.testing.expectEqual(@as(usize, 0), res.sim.log.count);
@@ -450,7 +449,7 @@ test "track_reach logs a recipe once it is listed and affordable, not on repeats
     try std.testing.expectEqual(crude, res.sim.log.count);
 
     // Own a garden bed: the chicken coop is listed and affordable — one line.
-    w.get(e, comp.Goods).?.count[garden] = 1;
+    w.get(e, comp.Buildings).?.count[garden] = 1;
     ecs.run(&w, &res, track_reach);
     logged(&w, &res);
     try std.testing.expectEqual(crude + 1, res.sim.log.count);
@@ -461,11 +460,11 @@ test "track_reach logs a recipe once it is listed and affordable, not on repeats
 
     // The gate going away (the garden bed lost) re-arms the announcement; regaining it logs
     // again.
-    w.get(e, comp.Goods).?.count[garden] = 0;
+    w.get(e, comp.Buildings).?.count[garden] = 0;
     ecs.run(&w, &res, track_reach);
     logged(&w, &res);
     try std.testing.expectEqual(crude + 1, res.sim.log.count); // losing it does not log
-    w.get(e, comp.Goods).?.count[garden] = 1;
+    w.get(e, comp.Buildings).?.count[garden] = 1;
     ecs.run(&w, &res, track_reach);
     logged(&w, &res);
     try std.testing.expectEqual(crude + 2, res.sim.log.count); // re-armed: one more
@@ -492,8 +491,8 @@ test "track_reach announces this act's recipes only" {
         ,
     }, null);
     defer res.catalog.deinit();
-    const e = w.spawn(.{ comp.Vigor{}, comp.Goods{}, comp.Buildings{}, comp.Granted{}, tag.Player{} });
-    w.get(e, comp.Goods).?.count[res.catalog.goodIndex("rod").?] = 1;
+    const e = w.spawn(.{ comp.Vigor{}, comp.Buildings{}, comp.Granted{}, tag.Player{} });
+    @import("../rules/stacks.zig").set(&w, &res.catalog, e, res.catalog.goodIndex("rod").?, 1);
     ecs.run(&w, &res, track_reach);
     logged(&w, &res);
     // The hook (this act) is announced; the weir (the next act) is not.

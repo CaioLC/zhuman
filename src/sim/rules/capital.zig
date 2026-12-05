@@ -3,8 +3,8 @@
 //!
 //! A building is a record in `assets/roster/buildings.zon` (`roster.zig`); an agent owns it as
 //! a count on `comp.Buildings`, and a building that costs nothing stands without one. A good is
-//! a record in `assets/roster/goods.zon`, held as a count on `comp.Goods`: a verb's yield makes
-//! it, a trade moves it. Every change of ownership *settles* the body and larder
+//! a record in `assets/roster/goods.zon`, held as a stack (`rules/stacks.zig`): a verb's yield
+//! makes it, a trade moves it. Every change of ownership *settles* the body and larder
 //! (`effects.apply`). What a good or a building does to a **verb** is never stored —
 //! `effects.verb` derives it. `quote` is the one gate calculation: the `quotes` system writes its
 //! answer onto `comp.Quotes` for the BUILD row and a decider, and `begin` asks it again at
@@ -33,6 +33,7 @@ const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
 const condition = @import("./condition.zig");
+const stacks = @import("./stacks.zig");
 
 const World = world.World;
 const Entity = world.Entity;
@@ -166,10 +167,7 @@ pub fn buildingsOwned(w: *const World, e: Entity, cat: *const Catalog) u32 {
 
 /// Whether the agent owns `id`: a good held, or a building standing.
 pub fn owns(w: *const World, e: Entity, cat: *const Catalog, id: []const u8) bool {
-    if (cat.goodIndex(id)) |gi| {
-        const goods = w.get(e, comp.Goods) orelse return false;
-        return goods.count[gi] > 0;
-    }
+    if (cat.goodIndex(id)) |gi| return stacks.amount(w, e, gi) > 0;
     const bi = cat.buildingIndex(id) orelse return false;
     return effects.standing(cat, w.get(e, comp.Buildings), bi);
 }
@@ -261,9 +259,9 @@ pub fn finish(w: *World, e: Entity, res: *Resources, bi: u16) void {
 /// Own `units` more of a good that arrived without a verb (a trade). The effect lands once, on
 /// the way in from absent. Emits `GoodsChanged`; the trade states its own outcome.
 pub fn acquire(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) void {
-    const goods = w.get(e, comp.Goods) orelse return;
-    const was = goods.count[gi];
-    goods.count[gi] += units;
+    if (!w.has(e, comp.Granted)) return;
+    const was = stacks.amount(w, e, gi);
+    stacks.put(w, &res.catalog, e, gi, @floatFromInt(units));
     if (was == 0 and units > 0) {
         settle(w, e, &res.catalog);
         ensureIfGenerating(w, e, &res.catalog);
@@ -282,11 +280,10 @@ pub fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
 /// Lose up to `units` of a good, spares first; the effect leaves with the last unit.
 /// Emits `GoodsChanged` when any left. Returns how many actually left.
 pub fn release(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) u32 {
-    const goods = w.get(e, comp.Goods) orelse return 0;
-    const had = goods.count[gi];
-    const taken = @min(had, units);
-    goods.count[gi] -= taken;
-    if (had > 0 and goods.count[gi] == 0) settle(w, e, &res.catalog);
+    const had = stacks.amount(w, e, gi);
+    const taken: u32 = @min(@as(u32, @intFromFloat(@floor(had))), units);
+    stacks.put(w, &res.catalog, e, gi, -@as(f32, @floatFromInt(taken)));
+    if (had > 0 and stacks.amount(w, e, gi) == 0) settle(w, e, &res.catalog);
     if (taken > 0) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
     return taken;
 }
@@ -543,14 +540,13 @@ fn spawn_test_agent(w: *World, materials: f32) Entity {
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0.05 },
         comp.InventoryBiomass{ .v = materials },
-        comp.Goods{},
         comp.Buildings{},
         comp.Granted{},
     });
 }
 
 fn count(w: *World, e: Entity, cat: *const Catalog, id: []const u8) u32 {
-    if (cat.goodIndex(id)) |gi| return w.get(e, comp.Goods).?.count[gi];
+    if (cat.goodIndex(id)) |gi| return @intFromFloat(stacks.amount(w, e, gi));
     return w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?];
 }
 
@@ -724,7 +720,6 @@ test "a generator accumulates without moving resources and settles only when col
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 0.2 }, // exactly one cycle of upkeep
-        comp.Goods{},
         comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
@@ -751,7 +746,6 @@ fn spawn_gardener(w: *World, cat: *const Catalog, biomass: f32) Entity {
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = biomass },
-        comp.Goods{},
         comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
@@ -895,11 +889,10 @@ fn spawn_settler(w: *World, cat: *const Catalog) Entity {
         comp.Vigor{ .v = 13, .max = 20 }, // 13 >= the absolute 12, max is irrelevant
         comp.InventoryFood{ .v = 25, .quality = 1, .spoils = 0 }, // >= the unlock's 15
         comp.InventoryBiomass{ .v = cat.building("shelter").?.input.consumes.biomass + 80 }, // the price and 80 over
-        comp.Goods{},
         comp.Buildings{},
         comp.Granted{},
     });
-    w.get(e, comp.Goods).?.count[cat.goodIndex("rope_bag").?] = 1;
+    stacks.set(w, cat, e, cat.goodIndex("rope_bag").?, 1);
     const blds = w.get(e, comp.Buildings).?;
     for ([_][]const u8{ "leaf_bed", "root_cellar", "garden_bed", "wire_snares", "chicken_coop" }) |id| {
         blds.count[cat.buildingIndex(id).?] = 1; // five buildings raised >= the unlock's 5
@@ -943,7 +936,7 @@ test "each standing condition refuses the shelter on its own" {
     // Its gate: without the rope bag the shelter needs it, before any standing condition.
     {
         const e = spawn_settler(&w, cat);
-        w.get(e, comp.Goods).?.count[cat.goodIndex("rope_bag").?] = 0;
+        stacks.set(&w, cat, e, cat.goodIndex("rope_bag").?, 0);
         try testing.expect(unlockMet(&w, e, cat, shelter)); // five buildings still
         try testing.expectEqual(Standing.needs, quote(&w, e, cat, .temperate, shelter).?.standing);
         try testing.expectEqualStrings("rope_bag", firstUnmetGate(&w, e, cat, shelter).?);

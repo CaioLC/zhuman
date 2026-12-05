@@ -105,19 +105,20 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
     res.catalog = next;
     const cat = &res.catalog;
 
-    // Goods: each count follows its id.
+    // Goods: each stack follows its good's id, and a stack of a good the files drop is gone.
     {
-        var q: ecs.Query(.{comp.Goods}) = .{ .world = w };
+        var gone: [world.MAX_ENTITIES]Entity = undefined;
+        var n: usize = 0;
+        var q: ecs.Query(.{ Entity, comp.Stack }) = .{ .world = w };
         var it = q.iter();
         while (it.next()) |entry| {
-            const goods: *comp.Goods = entry;
-            const was = goods.*;
-            goods.* = .{};
-            for (old.goods, 0..) |g, gi| {
-                if (was.count[gi] == 0) continue;
-                if (cat.goodIndex(g.id)) |ni| goods.count[ni] = was.count[gi];
+            const e: Entity, const s: *comp.Stack = entry;
+            if (cat.goodIndex(old.goods[s.good].id)) |ni| s.good = ni else {
+                gone[n] = e;
+                n += 1;
             }
         }
+        for (gone[0..n]) |e| w.despawn(e);
     }
 
     // Buildings: each count follows its id.
@@ -231,7 +232,7 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
 
     // Every agent's body and larder against the new records.
     {
-        var q: ecs.Query(.{ Entity, comp.Goods }) = .{ .world = w };
+        var q: ecs.Query(.{ Entity, comp.Granted }) = .{ .world = w };
         var it = q.iter();
         while (it.next()) |entry| capital.settle(w, entry[0], cat);
     }
@@ -296,7 +297,7 @@ fn rig(src: roster.Sources) !Resources {
 }
 
 fn agent(w: *World) Entity {
-    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.Goods{}, comp.Buildings{}, comp.Granted{} });
+    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.Buildings{}, comp.Granted{} });
 }
 
 test "a swap carries verbs, goods, generator state, research, work, the reach seen-set and the Act I offers to the new indices by id" {
@@ -307,8 +308,8 @@ test "a swap carries verbs, goods, generator state, research, work, the reach se
     const e = agent(&w);
     const a = &res.catalog;
     w.add(e, comp.Verbs.of(a, &.{"forage"}));
-    w.get(e, comp.Goods).?.count[a.goodIndex("rod").?] = 2;
-    w.get(e, comp.Goods).?.count[a.goodIndex("bed").?] = 1;
+    @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("rod").?, 2);
+    @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
     capital.settle(&w, e, a);
     try testing.expectEqual(@as(f32, 12), w.get(e, comp.Vigor).?.max);
     var research = comp.Research.entry(a);
@@ -324,10 +325,10 @@ test "a swap carries verbs, goods, generator state, research, work, the reach se
 
     swap(&res, &w, try roster.load(testing.allocator, .{ .actions = actions_b, .goods = goods_b, .technologies = techs_b }, null));
     const b = &res.catalog;
-    const goods = w.get(e, comp.Goods).?;
-    try testing.expectEqual(@as(u32, 2), goods.count[b.goodIndex("rod").?]);
-    try testing.expectEqual(@as(u32, 1), goods.count[b.goodIndex("bed").?]);
-    try testing.expectEqual(@as(u32, 0), goods.count[b.goodIndex("net").?]);
+    const goods = @import("../rules/stacks.zig").of(&w, e);
+    try testing.expectEqual(@as(f32, 2), goods.amount[b.goodIndex("rod").?]);
+    try testing.expectEqual(@as(f32, 1), goods.amount[b.goodIndex("bed").?]);
+    try testing.expectEqual(@as(f32, 0), goods.amount[b.goodIndex("net").?]);
     const verbs = w.get(e, comp.Verbs).?;
     try testing.expect(verbs.held[b.actionIndex("forage").?]); // index 0 there, 2 here
     try testing.expect(!verbs.held[b.actionIndex("hunt").?]);
@@ -355,7 +356,7 @@ test "a record the new files drop takes its count and its work with it" {
     defer res.catalog.deinit();
     const e = agent(&w);
     const a = &res.catalog;
-    w.get(e, comp.Goods).?.count[a.goodIndex("bed").?] = 1;
+    @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
     capital.settle(&w, e, a);
     w.add(e, comp.Busy{ .doing = .{ .build = a.goodIndex("bed").? }, .total = 1, .remaining = 1, .quality = 1 });
     w.add(e, comp.Verbs.of(a, &.{ "forage", "fish" }));

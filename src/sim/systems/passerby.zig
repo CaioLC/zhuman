@@ -23,7 +23,7 @@ pub fn passerby(
     time: *const res_mod.Time,
     cfg: *const res_mod.Config,
     cat: *const roster.Catalog,
-    player: ecs.MaybeSingle(.{ Entity, comp.Goods, ecs.With(tag.Player) }),
+    player: ecs.MaybeSingle(.{ Entity, comp.Granted, ecs.With(tag.Player) }),
     arrived: ecs.EventWriter(events.Arrived),
     departed: ecs.EventWriter(events.Departed),
 ) void {

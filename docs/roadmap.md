@@ -124,7 +124,7 @@ These remain in this file because it is the only future-work document, but they 
 - [ ] **DEFER-11 — One name for the markets.** `sim/rules/market.zig` (the passerby and the merchant) and `sim/rules/neighbours.zig` (the neighbour book) are both markets; the rename waits for ACT2-01, when the neighbours stop being a stub.
 - [ ] **DEFER-12 — The UI script.** Screens written in a script the host evaluates instead of Zig composition, one of the UI engine's two long-range goals; the draft specification is [`feat-script-lang.md`](feat-script-lang.md).
 - [ ] **DEFER-13 — Board chords.** Selecting a good lights every technology upstream of it on the research board, so the density of chords across wedges shows the division of labour. The board draws no chords.
-- [ ] **DEFER-14 — Build multiples from the BUILD row.** A build yields one unit of the good, and a second unit is stock: it carries no second effect and is there to sell or hand on. The BUILD row takes a quantity, so the player orders several units in one go instead of repeating the build. The simulation already counts units per good (`comp.Goods`, `capital.finish`), so this is a UI affordance over the existing count, not a new rule.
+- [ ] **DEFER-14 — Build multiples from the BUILD row.** A build yields one unit of the building, and a second unit is stock: it carries no second effect and is there to sell or hand on. The BUILD row takes a quantity, so the player orders several units in one go instead of repeating the build. The simulation already counts units per building (`comp.Buildings`, `capital.finish`), so this is a UI affordance over the existing count, not a new rule.
 
 ## Definition of done
 

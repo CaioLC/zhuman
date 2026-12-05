@@ -27,6 +27,7 @@ const events = @import("./events.zig");
 const roster = @import("./data/roster.zig");
 const schedule = @import("./schedule.zig");
 const capital = @import("./rules/capital.zig");
+const stacks = @import("./rules/stacks.zig");
 const effects = @import("./rules/effects.zig");
 const market = @import("./rules/market.zig");
 const res_mod = @import("./res.zig");
@@ -129,7 +130,7 @@ const Kit = struct {
     axe: bool,
     gloves: bool,
 
-    fn of(goods: *const comp.Goods, cat: *const roster.Catalog) Kit {
+    fn of(goods: *const stacks.Held, cat: *const roster.Catalog) Kit {
         return .{
             .rod = owns(goods, cat, rod.good),
             .net = owns(goods, cat, net.good),
@@ -148,13 +149,13 @@ const Kit = struct {
     }
 };
 
-fn owns(goods: *const comp.Goods, cat: *const roster.Catalog, id: []const u8) bool {
-    return goods.count[cat.goodIndex(id).?] > 0;
+fn owns(goods: *const stacks.Held, cat: *const roster.Catalog, id: []const u8) bool {
+    return goods.has(cat.goodIndex(id).?);
 }
 
 /// The mean units of `resource` a verb yields the holder of `goods` and `blds` for a unit of
 /// energy, on the terms those and the run's difficulty make of it (`effects.terms`).
-fn perEnergy(cat: *const roster.Catalog, goods: *const comp.Goods, blds: ?*const comp.Buildings, d: res_mod.Difficulty, verb: []const u8, comptime resource: []const u8) f32 {
+fn perEnergy(cat: *const roster.Catalog, goods: *const stacks.Held, blds: ?*const comp.Buildings, d: res_mod.Difficulty, verb: []const u8, comptime resource: []const u8) f32 {
     const terms = effects.terms(cat, goods, blds, cat.actionIndex(verb).?, d);
     const draw = @field(terms.output, resource) orelse return 0;
     return dist.stats(draw.asDist()).mean / terms.consumes.energy;
@@ -162,7 +163,7 @@ fn perEnergy(cat: *const roster.Catalog, goods: *const comp.Goods, blds: ?*const
 
 /// The food a unit of energy brings the agent on `path` with `kit`: what it catches or gathers,
 /// or for a woodcutter what its wood buys at the passerby's asking rate.
-fn foodPerEnergy(cat: *const roster.Catalog, goods: *const comp.Goods, blds: ?*const comp.Buildings, d: res_mod.Difficulty, path: Path, kit: Kit) f32 {
+fn foodPerEnergy(cat: *const roster.Catalog, goods: *const stacks.Held, blds: ?*const comp.Buildings, d: res_mod.Difficulty, path: Path, kit: Kit) f32 {
     const gathered = perEnergy(cat, goods, blds, d, if (kit.fishes()) "fish" else "forage", "food");
     if (path != .woodcutter or !kit.axe) return gathered;
     return @max(gathered, perEnergy(cat, goods, blds, d, "chop_wood", "biomass") / market.food_ask);
@@ -195,7 +196,8 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const larder = w.get(e, comp.InventoryFood).?;
     const food = larder.v;
     const biomass = w.get(e, comp.InventoryBiomass).?.v;
-    const goods = w.get(e, comp.Goods).?;
+    const held = stacks.of(w, e);
+    const goods = &held;
     const blds = w.get(e, comp.Buildings);
     const band = w.get(e, comp.Condition).?.band;
     const met = w.get(e, comp.Metabolism).?;
@@ -337,7 +339,8 @@ fn begin(w: *const World, res: *Resources, e: Entity, quotes: *const comp.Quotes
     if (!starving and vigor.v < res.config.weary_frac * vigor.max) return;
     // And with vigor to spare after the work is paid: a body worked to its last breath dies of
     // the first missed meal.
-    const energy = effects.terms(&res.catalog, w.get(e, comp.Goods).?, w.get(e, comp.Buildings), ai, res.sim.difficulty).consumes.energy;
+    const held = stacks.of(w, e);
+    const energy = effects.terms(&res.catalog, &held, w.get(e, comp.Buildings), ai, res.sim.difficulty).consumes.energy;
     if (!starving and vigor.v - energy < vigor_reserve) return;
     push(res, events.BeginLabor{ .agent = e, .ai = ai });
 }

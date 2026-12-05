@@ -187,7 +187,6 @@ fn spawn_trader(w: *World) Entity {
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 6, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 12 },
-        comp.Goods{},
         comp.Buildings{},
         comp.Granted{},
     });

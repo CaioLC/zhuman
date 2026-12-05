@@ -204,8 +204,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
             .biomass => world.get(e, comp.InventoryBiomass).?.v,
             else => blk: {
                 const gi = cat.goodIndex(barter.goodOf(ware).?) orelse break :blk 0;
-                const goods = world.get(e, comp.Goods) orelse break :blk 0;
-                break :blk @floatFromInt(goods.count[gi]);
+                break :blk ha.sim.rules.stacks.amount(world, e, gi);
             },
         };
         b.* = .{ .key = wareKey(act, ware), .held = held };

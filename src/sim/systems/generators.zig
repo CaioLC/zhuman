@@ -67,7 +67,6 @@ const Rig = struct {
             comp.Vigor{ .v = 10, .max = 10 },
             comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
             comp.InventoryBiomass{ .v = 10 },
-            comp.Goods{},
             comp.Buildings{},
             comp.Generators{},
             comp.Granted{},

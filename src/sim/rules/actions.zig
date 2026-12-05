@@ -24,6 +24,7 @@ const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
 const condition = @import("./condition.zig");
+const stacks = @import("./stacks.zig");
 
 const Resources = res_mod.Resources;
 const Difficulty = res_mod.Difficulty;
@@ -68,7 +69,7 @@ pub const Quote = struct {
 /// Verb `ai`'s effective terms for agent `e`, or null when the agent does not hold it: its own
 /// (`comp.Verbs`), or every gate passing on its goods, buildings, verbs and research
 /// (`effects.held`). Its goods and buildings modify it the same way in every case, and the run's difficulty `d` scales it
-/// (`effects.terms`). An agent without `comp.Goods` holds none.
+/// (`effects.terms`). An entity that is no agent (no `comp.Granted`) holds none.
 pub fn verbOf(w: *const World, e: Entity, cat: *const Catalog, ai: u16, d: Difficulty) ?effects.Verb {
     const h = effects.holdingsOf(w, e) orelse return null;
     return effects.verb(cat, h, ai, d);
@@ -169,12 +170,18 @@ pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32, paym
         _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .labor = ai } });
         return;
     };
+    // Which of the goods the verb yields the agent held none of, so the first to land is news.
+    var none: [ledger.receipt_goods]?u16 = @splat(null);
+    for (v.output.items, 0..) |it, k| {
+        if (k == none.len) break;
+        const gi = cat.goodIndex(it.id) orelse continue;
+        if (stacks.amount(w, e, gi) == 0) none[k] = gi;
+    }
     const receipt = ledger.draw(w, e, cat, &v.output, res.random(), quality, 1);
     if (ledger.hasGood(&receipt)) goodsMoved(w, e, res);
-    // The count now held of the first good that landed, which tells the log a first unit.
-    var owned: u32 = 0;
-    for (receipt.slice()) |d| if (d.item == .good and d.qty > 0) {
-        owned = @intFromFloat(ledger.heldItem(w, e, d.item));
+    var first_good: ?u16 = null;
+    for (none) |maybe| if (maybe) |gi| if (stacks.amount(w, e, gi) > 0) {
+        first_good = gi;
         break;
     };
     if (v.output.vigor > 0) if (w.get(e, comp.Vigor)) |vigor| {
@@ -185,19 +192,9 @@ pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32, paym
         .doing = .{ .labor = ai },
         .receipt = receipt,
         .payment = payment,
-        .owned = owned,
+        .first_good = first_good,
         .act = migration.actOf(w, e),
     });
-}
-
-/// The good a labor receipt brought for the first time — its first good line, when the count
-/// now `owned` is all that line delivered — or null.
-pub fn firstGood(r: ledger.Receipt, owned: u32) ?u16 {
-    for (r.slice()) |d| switch (d.item) {
-        .good => |gi| return if (d.qty > 0 and @as(f32, @floatFromInt(owned)) == d.qty) gi else null,
-        else => {},
-    };
-    return null;
 }
 
 /// What the activity strip says the body is doing: the verb's or the building's name.
@@ -296,7 +293,6 @@ fn spawn_agent(w: *World, cat: *const Catalog, vigor: f32, materials: f32) Entit
         comp.Vigor{ .v = vigor, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = materials },
-        comp.Goods{},
         comp.Buildings{},
         comp.Granted{},
         comp.Condition{},
@@ -354,7 +350,7 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     const cat = &res.catalog;
     const e = spawn_agent(&w, &res.catalog, 10, 0);
     const fish = cat.actionIndex("fish").?;
-    w.get(e, comp.Goods).?.count[cat.goodIndex("fish_rod").?] = 1;
+    stacks.set(&w, cat, e, cat.goodIndex("fish_rod").?, 1);
     const q = quote(&w, e, cat, res.config, .temperate, fish).?;
     try testing.expectEqual(Standing.short, q.standing);
     try testing.expectEqual(roster.Resource.biomass, q.short.?);
@@ -427,7 +423,7 @@ test "a resource amount is paid at begin and named in the line the finish writes
     var res = try test_res();
     defer res.catalog.deinit();
     const e = spawn_agent(&w, &res.catalog, 10, 3);
-    w.get(e, comp.Goods).?.count[res.catalog.goodIndex("fish_rod").?] = 1;
+    stacks.set(&w, &res.catalog, e, res.catalog.goodIndex("fish_rod").?, 1);
     const fish = res.catalog.actionIndex("fish").?;
     _ = begin(&w, e, &res, fish);
     logged(&w, &res);

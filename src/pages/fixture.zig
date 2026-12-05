@@ -1153,14 +1153,14 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
     }
 
     // Set the goods' and the buildings' counts if the catalog is loaded (it may not be, in tests).
-    if (world.get(player, comp.Goods)) |goods| {
+    if (world.has(player, comp.Granted)) {
         if (res.game.catalog.goods.len > 0 or res.game.catalog.buildings.len > 0) {
             if (!world.has(player, comp.Buildings)) world.add(player, comp.Buildings{});
             const buildings = world.get(player, comp.Buildings).?;
             // Use the list from balances: each id a good or a building.
             for (b.goods) |pair| {
                 if (res.game.catalog.goodIndex(pair.id)) |gi| {
-                    goods.count[gi] = pair.n;
+                    ha.sim.rules.stacks.set(world, &res.game.catalog, player, gi, @floatFromInt(pair.n));
                 } else if (res.game.catalog.buildingIndex(pair.id)) |bi| {
                     buildings.count[bi] = pair.n;
                 } else continue;
@@ -1470,16 +1470,17 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     try testing.expectApproxEqAbs(@as(f32, 11.6), rig.world.get(e, comp.InventoryFood).?.v, 1e-4);
     try testing.expectEqual(@as(f32, 31), rig.world.get(e, comp.InventoryBiomass).?.v);
 
-    // Check goods counts through Goods component
-    const goods = rig.world.get(e, comp.Goods).?;
+    // Check the goods held and the buildings raised
+    const goods = ha.sim.rules.stacks.of(&rig.world, e);
+    const buildings = rig.world.get(e, comp.Buildings).?;
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
     const hatchet_gi = rig.res.game.catalog.goodIndex("hatchet").?;
     const root_cellar_gi = rig.res.game.catalog.buildingIndex("root_cellar").?;
     const leaf_bed_gi = rig.res.game.catalog.buildingIndex("leaf_bed").?;
-    try testing.expectEqual(@as(u32, 2), goods.count[sandals_gi]);
-    try testing.expectEqual(@as(u32, 2), goods.count[hatchet_gi]);
-    try testing.expectEqual(@as(u32, 1), goods.count[root_cellar_gi]);
-    try testing.expectEqual(@as(u32, 1), goods.count[leaf_bed_gi]);
+    try testing.expectEqual(@as(f32, 2), goods.amount[sandals_gi]);
+    try testing.expectEqual(@as(f32, 2), goods.amount[hatchet_gi]);
+    try testing.expectEqual(@as(u32, 1), buildings.count[root_cellar_gi]);
+    try testing.expectEqual(@as(u32, 1), buildings.count[leaf_bed_gi]);
 
     // The owned tools open the three verbs beyond the starting two.
     const cat = &rig.res.game.catalog;
@@ -1516,9 +1517,8 @@ test "the default fixture leaves the spawn baseline untouched" {
     try testing.expectEqual(ha.sim.baselines.food_units, rig.world.get(e, comp.InventoryFood).?.v);
     try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryBiomass).?.v);
     // Only the two generators are named: no tool is owned.
-    const goods = rig.world.get(e, comp.Goods).?;
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
-    try testing.expectEqual(@as(u32, 0), goods.count[sandals_gi]);
+    try testing.expectEqual(@as(f32, 0), ha.sim.rules.stacks.amount(&rig.world, e, sandals_gi));
     // No passerby.
     try testing.expect(!rig.res.game.sim.encounter.dealable());
 }

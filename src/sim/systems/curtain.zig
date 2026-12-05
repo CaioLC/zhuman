@@ -25,7 +25,7 @@ pub fn detect_shelter(
     cat: *const roster.Catalog,
     states: *States,
     ended: ecs.EventWriter(events.ActEnded),
-    player: ecs.MaybeSingle(.{ Entity, comp.Goods, ecs.With(tag.Player) }),
+    player: ecs.MaybeSingle(.{ Entity, comp.Granted, ecs.With(tag.Player) }),
 ) void {
     if (!states.in(.act_one) or states.next != null) return;
     const p = player.get() orelse return;

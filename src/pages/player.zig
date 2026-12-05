@@ -84,7 +84,7 @@ test "PLAYER with no projection carries no lines, the pace among them" {
     defer arena.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = w.spawn(.{comp.Goods{}, comp.Buildings{}});
+    const e = w.spawn(.{comp.Granted{}, comp.Buildings{}});
     const b = try project(arena.allocator(), &w, e);
     try std.testing.expectEqual(@as(usize, 0), b.lines.len);
     try std.testing.expectEqualStrings("no projection", b.note.?);

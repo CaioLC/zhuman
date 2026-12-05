@@ -110,7 +110,7 @@ test "materials is not a catalog resource id" {
     try std.testing.expectEqual(Resource.biomass, Catalog.resource("biomass").?);
 }
 
-/// The caps the sim's bounded per-agent containers rely on (`comp.Goods`, `comp.Buildings`,
+/// The caps the sim's bounded per-agent containers rely on (`stacks.Held`, `comp.Buildings`,
 /// `comp.Research`, `comp.Quotes`); the validator holds the files to them. The verbs count the
 /// buildings' recipes.
 pub const max_actions = 64;

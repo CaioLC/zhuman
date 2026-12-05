@@ -14,6 +14,7 @@ const tag = @import("../tags.zig");
 const nb = @import("../rules/neighbours.zig");
 const ledger = @import("../rules/ledger.zig");
 const capital = @import("../rules/capital.zig");
+const stacks = @import("../rules/stacks.zig");
 const res_mod = @import("../res.zig");
 const roster = @import("../data/roster.zig");
 
@@ -41,7 +42,7 @@ pub fn heldItem(w: *const World, e: Entity, cat: *const @import("../data/roster.
     const item = ledger.item(cat, nb.items[i]) orelse return 0;
     return switch (item) {
         .resource => |r| ledger.balance(w, e, r),
-        .good => |gi| if (w.get(e, comp.Goods)) |g| @floatFromInt(g.count[gi]) else 0,
+        .good => |gi| stacks.amount(w, e, gi),
         .building => |bi| @floatFromInt(capital.buildingCount(w, e, bi)),
     };
 }
@@ -52,7 +53,7 @@ pub fn heldOf(w: *const World, e: Entity, h: nb.Holding) f32 {
     return switch (h) {
         .food => ledger.balance(w, e, .food),
         .biomass => ledger.balance(w, e, .biomass),
-        .good => |gi| if (w.get(e, comp.Goods)) |g| @floatFromInt(g.count[gi]) else 0,
+        .good => |gi| stacks.amount(w, e, gi),
     };
 }
 
@@ -69,7 +70,7 @@ pub fn post_offer(
     sim: *res_mod.Sim,
     cat: *const roster.Catalog,
     intents: ecs.EventReader(events.PostOffer, .neighbours),
-    player: ecs.MaybeSingle(.{ Entity, comp.Goods, ecs.With(tag.Player) }),
+    player: ecs.MaybeSingle(.{ Entity, comp.Granted, ecs.With(tag.Player) }),
 ) void {
     const offers = &sim.neighbours.act_one;
     while (intents.next()) |it| {
@@ -159,8 +160,8 @@ test "post_offer stands an Act I offer at most at the spare, and takes it down w
     const e = @import("./run.zig").spawn_player(&w, cat);
     const hatchet = cat.goodIndex("hatchet").?;
     const sandals = cat.goodIndex("sandals").?;
-    w.get(e, comp.Goods).?.count[hatchet] = 2;
-    w.get(e, comp.Goods).?.count[sandals] = 1;
+    stacks.set(&w, cat, e, hatchet, 2);
+    stacks.set(&w, cat, e, sandals, 1);
     w.get(e, comp.InventoryFood).?.v = 12;
 
     // Three hatchets asked, one spare: one stands. The only pair of sandals and the larder are
@@ -176,7 +177,7 @@ test "post_offer stands an Act I offer at most at the spare, and takes it down w
     try testing.expectEqual(@as(u32, 1), res.sim.neighbours.standing().offers);
 
     // The spare hatchet sold: the offer goes with it, with no intent.
-    w.get(e, comp.Goods).?.count[hatchet] = 1;
+    stacks.set(&w, cat, e, hatchet, 1);
     res.events.update();
     res.events.update();
     ecs.run(&w, &res, post_offer);
