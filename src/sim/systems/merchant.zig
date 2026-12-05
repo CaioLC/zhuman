@@ -46,7 +46,7 @@ pub const MerchantLot = struct {
 };
 
 pub const lots = [_]MerchantLot{
-    .{ .id = 1, .lot = "Water \u{00d7}6", .price = &.{.{ .item = "coin", .n = 5 }}, .receive = &.{.{ .item = "water", .n = 6 }}, .stock = 3 },
+    .{ .id = 1, .lot = "Fiber \u{00d7}6", .price = &.{.{ .item = "coin", .n = 5 }}, .receive = &.{.{ .item = "fiber", .n = 6 }}, .stock = 3 },
     .{ .id = 2, .lot = "Minerals \u{00d7}5", .price = &.{.{ .item = "coin", .n = 7 }}, .receive = &.{.{ .item = "minerals", .n = 5 }}, .stock = 2 },
     .{ .id = 3, .lot = "Fuel \u{00d7}4", .price = &.{.{ .item = "coin", .n = 8 }}, .receive = &.{.{ .item = "fuel", .n = 4 }}, .stock = 2 },
     .{ .id = 4, .lot = "Metal \u{00d7}3", .price = &.{.{ .item = "coin", .n = 12 }}, .receive = &.{.{ .item = "metal", .n = 3 }}, .stock = 2 },
@@ -62,7 +62,7 @@ pub const lots = [_]MerchantLot{
     .{ .id = 103, .sell = true, .lot = "Fuel \u{00d7}4", .price = &.{.{ .item = "fuel", .n = 4 }}, .receive = &.{.{ .item = "coin", .n = 6 }}, .stock = 4 },
     .{ .id = 104, .sell = true, .lot = "Minerals \u{00d7}3", .price = &.{.{ .item = "minerals", .n = 3 }}, .receive = &.{.{ .item = "coin", .n = 4 }}, .stock = 4 },
     .{ .id = 105, .sell = true, .lot = "Metal \u{00d7}3", .price = &.{.{ .item = "metal", .n = 3 }}, .receive = &.{.{ .item = "coin", .n = 9 }}, .stock = 4 },
-    .{ .id = 106, .sell = true, .lot = "Water \u{00d7}5", .effect = "drawn this morning", .price = &.{.{ .item = "water", .n = 5 }}, .receive = &.{.{ .item = "coin", .n = 3 }}, .stock = 4 },
+    .{ .id = 106, .sell = true, .lot = "Fiber \u{00d7}5", .effect = "spun this morning", .price = &.{.{ .item = "fiber", .n = 5 }}, .receive = &.{.{ .item = "coin", .n = 3 }}, .stock = 4 },
     .{ .id = 107, .sell = true, .lot = "Forge \u{00d7}1", .price = &.{.{ .item = "forge", .n = 1 }}, .receive = &.{.{ .item = "coin", .n = 30 }}, .stock = 1, .consequence = "A spare goes first; the forge you use keeps its verb." },
     .{ .id = 108, .sell = true, .lot = "Lean-to \u{00d7}1", .price = &.{.{ .item = "lean_to", .n = 1 }}, .receive = &.{.{ .item = "coin", .n = 7 }}, .stock = 2 },
 };

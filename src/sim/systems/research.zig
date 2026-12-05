@@ -15,7 +15,7 @@ const World = ecs.World;
 const Reason = events.Refused.Reason;
 
 /// The resources a research cost names, read from the ledger as whole units.
-const wedges = [_]roster.Resource{ .food, .water, .fuel, .metal, .minerals, .biomass };
+const wedges = [_]roster.Resource{ .food, .fiber, .fuel, .metal, .minerals, .biomass };
 
 /// The tiles `Researched.newly` can name, one bit each by catalog index.
 const newly_bits = @bitSizeOf(@FieldType(events.Researched, "newly"));

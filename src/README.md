@@ -428,9 +428,9 @@ body and larder, so those deltas stay relative.
 ### Actions
 
 An agent holds a verb that is its own (`comp.Verbs`), or one that carries a gate and whose
-every gate passes: a researched `tech`, one of an `any` list and every one of an `all` list of
-goods and verbs, a good passing while one unit is owned and a verb while it is held
-(`effects.held`, read from the world by `actions.verbOf`). A verb with no gate is held only as
+every gate passes: one of an `any` list and every one of an `all` list of goods, verbs and
+technologies, a good passing while one unit is owned, a verb while it is held and a
+technology once researched (`effects.held`, read from the world by `actions.verbOf`). A verb with no gate is held only as
 an agent's own. The player's own verbs are the starting verbs `run.starting_verbs` names,
 Forage and Scavenge, resolved against the catalog at spawn; an id the catalog lacks is
 skipped, and a test holds every other Act I verb to a gate. `actions.quote` is the one gate
@@ -461,16 +461,16 @@ action that costs no materials at all).
 
 Every buildable record goes through one path — `quote`, `begin`, `finish` — and a build
 yields one unit. What a good does once owned is its `effects`, interpreted by `effects.zig`:
-a scale or offset on a verb's energy, hours, a resource it requires or one it yields, a
+a scale or offset on a verb's energy, hours, a resource it consumes or one it yields, a
 ceiling, a larder quality step, a spoilage factor. What it opens is the other side: a verb
 whose gate names it is held while one unit is owned, so a garden bed opens Tend garden and a
 spear opens Hunt.
 
 `capital.quote` answers for the BUILD row (through `comp.Quotes`) and the gate at once: the
 units owned, the `reach` of the build cost (the smallest held-over-needed across its
-resources), and a `Standing` in precedence order — `tech` (the technology the recipe's
-`requires.tech` names is not researched on the agent's board), `needs` (an `any`/`all` gate
-does not pass — the chicken coop is never offered without a garden bed, and the shelter names
+resources), and a `Standing` in precedence order — `tech` (a technology among the recipe's
+gates is not researched on the agent's board; `effects.firstUnmet` reads technologies before
+goods and verbs), `needs` (a good or verb gate does not pass — the chicken coop is never offered without a garden bed, and the shelter names
 the rope bag and the leaf bed; the gates read the same way a verb's do, `effects.gatesMet`),
 `unlock` (the
 shelter's standing conditions: an absolute current-vigor floor, a larder floor, a count of
@@ -499,12 +499,12 @@ nothing draws them down over time. It refuses on a labor verb — half-foraging 
 take materials back from — and on an idle body, with `nothing_to_cancel`.
 
 **Generators are verbs.** A verb the roster marks `generator` accumulates its
-`requires.hours` without occupying `Busy`, while the agent holds it; its state is
+`input.consumes.hours` without occupying `Busy`, while the agent holds it; its state is
 `comp.Generators`, a progress and a mode per action index. `run_generators` matures every held
 generator verb whose mode is not `off` by the frame's dt, up to its cycle, then collects each
 `auto` one whose `generator_quote` is ready. A collection, the player's (`collect_generator`,
 which refuses with the quote's standing) or an `auto` one, is one private path: it pays the
-verb's whole `requires` (the energy, strictly, and the resources), draws its `output`, restores
+verb's whole `input.consumes` (the energy, strictly, and the resources), draws its `output`, restores
 its `output.vigor`, refreshes the condition band, zeroes the progress and emits `Collected`.
 An `auto` generator the agent cannot pay for (`energy`, `short`) holds its full cycle and
 collects on the first frame it can; it never skips a yield. A verb no longer held — its good
@@ -519,12 +519,12 @@ second unit of the good runs no second cycle.
 **How hard the land is scales the terms, in one place.** `sim.Difficulty` (`res.zig`) is
 abundant, temperate, harsh or barren, each a cost multiplier (0.8, 1, 1.25, 1.5) and a yield
 multiplier (1.25, 1, 0.8, 0.65). `effects.terms` applies it last, after every good's effects:
-the energy and every resource a verb requires take the cost, rounded to the nearest tenth (the
+the energy and every resource a verb consumes take the cost, rounded to the nearest tenth (the
 tile prints a verb's costs to the tenth), and every draw's scale and the vigor it restores take
 the yield, unrounded. `effects.price` is a good's build cost the same way, rounded to whole units
 (the BUILD row prints whole units); a nonzero cost never rounds to nothing. The hours are time,
 not something spent, and are never scaled; the gates are not amounts. Energy is scaled because
-the roster prices it beside the resources (`Requires.energy`): it is the price of the act, paid
+the roster prices it beside the resources (`Consumes.energy`): it is the price of the act, paid
 out of the body's vigor. Temperate returns every amount untouched, so it is the authored roster
 bit for bit. Every reader — the quotes, `begin`, `finish`, a collection, a cancel's refund,
 `track_reach`, the tiles and the BUILD rows — takes its terms from these two functions, so the
@@ -629,64 +629,74 @@ everything else is derived from the records. The files are the contract new cont
 written against.
 
 **One id space.** A record's id is plain snake case — `forage`, `hatchet`, `garden_bed` — and
-the file is its kind. Actions and goods share the space, and neither may take a resource's
-name: a gate or an effect target resolves by lookup, and a collision is a load error.
+the file is its kind. Actions, goods and technologies share the space, and none may take a
+resource's name: a gate or an effect target resolves by lookup, and a collision is a load
+error.
 Resources are the `Resource` enum in code, not data, because each one is structural (a
 stockline, a palette hue, a board wedge) and has its own behavior (food spoils, coin
 settles); a record keys an amount by its tag name.
 
 **Amounts are keyed by resource.** A record never lists items: every amount is a field named
 for a `Resource`, so a new resource fails to compile until each keyed shape follows (a
-`comptime` check against the enum's tags). `Requires { energy, hours, food … coin, tech, any,
-all }` is everything a record demands — the body's energy (strictly below current vigor), the
-hours, an amount of each resource, spendable to zero, and its gates. `Output { food … coin,
+`comptime` check against the enum's tags). A record's `Input { consumes, requires }` keeps
+what it spends apart from what it must hold: `Consumes { energy, hours, food … coin }` is the
+body's energy (strictly below current vigor), the hours and an amount of each resource,
+spendable to zero; `Requires { any, all }` is its gates and nothing else. `Output { food … coin,
 vigor }` is what a verb yields: a `Draw` per resource, `.{ .poisson = 3.0 }` (`fixed`,
 `normal`, `poisson`, `uniform`, `exponential`, the number the scale `dist.Dist.s`, so the
 spread is the risk), and `vigor` restored directly, clamped at the ceiling. A technology's
 `cost` is a `Stock`, an amount per resource.
 
-**The hierarchy is research → build → action.** A verb is an `Action { id, name, act,
-sectors, generator, requires, output }`. Its `requires` is paid at begin and `output` drawn at
-completion; a `generator` verb instead accumulates `requires.hours` passively and pays the
-whole `requires` and draws `output` at each collection. A gate entry is a good id (passing
-while one unit is owned) or a verb id (passing while that verb is held); `tech` names a
-technology that must read researched. A verb with a gate is held while every gate passes, one
-without only as an agent's own. A `Good { id, name, act, buildable, tier, sectors, requires,
-family, effects, unlock, capacity, milestone, copy }` has a `requires` that is its build cost
-and gates, and a build yields one unit of it. Each held generator verb has a mode
+**The hierarchy is research → build → action.** A verb is an `Action { id, name, sectors,
+generator, input, output }`. Its `input.consumes` is paid at begin and `output` drawn at
+completion; a `generator` verb instead accumulates `input.consumes.hours` passively and pays
+the whole of `input.consumes` and draws `output` at each collection. A gate entry is a good id
+(passing while one unit is owned), a verb id (passing while that verb is held) or a technology
+id (passing once researched). A verb with a gate is held while every gate passes, one without
+only as an agent's own. A `Good { id, name, buildable, tier, sectors, input, family, effects,
+unlock, capacity, milestone, copy }` has an `input` that is its build cost and gates, and a
+build yields one unit of it.
+
+**A record has no act of its own; its gates place it.** `Catalog.actionAct` and `goodAct` are
+read off the gates at load: `all` asks every entry, so the latest of theirs; `any` asks one,
+so the earliest. A technology opens on the board, which is Act II's (`roster.board_act`); a
+milestone good opens the act after the one it ends, so the goods that open with the curtain
+name the shelter; any other good or verb opens where its own gates do, and a record with no
+gate is Act I's. The act decides which surface lists a record, never what it may name: any
+record may cost, yield or gate on anything. Each held generator verb has a mode
 (`comp.Generators.Mode`), which the toggle cycles on → auto → off → on: `on` accumulates and
 waits for the player to collect, `auto` accumulates and collects itself, `off` preserves its
 progress and consumes nothing.
 
 **Effects.** What owning a good does is a list from a fixed vocabulary: `scale` or `add` a
-verb's `energy`, `hours`, a resource it requires (`.{ .input = .biomass }`) or one it yields
+verb's `energy`, `hours`, a resource it consumes (`.{ .input = .biomass }`) or one it yields
 (`.{ .output = .food }`) — an `add` to an absent yield inserts it as `fixed`; `vigor_ceiling`;
 `food_quality`; `spoil_scale`. A `family { name, rank }` says a better tool supersedes a
 weaker one; `unlock`, `capacity` and `milestone` are the shelter's. `copy` carries the
 player's words — the BUILD effect sentence, the rail's short form, the receipt line.
 
-**Technologies.** A tile of the research board is a `Technology { id, name, short, act, coord,
+**Technologies.** A tile of the research board is a `Technology { id, name, short, coord,
 cost, initial, effect, enables }`: a `short` board label of a few capitals, an axial `coord`
 the ring and wedge derive from, a research `cost` keyed by resource, and the `initial` state
-the act opens on (`locked`, `available`, `researched`). Technologies have an id space of their
-own — a tile is never an item, and only a `requires.tech` names one — so a recipe and the
-technology that opens it may share a name. Per agent the board is `comp.Research`, one
-`TechState` per catalog index, seeded at the curtain by `Research.entry`; a recipe that names a
-`tech` quotes `tech` until that state reads `researched`, and a verb that names one is held
-from then on, once its other gates pass.
+the act opens on (`locked`, `available`, `researched`). A tile's id is in the one id space, so
+a recipe and the technology that opens it may share a display name but never an id. Per agent
+the board is `comp.Research`, one `TechState` per catalog index, seeded at the curtain by
+`Research.entry`; a recipe whose gates name a technology quotes `tech` until that state reads
+`researched`, and a verb that names one is held from then on, once its other gates pass.
 
-**The research board.** The sixty records in `assets/roster/technologies.zon` are the tiles;
+**The research board.** The records in `assets/roster/technologies.zon` are the tiles;
 the rules they obey are here. The board is an adoption board: research establishes already-known
 technology at the settlement's scale and is priced in resources, so there is no knowledge
 currency and nothing to discover.
 
 *Geometry (`kernel/hex.zig`).* The grid is pointy-top, in axial `(q, r)`. A hex's ring is
 `max(|q|, |r|, |q + r|)` and ring `n` holds `6n` hexes, so rings 0–4 are 61 logical hexes: the
-foundation at `(0, 0)` and the sixty tiles of rings 1–4. Six wedges, one per resource, run
-clockwise on screen from 3 o'clock in the order Food `(1, 0)`, Water `(0, 1)`, Fuel `(-1, 1)`,
+foundation at `(0, 0)` and sixty places for tiles in rings 1–4, a place holding at most one and
+some holding none. Six wedges, one per resource, run
+clockwise on screen from 3 o'clock in the order Food `(1, 0)`, Fiber `(0, 1)`, Fuel `(-1, 1)`,
 Metal `(-1, 0)`, Minerals `(0, -1)`, Biomass `(1, -1)` (`hex.Wedge`). The order is fixed, because
-every adjacent pair is a hybrid domain: Food–Water (fishing, irrigation), Water–Fuel (steam,
-hydro), Fuel–Metal (smelting, rail), Metal–Minerals (concrete, glass), Minerals–Biomass (kilns,
+every adjacent pair is a hybrid domain: Food–Fiber (nets, boats), Fiber–Fuel (tar,
+steam), Fuel–Metal (smelting, rail), Metal–Minerals (concrete, glass), Minerals–Biomass (kilns,
 paper), Biomass–Food (farming, storage). Non-adjacent pairs, Food–Metal for one, have no hybrid
 tiles. `pages/hex_pixel.zig` is the one-way transform from these integers to screen floats.
 
@@ -698,15 +708,18 @@ for a large one. It is solved from exact coordinates and never from a rounded sc
 because float angle thresholds are ambiguous on a boundary.
 
 *The foundation.* Ring 0 has no record, is not a resource, a tile or an action, and is never
-counted among the sixty states. It is the logical Researched neighbor of the six ring-1 tiles,
+counted among the tiles' states. It is the logical Researched neighbor of every ring-1 tile,
 for adjacency only.
 
 *Unlocking (`rules/research.zig`).* A Locked tile becomes Available when at least one of its six
 neighbors on a strictly lower ring is Researched, so every ring-1 tile is at least Available,
 a pure corner chains outward along its wedge, and a hybrid is reachable from either adjacent
 wedge without the neighboring corner. Promotion is one-way. Entering the board from the
-curtain's `initial` states gives 2 Researched, 9 Available and 49 Locked, which is exactly what
-the rule computes from the two Researched tiles carried over from Act I.
+curtain's `initial` states gives 1 Researched (Woodcutting, carried over from Act I), 9
+Available and 26 Locked. The rule computes all of it except Gamekeeping and Net fishery, which
+are authored Available though no tile below them starts Researched. Four tiles no gate names
+(Firepit, Spring well, Gamekeeping, Bronze casting) stand because each is the only way to a
+tile that one does.
 
 *Researching.* `research.research` takes a tile that is Available and whose whole cost is held,
 deducts the complete bundle (never part of it), marks the tile Researched and promotes only its
@@ -721,17 +734,16 @@ good: it unlocks actions, transformations and BUILD recipes, and the goods are m
 *Material dots (`materialMarkers`).* A tile carries one to three dots naming its composition:
 its own wedge or wedges first, then the first distinct resources its cost names. The count is 1
 for a pure tile of rings 1–2 and 2 for rings 3–4, and 2 for a hybrid of rings 2–3 and 3 on
-ring 4, totalling 6, 18, 36 and 66 dots over rings 1 to 4.
+ring 4.
 
-*Invariants the tests hold.* Sixty tiles on rings 1–4, no two on one coordinate, none on the
-foundation or beyond ring 4; six pure and `6(n - 1)` hybrid tiles per ring; the dot totals
-above; 96 rail paths (see [`../docs/ui_design.md`](../docs/ui_design.md), *RESEARCH*); and every
-tile's cost in the six resources only.
+*Invariants.* At most one tile to a place and none on the foundation, which the loader holds
+(`bad_coord`); a place on rings 1–4 may hold no tile, and the rail paths (see
+[`../docs/ui_design.md`](../docs/ui_design.md), *RESEARCH*) are drawn for the tiles there are.
 
-**Acts.** Every record carries the first `act` it exists in (a resource knows its own in
-code), and a reference may never reach forward. The Act I surfaces — the ACTIONS grid, the
-BUILD list and its total, the reach announcements — read records of act 1 only, so later
-content is authored into the same files without leaking back; the Act II pages
+**Acts.** A record's act is read off its gates (*The hierarchy*, above), and nothing is
+refused for naming a later act's resource, record or technology. The Act I surfaces — the
+ACTIONS grid, the BUILD list and its total, the reach announcements — read records of act 1
+only, so later content is authored into the same files without leaking back; the Act II pages
 (`pages/act_two/`) read the records of act 2.
 
 **The interpreter (`effects.zig`, `ledger.zig`).** What an agent can do, and on what
@@ -748,17 +760,17 @@ and applies the delta — a raised ceiling fills what it adds, a lowered one onl
 `ledger.zig` is where an amount meets holdings: the one switch over `Resource` to the inventory
 components — the Act II ones opened at the curtain, none for coin, since the simulation
 recognizes no medium of exchange (a stand-in; see [`../docs/roadmap.md`](../docs/roadmap.md))
-— plus `comp.Goods` counts for a traded good, with `short`/`pay`/`refund` over a `Requires`
+— plus `comp.Goods` counts for a traded good, with `short`/`pay`/`refund` over a `Consumes`
 and `draw` over an `Output`, in `Resource` order. Per agent that leaves `Verbs` (a flag per
 catalog index), `Goods` (a count per catalog index), `Generators` and `Granted`; the catalog
 itself sits on `sim.Resources` as `catalog`, so a system declares `*const roster.Catalog`.
 
 **Validation.** `roster.load` refuses a file whole: a parse error carries its line and
 column — a field naming no resource is one — and a shape or cross-reference failure its `Rule`
-and the offending id: an effect target that is no verb, a gate entry naming neither a good nor
-a verb, a verb whose gates lead back to itself, a technology that does not exist, a later-act
-reference (a resource, a gate, a target or a technology), a rank or milestone collision, a
-buildable good without a tier or a traded one with a tier or any `requires`, a negative
+and the offending id: an id used twice across the three files, an effect target that is no
+verb, a gate entry naming no good, verb or technology, a verb whose gates lead back to itself,
+a rank or milestone collision, a buildable good without a tier or a traded one with a tier or any
+`input`, a negative
 amount, a non-positive draw scale, a generator with no cycle, a tile not established at the
 curtain with no cost, a tile on the foundation or on another's coordinate, more records than
 the per-agent containers hold (`max_actions`, `max_goods`, `max_techs`). The
@@ -803,7 +815,8 @@ log as its lines, oldest first, pushed back in order with each line's
 own time, and its count of lines ever pushed.
 
 `version` guards the shape: `read` parses the version alone first and refuses one outside
-`oldest` (2) to `version` (3) (`error.UnknownVersion`). The merchant's visit is saved as it is,
+`oldest` (2) to `version` (4) (`error.UnknownVersion`); an older file made in Act II does not
+parse (`save.oldest` says why). The merchant's visit is saved as it is,
 and its array indexes a table in code rather than the roster, so a change to that table is a
 change of version. The encounter's per-ware arrays are saved as lists in `market.Ware` order,
 so a ware appended to the end reads as zero from an older file. A write goes to a temporary file renamed over the slot

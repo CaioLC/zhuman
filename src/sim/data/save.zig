@@ -52,11 +52,13 @@ const Resources = res_mod.Resources;
 const Sim = res_mod.Sim;
 
 /// The shape's version: what a capture writes.
-pub const version: u32 = 3;
+pub const version: u32 = 4;
 
 /// The oldest version a load reads. A version-2 file keys a generator record by the good that
 /// ran it; a load reads such an id as the generator verb that good opens
-/// (`capital.generatorOf`), so the file loads unchanged.
+/// (`capital.generatorOf`), so the file loads unchanged. A version-2 or -3 file made in Act II
+/// does not parse, because it holds a water balance and names neighbours by the `carrier`
+/// trade, neither of which the game has; one made in Act I holds neither and loads.
 pub const oldest: u32 = 2;
 
 /// The largest file `read` accepts.
@@ -70,7 +72,7 @@ const plain = .{
     .{ "vigor", comp.Vigor },
     .{ "food", comp.InventoryFood },
     .{ "biomass", comp.InventoryBiomass },
-    .{ "water", comp.InventoryWater },
+    .{ "fiber", comp.InventoryFiber },
     .{ "fuel", comp.InventoryFuel },
     .{ "metal", comp.InventoryMetal },
     .{ "minerals", comp.InventoryMinerals },
@@ -139,7 +141,7 @@ pub const AgentSave = struct {
     vigor: ?comp.Vigor = null,
     food: ?comp.InventoryFood = null,
     biomass: ?comp.InventoryBiomass = null,
-    water: ?comp.InventoryWater = null,
+    fiber: ?comp.InventoryFiber = null,
     fuel: ?comp.InventoryFuel = null,
     metal: ?comp.InventoryMetal = null,
     minerals: ?comp.InventoryMinerals = null,

@@ -74,22 +74,22 @@ pub const Shelf = struct {
     /// The tiles' type scale: Act II's long catalog lists its tiles compact.
     density: action_tile_mod.Density = .regular,
 
-    /// Whether a verb record is one of this shelf's labor verbs: not a generator, of this act.
-    pub fn holds(self: Shelf, rec: *const roster.Action) bool {
-        return !rec.generator and rec.act == self.act;
+    /// Whether verb `ai` is one of this shelf's labor verbs: not a generator, of this act.
+    pub fn holds(self: Shelf, cat: *const roster.Catalog, ai: usize) bool {
+        return !cat.actions[ai].generator and cat.actionAct(ai) == self.act;
     }
 
-    /// Whether a verb record is one of this shelf's generators: a generator of this act or an
+    /// Whether verb `ai` is one of this shelf's generators: a generator of this act or an
     /// earlier one (the settlement keeps what the household built).
-    pub fn holdsGenerator(self: Shelf, rec: *const roster.Action) bool {
-        return rec.generator and rec.act <= self.act;
+    pub fn holdsGenerator(self: Shelf, cat: *const roster.Catalog, ai: usize) bool {
+        return cat.actions[ai].generator and cat.actionAct(ai) <= self.act;
     }
 };
 
 /// The labor verbs the act authors.
 pub fn authoredTotal(cat: *const roster.Catalog, shelf: Shelf) usize {
     var n: usize = 0;
-    for (cat.actions) |*rec| n += @intFromBool(shelf.holds(rec));
+    for (0..cat.actions.len) |ai| n += @intFromBool(shelf.holds(cat, ai));
     return n;
 }
 
@@ -182,7 +182,7 @@ fn generatorState(q: comp.Quotes.Generator) []const u8 {
 
 /// The resources a verb spends, by name and space-separated, into `out`; returns the length
 /// written.
-fn joinRequires(out: []u8, req: *const roster.Requires) usize {
+fn joinRequires(out: []u8, req: *const roster.Consumes) usize {
     var w = std.Io.Writer.fixed(out);
     for (std.enums.values(roster.Resource)) |r| {
         if (req.get(r) <= 0) continue;
@@ -231,7 +231,7 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
     const quotes = world.get(e, comp.Quotes) orelse return buf[0..0];
     var n: usize = 0;
     for (cat.actions, 0..) |*rec, i| {
-        if (!shelf.holds(rec)) continue;
+        if (!shelf.holds(cat, i)) continue;
         if (n == buf.len) break;
         const ai: u16 = @intCast(i);
         const q = quotes.verbs[ai] orelse continue;
@@ -239,14 +239,14 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
         const state = verbState(q.standing);
         buf[n] = .{
             .kind = .verb, .index = ai, .id = rec.id, .name = rec.name, .state = state, .ready = q.standing == .ready,
-            .order = @intCast(n), .energy = verb.requires.energy, .hours = verb.requires.hours, .rank = stateRank(state),
+            .order = @intCast(n), .energy = verb.consumes.energy, .hours = verb.consumes.hours, .rank = stateRank(state),
         };
-        buf[n].in_len = joinRequires(&buf[n].in_buf, &verb.requires);
+        buf[n].in_len = joinRequires(&buf[n].in_buf, &verb.consumes);
         buf[n].out_len = joinOutput(&buf[n].out_buf, &verb.output);
         n += 1;
     }
     for (cat.actions, 0..) |*rec, i| {
-        if (!shelf.holdsGenerator(rec)) continue;
+        if (!shelf.holdsGenerator(cat, i)) continue;
         if (n == buf.len) break;
         const ai: u16 = @intCast(i);
         const q = quotes.generators[ai] orelse continue;
@@ -254,9 +254,9 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
         const state = generatorState(q);
         buf[n] = .{
             .kind = .generator, .index = ai, .id = rec.id, .name = rec.name, .state = state, .ready = q.ready(),
-            .order = @intCast(n), .energy = verb.requires.energy, .hours = verb.requires.hours, .rank = stateRank(state),
+            .order = @intCast(n), .energy = verb.consumes.energy, .hours = verb.consumes.hours, .rank = stateRank(state),
         };
-        buf[n].in_len = joinRequires(&buf[n].in_buf, &verb.requires);
+        buf[n].in_len = joinRequires(&buf[n].in_buf, &verb.consumes);
         buf[n].out_len = joinOutput(&buf[n].out_buf, &verb.output);
         n += 1;
     }
@@ -831,7 +831,7 @@ test "the held entries carry their authored place, price and state rank" {
     try testing.expectEqual(@as(u8, 2), list[verbs].rank);
     try testing.expectEqual(@as(u8, 3), list[verbs + 1].rank);
     try testing.expectEqual(@as(u8, 0), list[verbs + 2].rank);
-    const spec = cat.actions[list[verbs].index].requires;
+    const spec = cat.actions[list[verbs].index].input.consumes;
     try testing.expectEqual(spec.energy, list[verbs].energy);
     try testing.expectEqual(spec.hours, list[verbs].hours);
     // `STATE` puts a ready entry first and the coop that is off last.

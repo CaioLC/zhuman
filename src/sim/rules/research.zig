@@ -38,7 +38,7 @@ fn axial(c: roster.Coord) Axial {
 
 /// A held balance of the research resources, indexed by `@backingInt(Resource)`. Used to test
 /// affordability and to apply an atomic research deduction. The six research currencies (Food,
-/// Water, Fuel, Metal, Minerals, Biomass) are the only ones a cost ever names; Coin and generic
+/// Fiber, Fuel, Metal, Minerals, Biomass) are the only ones a cost ever names; Coin and generic
 /// Materials have slots here but are never a research price.
 pub const Balances = struct {
     amounts: [res_count]u32 = @splat(0),
@@ -227,7 +227,7 @@ pub fn markerCount(coord: roster.Coord) usize {
 fn wedgeOf(r: Resource) ?hex.Wedge {
     return switch (r) {
         .food => .food,
-        .water => .water,
+        .fiber => .fiber,
         .fuel => .fuel,
         .metal => .metal,
         .minerals => .minerals,

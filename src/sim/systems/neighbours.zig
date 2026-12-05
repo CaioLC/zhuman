@@ -26,7 +26,7 @@ const Reason = events.Refused.Reason;
 pub const people = 24;
 
 /// What the settlement keeps back from trade, by item (`nb.items`): a larder floor, a little
-/// water, and some biomass to build with. A stand-in (`docs/roadmap.md`). What is held beyond
+/// fiber, and some biomass to build with. A stand-in (`docs/roadmap.md`). What is held beyond
 /// it is spare, which is what a neighbour's verdict weighs.
 pub const reserve = blk: {
     var r: [nb.item_count]f32 = @splat(0);

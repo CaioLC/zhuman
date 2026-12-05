@@ -86,13 +86,12 @@ generators, compact.
 simulation progress; while charging it is not collectable, at completion its state line reads
 `ready — collect`, and collection pays the displayed small Vigor/upkeep price and realizes the
 complete cycle immediately. Collection never creates or interrupts `Busy`, so a trap round, a
-garden's crop, a remedy or the eggs can be collected while the body is already working. The mode corner
+garden's crop or the eggs can be collected while the body is already working. The mode corner
 cycles `● ON`, `◉ AUTO` and `○ OFF` with one click. On accumulates and waits to be collected;
 auto collects each complete cycle itself whenever it is payable; off freezes its current progress
 and consumes nothing, and turning it on resumes from that exact point. At Act II's compact
 density the state word rides the name row, so a generator tile stands as tall as a verb tile.
-A generator's cost and yield are authored per cycle. Gather remedy restores direct Vigor
-without raising its ceiling. No generator transfers resources every frame. Selling the good
+A generator's cost and yield are authored per cycle. No generator transfers resources every frame. Selling the good
 that opens a generator stops its cycle where it stands; a second unit runs no second cycle.
 
 The action collection—not the whole play surface—scrolls on desktop. Eating Policy is not a verb,
@@ -404,7 +403,7 @@ starts from its own neighbours.
 
 ## RESEARCH — the board
 
-The board is built as a hex of sixty technologies around a neutral foundation, four rings
+The board is built as a hex of up to sixty technologies around a neutral foundation, four rings
 out (the four eras: crude production, settlement works, craft, early industrial), six wedges
 for the six resources. A tile is locked (a silhouette with no label), available, or
 researched; a tile becomes available when a researched neighbour on a lower ring touches it,

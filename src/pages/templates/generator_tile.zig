@@ -30,13 +30,13 @@ const action_tile = @import("./action_tile.zig");
 const info = @import("./action_info.zig");
 const fmt = @import("../fmt.zig");
 
-/// What a collection pays: the energy, then every resource the verb requires.
+/// What a collection pays: the energy, then every resource the verb consumes.
 fn cycleCost(act: u8, buf: []u8, verb: *const Verb) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
     var ebuf: [8]u8 = undefined;
-    wr.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.requires.energy)}) catch {};
+    wr.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.consumes.energy)}) catch {};
     for (std.enums.values(roster.Resource)) |r| {
-        const n = verb.requires.get(r);
+        const n = verb.consumes.get(r);
         if (n <= 0) continue;
         var nbuf: [8]u8 = undefined;
         wr.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), info.letterOf(act, r) }) catch {};
@@ -90,7 +90,7 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, act: u8, ai: u1
     var cost_buf: [40]u8 = undefined;
     var duration_buf: [12]u8 = undefined;
     var yield_buf: [20]u8 = undefined;
-    const duration = std.mem.print(&duration_buf, "{d:.0}h", .{verb.requires.hours}) catch "?";
+    const duration = std.mem.print(&duration_buf, "{d:.0}h", .{verb.consumes.hours}) catch "?";
     const yield = cycleYield(act, &yield_buf, &verb);
     const progress: ?f32 = if (q.standing == .charging) q.fraction() else null;
     const display_name = rec.name;

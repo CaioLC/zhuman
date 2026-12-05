@@ -12,7 +12,7 @@
 //!   - Orientation: pointy-top (a vertex points up).
 //!   - Coordinates: axial `(q, r)`, hub at `(0, 0)`.
 //!   - Ring of a hex: `max(|q|, |r|, |q + r|)`.
-//!   - Wedge order, clockwise from 3 o'clock: Food, Water, Fuel, Metal, Minerals, Biomass.
+//!   - Wedge order, clockwise from 3 o'clock: Food, Fiber, Fuel, Metal, Minerals, Biomass.
 
 const std = @import("std");
 
@@ -66,12 +66,12 @@ pub const Cube = struct {
 // ============================ Wedges =============================
 
 /// The six resource families, in the fixed clockwise screen order starting at 3 o'clock:
-/// Food, Water, Fuel, Metal, Minerals, Biomass. This ordinal order is load-bearing — every
+/// Food, Fiber, Fuel, Metal, Minerals, Biomass. This ordinal order is load-bearing — every
 /// adjacent pair forms a hybrid domain, so it must not be reordered. The enum is a pure
 /// identity (an index into the wedge table); the UI maps it to a palette hue, not this module.
 pub const Wedge = enum(u3) {
     food = 0,
-    water = 1,
+    fiber = 1,
     fuel = 2,
     metal = 3,
     minerals = 4,
@@ -92,7 +92,7 @@ pub const Wedge = enum(u3) {
 /// hex at ring `n` for wedge `w` is `dir[w] * n`. These are the wedge direction vectors.
 pub const directions = [6]Axial{
     .{ .q = 1, .r = 0 }, // 0 Food     — 0°   (right)
-    .{ .q = 0, .r = 1 }, // 1 Water    — 60°  (lower right)
+    .{ .q = 0, .r = 1 }, // 1 Fiber    — 60°  (lower right)
     .{ .q = -1, .r = 1 }, // 2 Fuel     — 120° (lower left)
     .{ .q = -1, .r = 0 }, // 3 Metal    — 180° (left)
     .{ .q = 0, .r = -1 }, // 4 Minerals — 240° (upper left)
@@ -348,15 +348,15 @@ test "classify: outer corners stay pure at their wedge" {
 }
 
 test "classify: ring-2 hybrids sit between adjacent wedges at k=1" {
-    // (1,1) is the Food–Water edge hybrid (ring 2).
+    // (1,1) is the Food–Fiber edge hybrid (ring 2).
     const k = classify(.{ .q = 1, .r = 1 });
     try testing.expect(k == .hybrid);
     try testing.expectEqual(Wedge.food, k.hybrid.wedge);
     try testing.expectEqual(@as(u32, 1), k.hybrid.k);
 }
 
-test "classify: ring-3 Food–Water edge distinguishes k=1 and k=2 by lean" {
-    // Ring 3: (2,1) is Food–Water k=1, (1,2) is Food–Water k=2.
+test "classify: ring-3 Food–Fiber edge distinguishes k=1 and k=2 by lean" {
+    // Ring 3: (2,1) is Food–Fiber k=1, (1,2) is Food–Fiber k=2.
     const a = classify(.{ .q = 2, .r = 1 });
     try testing.expect(a == .hybrid);
     try testing.expectEqual(Wedge.food, a.hybrid.wedge);
@@ -386,7 +386,7 @@ test "classify: every ring-n hex is 6 pure corners + 6(n-1) hybrids" {
 }
 
 test "Wedge: next, prev wrap in the fixed clockwise order" {
-    try testing.expectEqual(Wedge.water, Wedge.food.next());
+    try testing.expectEqual(Wedge.fiber, Wedge.food.next());
     try testing.expectEqual(Wedge.food, Wedge.biomass.next()); // wrap
     try testing.expectEqual(Wedge.biomass, Wedge.food.prev()); // wrap
 }

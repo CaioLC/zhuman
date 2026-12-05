@@ -50,7 +50,10 @@ From actions.zon:
     .{
         .id = "forage",
         .name = "Forage",
-        .requires = .{ .energy = 1.7, .hours = 4.0 },
+        .input = .{
+            .consumes = .{ .energy = 1.7, .hours = 4.0 },
+            .requires = .{},
+        },
         .output = .{ .food = .{ .normal = 1.8 } },
     },
 
@@ -60,7 +63,10 @@ From goods.zon:
         .id = "root_cellar",
         .name = "Root cellar",
         .tier = .crude,
-        .requires = .{ .energy = 4.0, .hours = 12.0, .biomass = 10.0 },
+        .input = .{
+            .consumes = .{ .energy = 4.0, .hours = 12.0, .biomass = 10.0 },
+            .requires = .{},
+        },
         .effects = .{
             .{ .spoil_scale = 0.5 },
         },
@@ -74,28 +80,35 @@ From goods.zon:
 From technologies.zon:
 
     .{
-        .id = "foraging",
-        .name = "Foraging",
-        .short = "FORAGE",
-        .coord = .{ .q = 1, .r = 0 },
+        .id = "woodcutting",
+        .name = "Woodcutting",
+        .short = "WOOD",
+        .coord = .{ .q = 1, .r = -1 },
         .initial = .researched,
-        .effect = "You gather food from the wild.",
+        .effect = "You cut wood for materials.",
     },
 
 THE WORDS THE FILES USE
 -----------------------
-id        lowercase letters, digits and _, starting with a letter. Actions and
-          goods share one set of ids, and none may be a resource's name.
-act       1 or 2: the act it first appears in. This demo shows act 1 only.
-resources food, biomass (shown as "materials"), water, fuel, metal,
+id        lowercase letters, digits and _, starting with a letter. Actions,
+          goods and technologies share one set of ids, and none may be a
+          resource's name.
+act       not written: a record belongs to the act its gates open in. One
+          gated on a technology is act 2's; one gated on the shelter opens
+          when act 1 ends; one with no gates is act 1's. This demo shows act
+          1 only.
+resources food, biomass (shown as "materials"), fiber, fuel, metal,
           minerals, coin. Only food and biomass exist in act 1.
 
-requires  what an action or a build asks: energy (you need more vigor than
-          this to start), hours, an amount of any resource, and gates:
-            .tech = "id"            a technology must be researched
-            .any = .{ "a", "b" }    you own one of these goods or hold one
-                                    of these actions
-            .all = .{ "a", "b" }    the same, for every one of them
+input     what an action or a build asks, in two parts:
+            .consumes = .{ ... }   what it spends: energy (you need more
+                                   vigor than this to start), hours, and an
+                                   amount of any resource
+            .requires = .{ ... }   what you must have and keep, its gates:
+              .any = .{ "a", "b" }   you own one of these goods, hold one of
+                                     these actions or have researched one
+                                     of these technologies
+              .all = .{ "a", "b" }   the same, for every one of them
           An action with a gate is yours while its gates pass. A recipe
           whose gates fail is not on the BUILD list.
 output    what an action yields: per resource, a kind and a number, as in
@@ -107,8 +120,8 @@ output    what an action yields: per resource, a kind and a number, as in
                          average (at least 0.5)
             uniform      evenly from a quarter of the number to 1.6 times it
 generator .generator = true: the action runs on its own; every "hours" it
-          is ready to collect, and collecting pays its requires and draws its
-          output.
+          is ready to collect, and collecting pays what it consumes and
+          draws its output.
 effects   what owning a good does, a list of:
             .{ .scale = .{ .target = "fish", .stat = .energy, .by = 0.85 } }
             .{ .add = .{ .target = "fish", .stat = .hours, .by = -1.0 } }
@@ -121,7 +134,7 @@ effects   what owning a good does, a list of:
                                        number of steps)
             .{ .spoil_scale = 0.5 }    multiplies how fast food spoils
 goods     .tier = .crude for a good you build. A good only the passerby sells
-          has .buildable = false and no tier or requires. .family with a
+          has .buildable = false and no tier or input. .family with a
           .name and a .rank: you get only the best rank of a family you own.
           .unlock asks standing conditions to begin (vigor_abs, food in the
           larder, goods kinds owned); .capacity and .milestone are the
@@ -131,8 +144,7 @@ goods     .tier = .crude for a good you build. A good only the passerby sells
 
 Amounts may not be negative; a yield's number, a scale, a vigor_ceiling and a
 spoil_scale must be above zero, and a generator needs hours above zero. A
-reference to anything that does not exist, or to something of a later act,
-is a mistake. The numbers you write are the base: what the game shows also
+reference to anything that does not exist is a mistake. The numbers you write are the base: what the game shows also
 counts the goods you own and the chosen difficulty, rounded, and an action's
 hours stretch or shrink with your work pace.
 

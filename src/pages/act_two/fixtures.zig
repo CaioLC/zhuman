@@ -49,7 +49,7 @@ pub const flows = [_]FlowRecord{
     .{ .key = "energy", .label = "Energy", .produced = 7, .demanded = 5 },
     stock(.food, 14, 8),
     stock(.biomass, 12, 10),
-    stock(.water, 9, 12),
+    stock(.fiber, 9, 12),
     stock(.fuel, 6, 4),
     stock(.metal, 2, 2),
     stock(.minerals, 3, 4),

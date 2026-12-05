@@ -66,8 +66,7 @@ ordinal — never a global utility function.
   axe; it also carries work gloves and a cookpot, which no one here can make. Nobody comes to
   trade with someone who has nothing: the passerby sets out only once the actor has built a
   camp of a few goods, and no new visit begins while it is short of one. Garden beds, wire
-  snares, and medicinal
-  herb beds accumulate independently of the body; the player collects each completed cycle for
+  snares and the chicken coop accumulate independently of the body; the player collects each completed cycle for
   a small Vigor cost, and may pause an individual generator without losing progress. The HUD's
   persistent `<< {speed} >>` stepper (PAUSE, 1×, 2×, 3×) freezes or scales every simulation clock together
   without cancelling work or accelerating input and interface motion. A session menu exposes only

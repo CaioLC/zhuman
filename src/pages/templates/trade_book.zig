@@ -22,7 +22,7 @@ pub const Lot = struct {
     /// Stable identity, nonzero (0 is "nothing selected").
     id: u32,
     mode: Mode,
-    /// The lot's name as the ledger shows it (`Fishing rod ×1`, `Water ×6`).
+    /// The lot's name as the ledger shows it (`Fishing rod ×1`, `Fiber ×6`).
     lot: []const u8,
     effect: []const u8,
     /// What the player gives for one lot.
@@ -179,7 +179,7 @@ pub const Book = struct {
         return out.items;
     }
 
-    /// Long notation for the slip, scaled by `lots` (`2 food + 8 materials`, `Water +6`).
+    /// Long notation for the slip, scaled by `lots` (`2 food + 8 materials`, `Fiber +6`).
     pub fn fmtLong(arena: std.mem.Allocator, terms: []const Term, lots: u32, receiving: bool) ![]const u8 {
         var out: std.ArrayList(u8) = .empty;
         const k: f32 = @floatFromInt(lots);

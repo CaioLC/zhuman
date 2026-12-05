@@ -133,8 +133,8 @@ test "the player spawns holding the starting verbs its catalog has, and no other
     var cat = try roster.load(testing.allocator, .{
         .actions =
         \\.{
-        \\    .{ .id = "fish", .name = "Fish", .requires = .{ .energy = 1.0, .hours = 1.0 } },
-        \\    .{ .id = "forage", .name = "Forage", .requires = .{ .energy = 1.0, .hours = 1.0 } },
+        \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+        \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
         \\}
         ,
         .goods = ".{}",
@@ -150,11 +150,11 @@ test "the player spawns holding the starting verbs its catalog has, and no other
 test "every Act I verb of the shipped roster is a starting verb or carries a gate" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    for (cat.actions) |a| {
-        if (a.act != 1) continue;
+    for (cat.actions, 0..) |a, ai| {
+        if (cat.actionAct(ai) != 1) continue;
         var own = false;
         for (starting_verbs) |id| own = own or std.mem.eql(u8, id, a.id);
-        if (!own and !a.requires.gated()) {
+        if (!own and !a.input.requires.gated()) {
             std.debug.print("{s} is neither a starting verb nor gated\n", .{a.id});
             return error.TestUnexpectedResult;
         }

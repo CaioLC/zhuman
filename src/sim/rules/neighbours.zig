@@ -20,7 +20,7 @@ const std = @import("std");
 const roster = @import("../data/roster.zig");
 
 pub const items = [_][]const u8{
-    "food",         "water",      "fuel",         "metal",      "minerals",   "biomass",
+    "food",         "fiber",      "fuel",         "metal",      "minerals",   "biomass",
     "worked_stone", "clay_crock", "glass_pane",   "work_clothes", "hand_tools", "fishing_net",
 };
 pub const item_count = items.len;
@@ -36,7 +36,7 @@ pub const base = [item_count]u16{ 4, 3, 5, 11, 7, 4, 6, 7, 14, 8, 16, 18 };
 pub const Trade = enum {
     forager,
     fisher,
-    carrier,
+    weaver,
     woodcutter,
     miner,
     smith,
@@ -45,7 +45,7 @@ pub const Trade = enum {
         return switch (self) {
             .forager => 5,
             .fisher => 0,
-            .carrier => 1,
+            .weaver => 1,
             .woodcutter => 2,
             .miner => 4,
             .smith => 3,
@@ -55,7 +55,7 @@ pub const Trade = enum {
         return switch (self) {
             .forager => &.{ 0, 1 },
             .fisher => &.{ 5, 2 },
-            .carrier => &.{ 0, 5 },
+            .weaver => &.{ 0, 5 },
             .woodcutter => &.{ 0, 5, 3 },
             .miner => &.{ 0, 1, 2 },
             .smith => &.{ 4, 2, 0 },

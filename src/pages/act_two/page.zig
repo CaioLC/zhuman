@@ -1,7 +1,7 @@
 //! `act_two/page` — the Act II **shared-shell instantiation** and the composition
 //! root for the Act II catalogs.
 //!
-//! It fills the one shared `shell` with Act II's descriptors: the stockline VI, FO, MA, WA, FU,
+//! It fills the one shared `shell` with Act II's descriptors: the stockline VI, FO, MA, FI, FU,
 //! ME, MI, CO in its compact form, a runline carrying `Act II` and the day,
 //! and the surface's four-view nav — ACTIONS / BUILD / MARKET / RESEARCH. MARKET and RESEARCH
 //! are focus views: the Merchant and Activity strips and the event log step aside
@@ -73,7 +73,7 @@ const rail_ids = [_][]const u8{ "a2_rail_actions", "a2_rail_build", "a2_rail_mar
 const ledger_stocks = [_]ha.sim.data.roster.Resource{
     .food,
     .biomass,
-    .water,
+    .fiber,
     .fuel,
     .metal,
     .minerals,
@@ -332,7 +332,7 @@ fn researchView(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, se
         _ = try t.empty_state(s.view, "a2_research", "No research board", "The settlement has not crossed the curtain.");
         return;
     };
-    const wedges = [6]ha.sim.data.roster.Resource{ .food, .water, .fuel, .metal, .minerals, .biomass };
+    const wedges = [6]ha.sim.data.roster.Resource{ .food, .fiber, .fuel, .metal, .minerals, .biomass };
     var held: [6]f32 = undefined;
     for (wedges, 0..) |r, i| held[i] = ledger.balance(world, e, r);
     const st = s.owner.state(uic.UiState.ResearchState);

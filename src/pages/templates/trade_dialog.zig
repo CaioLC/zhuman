@@ -231,7 +231,7 @@ fn ledgerRow(parent: El, book: Book, lot: *const Lot, chosen: bool, ln: Lanes, s
     return .{ .clicked = q.clicked, .key = row.get().key };
 }
 
-/// `THIS VISIT −5 coin · +6 water`, or `THIS VISIT nothing traded yet`.
+/// `THIS VISIT −5 coin · +6 fiber`, or `THIS VISIT nothing traded yet`.
 fn visitLedger(parent: El, visit: []const Delta) !void {
     const ctx = parent.ctx;
     const row = try parent.box("visit", .{ .flow = .{ .dir = .row, .cross = .center }, .gap = 9 }, .{});

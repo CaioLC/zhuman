@@ -24,7 +24,7 @@ const fx = @import("./fixtures.zig");
 const t = @import("../templates/root.zig");
 
 /// The stocks the merchant's balances list, in order; goods the lots name follow.
-const stocks = [_]roster.Resource{ .coin, .food, .water, .fuel, .metal, .minerals, .biomass };
+const stocks = [_]roster.Resource{ .coin, .food, .fiber, .fuel, .metal, .minerals, .biomass };
 
 /// A term's item resolved against the catalog, with the player's word for it.
 const Resolved = struct { item: ledger.Item, key: []const u8 };

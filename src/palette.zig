@@ -34,13 +34,13 @@ pub const theme = Theme{
 /// here via `View`.
 pub const ground = rgb(9, 8, 6);
 
-/// The six resource/sector colors — Food, Water, Fuel, Metal, Minerals, Biomass. These are
+/// The six resource/sector colors — Food, Fiber, Fuel, Metal, Minerals, Biomass. These are
 /// **game content**, not foundation `Theme` roles: the engine has no notion of a "resource",
 /// so they are a fixed record authored here and carried on `View` for the HUD/legend to
 /// sample.
 pub const ResourceColors = struct {
     food: uitheme.Color = rgb(217, 121, 102), // #d97966
-    water: uitheme.Color = rgb(91, 159, 196), // #5b9fc4
+    fiber: uitheme.Color = rgb(91, 159, 196), // #5b9fc4
     fuel: uitheme.Color = rgb(213, 166, 78), // #d5a64e
     metal: uitheme.Color = rgb(132, 151, 163), // #8497a3
     minerals: uitheme.Color = rgb(154, 124, 180), // #9a7cb4

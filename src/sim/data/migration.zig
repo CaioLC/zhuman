@@ -8,7 +8,7 @@
 //!
 //!  1. **Food and Biomass carry unchanged.** Both balances exist in Act I; only Biomass's
 //!     display name changes from Materials to Biomass once the stamp is applied.
-//!  2. **Open the remaining Act II stocks at zero.** Water, Fuel, Metal, and Minerals are added
+//!  2. **Open the remaining Act II stocks at zero.** Fiber, Fuel, Metal, and Minerals are added
 //!     only when absent, so the first Act II yield has somewhere to land.
 //!  3. **Goods/counts/effects are preserved.** Migration touches none of them.
 //!  4. **Seed research.** Foraging/Woodcutting begin Researched and the other authored initial
@@ -37,7 +37,7 @@ const Entity = world.Entity;
 pub const current_version: u32 = 1;
 
 /// The Act II stocks besides Biomass, opened empty at the curtain.
-const act_two_stocks = .{ comp.InventoryWater, comp.InventoryFuel, comp.InventoryMetal, comp.InventoryMinerals };
+const act_two_stocks = .{ comp.InventoryFiber, comp.InventoryFuel, comp.InventoryMetal, comp.InventoryMinerals };
 
 /// The stand-in Coin purse the curtain opens (`comp.InventoryCoin`).
 pub const curtain_coin: f32 = 20;
@@ -57,7 +57,7 @@ pub fn actOf(w: *const World, e: Entity) u8 {
 /// an Act II agent) is safe. On the first call it:
 ///
 ///  - carries the existing `InventoryBiomass` balance unchanged (or adds it empty if missing);
-///  - opens the other Act II stocks (water, fuel, metal, minerals) at zero;
+///  - opens the other Act II stocks (fiber, fuel, metal, minerals) at zero;
 ///  - leaves `InventoryFood` and `comp.Goods` untouched, so every good, its count, and what it
 ///    opens crosses unchanged;
 ///  - seeds the Act II research board as a single `comp.Research`, seeded by `Research.entry(cat)`
@@ -79,7 +79,7 @@ pub fn migrate_to_act_two(w: *World, e: Entity, cat: *const roster.Catalog) bool
     // Biomass is an Act I stock. Carry its balance unchanged, adding an empty stock only for an
     // agent that lacks it.
     if (!w.has(e, comp.InventoryBiomass)) w.add(e, comp.InventoryBiomass{});
-    // The other Act II stocks open at zero, so the first yield of water or metal lands.
+    // The other Act II stocks open at zero, so the first yield of fiber or metal lands.
     inline for (act_two_stocks) |Stock| {
         if (!w.has(e, Stock)) w.add(e, Stock{});
     }

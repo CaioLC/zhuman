@@ -436,11 +436,11 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const bl = @import("./templates/build_list.zig");
         const held_whole = @import("./fmt.zig").held_whole;
         const word = ha.sim.data.roster.Resource.biomass.wordIn(act);
-        const order = rec.requires.biomass;
+        const order = rec.input.consumes.biomass;
         var resource_label_buf: [16]u8 = undefined;
         const resource_label = std.ascii.upperString(&resource_label_buf, ha.sim.data.roster.Resource.biomass.labelIn(act));
         var cost_buf: [48]u8 = undefined;
-        const cost = bl.costText(&cost_buf, &rec.requires, act, 1);
+        const cost = bl.costText(&cost_buf, &rec.input.consumes, act, 1);
         const a = ctx.arena;
         // `have/need` as the live card prints it: the held side floored to a whole.
         const Count = struct {
@@ -466,12 +466,12 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             .cost = cost,
             .copy = words.copy,
             .requirements = &requirements,
-            .explanation = bl.holdSentence(&hold_buf, &rec.requires, act, words.explanation),
+            .explanation = bl.holdSentence(&hold_buf, &rec.input.consumes, act, words.explanation),
             .action = "LOCKED",
         });
         // Building: the order paid and the energy spent, every requirement read met.
         const paid = [_]t.MilestoneRequirement{
-            .{ .label = "VIGOR", .value = try Count.of(a, 15 - rec.requires.energy, u.vigor_abs), .met = true },
+            .{ .label = "VIGOR", .value = try Count.of(a, 15 - rec.input.consumes.energy, u.vigor_abs), .met = true },
             .{ .label = "FOOD", .value = try Count.of(a, 16.4, u.food), .met = true },
             .{ .label = "GOODS", .value = try a.print("{d}/{d}", .{ u.goods, u.goods }), .met = true },
             .{ .label = resource_label, .value = try a.print("{d:.0} paid", .{order}), .met = true },
@@ -480,7 +480,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             .state = .building,
             .title = rec.name,
             .summary = "42%",
-            .readiness = try a.print("building \u{00B7} {d:.1}d left", .{rec.requires.hours / 24.0 * 0.58}),
+            .readiness = try a.print("building \u{00B7} {d:.1}d left", .{rec.input.consumes.hours / 24.0 * 0.58}),
             .kicker = words.kicker,
             .cost = cost,
             .requirements = &paid,
@@ -565,7 +565,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         // the second bed off), under the kind toggles and the toolbar.
         if (player.get()) |a| {
             fixtureGoods(ctx, a[0], &.{
-                .{ "firepit", 1 },     .{ "spring_well", 1 }, .{ "forge", 1 },          .{ "lean_to", 1 },
+                .{ "firepit", 1 },     .{ "forge", 1 },       .{ "lean_to", 1 },
                 .{ "wire_snares", 1 }, .{ "garden_bed", 1 },  .{ "garden_bed_two", 1 },
             });
             fixtureMode(ctx, a[0], "garden_bed", .auto);
@@ -596,7 +596,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         try t.kv_line(p, "population", "Population", "48/640", th.fg);
         try t.kv_line(p, "energy", "Energy", "+7 / \u{2212}5", th.good);
         try t.kv_line(p, "food", "Food", "+14 / \u{2212}8", th.good);
-        try t.kv_stock_line(p, "water", "Water", "+9 / \u{2212}12", th.danger, "9", th.fg);
+        try t.kv_stock_line(p, "fiber", "Fiber", "+9 / \u{2212}12", th.danger, "9", th.fg);
         try t.divider(p, "divider", 9, 7);
         try t.kv_line(p, "coverage", "Food lasts", "3.2d", th.fg);
     } else if (eq(name, "table")) {

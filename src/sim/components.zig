@@ -111,7 +111,7 @@ pub const Research = struct {
 // that balance unchanged and opens the remaining resource stocks at zero. Each is a plain
 // balance in the `InventoryBiomass` shape, reached through `ledger.Stock`.
 
-pub const InventoryWater = struct {
+pub const InventoryFiber = struct {
     v: f32 = 0,
 };
 
@@ -255,7 +255,7 @@ pub const Quotes = struct {
     /// Where a held generator's cycle stands (`capital.GeneratorStanding`).
     pub const GeneratorStanding = enum { charging, off, ready, energy, short };
 
-    /// `short`: the first resource the effective verb requires that the agent cannot pay.
+    /// `short`: the first resource the effective verb consumes that the agent cannot pay.
     pub const Verb = struct {
         standing: VerbStanding,
         short: ?roster.Resource = null,
@@ -267,7 +267,7 @@ pub const Quotes = struct {
         }
     };
 
-    /// `short`: the first resource the record requires that the agent cannot pay.
+    /// `short`: the first resource the record consumes that the agent cannot pay.
     pub const Build = struct {
         standing: BuildStanding,
         short: ?roster.Resource = null,
@@ -282,7 +282,7 @@ pub const Quotes = struct {
         }
     };
 
-    /// `short`: the first resource the record requires that the agent cannot pay.
+    /// `short`: the first resource the record consumes that the agent cannot pay.
     pub const Generator = struct {
         standing: GeneratorStanding,
         short: ?roster.Resource = null,

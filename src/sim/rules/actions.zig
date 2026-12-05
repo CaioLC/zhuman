@@ -89,9 +89,9 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Confi
     var q = Quote{ .verb = v, .standing = .ready, .quality = yield_factor(cond, cfg) };
     if (w.has(e, comp.Busy)) {
         q.standing = .busy; // one body, one act
-    } else if (v.requires.energy >= vigor.v) {
+    } else if (v.consumes.energy >= vigor.v) {
         q.standing = .energy; // strict: spending vigor to exactly 0 is death
-    } else if (ledger.short(w, e, &v.requires, 1)) |r| {
+    } else if (ledger.short(w, e, &v.consumes, 1)) |r| {
         q.standing = .short;
         q.short = r;
     }
@@ -113,11 +113,11 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     // Pay the price upfront. The strict energy gate keeps vigor > 0, so labor alone can't
     // kill — running the body to death takes starving it of the refill. The band the toll
     // moves is labor's, carried on `WorkBegun.weary`, not the metabolism's (`rules/condition`).
-    vigor.v -= q.verb.requires.energy;
+    vigor.v -= q.verb.consumes.energy;
     const crossing = condition.refresh(&res.config, vigor, w.get(e, comp.Condition).?);
-    ledger.pay(w, e, &q.verb.requires, 1);
+    ledger.pay(w, e, &q.verb.consumes, 1);
 
-    const payment = comp.Busy.Payment{ .energy = q.verb.requires.energy, .paid = ledger.receiptOf(&q.verb.requires, 1) };
+    const payment = comp.Busy.Payment{ .energy = q.verb.consumes.energy, .paid = ledger.receiptOf(&q.verb.consumes, 1) };
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
         .doing = .{ .labor = ai },
@@ -127,7 +127,7 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
         .act = migration.actOf(w, e),
     });
 
-    const total = res_mod.hours_to_secs(q.verb.requires.hours, res.config.secs_per_day);
+    const total = res_mod.hours_to_secs(q.verb.consumes.hours, res.config.secs_per_day);
     w.add(e, comp.Busy{ .doing = .{ .labor = ai }, .total = total, .remaining = total, .quality = q.quality, .payment = payment });
 
     res.sim.tutorial_done = true; // remember that this run has successfully begun an action
@@ -431,14 +431,14 @@ test "the labor line names what was paid, then what landed, in line order" {
     try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food and 2 materials.", workText(&buf, &cat, spent, r, 1));
     try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food and 2 materials.", workText(&buf, &cat, spent, r, 2));
     try testing.expectEqual(@as(usize, 2), landed(r));
-    r.add(.{ .resource = .water }, 4);
-    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food, 2 materials and 4 water.", workText(&buf, &cat, spent, r, 2));
+    r.add(.{ .resource = .fiber }, 4);
+    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food, 2 materials and 4 fiber.", workText(&buf, &cat, spent, r, 2));
 
     // A good paid reads by its name; energy alone reads as energy alone.
     var tool = ledger.Receipt{};
     tool.add(.{ .good = cat.goodIndex("spear").? }, 1);
     var want: [96]u8 = undefined;
-    const with_good = try std.fmt.bufPrint(&want, "You spent 4.0e 1 {s} and gathered 3 food, 2 materials and 4 water.", .{cat.goods[cat.goodIndex("spear").?].name});
+    const with_good = try std.fmt.bufPrint(&want, "You spent 4.0e 1 {s} and gathered 3 food, 2 materials and 4 fiber.", .{cat.goods[cat.goodIndex("spear").?].name});
     try testing.expectEqualStrings(with_good, workText(&buf, &cat, .{ .energy = 4, .paid = tool }, r, 2));
 
     r.len = 0;

@@ -9,7 +9,7 @@
 //!
 //! **What the list shows.** With no query the list shows the act's complete shelf, including
 //! owned and unaffordable rows, which stay visible and disabled instead of disappearing. A shelf
-//! with `gates_hide` (Act I's) lists a recipe only while every gate of its `requires` passes
+//! with `gates_hide` (Act I's) lists a recipe only while every gate of its `input.requires` passes
 //! (`capital.listed`), so a recipe whose gate fails is absent; without it (Act II's), gated and
 //! research-gated rows are listed disabled. Search only narrows that shelf. A **build in progress is
 //! always visible and pinned to the top** (you need the way out). The summary reports the
@@ -98,22 +98,23 @@ pub const Shelf = struct {
 
     /// Whether a record is one of this shelf's recipes: buildable, of this act, and not a
     /// milestone (which is the goal, not a row). Its gates are the agent's (`onShelf`).
-    pub fn holds(self: Shelf, g: *const roster.Good) bool {
-        return g.buildable and g.milestone == null and g.act == self.act;
+    pub fn holds(self: Shelf, cat: *const roster.Catalog, gi: usize) bool {
+        const g = &cat.goods[gi];
+        return g.buildable and g.milestone == null and cat.goodAct(gi) == self.act;
     }
 };
 
 /// This shelf's recipes. This is the **authored total** the summary reports against.
 pub fn authoredTotal(cat: *const roster.Catalog, shelf: Shelf) usize {
     var n: usize = 0;
-    for (cat.goods) |*g| n += @intFromBool(shelf.holds(g));
+    for (0..cat.goods.len) |gi| n += @intFromBool(shelf.holds(cat, gi));
     return n;
 }
 
 /// Whether the act authors a recipe named `name` (an earlier act's good of that name is then
 /// shadowed by it rather than listed twice).
 fn authorsName(cat: *const roster.Catalog, shelf: Shelf, name: []const u8) bool {
-    for (cat.goods) |*g| if (shelf.holds(g) and std.mem.eql(u8, g.name, name)) return true;
+    for (cat.goods, 0..) |*g, gi| if (shelf.holds(cat, gi) and std.mem.eql(u8, g.name, name)) return true;
     return false;
 }
 
@@ -122,8 +123,8 @@ fn authorsName(cat: *const roster.Catalog, shelf: Shelf, name: []const u8) bool 
 /// that the act does not shadow.
 pub fn onShelf(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf, gi: usize) bool {
     const rec = &cat.goods[gi];
-    if (shelf.holds(rec)) return !shelf.gates_hide or capital.listed(world, e, cat, @intCast(gi), shelf.act);
-    if (!shelf.carry_owned or !rec.buildable or rec.milestone != null or rec.act >= shelf.act) return false;
+    if (shelf.holds(cat, gi)) return !shelf.gates_hide or capital.listed(world, e, cat, @intCast(gi), shelf.act);
+    if (!shelf.carry_owned or !rec.buildable or rec.milestone != null or cat.goodAct(gi) >= shelf.act) return false;
     const goods = world.get(e, comp.Goods) orelse return false;
     return goods.count[gi] > 0 and !authorsName(cat, shelf, rec.name);
 }
@@ -139,8 +140,8 @@ pub fn shelfTotal(world: *const World, e: Entity, cat: *const roster.Catalog, sh
 /// The first of the shelf's recipes whose build order would elide in the act's COST lane, or
 /// null when every one fits — what each act's own test holds its `widths` to.
 pub fn costOverflow(cat: *const roster.Catalog, shelf: Shelf) ?*const roster.Good {
-    for (cat.goods) |*g| {
-        if (shelf.holds(g) and !shelf.widths.costFits(row_mod.orderChars(shelf.act, g))) return g;
+    for (cat.goods, 0..) |*g, gi| {
+        if (shelf.holds(cat, gi) and !shelf.widths.costFits(row_mod.orderChars(shelf.act, g))) return g;
     }
     return null;
 }
@@ -181,7 +182,7 @@ pub const Entry = struct {
     rec: *const roster.Good,
     /// The build cost at the run's difficulty (`effects.price`): what the row prints and COST
     /// sorts by.
-    price: roster.Requires,
+    price: roster.Consumes,
     q: comp.Quotes.Build,
     kind: Kind,
     inputs: f32,
@@ -236,7 +237,7 @@ fn stateWord(kind: Kind) []const u8 {
 
 /// The resources a build spends, by name and space-separated, into `out`; returns the length
 /// written.
-fn joinResources(out: []u8, req: *const roster.Requires) usize {
+fn joinResources(out: []u8, req: *const roster.Consumes) usize {
     var w = std.Io.Writer.fixed(out);
     for (std.enums.values(roster.Resource)) |r| {
         if (req.get(r) <= 0) continue;
@@ -247,7 +248,7 @@ fn joinResources(out: []u8, req: *const roster.Requires) usize {
 }
 
 /// The units a build spends, for the COST sort.
-fn orderTotal(price: *const roster.Requires) f32 {
+fn orderTotal(price: *const roster.Consumes) f32 {
     var n: f32 = 0;
     for (std.enums.values(roster.Resource)) |r| n += price.get(r);
     return n;
@@ -290,11 +291,11 @@ pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha
             .q = quote,
             .kind = kind,
             .inputs = orderTotal(&price),
-            .hours = rec.requires.hours,
+            .hours = rec.input.consumes.hours,
             .name = rec.name,
             .type_word = row_mod.recipeType(cat, rec),
             .state_word = stateWord(kind),
-            .tech = if (rec.requires.tech) |t| (if (cat.technology(t)) |tr| tr.name else t) else "",
+            .tech = if (cat.gateTech(&rec.input.requires)) |t| t.name else "",
         };
         ent.in_len = joinResources(&ent.in_buf, &price);
         // A build yields one of itself; `out:` reads its effect copy.
@@ -506,7 +507,8 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     nreq += 1;
     // Each good or verb its gate names, owned or still needed.
     var gates_unmet: u32 = 0;
-    for (price.all[0..@min(price.all.len, max_gates)], 0..) |gid, i| {
+    const gates = rec.input.requires.all;
+    for (gates[0..@min(gates.len, max_gates)], 0..) |gid, i| {
         const name = if (cat.good(gid)) |g| g.name else if (cat.action(gid)) |a| a.name else gid;
         const met = if (cat.goodIndex(gid) != null) capital.owns(world, e, cat, gid) else verbHeld(world, e, cat, gid);
         gates_unmet += @intFromBool(!met);
@@ -603,7 +605,7 @@ pub fn milestoneLifecycle(standing: comp.Quotes.BuildStanding, raising: bool, on
 
 /// The milestone's cost line, `240ma 8e · 6.0d`: the order of `price` in act `act`'s codes, the
 /// energy, and the days its hours take at `pace`.
-pub fn costText(buf: []u8, price: *const roster.Requires, act: u8, pace: f32) []const u8 {
+pub fn costText(buf: []u8, price: *const roster.Consumes, act: u8, pace: f32) []const u8 {
     var cw = std.Io.Writer.fixed(buf);
     for (std.enums.values(roster.Resource)) |r| {
         const n = price.get(r);
@@ -616,7 +618,7 @@ pub fn costText(buf: []u8, price: *const roster.Requires, act: u8, pace: f32) []
 /// `Hold 240 materials with a settled body…` — the order of `price` in act `act`'s words, each
 /// with its amount, joined, then `rest`; the numbers are the record's, so the sentence cannot
 /// drift from the price.
-pub fn holdSentence(buf: []u8, price: *const roster.Requires, act: u8, rest: []const u8) []const u8 {
+pub fn holdSentence(buf: []u8, price: *const roster.Consumes, act: u8, rest: []const u8) []const u8 {
     var n: usize = 0;
     for (std.enums.values(roster.Resource)) |r| n += @intFromBool(price.get(r) > 0);
     var w = std.Io.Writer.fixed(buf);
@@ -635,7 +637,7 @@ pub fn holdSentence(buf: []u8, price: *const roster.Requires, act: u8, rest: []c
 
 /// `The Shelter is going up. Materials are paid.` — `lead`, then the resources of `price` in
 /// act `act`'s words, joined and capitalised, paid.
-fn paidSentence(buf: []u8, lead: []const u8, price: *const roster.Requires, act: u8) []const u8 {
+fn paidSentence(buf: []u8, lead: []const u8, price: *const roster.Consumes, act: u8) []const u8 {
     var words: [@typeInfo(roster.Resource).@"enum".field_names.len][]const u8 = undefined;
     var n: usize = 0;
     for (std.enums.values(roster.Resource)) |r| {
@@ -720,17 +722,17 @@ test "the milestone lifecycle maps every standing, the raise under way and what 
 
 test "a raise under way names the price's resources paid, in the act's words" {
     var buf: [160]u8 = undefined;
-    const shelter: roster.Requires = .{ .energy = 8, .hours = 144, .biomass = 120 };
+    const shelter: roster.Consumes = .{ .energy = 8, .hours = 144, .biomass = 120 };
     try testing.expectEqualStrings("The Shelter is going up. Materials are paid.", paidSentence(&buf, "The Shelter is going up.", &shelter, 1));
-    const two: roster.Requires = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
+    const two: roster.Consumes = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
     try testing.expectEqualStrings("The Cellar is going up. Food and materials are paid.", paidSentence(&buf, "The Cellar is going up.", &two, 1));
 }
 
 test "the explanation holds the price's order, in the act's words, then the authored rest" {
     var buf: [160]u8 = undefined;
-    const shelter: roster.Requires = .{ .energy = 8, .hours = 144, .biomass = 240 };
+    const shelter: roster.Consumes = .{ .energy = 8, .hours = 144, .biomass = 240 };
     try testing.expectEqualStrings("Hold 240 materials with a settled body.", holdSentence(&buf, &shelter, 1, "with a settled body."));
-    const two: roster.Requires = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
+    const two: roster.Consumes = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
     try testing.expectEqualStrings("Hold 2 food and 80 materials now.", holdSentence(&buf, &two, 1, "now."));
     try testing.expectEqualStrings("240ma 8e \u{00B7} 6.0d", costText(&buf, &shelter, 1, 1));
 }
@@ -741,9 +743,9 @@ test "the shipped Shelter's explanation reads its record's order" {
     const rec = &cat.goods[cat.goodIndex("shelter").?];
     var buf: [160]u8 = undefined;
     var want: [32]u8 = undefined;
-    const lead = try std.fmt.bufPrint(&want, "Hold {d:.0} materials ", .{rec.requires.biomass});
+    const lead = try std.fmt.bufPrint(&want, "Hold {d:.0} materials ", .{rec.input.consumes.biomass});
     const rest = @import("./act_one_surface.zig").build_shelf.milestone.?.explanation;
-    const got = holdSentence(&buf, &rec.requires, 1, rest);
+    const got = holdSentence(&buf, &rec.input.consumes, 1, rest);
     try testing.expect(std.mem.startsWith(u8, got, lead));
     try testing.expect(std.mem.endsWith(u8, got, rest));
 }
@@ -751,14 +753,14 @@ test "the shipped Shelter's explanation reads its record's order" {
 test "the authored total counts this shelf's recipes only" {
     var cat = try roster.load(testing.allocator, .{
         .actions =
-        \\.{ .{ .id = "forage", .name = "Forage", .requires = .{ .energy = 1.0, .hours = 1.0 } } }
+        \\.{ .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
         ,
         .goods =
         \\.{
-        \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 } },
-        \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 }, .milestone = .act_one },
+        \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+        \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .milestone = .act_one },
         \\    .{ .id = "net", .name = "Net", .buildable = false },
-        \\    .{ .id = "kiln", .name = "Kiln", .act = 2, .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 } },
+        \\    .{ .id = "kiln", .name = "Kiln", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"hut"} } } },
         \\}
         ,
     }, null);

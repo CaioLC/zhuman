@@ -183,14 +183,13 @@ pub const Settlement = struct {
 /// researched that every Act II verb is open, thin stocks, and a granary going up.
 const settlement = Settlement{
     .researched = &.{
-        "spring_well",   "firepit",         "surface_ore",   "quarry_pit",
+        "spring_well",   "fire_making",     "surface_ore",   "quarry_pit",
         "well_cistern",  "smithy",          "stoneworks",    "loom_ropewalk",
         "peat_works",    "smelting_hearth", "pottery_works", "field_cultivation",
-        "iron_smelting", "water_wheel",     "granary",       "irrigation_canals",
-        "sanitation",
+        "iron_smelting", "water_wheel",     "bulk_storage",  "sanitation",
     },
     .stocks = &.{
-        .{ .item = .water, .n = 9 },
+        .{ .item = .fiber, .n = 9 },
         .{ .item = .fuel, .n = 14 },
         .{ .item = .metal, .n = 7 },
         .{ .item = .minerals, .n = 3 },
@@ -200,12 +199,12 @@ const settlement = Settlement{
     .building = "granary",
 };
 
-/// The settlement on the Exchange's threshold: the water wedge walked to its ring-4 pumping
+/// The settlement on the Exchange's threshold: the fiber wedge walked to its ring-4 pumping
 /// station and stocks that cover the Exchange's price.
 const exchange_settlement = Settlement{
     .researched = settlement.researched ++ &[_][]const u8{ "aqueduct", "pumping_station" },
     .stocks = &.{
-        .{ .item = .water, .n = 9 },
+        .{ .item = .fiber, .n = 9 },
         .{ .item = .fuel, .n = 14 },
         .{ .item = .metal, .n = 30 },
         .{ .item = .minerals, .n = 44 },
@@ -218,7 +217,7 @@ const exchange_settlement = Settlement{
 const lean_settlement = Settlement{
     .researched = settlement.researched,
     .stocks = &.{
-        .{ .item = .water, .n = 9 },
+        .{ .item = .fiber, .n = 9 },
         .{ .item = .fuel, .n = 14 },
         .{ .item = .metal, .n = 1 },
         .{ .item = .minerals, .n = 3 },
@@ -231,7 +230,7 @@ const lean_settlement = Settlement{
 const poor_settlement = Settlement{
     .researched = settlement.researched,
     .stocks = &.{
-        .{ .item = .water, .n = 9 },
+        .{ .item = .fiber, .n = 9 },
         .{ .item = .fuel, .n = 14 },
         .{ .item = .metal, .n = 7 },
         .{ .item = .minerals, .n = 3 },
@@ -272,13 +271,12 @@ const act_one_generators = [_]Owned{
     .{ .id = "garden_bed", .n = 1, .mode = .auto },
 };
 
-/// The settlement's body and goods: the three tools that open a verb and a lean-to.
+/// The settlement's body and goods: the two tools that open a verb and a lean-to.
 const settlement_balances = Balances{
     .vigor = .{ .v = 6, .max = 15 },
     .food = 22,
     .goods = &.{
         .{ .id = "firepit", .n = 1 },
-        .{ .id = "spring_well", .n = 1 },
         .{ .id = "forge", .n = 1 },
         .{ .id = "lean_to", .n = 1 },
     },
@@ -291,7 +289,6 @@ const market_stall_balances = Balances{
     .food = settlement_balances.food,
     .goods = &.{
         .{ .id = "firepit", .n = 1 },
-        .{ .id = "spring_well", .n = 1 },
         .{ .id = "forge", .n = 1 },
         .{ .id = "lean_to", .n = 1 },
         .{ .id = "fishing_net", .n = 2 },
@@ -306,7 +303,6 @@ const settlement_generator_balances = Balances{
     .food = 22,
     .goods = &.{
         .{ .id = "firepit", .n = 1 },
-        .{ .id = "spring_well", .n = 1 },
         .{ .id = "forge", .n = 1 },
         .{ .id = "lean_to", .n = 1 },
         .{ .id = "wire_snares", .n = 1 },
@@ -786,10 +782,10 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_two_actions_hidden",
-        .about = "Act II ACTIONS on the hidden view: Draw water and the auto Garden bed hidden, dashed and dim.",
+        .about = "Act II ACTIONS on the hidden view: Burn charcoal and the auto Garden bed hidden, dashed and dim.",
         .screen = .act_two,
         .day = 112,
-        .hidden = &.{ "draw_water", "tend_garden" },
+        .hidden = &.{ "burn_charcoal", "tend_garden" },
         .show_hidden = true,
         .balances = settlement_generator_balances,
         .settlement = settlement,
@@ -986,7 +982,7 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_two_trade_sold_out",
-        .about = "Act II merchant dialog with the water and fuel lots sold out.",
+        .about = "Act II merchant dialog with the fiber and fuel lots sold out.",
         .screen = .act_two,
         .day = 112,
         .trade_open = true,
@@ -1208,7 +1204,7 @@ pub fn derive(res: *Resources, world: *World) void {
 fn seedWork(res: *Resources, world: *World, player: Entity, id: []const u8) void {
     const cat = &res.game.catalog;
     const ai = cat.actionIndex(id) orelse return;
-    const total = ha.sim.hours_to_secs(cat.actions[ai].requires.hours, res.game.config.secs_per_day);
+    const total = ha.sim.hours_to_secs(cat.actions[ai].input.consumes.hours, res.game.config.secs_per_day);
     if (world.has(player, comp.Busy)) world.remove(player, comp.Busy);
     world.add(player, comp.Busy{ .doing = .{ .labor = ai }, .total = total, .remaining = total / 3, .quality = 1 });
 }
@@ -1217,7 +1213,7 @@ fn seedWork(res: *Resources, world: *World, player: Entity, id: []const u8) void
 fn seedBuild(res: *Resources, world: *World, player: Entity, id: []const u8) void {
     const cat = &res.game.catalog;
     const gi = cat.goodIndex(id) orelse return;
-    const total = ha.sim.hours_to_secs(cat.goods[gi].requires.hours, res.game.config.secs_per_day);
+    const total = ha.sim.hours_to_secs(cat.goods[gi].input.consumes.hours, res.game.config.secs_per_day);
     if (world.has(player, comp.Busy)) world.remove(player, comp.Busy);
     world.add(player, comp.Busy{ .doing = .{ .build = gi }, .total = total, .remaining = total / 2, .quality = 1 });
 }

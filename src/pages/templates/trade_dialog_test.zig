@@ -18,7 +18,7 @@ const tall_consequence = "Replaces Fishing rod: Fish yield 1\u{2013}3 \u{2192} 2
 /// More stocks than a region holds AFTER rows for (a text leaf holds at most 256 bytes, so the
 /// height comes from rows rather than one long line).
 const many = [_]Term{
-    .{ .key = "water", .n = 6 },  .{ .key = "minerals", .n = 5 }, .{ .key = "fuel", .n = 4 },
+    .{ .key = "fiber", .n = 6 },  .{ .key = "minerals", .n = 5 }, .{ .key = "fuel", .n = 4 },
     .{ .key = "metal", .n = 3 },  .{ .key = "salt", .n = 4 },     .{ .key = "oil", .n = 3 },
     .{ .key = "nails", .n = 12 }, .{ .key = "cloth", .n = 4 },
 };
@@ -35,7 +35,7 @@ const lots = [_]Lot{
 };
 const balances = [_]td.Balance{
     .{ .key = "food", .held = 31 }, .{ .key = "materials", .held = 61 }, .{ .key = "fishing net", .held = 0 },
-    .{ .key = "water", .held = 0 }, .{ .key = "minerals", .held = 0 },   .{ .key = "fuel", .held = 0 },
+    .{ .key = "fiber", .held = 0 }, .{ .key = "minerals", .held = 0 },   .{ .key = "fuel", .held = 0 },
     .{ .key = "metal", .held = 0 }, .{ .key = "salt", .held = 0 },       .{ .key = "oil", .held = 0 },
     .{ .key = "nails", .held = 0 }, .{ .key = "cloth", .held = 0 },
 };

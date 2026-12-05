@@ -47,7 +47,7 @@ $matrix = [ordered]@{
     "act_one_trade"      = "act-i.html?modal=merchant#actions"
     "act_two_actions"    = "act-ii.html#actions"
     "act_two_build"      = "act-ii.html#build"
-    "act_two_actions_hidden" = "act-ii.html?hidden=Draw%20water,Garden%20bed&showhidden=1#actions"
+    "act_two_actions_hidden" = "act-ii.html?hidden=Burn%20charcoal,Garden%20bed&showhidden=1#actions"
     "act_two_research"   = "act-ii.html#research"
     "act_one_shelter_busy" = "act-i.html?shelter=busy&shelteropen=1#build"
     "act_one_shelter_building" = "act-i.html?shelter=building&shelteropen=1#build"

@@ -43,7 +43,7 @@ pub const Verdict = enum {
     over,
     /// A threshold breached: food lasts under two days, food at 0.
     low,
-    /// A call to act: nothing posted, water running short.
+    /// A call to act: nothing posted, fiber running short.
     attention,
 };
 

@@ -3,8 +3,8 @@
 //! What an agent can do, and on what terms, is a pure function of the catalog and what the
 //! agent holds (`Holdings`): the verbs of its own (`comp.Verbs`), the goods it owns and its
 //! research. `held` says whether a verb is the agent's: its own, or gated and every gate
-//! passing — a researched `tech`, `any` of a list of goods and verbs, `all` of a list; a good
-//! passes while one unit is owned, a verb while it is held. `verb` returns a held verb's
+//! passing — `any` of a list, `all` of a list; a good passes while one unit is owned, a verb
+//! while it is held, a technology once researched. `verb` returns a held verb's
 //! effective terms by folding every applying good's effects into the base record, in roster
 //! order, then scaling it by the run's difficulty (`Difficulty`: the energy and resources by
 //! its cost, the yields by its yield, the hours never). A good's build cost is `price`, scaled
@@ -33,10 +33,10 @@ const Catalog = roster.Catalog;
 const Effect = roster.Effect;
 const Resource = roster.Resource;
 
-/// A verb's effective terms for one agent: the base record with every applying good's
-/// effects folded in, at the run's difficulty. The gates are the record's own.
+/// A verb's effective terms for one agent: the base record's costs and yields with every
+/// applying good's effects folded in, at the run's difficulty. The gates are the record's own.
 pub const Verb = struct {
-    requires: roster.Requires,
+    consumes: roster.Consumes,
     output: roster.Output,
 };
 
@@ -76,46 +76,45 @@ pub fn applies(cat: *const Catalog, goods: *const comp.Goods, gi: usize) bool {
     return f.rank == bestRank(cat, goods, f.name);
 }
 
-/// Whether `req`'s technology gate passes: none named, or researched on the agent's board.
-pub fn techMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) bool {
-    const id = req.tech orelse return true;
-    const ti = cat.techIndex(id) orelse return false;
-    const research = h.research orelse return false;
-    return research.state[ti] == .researched;
-}
-
-/// Whether one gate entry passes: a good owned (one unit is all that counts), or a verb held.
-/// An id the catalog lacks never passes.
+/// Whether one gate entry passes: a good owned (one unit is all that counts), a verb held, or
+/// a technology researched on the agent's board. An id the catalog lacks never passes, and an
+/// agent without a board has researched nothing.
 pub fn gatePasses(cat: *const Catalog, h: Holdings, id: []const u8) bool {
     if (cat.goodIndex(id)) |gi| return h.goods.count[gi] > 0;
     if (cat.actionIndex(id)) |ai| return held(cat, h, ai);
+    if (cat.techIndex(id)) |ti| {
+        const research = h.research orelse return false;
+        return research.state[ti] == .researched;
+    }
     return false;
 }
 
-/// Whether `req`'s `any` and `all` gates pass: one of `any` (when it names any) and every one
-/// of `all`.
-pub fn listsMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) bool {
-    return firstUnmet(cat, h, req) == null;
+fn anyPasses(cat: *const Catalog, h: Holdings, ids: []const []const u8) bool {
+    for (ids) |id| if (gatePasses(cat, h, id)) return true;
+    return false;
 }
 
-/// The first gate entry of `any` or `all` that stands in the way — `any`'s first entry when
-/// none of it passes, else the first of `all` that does not — or null when both pass.
+/// The first gate entry of `req` that stands in the way, or null when every gate passes:
+/// `any`'s first entry when none of it passes, else the first of `all` that does not.
+/// Technologies come before goods and verbs, because the research board settles them, so a
+/// recipe waiting on a tile says so before anything it lacks in hand.
 pub fn firstUnmet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) ?[]const u8 {
-    if (req.any.len > 0) {
-        var one = false;
-        for (req.any) |id| if (gatePasses(cat, h, id)) {
-            one = true;
-            break;
-        };
-        if (!one) return req.any[0];
+    for ([_]bool{ true, false }) |techs| {
+        if (req.any.len > 0 and (cat.techIndex(req.any[0]) != null) == techs and !anyPasses(cat, h, req.any)) return req.any[0];
+        for (req.all) |id| if ((cat.techIndex(id) != null) == techs and !gatePasses(cat, h, id)) return id;
     }
-    for (req.all) |id| if (!gatePasses(cat, h, id)) return id;
     return null;
 }
 
-/// Whether every gate of `req` passes: its technology, then its lists.
+/// Whether every gate of `req` passes.
 pub fn gatesMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) bool {
-    return techMet(cat, h, req) and listsMet(cat, h, req);
+    return firstUnmet(cat, h, req) == null;
+}
+
+/// Whether no technology among `req`'s gates stands in the way.
+pub fn techMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) bool {
+    const id = firstUnmet(cat, h, req) orelse return true;
+    return cat.techIndex(id) == null;
 }
 
 /// Whether the agent holds verb `ai`: its own (`h.verbs`), or a verb with a gate whose every
@@ -123,7 +122,7 @@ pub fn gatesMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) b
 /// gate that leads back to its own verb, so the recursion through verb gates ends.
 pub fn held(cat: *const Catalog, h: Holdings, ai: usize) bool {
     if (h.verbs) |v| if (v.held[ai]) return true;
-    const req = &cat.actions[ai].requires;
+    const req = &cat.actions[ai].input.requires;
     return req.gated() and gatesMet(cat, h, req);
 }
 
@@ -138,7 +137,7 @@ pub fn verb(cat: *const Catalog, h: Holdings, ai: usize, d: Difficulty) ?Verb {
 /// `d` (`harden`), without asking whether the agent holds it.
 pub fn terms(cat: *const Catalog, goods: *const comp.Goods, ai: usize, d: Difficulty) Verb {
     const rec = cat.actions[ai];
-    var v = Verb{ .requires = rec.requires, .output = rec.output };
+    var v = Verb{ .consumes = rec.input.consumes, .output = rec.output };
     for (cat.goods, 0..) |g, gi| {
         if (!applies(cat, goods, gi)) continue;
         for (g.effects) |e| switch (e) {
@@ -147,7 +146,7 @@ pub fn terms(cat: *const Catalog, goods: *const comp.Goods, ai: usize, d: Diffic
             else => {},
         };
     }
-    harden(&v.requires, d, .tenth);
+    harden(&v.consumes, d, .tenth);
     if (d != .temperate) {
         for (std.enums.values(Resource)) |r| if (v.output.ptr(r).*) |*draw| {
             const s = draw.scalePtr();
@@ -158,23 +157,23 @@ pub fn terms(cat: *const Catalog, goods: *const comp.Goods, ai: usize, d: Diffic
     return v;
 }
 
-/// Good `gi`'s build cost at difficulty `d`: its `requires` with the energy and every resource
-/// scaled to whole units (`harden`); the hours and the gates as authored. Every reader of a
+/// Good `gi`'s build cost at difficulty `d`: what it consumes, with the energy and every
+/// resource scaled to whole units (`harden`) and the hours as authored. Every reader of a
 /// build's price reads it here: the quote, the begin, a cancel's refund, the BUILD rows.
-pub fn price(cat: *const Catalog, gi: usize, d: Difficulty) roster.Requires {
-    var req = cat.goods[gi].requires;
-    harden(&req, d, .whole);
-    return req;
+pub fn price(cat: *const Catalog, gi: usize, d: Difficulty) roster.Consumes {
+    var c = cat.goods[gi].input.consumes;
+    harden(&c, d, .whole);
+    return c;
 }
 
-/// Scale what `req` spends by difficulty `d`'s cost, rounded to `step` (`Difficulty.costOf`):
-/// the energy and every resource. The hours are time, not something spent, and the gates are
-/// not amounts. Temperate changes nothing.
-fn harden(req: *roster.Requires, d: Difficulty, step: Difficulty.Step) void {
+/// Scale what `c` spends by difficulty `d`'s cost, rounded to `step` (`Difficulty.costOf`):
+/// the energy and every resource. The hours are time, not something spent. Temperate changes
+/// nothing.
+fn harden(c: *roster.Consumes, d: Difficulty, step: Difficulty.Step) void {
     if (d == .temperate) return;
-    req.energy = d.costOf(req.energy, step);
+    c.energy = d.costOf(c.energy, step);
     for (std.enums.values(Resource)) |r| {
-        const n = req.ptr(r);
+        const n = c.ptr(r);
         n.* = d.costOf(n.*, step);
     }
 }
@@ -187,10 +186,10 @@ const Op = enum { scale, add };
 /// a tool can put a fuel cost on a verb that had none.
 fn tweak(v: *Verb, t: Effect.Tweak, op: Op) void {
     switch (t.stat) {
-        .energy => v.requires.energy = fold(v.requires.energy, t.by, op),
-        .hours => v.requires.hours = fold(v.requires.hours, t.by, op),
+        .energy => v.consumes.energy = fold(v.consumes.energy, t.by, op),
+        .hours => v.consumes.hours = fold(v.consumes.hours, t.by, op),
         .input => |r| {
-            const n = v.requires.ptr(r);
+            const n = v.consumes.ptr(r);
             n.* = fold(n.*, t.by, op);
         },
         .output => |r| {
@@ -312,8 +311,8 @@ const Snapshot = struct {
             .spoils = w.get(e, comp.InventoryFood).?.spoils,
         };
         var n: usize = 0;
-        for (cat.actions, 0..) |a, ai| {
-            if (a.act != 1) continue;
+        for (0..cat.actions.len) |ai| {
+            if (cat.actionAct(ai) != 1) continue;
             s.verbs[n] = verb(cat, holdingsOf(w, e).?, ai, .temperate);
             n += 1;
         }
@@ -321,12 +320,12 @@ const Snapshot = struct {
     }
 };
 
-/// Two verbs' terms, bit for bit: every amount they require and every draw they yield.
+/// Two verbs' terms, bit for bit: every amount they consume and every draw they yield.
 fn expectTerms(a: *const Verb, b: *const Verb) !void {
-    try testing.expectEqual(a.requires.energy, b.requires.energy);
-    try testing.expectEqual(a.requires.hours, b.requires.hours);
+    try testing.expectEqual(a.consumes.energy, b.consumes.energy);
+    try testing.expectEqual(a.consumes.hours, b.consumes.hours);
     for (std.enums.values(Resource)) |r| {
-        try testing.expectEqual(a.requires.get(r), b.requires.get(r));
+        try testing.expectEqual(a.consumes.get(r), b.consumes.get(r));
         try testing.expectEqual(a.output.get(r), b.output.get(r));
     }
     try testing.expectEqual(a.output.vigor, b.output.vigor);
@@ -354,7 +353,7 @@ test "with nothing owned, the agent's own verbs are the base records and nothing
     const h = holdingsOf(&w, e).?;
     const forage = cat.action("forage").?;
     const v = verbOf(&w, e, &cat, "forage").?;
-    try expectTerms(&.{ .requires = forage.requires, .output = forage.output }, &v);
+    try expectTerms(&.{ .consumes = forage.input.consumes, .output = forage.output }, &v);
     try testing.expect(held(&cat, h, cat.actionIndex("scavenge").?));
     try testing.expect(!held(&cat, h, cat.actionIndex("fish").?));
     try testing.expect(!held(&cat, .{ .goods = h.goods }, cat.actionIndex("forage").?)); // none of its own
@@ -363,8 +362,8 @@ test "with nothing owned, the agent's own verbs are the base records and nothing
 test "owning a good and losing it again leaves every verb, the ceiling and the larder as they were" {
     var cat = try fixture();
     defer cat.deinit();
-    for (cat.goods) |g| {
-        if (g.act != 1) continue;
+    for (cat.goods, 0..) |g, gi| {
+        if (cat.goodAct(gi) != 1) continue;
         var w = try World.init(std.testing.allocator);
         defer w.deinit();
         try checkReversible(&w, &cat, g.id);
@@ -395,14 +394,14 @@ test "goods on one verb stack; a spare carries no second effect" {
     const e = spawnAgent(&w, &cat);
     own(&w, e, &cat, "hand_axe");
     own(&w, e, &cat, "work_gloves");
-    const both = verbOf(&w, e, &cat, "chop_wood").?.requires.energy;
+    const both = verbOf(&w, e, &cat, "chop_wood").?.consumes.energy;
     try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7) * gloves_energy, both, 1e-5);
     own(&w, e, &cat, "work_gloves"); // a second pair is stock
-    try testing.expectEqual(both, verbOf(&w, e, &cat, "chop_wood").?.requires.energy);
+    try testing.expectEqual(both, verbOf(&w, e, &cat, "chop_wood").?.consumes.energy);
     lose(&w, e, &cat, "work_gloves"); // the spare goes first, the discount stays
-    try testing.expectEqual(both, verbOf(&w, e, &cat, "chop_wood").?.requires.energy);
+    try testing.expectEqual(both, verbOf(&w, e, &cat, "chop_wood").?.consumes.energy);
     lose(&w, e, &cat, "work_gloves");
-    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7), verbOf(&w, e, &cat, "chop_wood").?.requires.energy, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7), verbOf(&w, e, &cat, "chop_wood").?.consumes.energy, 1e-5);
     lose(&w, e, &cat, "hand_axe");
     try testing.expect(verbOf(&w, e, &cat, "chop_wood") == null);
 }
@@ -416,10 +415,10 @@ test "the chopping stack: hatchet, gloves, then the hand axe supersedes the hatc
     own(&w, e, &cat, "hatchet");
     own(&w, e, &cat, "work_gloves");
     const with_hatchet = verbOf(&w, e, &cat, "chop_wood").?;
-    try testing.expectApproxEqAbs(@as(f32, 5.0) * gloves_energy, with_hatchet.requires.energy, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 5.0) * gloves_energy, with_hatchet.consumes.energy, 1e-5);
     own(&w, e, &cat, "hand_axe");
     const chop = verbOf(&w, e, &cat, "chop_wood").?;
-    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7) * gloves_energy, chop.requires.energy, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7) * gloves_energy, chop.consumes.energy, 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 7.0) * axe_yield, chop.output.biomass.?.scale(), 1e-4);
     lose(&w, e, &cat, "hand_axe"); // back to the hatchet's rank, modifiers kept
     const again = verbOf(&w, e, &cat, "chop_wood").?;
@@ -483,7 +482,7 @@ test "the body and larder: ceilings fill on the way up and clamp on the way down
 
 test "a scale on an absent output is nothing to scale; an add inserts it, or adds to an input" {
     var v = Verb{
-        .requires = .{ .energy = 1, .hours = 1 },
+        .consumes = .{ .energy = 1, .hours = 1 },
         .output = .{ .food = .{ .normal = 2 } },
     };
     tweak(&v, .{ .target = "x", .stat = .{ .output = .biomass }, .by = 3 }, .scale);
@@ -491,20 +490,21 @@ test "a scale on an absent output is nothing to scale; an add inserts it, or add
     tweak(&v, .{ .target = "x", .stat = .{ .output = .food }, .by = 3 }, .scale);
     try testing.expectEqual(roster.Draw{ .normal = 6 }, v.output.food.?); // shape preserved
     tweak(&v, .{ .target = "x", .stat = .{ .input = .biomass }, .by = 1 }, .add);
-    try testing.expectEqual(@as(f32, 1), v.requires.biomass);
+    try testing.expectEqual(@as(f32, 1), v.consumes.biomass);
     tweak(&v, .{ .target = "x", .stat = .{ .output = .biomass }, .by = 2 }, .add);
     try testing.expectEqual(roster.Draw{ .fixed = 2 }, v.output.biomass.?);
     tweak(&v, .{ .target = "x", .stat = .{ .output = .food }, .by = 1 }, .add);
     try testing.expectEqual(roster.Draw{ .normal = 7 }, v.output.food.?);
 }
 
-test "a gate passes on one unit of a good or a held verb" {
+test "a gate passes on one unit of a good, a held verb or a researched technology" {
     var cat = try roster.load(testing.allocator, .{
         .actions =
         \\.{
-        \\    .{ .id = "fish", .name = "Fish", .requires = .{ .energy = 1.0, .any = .{ "rod", "net" } } },
-        \\    .{ .id = "smoke", .name = "Smoke", .requires = .{ .energy = 1.0, .all = .{ "fish", "rack" } } },
-        \\    .{ .id = "idle", .name = "Idle", .requires = .{ .energy = 1.0 } },
+        \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0 }, .requires = .{ .any = .{ "rod", "net" } } } },
+        \\    .{ .id = "smoke", .name = "Smoke", .input = .{ .consumes = .{ .energy = 1.0 }, .requires = .{ .all = .{ "fish", "rack" } } } },
+        \\    .{ .id = "cure", .name = "Cure", .input = .{ .consumes = .{ .energy = 1.0 }, .requires = .{ .all = .{ "rack", "salting" } } } },
+        \\    .{ .id = "idle", .name = "Idle", .input = .{ .consumes = .{ .energy = 1.0 } } },
         \\}
         ,
         .goods =
@@ -513,6 +513,9 @@ test "a gate passes on one unit of a good or a held verb" {
         \\    .{ .id = "net", .name = "Net", .tier = .crude },
         \\    .{ .id = "rack", .name = "Rack", .tier = .crude },
         \\}
+        ,
+        .technologies =
+        \\.{ .{ .id = "salting", .name = "Salting", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 1.0 } } }
         ,
     }, null);
     defer cat.deinit();
@@ -528,9 +531,20 @@ test "a gate passes on one unit of a good or a held verb" {
     try testing.expect(held(&cat, h, smoke)); // the verb gate passes through the fish
     goods.count[cat.goodIndex("net").?] = 0;
     try testing.expect(!held(&cat, h, smoke));
-    try testing.expectEqualStrings("fish", firstUnmet(&cat, h, &cat.actions[smoke].requires).?);
+    try testing.expectEqualStrings("fish", firstUnmet(&cat, h, &cat.actions[smoke].input.requires).?);
     // A verb with no gate is held only as an agent's own.
     try testing.expect(!held(&cat, h, cat.actionIndex("idle").?));
+    // A technology passes once researched; it stands in the way before a good does.
+    const cure = cat.actionIndex("cure").?;
+    goods.count[cat.goodIndex("rack").?] = 0;
+    try testing.expectEqualStrings("salting", firstUnmet(&cat, h, &cat.actions[cure].input.requires).?);
+    try testing.expect(!techMet(&cat, h, &cat.actions[cure].input.requires));
+    var board = comp.Research{};
+    board.state[cat.techIndex("salting").?] = .researched;
+    const h2 = Holdings{ .goods = &goods, .research = &board };
+    try testing.expectEqualStrings("rack", firstUnmet(&cat, h2, &cat.actions[cure].input.requires).?);
+    goods.count[cat.goodIndex("rack").?] = 1;
+    try testing.expect(held(&cat, h2, cure));
 }
 
 // —— difficulty ——
@@ -542,8 +556,8 @@ test "difficulty scales a verb's energy and resources by its cost and its yields
     const fish = cat.actionIndex("fish").?;
     const rec = cat.actions[fish];
     // As authored: 3e, 6h, 0.2ma for a Poisson 4.5 of food.
-    try testing.expectEqual(@as(f32, 3), rec.requires.energy);
-    try testing.expectEqual(@as(f32, 0.2), rec.requires.biomass);
+    try testing.expectEqual(@as(f32, 3), rec.input.consumes.energy);
+    try testing.expectEqual(@as(f32, 0.2), rec.input.consumes.biomass);
     try testing.expectEqual(@as(f32, 4.5), rec.output.food.?.scale());
 
     const Want = struct { d: Difficulty, energy: f32, biomass: f32, food: f32 };
@@ -553,23 +567,23 @@ test "difficulty scales a verb's energy and resources by its cost and its yields
         .{ .d = .barren, .energy = 4.5, .biomass = 0.3, .food = 2.925 },
     }) |want| {
         const v = terms(&cat, &none, fish, want.d);
-        try testing.expectEqual(want.energy, v.requires.energy);
-        try testing.expectEqual(want.biomass, v.requires.biomass);
-        try testing.expectEqual(rec.requires.hours, v.requires.hours); // time is not a cost
+        try testing.expectEqual(want.energy, v.consumes.energy);
+        try testing.expectEqual(want.biomass, v.consumes.biomass);
+        try testing.expectEqual(rec.input.consumes.hours, v.consumes.hours); // time is not a cost
         try testing.expectApproxEqAbs(want.food, v.output.food.?.scale(), 1e-5);
         try testing.expectEqual(dist.Kind.poisson, v.output.food.?.kind()); // the shape is kept
-        try testing.expectEqual(@as(f32, 0), v.requires.food); // an absent cost stays absent
+        try testing.expectEqual(@as(f32, 0), v.consumes.food); // an absent cost stays absent
         try testing.expect(v.output.biomass == null); // an absent yield stays absent
     }
 }
 
-test "difficulty scales a build's price to whole units; never its hours or gates" {
+test "difficulty scales a build's price to whole units; never its hours" {
     var cat = try fixture();
     defer cat.deinit();
     const spear = cat.goodIndex("spear").?;
     const rec = cat.goods[spear];
-    try testing.expectEqual(@as(f32, 5), rec.requires.energy);
-    try testing.expectEqual(@as(f32, 10), rec.requires.biomass);
+    try testing.expectEqual(@as(f32, 5), rec.input.consumes.energy);
+    try testing.expectEqual(@as(f32, 10), rec.input.consumes.biomass);
     const Want = struct { d: Difficulty, energy: f32, biomass: f32 };
     for ([_]Want{
         .{ .d = .abundant, .energy = 4, .biomass = 8 },
@@ -579,8 +593,7 @@ test "difficulty scales a build's price to whole units; never its hours or gates
         const p = price(&cat, spear, want.d);
         try testing.expectEqual(want.energy, p.energy);
         try testing.expectEqual(want.biomass, p.biomass);
-        try testing.expectEqual(rec.requires.hours, p.hours);
-        try testing.expectEqual(rec.requires.all.len, p.all.len);
+        try testing.expectEqual(rec.input.consumes.hours, p.hours);
     }
 }
 
@@ -594,9 +607,9 @@ test "temperate is the authored terms bit for bit, for every verb, owned goods o
         };
         for (cat.actions, 0..) |rec, ai| {
             const v = terms(&cat, &goods, ai, .temperate);
-            if (pass == 0) try expectTerms(&Verb{ .requires = rec.requires, .output = rec.output }, &v);
+            if (pass == 0) try expectTerms(&Verb{ .consumes = rec.input.consumes, .output = rec.output }, &v);
             // The scaling is the last step, after every good's tweak: temperate adds nothing.
-            var unscaled = Verb{ .requires = rec.requires, .output = rec.output };
+            var unscaled = Verb{ .consumes = rec.input.consumes, .output = rec.output };
             for (cat.goods, 0..) |g, gi| {
                 if (!applies(&cat, &goods, gi)) continue;
                 for (g.effects) |e| switch (e) {
@@ -610,9 +623,9 @@ test "temperate is the authored terms bit for bit, for every verb, owned goods o
     }
     for (cat.goods, 0..) |g, gi| {
         const p = price(&cat, gi, .temperate);
-        try testing.expectEqual(g.requires.energy, p.energy);
-        try testing.expectEqual(g.requires.hours, p.hours);
-        for (std.enums.values(Resource)) |r| try testing.expectEqual(g.requires.get(r), p.get(r));
+        try testing.expectEqual(g.input.consumes.energy, p.energy);
+        try testing.expectEqual(g.input.consumes.hours, p.hours);
+        for (std.enums.values(Resource)) |r| try testing.expectEqual(g.input.consumes.get(r), p.get(r));
     }
 }
 

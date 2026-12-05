@@ -393,7 +393,7 @@ pub const View = struct {
     /// `build_ui`). Defaults to the terminal `bg` so a view built before the prologue runs
     /// still has a sane, non-clashing value.
     ground: thememod.Color = .{ .r = 14, .g = 12, .b = 9, .a = 255 },
-    /// This frame's six resource/sector colors (Food/Water/Fuel/Metal/Minerals/Biomass) —
+    /// This frame's six resource/sector colors (Food/Fiber/Fuel/Metal/Minerals/Biomass) —
     /// game content, not `Theme` roles. Installed from `palette.resources` by
     /// `build_ui`; the HUD/legend samples a hue by name.
     resources: @import("./palette.zig").ResourceColors = .{},

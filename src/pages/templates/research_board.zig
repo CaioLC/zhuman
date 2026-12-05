@@ -46,7 +46,7 @@ const detail_pad: f32 = 10;
 const detail_inner: f32 = detail_w - detail_pad;
 
 /// The six wedges' resources, in the board's clockwise order from 3 o'clock.
-const wedge_res = [6]roster.Resource{ .food, .water, .fuel, .metal, .minerals, .biomass };
+const wedge_res = [6]roster.Resource{ .food, .fiber, .fuel, .metal, .minerals, .biomass };
 const eras = [_][]const u8{ "", "CRUDE PRODUCTION", "WORKS", "CRAFT", "EARLY INDUSTRIAL" };
 
 // The board's own inks, outside the terminal palette (`prototype.css` `.hex-*`).
@@ -102,7 +102,7 @@ fn wedgeColor(ctx: *uic.UiCtx, w: u3) Color {
     const r = ctx.res.view.resources;
     return switch (w) {
         0 => r.food,
-        1 => r.water,
+        1 => r.fiber,
         2 => r.fuel,
         3 => r.metal,
         4 => r.minerals,
@@ -874,11 +874,11 @@ pub fn research_board(parent: El, id: []const u8, b: Board, st: *ResearchState, 
 
         const opens = try detailSection(detail, "opens", "OPENS NEXT");
         var row_n: usize = 0;
-        for (cat.goods) |g| if (g.requires.tech) |gt| if (std.mem.eql(u8, gt, t.id)) {
+        for (cat.goods) |g| if (g.input.requires.names(t.id)) {
             try detailRow(opens, row_n, try a.print("{s} \u{00b7} BUILD", .{g.name}), "enabled");
             row_n += 1;
         };
-        for (cat.actions) |act| if (act.requires.tech) |at| if (std.mem.eql(u8, at, t.id)) {
+        for (cat.actions) |act| if (act.input.requires.names(t.id)) {
             try detailRow(opens, row_n, try a.print("{s} \u{00b7} ACTIONS", .{act.name}), "enabled");
             row_n += 1;
         };

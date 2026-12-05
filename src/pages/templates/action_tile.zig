@@ -332,10 +332,10 @@ pub fn action_tile(
     var cw = std.Io.Writer.fixed(&cbuf);
     {
         var ebuf: [8]u8 = undefined;
-        cw.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.requires.energy)}) catch {};
+        cw.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.consumes.energy)}) catch {};
     }
     for (std.enums.values(ha.sim.data.roster.Resource)) |r| {
-        const n = verb.requires.get(r);
+        const n = verb.consumes.get(r);
         if (n <= 0) continue;
         var nbuf: [8]u8 = undefined;
         cw.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), info.letterOf(act, r) }) catch {};
@@ -344,7 +344,7 @@ pub fn action_tile(
     var dbuf: [12]u8 = undefined;
     // The hours it takes now: the authored hours at the pace the body's ration keeps.
     const pace: f32 = (if (world.get(e, comp.Outlook)) |o| o.pace else 1);
-    const duration_txt = std.mem.print(&dbuf, "{d:.0}h", .{verb.requires.hours / pace}) catch "?";
+    const duration_txt = std.mem.print(&dbuf, "{d:.0}h", .{verb.consumes.hours / pace}) catch "?";
 
     // The tile keeps one two-line anatomy: name, then metrics. Running state shows in the
     // ActivityStrip and the progress underbar, affordability in the disabled chrome; a

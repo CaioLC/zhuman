@@ -58,7 +58,7 @@ pub fn marketIdentity(kind: MarketKind) MarketIdentity {
         },
         .merchant => .{
             .signal = "\u{25CF} MERCHANT",
-            .copy = "9 lots \u{00B7} water, fuel, metal, minerals, goods.",
+            .copy = "9 lots \u{00B7} fiber, fuel, metal, minerals, goods.",
             .action = "TRADE \u{2192}",
             .tone = .warn,
         },

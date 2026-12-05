@@ -2,7 +2,7 @@
 //!
 //! A resource is held on that resource's inventory component; a good, as a count on
 //! `comp.Goods`. This module is the one switch over `Resource` to those components, so the
-//! labor, build, generator and barter paths can check, pay and deposit a `roster.Requires` or a
+//! labor, build, generator and barter paths can check, pay and deposit a `roster.Consumes` or a
 //! `roster.Output` without naming a stock. An amount may be spent to exactly zero — the strict
 //! gate is energy's, and energy is the body's, not the ledger's.
 
@@ -22,7 +22,7 @@ pub fn Stock(comptime r: Resource) ?type {
     return switch (r) {
         .food => comp.InventoryFood,
         .biomass => comp.InventoryBiomass,
-        .water => comp.InventoryWater,
+        .fiber => comp.InventoryFiber,
         .fuel => comp.InventoryFuel,
         .metal => comp.InventoryMetal,
         .minerals => comp.InventoryMinerals,
@@ -84,7 +84,7 @@ pub fn heldItem(w: *const World, e: Entity, it: Item) f32 {
 
 /// The first resource, in `Resource` order, whose amount in `req` at `scale` the agent cannot
 /// pay, or null when every one is affordable. An amount may be spent to exactly zero.
-pub fn short(w: *const World, e: Entity, req: *const roster.Requires, scale: f32) ?Resource {
+pub fn short(w: *const World, e: Entity, req: *const roster.Consumes, scale: f32) ?Resource {
     for (std.enums.values(Resource)) |r| {
         const n = req.get(r);
         if (n > 0 and balance(w, e, r) < n * scale) return r;
@@ -93,7 +93,7 @@ pub fn short(w: *const World, e: Entity, req: *const roster.Requires, scale: f32
 }
 
 /// Pay every resource amount of `req` at `scale`. The caller has checked `short`.
-pub fn pay(w: *World, e: Entity, req: *const roster.Requires, scale: f32) void {
+pub fn pay(w: *World, e: Entity, req: *const roster.Consumes, scale: f32) void {
     for (std.enums.values(Resource)) |r| {
         const n = req.get(r);
         if (n > 0) _ = move(w, e, r, -(n * scale));
@@ -148,7 +148,7 @@ pub const Receipt = struct {
 };
 
 /// `req`'s resource amounts at `scale` as a receipt, in `Resource` order.
-pub fn receiptOf(req: *const roster.Requires, scale: f32) Receipt {
+pub fn receiptOf(req: *const roster.Consumes, scale: f32) Receipt {
     var r = Receipt{};
     for (std.enums.values(Resource)) |res| {
         const n = req.get(res);
@@ -159,7 +159,7 @@ pub fn receiptOf(req: *const roster.Requires, scale: f32) Receipt {
 
 /// Give back `req`'s resource amounts at `scale` — a cancelled build's salvage — and return
 /// what came back.
-pub fn refund(w: *World, e: Entity, req: *const roster.Requires, scale: f32) Receipt {
+pub fn refund(w: *World, e: Entity, req: *const roster.Consumes, scale: f32) Receipt {
     const r = receiptOf(req, scale);
     for (r.slice()) |d| _ = move(w, e, d.item.resource, d.qty);
     return r;
@@ -193,10 +193,10 @@ test "a resource reads and moves the inventory component; a missing stock holds 
     const e = w.spawn(.{ comp.InventoryFood{ .v = 3, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 2 } });
     try testing.expectEqual(@as(f32, 3), balance(&w, e, .food));
     try testing.expectEqual(@as(f32, 2), balance(&w, e, .biomass));
-    try testing.expectEqual(@as(f32, 0), balance(&w, e, .water)); // no component
+    try testing.expectEqual(@as(f32, 0), balance(&w, e, .fiber)); // no component
     try testing.expect(move(&w, e, .food, 1.5));
     try testing.expectEqual(@as(f32, 4.5), balance(&w, e, .food));
-    try testing.expect(!move(&w, e, .water, 1)); // nowhere to put it
+    try testing.expect(!move(&w, e, .fiber, 1)); // nowhere to put it
     const bare = w.spawn(.{comp.Vigor{}});
     try testing.expectEqual(@as(f32, 0), balance(&w, bare, .food));
     try testing.expect(!move(&w, bare, .food, 1));
@@ -206,9 +206,9 @@ test "short names the first unpayable resource; an amount may be spent to exactl
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     const e = w.spawn(.{ comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 5 } });
-    const both = roster.Requires{ .biomass = 5, .food = 1 };
+    const both = roster.Consumes{ .biomass = 5, .food = 1 };
     try testing.expectEqual(Resource.food, short(&w, e, &both, 1).?); // materials are exactly affordable
-    const materials = roster.Requires{ .energy = 9, .biomass = 5 };
+    const materials = roster.Consumes{ .energy = 9, .biomass = 5 };
     try testing.expect(short(&w, e, &materials, 1) == null); // energy is not the ledger's
     pay(&w, e, &materials, 1);
     try testing.expectEqual(@as(f32, 0), balance(&w, e, .biomass));

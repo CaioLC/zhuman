@@ -292,7 +292,7 @@ test "a new run begins at the difficulty asked for; a change mid-run waits for t
     defer res.catalog.deinit();
     const actions = @import("./rules/actions.zig");
     const forage = res.catalog.actionIndex("forage").?;
-    const authored = res.catalog.actions[forage].requires.energy;
+    const authored = res.catalog.actions[forage].input.consumes.energy;
 
     res.requested.difficulty = .harsh;
     newRun(&w, &res);
@@ -300,7 +300,7 @@ test "a new run begins at the difficulty asked for; a change mid-run waits for t
     const e = player(&w);
     const energy = struct {
         fn of(wd: *ecs.World, r: *Resources, p: ecs.Entity, ai: u16) f32 {
-            return actions.verbOf(wd, p, &r.catalog, ai, r.sim.difficulty).?.requires.energy;
+            return actions.verbOf(wd, p, &r.catalog, ai, r.sim.difficulty).?.consumes.energy;
         }
     }.of;
     try testing.expectEqual(Difficulty.harsh.costOf(authored, .tenth), energy(&w, &res, e, forage));

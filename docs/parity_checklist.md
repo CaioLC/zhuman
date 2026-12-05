@@ -69,7 +69,7 @@ classes separately as listed below.
 | `act_two_w560`      | Act II narrow, 560 width class | `act-ii.html` ≤560 media query |
 | `act_two_build_w560` | Act II BUILD stacked: the page scrolls, the table takes its height | `act-ii.html` ≤560 media query |
 | `act_one_actions_generators` | Act I ACTIONS with the GENERATORS kind toggle pressed: the owned generators alone | `act-i.html?kind=generator#actions` |
-| `act_two_actions_hidden` | Act II ACTIONS on the hidden view: Draw water and the auto Garden bed hidden, dashed and dim | `act-ii.html?hidden=Draw%20water,Garden%20bed&showhidden=1#actions` |
+| `act_two_actions_hidden` | Act II ACTIONS on the hidden view: Burn charcoal and the auto Garden bed hidden, dashed and dim | `act-ii.html?hidden=Burn%20charcoal,Garden%20bed&showhidden=1#actions` |
 | `act_two_collapsed` | Act II Status rail collapsed | `act-ii.html?holdings=collapsed` |
 | `act_two_research`  | RESEARCH opening: Gamekeeping selected, `all` filter, 100% camera | `act-ii.html#research` |
 | `act_two_research_w560` | RESEARCH stacked: 560px board, detail beneath | `act-ii.html#research` ≤560 media query |

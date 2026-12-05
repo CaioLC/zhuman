@@ -72,7 +72,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
                 .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, (if (p.item == .food) roster.Resource.food else roster.Resource.biomass).wordIn(f.act) }) catch "You sell." else "You sell to the passerby.",
             }),
             .merchant => {
-                // `You trade for Water ×6.`, `You sell Food ×8, 3 lots.`
+                // `You trade for Fiber ×6.`, `You sell Food ×8, 3 lots.`
                 var wr = std.Io.Writer.fixed(&buf);
                 wr.writeAll(if (f.direction == .sell) "You sell " else "You trade for ") catch {};
                 wr.writeAll(if (f.lot < merchant.lots.len) merchant.lots[f.lot].lot else "goods") catch {};
@@ -101,11 +101,11 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
         sim.log.push(.good, wr.buffered());
         // What it opens in BUILD and ACTIONS takes effect now (`capital.techMet` and
         // `actions.verbOf` read the board); a tile is researched once, so this is said once.
-        for (cat.goods) |g| if (g.requires.tech) |gt| if (std.mem.eql(u8, gt, tech.id)) {
+        for (cat.goods) |g| if (g.input.requires.names(tech.id)) {
             var gbuf: [128]u8 = undefined;
             sim.log.push(.normal, std.mem.print(&gbuf, "{s} can now be built.", .{g.name}) catch "A new recipe can now be built.");
         };
-        for (cat.actions) |act| if (act.requires.tech) |at| if (std.mem.eql(u8, at, tech.id)) {
+        for (cat.actions) |act| if (act.input.requires.names(tech.id)) {
             var abuf: [128]u8 = undefined;
             sim.log.push(.normal, std.mem.print(&abuf, "{s} is now open.", .{act.name}) catch "A new verb is now open.");
         };

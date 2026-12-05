@@ -59,7 +59,7 @@ fn toolsOf(path: Path) []const Tool {
 
 /// The builds every path raises, in order; the shelter follows once its unlock passes. The first
 /// two are the cheapest camp, which brings the passerby.
-const build_order = [_][]const u8{ "sandals", "leaf_bed", "rope_bag", "root_cellar", "medicinal_herb_bed" };
+const build_order = [_][]const u8{ "sandals", "leaf_bed", "rope_bag", "root_cellar" };
 
 /// The larder a path keeps before it works for materials: thin enough that it gathers food.
 const food_floor: f32 = 8;
@@ -126,7 +126,7 @@ fn owns(goods: *const comp.Goods, cat: *const roster.Catalog, id: []const u8) bo
 fn perEnergy(cat: *const roster.Catalog, goods: *const comp.Goods, d: res_mod.Difficulty, verb: []const u8, comptime resource: []const u8) f32 {
     const terms = effects.terms(cat, goods, cat.actionIndex(verb).?, d);
     const draw = @field(terms.output, resource) orelse return 0;
-    return dist.stats(draw.asDist()).mean / terms.requires.energy;
+    return dist.stats(draw.asDist()).mean / terms.consumes.energy;
 }
 
 /// The food a unit of energy brings the agent on `path` with `kit`: what it catches or gathers,
@@ -251,7 +251,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
 
     // Food is fished while the bait can be paid, and foraged otherwise.
     const fish = cat.actionIndex("fish").?;
-    const baited = kit.fishes() and biomass >= effects.terms(cat, goods, fish, res.sim.difficulty).requires.biomass;
+    const baited = kit.fishes() and biomass >= effects.terms(cat, goods, fish, res.sim.difficulty).consumes.biomass;
     const gather = if (baited) fish else cat.actionIndex("forage").?;
     const labor = cat.actionIndex(if (kit.chops()) "chop_wood" else "scavenge").?;
     // What the path does for materials: the fisher fishes for sale while the catch will sell.
@@ -291,7 +291,7 @@ fn begin(w: *const World, res: *Resources, e: Entity, quotes: *const comp.Quotes
     if (!starving and vigor.v < res.config.weary_frac * vigor.max) return;
     // And with vigor to spare after the work is paid: a body worked to its last breath dies of
     // the first missed meal.
-    const energy = effects.terms(&res.catalog, w.get(e, comp.Goods).?, ai, res.sim.difficulty).requires.energy;
+    const energy = effects.terms(&res.catalog, w.get(e, comp.Goods).?, ai, res.sim.difficulty).consumes.energy;
     if (!starving and vigor.v - energy < vigor_reserve) return;
     push(res, events.BeginLabor{ .agent = e, .ai = ai });
 }

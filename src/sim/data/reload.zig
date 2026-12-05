@@ -230,19 +230,19 @@ const testing = std.testing;
 
 const actions_a =
     \\.{
-    \\    .{ .id = "forage", .name = "Forage", .requires = .{ .energy = 1.0, .hours = 1.0 } },
-    \\    .{ .id = "fish", .name = "Fish", .requires = .{ .energy = 1.0, .hours = 1.0 } },
+    \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
     \\}
 ;
 /// The verbs of `actions_a` without Forage.
 const actions_fish =
-    \\.{ .{ .id = "fish", .name = "Fish", .requires = .{ .energy = 1.0, .hours = 1.0 } } }
+    \\.{ .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
 ;
 const goods_a =
     \\.{
-    \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 } },
-    \\    .{ .id = "bed", .name = "Bed", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
-    \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 } },
+    \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "bed", .name = "Bed", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
+    \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
     \\}
 ;
 const techs_a =
@@ -255,17 +255,17 @@ const techs_a =
 /// The same roster reordered, with a verb, a good and a tile added at the front.
 const actions_b =
     \\.{
-    \\    .{ .id = "hunt", .name = "Hunt", .requires = .{ .energy = 2.0, .hours = 2.0 } },
-    \\    .{ .id = "fish", .name = "Fish", .requires = .{ .energy = 1.0, .hours = 1.0 } },
-    \\    .{ .id = "forage", .name = "Forage", .requires = .{ .energy = 1.0, .hours = 1.0 } },
+    \\    .{ .id = "hunt", .name = "Hunt", .input = .{ .consumes = .{ .energy = 2.0, .hours = 2.0 } } },
+    \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
     \\}
 ;
 const goods_b =
     \\.{
-    \\    .{ .id = "net", .name = "Net", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 } },
-    \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 } },
-    \\    .{ .id = "bed", .name = "Bed", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
-    \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 } },
+    \\    .{ .id = "net", .name = "Net", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "bed", .name = "Bed", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
+    \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
     \\}
 ;
 const techs_b =
@@ -347,7 +347,7 @@ test "a record the new files drop takes its count and its work with it" {
 
     // The bed is gone from the new goods, and Forage from the new verbs.
     swap(&res, &w, try roster.load(testing.allocator, .{ .actions = actions_fish, .goods =
-        \\.{ .{ .id = "rod", .name = "Rod", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0 } } }
+        \\.{ .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
     , .technologies = techs_a }, null));
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.max); // its ceiling went with it
     try testing.expect(!w.has(e, comp.Busy));

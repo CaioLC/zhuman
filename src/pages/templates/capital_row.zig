@@ -298,25 +298,26 @@ fn name_cell(parent: El, id: []const u8, text: []const u8, secondary: []const u8
     return box;
 }
 
-/// The verb or tool a recipe's first gate names (its `any` list first, then `all`), in the
-/// player's words.
+/// The first verb or tool a recipe's gates name (its `any` list first, then `all`), in the
+/// player's words; a technology gate is `techName`'s.
 fn needsName(cat: *const roster.Catalog, rec: *const roster.Good) []const u8 {
-    const req = &rec.requires;
-    const id = if (req.any.len > 0) req.any[0] else if (req.all.len > 0) req.all[0] else return "a tool";
-    if (cat.action(id)) |a| return a.name;
-    if (cat.good(id)) |g| return g.name;
+    const req = &rec.input.requires;
+    for ([_][]const []const u8{ req.any, req.all }) |list| for (list) |id| {
+        if (cat.action(id)) |a| return a.name;
+        if (cat.good(id)) |g| return g.name;
+    };
     return "a tool";
 }
 
 /// The technology a research-gated recipe waits on, in the player's words.
 fn techName(cat: *const roster.Catalog, rec: *const roster.Good) []const u8 {
-    const t = rec.requires.tech orelse return "research";
-    return if (cat.technology(t)) |tr| tr.name else t;
+    const t = cat.gateTech(&rec.input.requires) orelse return "research";
+    return t.name;
 }
 
 /// `24fu 36me 20mi` — the resources the build spends, in `Resource` order, the COST cell's
 /// lead. "" when the recipe spends none.
-fn orderText(act: u8, buf: []u8, price: *const roster.Requires) []const u8 {
+fn orderText(act: u8, buf: []u8, price: *const roster.Consumes) []const u8 {
     var cw = std.Io.Writer.fixed(buf);
     var first = true;
     for (std.enums.values(roster.Resource)) |r| {
@@ -329,7 +330,7 @@ fn orderText(act: u8, buf: []u8, price: *const roster.Requires) []const u8 {
 }
 
 /// `10e` — the energy, the COST cell's tail.
-fn energyText(buf: []u8, price: *const roster.Requires) []const u8 {
+fn energyText(buf: []u8, price: *const roster.Consumes) []const u8 {
     return std.mem.print(buf, "{d:.0}e", .{price.energy}) catch "?";
 }
 
@@ -337,12 +338,12 @@ fn energyText(buf: []u8, price: *const roster.Requires) []const u8 {
 /// (`Widths.costFits`).
 pub fn orderChars(act: u8, rec: *const roster.Good) usize {
     var buf: [64]u8 = undefined;
-    return orderText(act, &buf, &rec.requires).len;
+    return orderText(act, &buf, &rec.input.consumes).len;
 }
 
 /// The COST cell: the order then its energy on one line (`12m 4e`, the prototype's
 /// `.recipe-cost`), elided at the lane width when a long Act II order outruns it.
-fn cost_cell(parent: El, id: []const u8, act: u8, price: *const roster.Requires, ink: Style) !El {
+fn cost_cell(parent: El, id: []const u8, act: u8, price: *const roster.Consumes, ink: Style) !El {
     var obuf: [48]u8 = undefined;
     var ebuf: [12]u8 = undefined;
     var lbuf: [64]u8 = undefined;
@@ -384,7 +385,7 @@ pub fn capital_row(
     e: Entity,
     set: *uic.TrackSet,
     rec: *const roster.Good,
-    price: *const roster.Requires,
+    price: *const roster.Consumes,
     q: comp.Quotes.Build,
     kind: Kind,
 ) !Row {
@@ -423,7 +424,7 @@ pub fn capital_row(
 
     if (col(.time).visible(ctx)) {
         var dbuf: [16]u8 = undefined;
-        const days_txt = std.mem.print(&dbuf, "{d:.1}d", .{rec.requires.hours / 24.0 / (if (world.get(e, comp.Outlook)) |o| o.pace else 1)}) catch "?";
+        const days_txt = std.mem.print(&dbuf, "{d:.1}d", .{rec.input.consumes.hours / 24.0 / (if (world.get(e, comp.Outlook)) |o| o.pace else 1)}) catch "?";
         place(try cell(row, "dy", days_txt, look.ink, false), .time, 1);
     }
 
@@ -727,8 +728,8 @@ test "the cost cell is the order, then the energy" {
     var cat = try roster.load(std.testing.allocator, roster.shipped, null);
     defer cat.deinit();
     var buf: [40]u8 = undefined;
-    try std.testing.expectEqualStrings("10ma", orderText(1, &buf, &cat.good("spear").?.requires));
-    try std.testing.expectEqualStrings("5e", energyText(&buf, &cat.good("spear").?.requires));
+    try std.testing.expectEqualStrings("10ma", orderText(1, &buf, &cat.good("spear").?.input.consumes));
+    try std.testing.expectEqualStrings("5e", energyText(&buf, &cat.good("spear").?.input.consumes));
     try std.testing.expectEqualStrings("Garden bed", needsName(&cat, cat.good("chicken_coop").?));
     try std.testing.expectEqualStrings("a tool", needsName(&cat, cat.good("sandals").?));
 }

@@ -477,15 +477,16 @@ test "track_reach announces this act's recipes only" {
     res.catalog = try roster.load(std.testing.allocator, .{
         .actions =
         \\.{
-        \\    .{ .id = "forage", .name = "Forage", .requires = .{ .energy = 1.0, .hours = 1.0 } },
-        \\    .{ .id = "fish", .name = "Fish", .requires = .{ .energy = 1.0, .hours = 1.0, .any = .{"rod"} } },
+        \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+        \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .any = .{"rod"} } } },
         \\}
         ,
         .goods =
         \\.{
-        \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0, .biomass = 1.0 } },
-        \\    .{ .id = "hook", .name = "Hook", .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0, .all = .{"fish"} } },
-        \\    .{ .id = "weir", .name = "Weir", .act = 2, .tier = .crude, .requires = .{ .energy = 1.0, .hours = 1.0, .all = .{"fish"} } },
+        \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0, .biomass = 1.0 } } },
+        \\    .{ .id = "hook", .name = "Hook", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"fish"} } } },
+        \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .milestone = .act_one },
+        \\    .{ .id = "weir", .name = "Weir", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{ "fish", "hut" } } } },
         \\}
         ,
     }, null);

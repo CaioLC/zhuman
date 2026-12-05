@@ -36,7 +36,7 @@ The foundation owns the **roles** a widget paints from; the game owns the **valu
 foundation roles are on `Theme` (`bg`/`panel`/`line`/`line2`/`dim`/`fg`/`acc`/`warn`/`danger`
 and **`good`** — success/gain, the semantic counterpart to `danger`), and
 the game's finalized values live in `src/palette.zig`. Colors the engine has no concept of stay
-out of `Theme`: the terminal **ground** and the six **resource/sector** hues (Food/Water/Fuel/
+out of `Theme`: the terminal **ground** and the six **resource/sector** hues (Food/Fiber/Fuel/
 Metal/Minerals/Biomass) are game content in `palette.zig`, carried on `View` (`view.ground`,
 `view.resources`) and installed each frame by `build_ui`. The non-color scalars — page padding,
 the gap ladder, the hairline width, the control-height ladder, the rail widths, and re-exports
@@ -957,7 +957,7 @@ color and `style.tone(t)` its ink fragment.
 | `refused`   | `line2`  | a term the counterparty refuses                                 |
 | `over`      | `danger` | past a limit: over budget, a negative balance after a deal      |
 | `low`       | `danger` | a threshold breached: food lasts under two days, food at 0      |
-| `attention` | `warn`   | a call to act: nothing posted, water running short              |
+| `attention` | `warn`   | a call to act: nothing posted, fiber running short              |
 
 The table is `verdict.Roles`, a struct with one defaulted field per verdict, and it lives on
 the view as `res.view.verdicts` beside `res.view.theme`; a game replaces it, or one field of

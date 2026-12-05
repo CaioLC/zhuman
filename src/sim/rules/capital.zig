@@ -8,10 +8,9 @@
 //! answer onto `comp.Quotes` for the BUILD row and a decider, and `begin` asks it again at
 //! apply time.
 //!
-//! Gates beside the price. A good's `requires` names a `tech` that must read researched, and
-//! `any`/`all` lists of goods and verbs (`effects.gatesMet`, the verbs' own gate reading): a
-//! modifier lists the verb it works on, so you need the hatchet before the tools that sharpen
-//! it. `unlock` — standing conditions, read at `begin` and not again, so a dip mid-build
+//! Gates beside the price. A good's `input.requires` lists goods, verbs and technologies in
+//! `any`/`all` (`effects.gatesMet`, the verbs' own gate reading): a modifier lists the verb it
+//! works on, so you need the hatchet before the tools that sharpen it. `unlock` — standing conditions, read at `begin` and not again, so a dip mid-build
 //! doesn't stop work already paid for. The affordability gates are asymmetric on purpose:
 //! energy is strict (vigor may never reach zero), a resource may be spent to exactly zero.
 //!
@@ -52,7 +51,7 @@ pub const Quote = struct {
     gi: u16,
     rec: *const roster.Good,
     /// The build cost at the run's difficulty (`effects.price`): what `begin` charges.
-    price: roster.Requires,
+    price: roster.Consumes,
     /// Units already owned. Owning some is no reason not to build more.
     count: u32,
     standing: Standing,
@@ -77,10 +76,8 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, gi:
     var q = Quote{ .gi = gi, .rec = rec, .price = effects.price(cat, gi, d), .count = h.goods.count[gi], .standing = .ready, .reach = 1 };
     const req = &q.price;
     q.reach = reachOf(w, e, req);
-    if (!effects.techMet(cat, h, req)) {
-        q.standing = .tech;
-    } else if (!effects.listsMet(cat, h, req)) {
-        q.standing = .needs;
+    if (effects.firstUnmet(cat, h, &rec.input.requires)) |gate| {
+        q.standing = if (cat.techIndex(gate) != null) .tech else .needs;
     } else if (!unlockMet(w, e, cat, gi)) {
         q.standing = .unlock;
     } else if (w.has(e, comp.Busy)) {
@@ -94,7 +91,7 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, gi:
     return q;
 }
 
-fn reachOf(w: *const World, e: Entity, req: *const roster.Requires) f32 {
+fn reachOf(w: *const World, e: Entity, req: *const roster.Consumes) f32 {
     var r: f32 = 1;
     for (std.enums.values(roster.Resource)) |res| {
         const n = req.get(res);
@@ -104,25 +101,26 @@ fn reachOf(w: *const World, e: Entity, req: *const roster.Requires) f32 {
     return r;
 }
 
-/// Whether the technology a recipe waits on is researched for this agent. No `tech` means
-/// yes; an agent without a board has researched nothing.
+/// Whether every technology a recipe's gates name is researched for this agent. None named
+/// means yes; an agent without a board has researched nothing.
 pub fn techMet(w: *const World, e: Entity, cat: *const Catalog, gi: u16) bool {
     const h = effects.holdingsOf(w, e) orelse return false;
-    return effects.techMet(cat, h, &cat.goods[gi].requires);
+    return effects.techMet(cat, h, &cat.goods[gi].input.requires);
 }
 
 /// Whether good `gi` is one of act `act`'s recipes listed for this agent: buildable, of the
-/// act, not its milestone, and every gate of its `requires` passing (`effects.gatesMet`). A
+/// act, not its milestone, and every gate passing (`effects.gatesMet`). A
 /// recipe whose gate fails is absent from Act I's BUILD shelf, and `track_reach` announces a
 /// recipe only once it is listed.
 pub fn listed(w: *const World, e: Entity, cat: *const Catalog, gi: u16, act: u8) bool {
     const rec = &cat.goods[gi];
-    if (!rec.buildable or rec.milestone != null or rec.act != act) return false;
+    if (!rec.buildable or rec.milestone != null or cat.goodAct(gi) != act) return false;
     const h = effects.holdingsOf(w, e) orelse return false;
-    return effects.gatesMet(cat, h, &rec.requires);
+    return effects.gatesMet(cat, h, &rec.input.requires);
 }
 
-/// Whether a recipe's `any` and `all` gates pass for this agent: a good owned, a verb held.
+/// Whether a recipe's `any` and `all` gates pass for this agent: a good owned, a verb held, a
+/// technology researched.
 pub fn gatesMet(w: *const World, e: Entity, cat: *const Catalog, gi: u16) bool {
     return firstUnmetGate(w, e, cat, gi) == null;
 }
@@ -130,7 +128,7 @@ pub fn gatesMet(w: *const World, e: Entity, cat: *const Catalog, gi: u16) bool {
 /// The id of the first `any`/`all` gate entry that stands in the way of recipe `gi`, or null
 /// when they pass (`effects.firstUnmet`).
 pub fn firstUnmetGate(w: *const World, e: Entity, cat: *const Catalog, gi: u16) ?[]const u8 {
-    const req = &cat.goods[gi].requires;
+    const req = &cat.goods[gi].input.requires;
     const h = effects.holdingsOf(w, e) orelse return if (req.any.len > 0) req.any[0] else if (req.all.len > 0) req.all[0] else null;
     return effects.firstUnmet(cat, h, req);
 }
@@ -182,7 +180,7 @@ pub fn capacity(w: *const World, e: Entity, cat: *const Catalog) u32 {
 // --- build / acquire / release ------------------------------------------------------------
 
 /// Begin building `gi`: pay the energy and the resources upfront and start the work — the
-/// good, and whatever it does, arrives only when `finish` resolves, `requires.hours` later.
+/// good, and whatever it does, arrives only when `finish` resolves, `input.consumes.hours` later.
 /// Emits `WorkBegun` and returns null; when the quote is not ready it changes nothing and
 /// returns why. Dying mid-build loses the work.
 pub fn begin(w: *World, e: Entity, res: *Resources, gi: u16) ?Reason {
@@ -366,7 +364,7 @@ pub fn opens(cat: *const Catalog, id: []const u8) ?u16 {
 fn gatedBy(cat: *const Catalog, id: []const u8, generator_only: bool) ?u16 {
     for (cat.actions, 0..) |a, i| {
         if (generator_only and !a.generator) continue;
-        for ([_][]const []const u8{ a.requires.any, a.requires.all }) |list| for (list) |gate| {
+        for ([_][]const []const u8{ a.input.requires.any, a.input.requires.all }) |list| for (list) |gate| {
             if (std.mem.eql(u8, gate, id)) return @intCast(i);
         };
     }
@@ -382,16 +380,16 @@ pub fn generator_quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res
     const v = actions.verbOf(w, e, cat, ai, d) orelse return null;
     const state = w.get(e, comp.Generators) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    const total = res_mod.hours_to_secs(v.requires.hours, cfg.secs_per_day);
+    const total = res_mod.hours_to_secs(v.consumes.hours, cfg.secs_per_day);
     const progress = @min(state.progress[ai], total);
     var q = GeneratorQuote{ .ai = ai, .rec = rec, .verb = v, .standing = .ready, .progress = progress, .total = total };
     if (state.mode[ai] == .off) {
         q.standing = .off;
     } else if (progress < total) {
         q.standing = .charging;
-    } else if (v.requires.energy >= vigor.v) {
+    } else if (v.consumes.energy >= vigor.v) {
         q.standing = .energy;
-    } else if (ledger.short(w, e, &v.requires, 1)) |r| {
+    } else if (ledger.short(w, e, &v.consumes, 1)) |r| {
         q.standing = .short;
         q.short = r;
     }
@@ -417,7 +415,7 @@ pub fn run_generators(w: *World, res: *Resources) void {
         for (cat.actions, 0..) |rec, i| {
             if (!rec.generator or state.mode[i] == .off) continue;
             const v = actions.verbOf(w, e, cat, @intCast(i), res.sim.difficulty) orelse continue;
-            const total = res_mod.hours_to_secs(v.requires.hours, res.config.secs_per_day);
+            const total = res_mod.hours_to_secs(v.consumes.hours, res.config.secs_per_day);
             state.progress[i] = @min(total, state.progress[i] + res.time.dt);
             if (state.mode[i] == .auto and state.progress[i] >= total) auto_full = true;
         }
@@ -475,8 +473,8 @@ fn collect(w: *World, e: Entity, res: *Resources, q: GeneratorQuote) void {
     std.debug.assert(q.ready());
     const ai = q.ai;
     const vigor = w.get(e, comp.Vigor).?;
-    vigor.v -= q.verb.requires.energy;
-    ledger.pay(w, e, &q.verb.requires, 1);
+    vigor.v -= q.verb.consumes.energy;
+    ledger.pay(w, e, &q.verb.consumes, 1);
     const receipt = ledger.draw(w, e, &q.verb.output, res.random(), 1, 1);
     const restored = @max(0, @min(q.verb.output.vigor, vigor.max - vigor.v));
     vigor.v += restored;
@@ -533,8 +531,8 @@ test "build pays upfront and starts the work; finish owns the spear and opens th
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const rod = cat.goodIndex("spear").?;
-    const price = cat.goods[rod].requires;
-    const order = cat.goods[rod].requires.biomass;
+    const price = cat.goods[rod].input.consumes;
+    const order = cat.goods[rod].input.consumes.biomass;
     const e = spawn_test_agent(&w, order); // exactly the order — spendable to 0
     try testing.expect(!heldVerb(&w, e, cat, "hunt")); // no spear, no verb
 
@@ -564,7 +562,7 @@ test "begin refuses when unaffordable or busy; the quote says why" {
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const rod = cat.goodIndex("spear").?;
-    const order = cat.goods[rod].requires.biomass;
+    const order = cat.goods[rod].input.consumes.biomass;
     const e = spawn_test_agent(&w, order - 1); // one material short
 
     try testing.expectEqual(Standing.short, quote(&w, e, cat, .temperate, rod).?.standing);
@@ -594,14 +592,14 @@ test "a repeat build is stock: the count rises, the effect does not" {
     const cat = &res.catalog;
     const sandals = cat.goodIndex("sandals").?;
     const forage = cat.actionIndex("forage").?;
-    const e = spawn_test_agent(&w, cat.goods[sandals].requires.biomass * 3);
+    const e = spawn_test_agent(&w, cat.goods[sandals].input.consumes.biomass * 3);
     w.add(e, comp.Verbs.of(cat, &.{"forage"}));
-    const base = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy;
+    const base = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy;
 
     _ = begin(&w, e, &res, sandals);
     finish(&w, e, &res, sandals);
     w.remove(e, comp.Busy);
-    const once = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy;
+    const once = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy;
     try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "sandals"));
     try testing.expect(once < base); // the first pair is capital in use
 
@@ -609,7 +607,7 @@ test "a repeat build is stock: the count rises, the effect does not" {
     finish(&w, e, &res, sandals);
     w.remove(e, comp.Busy);
     try testing.expectEqual(@as(u32, 2), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy); // no second discount
+    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy); // no second discount
     logged(&w, &res);
     try testing.expectEqualStrings("Another sandals. You have 2.", res.sim.log.get(0).text());
     try testing.expectEqual(@as(u32, 1), goodsOwned(&w, e, cat)); // kinds, not units
@@ -617,10 +615,10 @@ test "a repeat build is stock: the count rises, the effect does not" {
     // Losing a spare keeps the discount; losing the last pair takes it back.
     break_one(&w, e, &res, sandals);
     try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy);
+    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy);
     break_one(&w, e, &res, sandals);
     try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(base, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.requires.energy);
+    try testing.expectEqual(base, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy);
     logged(&w, &res);
     try testing.expectEqualStrings("Your sandals broke.", res.sim.log.get(0).text());
 }
@@ -630,14 +628,14 @@ test "the hatchet unlocks splitting wood; a modifier on it refuses until then" {
     defer w.deinit();
     var res = try test_res_over(.{
         .actions =
-        \\.{ .{ .id = "chop_wood", .name = "Split wood", .requires = .{ .energy = 3.0, .hours = 5.0, .any = .{"hatchet"} },
+        \\.{ .{ .id = "chop_wood", .name = "Split wood", .input = .{ .consumes = .{ .energy = 3.0, .hours = 5.0 }, .requires = .{ .any = .{"hatchet"} } },
         \\      .output = .{ .biomass = .{ .uniform = 8.0 } } } }
         ,
         .goods =
         \\.{
         \\    .{ .id = "hatchet", .name = "Hatchet", .buildable = false },
         \\    .{ .id = "work_gloves", .name = "Work gloves", .tier = .crude,
-        \\       .requires = .{ .energy = 1.0, .hours = 4.0, .biomass = 4.0, .all = .{"chop_wood"} },
+        \\       .input = .{ .consumes = .{ .energy = 1.0, .hours = 4.0, .biomass = 4.0 }, .requires = .{ .all = .{"chop_wood"} } },
         \\       .effects = .{ .{ .scale = .{ .target = "chop_wood", .stat = .energy, .by = 0.75 } } } },
         \\}
         ,
@@ -672,7 +670,7 @@ test "a generator accumulates without moving resources and settles only when col
     var res = try test_res();
     defer res.catalog.deinit();
     const garden = res.catalog.actionIndex("tend_garden").?;
-    res.time = .{ .dt = res.config.secs_per_day * res.catalog.actions[garden].requires.hours / 48 }; // half a cycle per tick
+    res.time = .{ .dt = res.config.secs_per_day * res.catalog.actions[garden].input.consumes.hours / 48 }; // half a cycle per tick
     const e = w.spawn(.{
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
@@ -737,7 +735,7 @@ test "an off generator keeps its progress; on accumulates and waits for the play
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const garden = cat.actionIndex("tend_garden").?;
-    const total = res_mod.hours_to_secs(cat.actions[garden].requires.hours, res.config.secs_per_day);
+    const total = res_mod.hours_to_secs(cat.actions[garden].input.consumes.hours, res.config.secs_per_day);
     const e = spawn_gardener(&w, cat, 1);
     const state = w.get(e, comp.Generators).?;
     state.progress[garden] = 3;
@@ -787,7 +785,7 @@ test "an auto generator collects itself in the run that completes its cycle" {
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const garden = cat.actionIndex("tend_garden").?;
-    const spec = cat.actions[garden].requires;
+    const spec = cat.actions[garden].input.consumes;
     const e = spawn_gardener(&w, cat, 0.2); // exactly one cycle of upkeep
     w.get(e, comp.Generators).?.mode[garden] = .auto;
     res.time = .{ .dt = res.config.secs_per_day * spec.hours / 48 }; // half a cycle per tick
@@ -814,7 +812,7 @@ test "an auto generator the agent cannot pay for waits with its full cycle, then
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const garden = cat.actionIndex("tend_garden").?;
-    const spec = cat.actions[garden].requires;
+    const spec = cat.actions[garden].input.consumes;
     const total = res_mod.hours_to_secs(spec.hours, res.config.secs_per_day);
     const e = spawn_gardener(&w, cat, 1);
     const state = w.get(e, comp.Generators).?;
@@ -845,7 +843,7 @@ fn spawn_settler(w: *World, cat: *const Catalog) Entity {
     const e = w.spawn(.{
         comp.Vigor{ .v = 13, .max = 20 }, // 13 >= the absolute 12, max is irrelevant
         comp.InventoryFood{ .v = 25, .quality = 1, .spoils = 0 }, // >= the unlock's 15
-        comp.InventoryBiomass{ .v = cat.good("shelter").?.requires.biomass + 80 }, // the price and 80 over
+        comp.InventoryBiomass{ .v = cat.good("shelter").?.input.consumes.biomass + 80 }, // the price and 80 over
         comp.Goods{},
         comp.Granted{},
     });
@@ -953,8 +951,8 @@ test "cancel salvages half the build order, frees the body, and opens nothing" {
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const rod = cat.goodIndex("spear").?;
-    const order = cat.goods[rod].requires.biomass;
-    const price = cat.goods[rod].requires;
+    const order = cat.goods[rod].input.consumes.biomass;
+    const price = cat.goods[rod].input.consumes;
     const e = spawn_test_agent(&w, order);
 
     _ = begin(&w, e, &res, rod);
@@ -997,15 +995,15 @@ test "a bought tool supersedes the built one; selling it restores the next-best 
     const fish = cat.actionIndex("fish").?;
     const e = spawn_test_agent(&w, 0);
     acquire(&w, e, &res, rod, 1);
-    const base_energy = cat.actions[fish].requires.energy;
-    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.requires.energy);
+    const base_energy = cat.actions[fish].input.consumes.energy;
+    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy);
 
     acquire(&w, e, &res, net, 1); // rank 2: the stats replace the rod's, not stack
-    try testing.expectApproxEqAbs(base_energy * 0.7, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.requires.energy, 1e-6);
+    try testing.expectApproxEqAbs(base_energy * 0.7, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy, 1e-6);
     try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "fish_rod")); // the rod is still owned (sellable)
 
     try testing.expectEqual(@as(u32, 1), release(&w, e, &res, net, 1)); // sell the net
-    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.requires.energy); // the rod's rank
+    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy); // the rod's rank
     try testing.expectEqual(@as(u32, 1), release(&w, e, &res, rod, 1)); // sell the rod too
     try testing.expect(effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate) == null); // no fishing tool left ⇒ the verb goes
     try testing.expectEqual(@as(u32, 0), release(&w, e, &res, rod, 1)); // nothing left to release
