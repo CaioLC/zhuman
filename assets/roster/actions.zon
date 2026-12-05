@@ -172,7 +172,7 @@
         .name = "Tend garden",
         .generator = true,
         .input = .{
-            .consumes = .{ .energy = 2.0, .hours = 168.0, .biomass = 0.2 },
+            .consumes = .{ .energy = 2.0, .hours = 168.0, .biomass = 1.0 },
             .requires = .{ .all = .{"garden_bed"} },
         },
         .output = .{ .food = .{ .uniform = 12.0 } },
@@ -192,15 +192,17 @@
         .name = "Mill grain",
         .input = .{
             .consumes = .{ .energy = 2.0, .hours = 5.0, .food = 2.0 },
-            .requires = .{ .all = .{"water_wheel"} },
+            .requires = .{ .any = .{ "water_wheel", "wind_mill" } },
         },
-        .output = .{ .food = .{ .normal = 5.0 } },
+        .output = .{
+            .item = .{ .id = "flour", .dist = .{ .normal = 5.0 } },
+        },
     },
     .{
         .id = "bake_bread",
         .name = "Bake bread",
         .input = .{
-            .consumes = .{ .energy = 1.8, .hours = 4.0, .food = 2.0, .fuel = 1.0 },
+            .consumes = .{ .energy = 1.8, .hours = 4.0, .fuel = 1.0, .items = .{ .id = "flour", .qtd = 5 } },
             .requires = .{ .all = .{"bulk_storage"} },
         },
         .output = .{ .food = .{ .uniform = 5.0 } },
