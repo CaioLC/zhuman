@@ -68,10 +68,11 @@ const Rig = struct {
             comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
             comp.InventoryBiomass{ .v = 10 },
             comp.Goods{},
+            comp.Buildings{},
             comp.Generators{},
             comp.Granted{},
         });
-        self.w.get(self.e, comp.Goods).?.count[self.res.catalog.goodIndex("garden_bed").?] = 1;
+        self.w.get(self.e, comp.Buildings).?.count[self.res.catalog.buildingIndex("garden_bed").?] = 1;
         self.w.get(self.e, comp.Generators).?.progress[self.ai] = 1e9;
     }
 

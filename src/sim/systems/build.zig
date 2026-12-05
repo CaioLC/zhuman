@@ -17,7 +17,7 @@ pub fn build(
     refused: ecs.EventWriter(events.Refused),
 ) void {
     while (intents.next()) |it| {
-        if (capital.begin(w, it.agent, res, it.gi)) |reason| {
+        if (capital.begin(w, it.agent, res, it.bi)) |reason| {
             _ = refused.push(.{ .agent = it.agent, .intent = .begin_build, .reason = reason });
         }
     }
@@ -49,7 +49,7 @@ fn rig() !Resources {
 }
 
 fn agent(w: *World, materials: f32) ecs.Entity {
-    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.InventoryBiomass{ .v = materials }, comp.Goods{}, comp.Granted{} });
+    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.InventoryBiomass{ .v = materials }, comp.Goods{}, comp.Buildings{}, comp.Granted{} });
 }
 
 /// The one live event of `T`, or null when there is none.
@@ -66,9 +66,9 @@ test "build refuses without mutating and emits Refused" {
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const spear = res.catalog.goodIndex("spear").?;
+    const bed = res.catalog.buildingIndex("leaf_bed").?;
     const e = agent(&w, 1); // short of the build order
-    _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .gi = spear });
+    _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .bi = bed });
     ecs.run(&w, &res, build);
     try testing.expect(!w.has(e, comp.Busy));
     try testing.expectEqual(@as(f32, 1), w.get(e, comp.InventoryBiomass).?.v);
@@ -82,21 +82,21 @@ test "build begins the work and emits WorkBegun; cancel salvages and emits Build
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const spear = res.catalog.goodIndex("spear").?;
-    const order = res.catalog.goods[spear].input.consumes.biomass;
+    const bed = res.catalog.buildingIndex("leaf_bed").?;
+    const order = res.catalog.buildings[bed].input.consumes.biomass;
     const e = agent(&w, order);
-    _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .gi = spear });
+    _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .bi = bed });
     ecs.run(&w, &res, build);
-    try testing.expect(w.get(e, comp.Busy).?.isBuild(spear));
+    try testing.expect(w.get(e, comp.Busy).?.isBuild(bed));
     const begun = only(&res, events.WorkBegun).?;
-    try testing.expect(begun.doing.build == spear);
+    try testing.expect(begun.doing.build == bed);
     try testing.expectEqual(order, begun.paid.total());
 
     _ = res.events.writer(events.CancelBuild).push(.{ .agent = e });
     ecs.run(&w, &res, cancel);
     try testing.expect(!w.has(e, comp.Busy));
     const back = only(&res, events.BuildCancelled).?;
-    try testing.expectEqual(spear, back.gi);
+    try testing.expectEqual(bed, back.bi);
     try testing.expectApproxEqAbs(order * res.config.cancel_refund, back.refund.total(), 1e-5);
     try testing.expect(only(&res, events.Refused) == null);
 }

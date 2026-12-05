@@ -1,8 +1,9 @@
 //! Actions: per-agent labor over the authored roster.
 //!
-//! A verb is a record in `assets/roster/actions.zon` (`roster.zig`). Whether an agent holds it, and
-//! on what terms, is derived from the verbs it holds of its own (`comp.Verbs`), the goods it
-//! owns and its research (`effects.verb`, read from the world by `verbOf`); a verb's terms are
+//! A verb is a record in `assets/roster/actions.zon`, or a building's recipe in
+//! `assets/roster/buildings.zon` (`roster.zig`). Whether an agent holds it, and on what terms, is
+//! derived from the verbs it holds of its own (`comp.Verbs`), the goods it holds, the buildings
+//! standing and its research (`effects.verb`, read from the world by `verbOf`); a verb's terms are
 //! never stored on the agent.
 //! `quote` is the one gate calculation: the `quotes` system writes its answer onto `comp.Quotes`
 //! for the tile and a decider, and `begin` asks it again at apply time. Labor resolves in
@@ -53,7 +54,8 @@ pub const Standing = comp.Quotes.VerbStanding;
 pub const Quote = struct {
     verb: effects.Verb,
     standing: Standing,
-    /// The first unpayable resource when `standing == .short`.
+    /// The first unpayable resource when `standing == .short`; null when what falls short is a
+    /// good.
     short: ?roster.Resource = null,
     /// The yield multiplier a begin right now would lock.
     quality: f32,
@@ -64,8 +66,8 @@ pub const Quote = struct {
 };
 
 /// Verb `ai`'s effective terms for agent `e`, or null when the agent does not hold it: its own
-/// (`comp.Verbs`), or every gate passing on its goods, verbs and research (`effects.held`).
-/// Owned goods modify it the same way in every case, and the run's difficulty `d` scales it
+/// (`comp.Verbs`), or every gate passing on its goods, buildings, verbs and research
+/// (`effects.held`). Its goods and buildings modify it the same way in every case, and the run's difficulty `d` scales it
 /// (`effects.terms`). An agent without `comp.Goods` holds none.
 pub fn verbOf(w: *const World, e: Entity, cat: *const Catalog, ai: u16, d: Difficulty) ?effects.Verb {
     const h = effects.holdingsOf(w, e) orelse return null;
@@ -94,6 +96,8 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Confi
     } else if (ledger.short(w, e, &v.consumes, 1)) |r| {
         q.standing = .short;
         q.short = r;
+    } else if (ledger.shortGood(w, e, cat, &v.consumes, 1) != null) {
+        q.standing = .short;
     }
     return q;
 }
@@ -115,9 +119,10 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     // moves is labor's, carried on `WorkBegun.weary`, not the metabolism's (`rules/condition`).
     vigor.v -= q.verb.consumes.energy;
     const crossing = condition.refresh(&res.config, vigor, w.get(e, comp.Condition).?);
-    ledger.pay(w, e, &q.verb.consumes, 1);
+    ledger.pay(w, e, cat, &q.verb.consumes, 1);
+    if (q.verb.consumes.items.len > 0) goodsMoved(w, e, res);
 
-    const payment = comp.Busy.Payment{ .energy = q.verb.consumes.energy, .paid = ledger.receiptOf(&q.verb.consumes, 1) };
+    const payment = comp.Busy.Payment{ .energy = q.verb.consumes.energy, .paid = ledger.receiptOf(cat, &q.verb.consumes, 1) };
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
         .doing = .{ .labor = ai },
@@ -142,17 +147,36 @@ fn refusal(s: Standing) Reason {
     };
 }
 
+/// After a verb paid or yielded goods: settle the body and larder on what the goods now do,
+/// give the agent generator state if a good opened a generator, and emit `GoodsChanged`.
+fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
+    const cat = &res.catalog;
+    effects.apply(w, e, cat);
+    if (!w.has(e, comp.Generators)) if (effects.holdingsOf(w, e)) |h| {
+        if (effects.holdsGenerator(cat, h)) w.add(e, comp.Generators{});
+    };
+    _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
+}
+
 /// The **finish** half: draw each yield at the quality locked at begin (the spread *is* the
 /// risk — no separate success roll), deposit, restore the verb's `vigor` up to the ceiling,
-/// and emit `WorkDone` with the receipt and the `payment` made at begin. A verb lost mid-task
-/// (the tool was sold while fishing) finishes as nothing, `WorkLost`, rather than a crash.
+/// and emit `WorkDone` with the receipt and the `payment` made at begin. A good that lands
+/// settles what it does (`goodsMoved`). A verb lost mid-task (the tool was sold while fishing)
+/// finishes as nothing, `WorkLost`, rather than a crash.
 pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32, payment: ?comp.Busy.Payment) void {
     const cat = &res.catalog;
     const v = verbOf(w, e, cat, ai, res.sim.difficulty) orelse {
         _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .labor = ai } });
         return;
     };
-    const receipt = ledger.draw(w, e, &v.output, res.random(), quality, 1);
+    const receipt = ledger.draw(w, e, cat, &v.output, res.random(), quality, 1);
+    if (ledger.hasGood(&receipt)) goodsMoved(w, e, res);
+    // The count now held of the first good that landed, which tells the log a first unit.
+    var owned: u32 = 0;
+    for (receipt.slice()) |d| if (d.item == .good and d.qty > 0) {
+        owned = @intFromFloat(ledger.heldItem(w, e, d.item));
+        break;
+    };
     if (v.output.vigor > 0) if (w.get(e, comp.Vigor)) |vigor| {
         vigor.v = @max(vigor.v, @min(vigor.v + v.output.vigor, vigor.max));
     };
@@ -161,19 +185,30 @@ pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32, paym
         .doing = .{ .labor = ai },
         .receipt = receipt,
         .payment = payment,
+        .owned = owned,
         .act = migration.actOf(w, e),
     });
 }
 
-/// What the activity strip says the body is doing: the verb's or the recipe's name.
+/// The good a labor receipt brought for the first time — its first good line, when the count
+/// now `owned` is all that line delivered — or null.
+pub fn firstGood(r: ledger.Receipt, owned: u32) ?u16 {
+    for (r.slice()) |d| switch (d.item) {
+        .good => |gi| return if (d.qty > 0 and @as(f32, @floatFromInt(owned)) == d.qty) gi else null,
+        else => {},
+    };
+    return null;
+}
+
+/// What the activity strip says the body is doing: the verb's or the building's name.
 pub fn doing_label(cat: *const Catalog, d: comp.Busy.Doing) []const u8 {
     return switch (d) {
         .labor => |ai| cat.actions[ai].name,
-        .build => |gi| cat.goods[gi].name,
+        .build => |bi| cat.buildings[bi].name,
     };
 }
 
-/// Whether a `Busy` is a capital build (vs a labor verb) — the activity strip picks the
+/// Whether a `Busy` is a building going up (vs a labor verb) — the activity strip picks the
 /// `.building` glyph for a build, `.working` for labor.
 pub fn is_build(d: comp.Busy.Doing) bool {
     return d == .build;
@@ -181,11 +216,13 @@ pub fn is_build(d: comp.Busy.Doing) bool {
 
 // --- the labor line ---------------------------------------------------------------------
 
-/// The display word for an item in a sentence: a resource's word, a good's name.
+/// The display word for an item in a sentence: a resource's word, a good's or a building's
+/// name.
 pub fn itemWordOf(cat: *const Catalog, it: ledger.Item, act: u8) []const u8 {
     return switch (it) {
         .resource => |r| r.wordIn(act),
         .good => |gi| cat.goods[gi].name,
+        .building => |bi| cat.buildings[bi].name,
     };
 }
 
@@ -205,7 +242,7 @@ pub fn workText(buf: []u8, cat: *const Catalog, payment: ?comp.Busy.Payment, r: 
                 wr.print(" {d:.0}{s}", .{ l.qty, res.letterIn(act) }) catch {}
             else
                 wr.print(" {d:.1}{s}", .{ l.qty, res.letterIn(act) }) catch {},
-            .good => wr.print(" {d:.0} {s}", .{ l.qty, itemWordOf(cat, l.item, act) }) catch {},
+            .good, .building => wr.print(" {d:.0} {s}", .{ l.qty, itemWordOf(cat, l.item, act) }) catch {},
         };
         wr.writeAll(" and gathered ") catch {};
     } else wr.writeAll("You gathered ") catch {};
@@ -260,6 +297,7 @@ fn spawn_agent(w: *World, cat: *const Catalog, vigor: f32, materials: f32) Entit
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = materials },
         comp.Goods{},
+        comp.Buildings{},
         comp.Granted{},
         comp.Condition{},
     });

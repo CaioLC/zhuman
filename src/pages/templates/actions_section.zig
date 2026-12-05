@@ -543,6 +543,7 @@ fn actor(w: *World, cat: *const roster.Catalog) Entity {
         comp.InventoryFood{ .v = 20, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 30 },
         comp.Goods{},
+        comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
         comp.Condition{},
@@ -565,12 +566,12 @@ fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
     requote(w, e, cat);
 }
 
-/// Own the snares, a garden bed whose Tend garden is ready and a chicken coop with its Collect
+/// Raise the snares, a garden bed whose Tend garden is ready and a chicken coop with its Collect
 /// eggs switched off: generators accumulating, ready and off.
 fn ownGenerators(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    const goods = w.get(e, comp.Goods).?;
+    const blds = w.get(e, comp.Buildings).?;
     const gens = w.get(e, comp.Generators).?;
-    for ([_][]const u8{ "wire_snares", "garden_bed", "chicken_coop" }) |id| goods.count[cat.goodIndex(id).?] = 1;
+    for ([_][]const u8{ "wire_snares", "garden_bed", "chicken_coop" }) |id| blds.count[cat.buildingIndex(id).?] = 1;
     gens.progress[cat.actionIndex("tend_garden").?] = 1e9;
     gens.mode[cat.actionIndex("collect_eggs").?] = .off;
     requote(w, e, cat);

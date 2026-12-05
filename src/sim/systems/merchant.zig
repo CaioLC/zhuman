@@ -109,7 +109,7 @@ pub fn effectOf(cat: *const roster.Catalog, i: usize) []const u8 {
     const lot = &lots[i];
     if (!lot.sell) if (ledger.item(cat, lot.receive[0].item)) |item| switch (item) {
         .good => |gi| return cat.goods[gi].copy.effect,
-        .resource => {},
+        .resource, .building => {},
     };
     return lot.effect;
 }
@@ -223,6 +223,8 @@ fn moveSide(w: *World, e: Entity, res: *Resources, li: usize, terms: []const Mer
                 const units: u32 = @intFromFloat(@round(n));
                 if (sign > 0) capital.acquire(w, e, res, gi, units) else _ = capital.release(w, e, res, gi, units);
             },
+            // A building is raised, never traded.
+            .building => {},
         }
     }
 }

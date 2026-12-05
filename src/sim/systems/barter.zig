@@ -39,7 +39,7 @@ fn rig() !Resources {
 }
 
 fn trader(w: *World) ecs.Entity {
-    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{ .v = 6, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 12 }, comp.Goods{}, comp.Granted{} });
+    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{ .v = 6, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 12 }, comp.Goods{}, comp.Buildings{}, comp.Granted{} });
 }
 
 /// Food for two materials a lot, eight in stock, against the visit `rev`.

@@ -2,11 +2,13 @@ HUMAN ACTION - CHANGING THE GAME'S NUMBERS
 ==========================================
 
 What you do, what it costs and what it yields are not fixed in the program.
-They are read from three text files in the folder assets/roster/, next to the
+They are read from four text files in the folder assets/roster/, next to the
 game:
 
   assets/roster/actions.zon       the actions: Forage, Fish, Hunt ...
-  assets/roster/goods.zon         the things you build or trade for
+  assets/roster/goods.zon         the things you hold: food, wood, tools ...
+  assets/roster/buildings.zon     the things you build, and the recipes
+                                  each one runs
   assets/roster/technologies.zon  the research board of Act II, which this
                                   demo does not reach
 
@@ -23,7 +25,7 @@ that file. Deleting the folder gives you the original game.
 
 WHILE THE GAME RUNS
 -------------------
-The game checks the files twice a second. When one changes it reads all three
+The game checks the files twice a second. When one changes it reads all four
 again, and the line "The roster reloaded from assets/roster/." appears in the
 log under ACTIONS and BUILD. Your goods, your actions and the work in
 hand carry over. If you remove something you own or are working on, it is
@@ -37,7 +39,7 @@ console; the Windows build has no console, but on Linux you see it when you
 start the game from a terminal.
 
 If a file has a mistake when the game starts, the game starts on its
-built-in copies of all three files instead, and says why only on the console.
+built-in copies of all four files instead, and says why only on the console.
 
 THE FORMAT
 ----------
@@ -58,6 +60,14 @@ From actions.zon:
     },
 
 From goods.zon:
+
+    .{
+        .id = "wood",
+        .name = "Wood",
+        .biomass = 1,
+    },
+
+From buildings.zon:
 
     .{
         .id = "root_cellar",
@@ -90,29 +100,36 @@ From technologies.zon:
 
 THE WORDS THE FILES USE
 -----------------------
-id        lowercase letters, digits and _, starting with a letter. Actions,
-          goods and technologies share one set of ids, and none may be a
-          resource's name.
+id        lowercase letters, digits and _, starting with a letter. Actions
+          (a building's recipes among them), goods, buildings and
+          technologies share one set of ids, and none may be a resource's
+          name.
 act       not written: a record belongs to the act its gates open in. One
           gated on a technology is act 2's; one gated on the shelter opens
-          when act 1 ends; one with no gates is act 1's. This demo shows act
-          1 only.
+          when act 1 ends; one with no gates is act 1's. A good belongs to the
+          act of the earliest action that makes it. This demo shows act 1
+          only.
 resources food, biomass (shown as "materials"), fiber, fuel, metal,
           minerals, coin. Only food and biomass exist in act 1.
 
-input     what an action or a build asks, in two parts:
+input     what an action or a building asks, in two parts:
             .consumes = .{ ... }   what it spends: energy (you need more
-                                   vigor than this to start), hours, and an
-                                   amount of any resource
+                                   vigor than this to start), hours, an
+                                   amount of any resource, and goods:
+              .items = .{ .{ .id = "flour", .n = 5 } }
+                                   whole units of each named good
             .requires = .{ ... }   what you must have and keep, its gates:
-              .any = .{ "a", "b" }   you own one of these goods, hold one of
-                                     these actions or have researched one
-                                     of these technologies
+              .any = .{ "a", "b" }   you own one of these goods or
+                                     buildings, hold one of these actions
+                                     or have researched one of these
+                                     technologies
               .all = .{ "a", "b" }   the same, for every one of them
-          An action with a gate is yours while its gates pass. A recipe
+          An action with a gate is yours while its gates pass. A building
           whose gates fail is not on the BUILD list.
 output    what an action yields: per resource, a kind and a number, as in
-          .food = .{ .poisson = 4.5 }, and .vigor = n restored directly.
+          .food = .{ .poisson = 4.5 }, .vigor = n restored directly, and
+          goods: .items = .{ .{ .id = "flour", .draw = .{ .normal = 5.0 } } },
+          in whole units.
             fixed        exactly the number
             normal       around the number
             poisson      around the number, in whole units
@@ -122,7 +139,7 @@ output    what an action yields: per resource, a kind and a number, as in
 generator .generator = true: the action runs on its own; every "hours" it
           is ready to collect, and collecting pays what it consumes and
           draws its output.
-effects   what owning a good does, a list of:
+effects   what owning a good or a building does, a list of:
             .{ .scale = .{ .target = "fish", .stat = .energy, .by = 0.85 } }
             .{ .add = .{ .target = "fish", .stat = .hours, .by = -1.0 } }
               target is an action's id. stat is .energy, .hours,
@@ -133,11 +150,19 @@ effects   what owning a good does, a list of:
             .{ .food_quality = 1 }     raises the larder's quality (a whole
                                        number of steps)
             .{ .spoil_scale = 0.5 }    multiplies how fast food spoils
-goods     .tier = .crude for a good you build. A good only the passerby sells
-          has .buildable = false and no tier or input. .family with a
-          .name and a .rank: you get only the best rank of a family you own.
-          .unlock asks standing conditions to begin (vigor_abs, food in the
-          larder, goods kinds owned); .capacity and .milestone are the
+goods     an item you hold. .food = 3 (or .biomass, .fuel ...) says how much
+          of that resource one unit counts for. .decay and .tags are
+          written but nothing reads them yet. .family with a .name and a
+          .rank: you get only the best rank of a family you own. An action's
+          output makes a good; the passerby trades some. .copy.built is what
+          the log says when the first one arrives.
+buildings .tier = .crude for a building you raise; its input is the build.
+          A building with no input costs nothing and is everyone's from the
+          start: "by_hand", whose recipes make what you make bare-handed.
+          .recipes is a list of actions in the actions.zon format, yours
+          while you own the building; one with .generator = true runs on its
+          own. .unlock asks standing conditions to begin (vigor_abs, food in
+          the larder, buildings raised); .capacity and .milestone are the
           shelter's, and building the act_one milestone ends Act I. .copy is
           the text the BUILD list shows. What the passerby offers and asks is
           set in the program, not in these files.

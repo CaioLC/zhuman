@@ -99,22 +99,22 @@ pub const Shelf = struct {
     /// Whether a record is one of this shelf's recipes: buildable, of this act, and not a
     /// milestone (which is the goal, not a row). Its gates are the agent's (`onShelf`).
     pub fn holds(self: Shelf, cat: *const roster.Catalog, gi: usize) bool {
-        const g = &cat.goods[gi];
-        return g.buildable and g.milestone == null and cat.goodAct(gi) == self.act;
+        const g = &cat.buildings[gi];
+        return !g.stands() and g.milestone == null and cat.buildingAct(gi) == self.act;
     }
 };
 
 /// This shelf's recipes. This is the **authored total** the summary reports against.
 pub fn authoredTotal(cat: *const roster.Catalog, shelf: Shelf) usize {
     var n: usize = 0;
-    for (0..cat.goods.len) |gi| n += @intFromBool(shelf.holds(cat, gi));
+    for (0..cat.buildings.len) |gi| n += @intFromBool(shelf.holds(cat, gi));
     return n;
 }
 
 /// Whether the act authors a recipe named `name` (an earlier act's good of that name is then
 /// shadowed by it rather than listed twice).
 fn authorsName(cat: *const roster.Catalog, shelf: Shelf, name: []const u8) bool {
-    for (cat.goods, 0..) |*g, gi| if (shelf.holds(cat, gi) and std.mem.eql(u8, g.name, name)) return true;
+    for (cat.buildings, 0..) |*g, gi| if (shelf.holds(cat, gi) and std.mem.eql(u8, g.name, name)) return true;
     return false;
 }
 
@@ -122,25 +122,24 @@ fn authorsName(cat: *const roster.Catalog, shelf: Shelf, name: []const u8) bool 
 /// whose gates pass), or — with `carry_owned` — a buildable earlier-act good the agent owns
 /// that the act does not shadow.
 pub fn onShelf(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf, gi: usize) bool {
-    const rec = &cat.goods[gi];
+    const rec = &cat.buildings[gi];
     if (shelf.holds(cat, gi)) return !shelf.gates_hide or capital.listed(world, e, cat, @intCast(gi), shelf.act);
-    if (!shelf.carry_owned or !rec.buildable or rec.milestone != null or cat.goodAct(gi) >= shelf.act) return false;
-    const goods = world.get(e, comp.Goods) orelse return false;
-    return goods.count[gi] > 0 and !authorsName(cat, shelf, rec.name);
+    if (!shelf.carry_owned or rec.stands() or rec.milestone != null or cat.buildingAct(gi) >= shelf.act) return false;
+    return capital.buildingCount(world, e, @intCast(gi)) > 0 and !authorsName(cat, shelf, rec.name);
 }
 
 /// The shelf's total for agent `e`: the authored recipes plus the carried goods it owns —
 /// the heading's count and the summary's denominator.
 pub fn shelfTotal(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf) usize {
     var n: usize = 0;
-    for (cat.goods, 0..) |_, gi| n += @intFromBool(onShelf(world, e, cat, shelf, gi));
+    for (cat.buildings, 0..) |_, gi| n += @intFromBool(onShelf(world, e, cat, shelf, gi));
     return n;
 }
 
 /// The first of the shelf's recipes whose build order would elide in the act's COST lane, or
 /// null when every one fits — what each act's own test holds its `widths` to.
-pub fn costOverflow(cat: *const roster.Catalog, shelf: Shelf) ?*const roster.Good {
-    for (cat.goods, 0..) |*g, gi| {
+pub fn costOverflow(cat: *const roster.Catalog, shelf: Shelf) ?*const roster.Building {
+    for (cat.buildings, 0..) |*g, gi| {
         if (shelf.holds(cat, gi) and !shelf.widths.costFits(row_mod.orderChars(shelf.act, g))) return g;
     }
     return null;
@@ -179,7 +178,7 @@ fn naturalDir(s: Sort) Direction {
 /// answers `query` fields with. Everything is a record string or a live number — no allocation.
 pub const Entry = struct {
     gi: u16,
-    rec: *const roster.Good,
+    rec: *const roster.Building,
     /// The build cost at the run's difficulty (`effects.price`): what the row prints and COST
     /// sorts by.
     price: roster.Consumes,
@@ -277,7 +276,7 @@ pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha
     const busy = world.get(e, comp.Busy);
     const quotes = world.get(e, comp.Quotes) orelse return buf[0..0];
     var n: usize = 0;
-    for (cat.goods, 0..) |*rec, i| {
+    for (cat.buildings, 0..) |*rec, i| {
         if (!onShelf(world, e, cat, shelf, i)) continue;
         if (n == buf.len) break;
         const gi: u16 = @intCast(i);
@@ -370,7 +369,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     const controls = try cc.catalog_controls(outer, "build_ctl", cc.recipes_placeholder, catalog_state, search_owner);
     const blank = controls.query_text.len == 0;
 
-    var buf: [roster.max_goods]Entry = undefined;
+    var buf: [roster.max_buildings]Entry = undefined;
     const entries = collect(world, e, cat, ctx.res.game.sim.difficulty, shelf, controls.query_text, &buf);
 
     // --- summary + aligned, sortable table header ------------------------------------------
@@ -427,7 +426,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
         const r = try capital_row(rows, world, e, set, ent.rec, &ent.price, ent.q, ent.kind);
         // A ready/owned click writes `BeginBuild`; the cancel corner writes `CancelBuild`, the
         // refund path. The lifecycle is the simulation's.
-        if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .gi = ent.gi });
+        if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .bi = ent.gi });
         if (r.clicked_cancel) _ = ctx.res.game.events.writer(ha.sim.events.CancelBuild).push(.{ .agent = e });
     }
 
@@ -450,20 +449,20 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const cat = &ctx.res.game.catalog;
     if (capital.ownsMilestone(world, e, cat, words.which)) return; // owning it raises the curtain — the act is over
     var found: ?u16 = null;
-    for (cat.goods, 0..) |g, i| {
+    for (cat.buildings, 0..) |g, i| {
         if (g.milestone == words.which) found = @intCast(i);
     }
     const gi = found orelse return;
     const quotes = world.get(e, comp.Quotes) orelse return;
     const quote = quotes.builds[gi] orelse return;
-    const rec = &cat.goods[gi];
+    const rec = &cat.buildings[gi];
     const priced = ha.sim.rules.effects.price(cat, gi, ctx.res.game.sim.difficulty);
     const price = &priced;
     const u = rec.unlock orelse return;
     const act = ha.sim.data.migration.actOf(world, e);
     const vigor = world.get(e, comp.Vigor).?;
     const food = ledger.balance(world, e, .food);
-    const kinds = capital.goodsOwned(world, e, cat);
+    const kinds = capital.buildingsOwned(world, e, cat);
 
     // Lifecycle from authoritative state: the quote's standing, whether the work in progress is
     // this build, and whether the order and energy are on hand — the reads the quote makes
@@ -487,7 +486,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     // real comparison is met.
     const vigor_met = vigor.v >= u.vigor_abs;
     const food_met = food >= u.food;
-    const recipes_met = kinds >= u.goods;
+    const recipes_met = kinds >= u.buildings;
     var compact_buf: [32]u8 = undefined;
     var vigor_buf: [24]u8 = undefined;
     var food_buf: [24]u8 = undefined;
@@ -503,14 +502,14 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     nreq += 1;
     requirements[nreq] = .{ .label = "FOOD", .value = std.mem.print(&food_buf, "{d}/{d:.0}", .{ held_whole(food), u.food }) catch "?", .met = settled or food_met };
     nreq += 1;
-    requirements[nreq] = .{ .label = "GOODS", .value = std.mem.print(&recipes_buf, "{d}/{d}", .{ kinds, u.goods }) catch "?", .met = settled or recipes_met };
+    requirements[nreq] = .{ .label = "BUILDINGS", .value = std.mem.print(&recipes_buf, "{d}/{d}", .{ kinds, u.buildings }) catch "?", .met = settled or recipes_met };
     nreq += 1;
     // Each good or verb its gate names, owned or still needed.
     var gates_unmet: u32 = 0;
     const gates = rec.input.requires.all;
     for (gates[0..@min(gates.len, max_gates)], 0..) |gid, i| {
-        const name = if (cat.good(gid)) |g| g.name else if (cat.action(gid)) |a| a.name else gid;
-        const met = if (cat.goodIndex(gid) != null) capital.owns(world, e, cat, gid) else verbHeld(world, e, cat, gid);
+        const name = if (cat.good(gid)) |g| g.name else if (cat.building(gid)) |b| b.name else if (cat.action(gid)) |a| a.name else gid;
+        const met = if (cat.action(gid) == null) capital.owns(world, e, cat, gid) else verbHeld(world, e, cat, gid);
         gates_unmet += @intFromBool(!met);
         const label = std.ascii.upperString(&gate_labels[i], name[0..@min(name.len, gate_labels[i].len)]);
         requirements[nreq] = .{ .label = label, .value = if (met) "owned" else "needed", .met = settled or met };
@@ -584,7 +583,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     });
     // Raising the milestone is the same begin lifecycle; the transition itself happens when
     // the build completes in the simulation (no UI-local shortcut).
-    if (m.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .gi = gi });
+    if (m.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .bi = gi });
 }
 
 /// The milestone card's lifecycle from the build quote's `standing`, whether the actor's work
@@ -740,7 +739,7 @@ test "the explanation holds the price's order, in the act's words, then the auth
 test "the shipped Shelter's explanation reads its record's order" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const rec = &cat.goods[cat.goodIndex("shelter").?];
+    const rec = &cat.buildings[cat.buildingIndex("shelter").?];
     var buf: [160]u8 = undefined;
     var want: [32]u8 = undefined;
     const lead = try std.fmt.bufPrint(&want, "Hold {d:.0} materials ", .{rec.input.consumes.biomass});
@@ -756,10 +755,12 @@ test "the authored total counts this shelf's recipes only" {
         \\.{ .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
         ,
         .goods =
+        \\.{ .{ .id = "net", .name = "Net" } }
+        ,
+        .buildings =
         \\.{
         \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
         \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .milestone = .act_one },
-        \\    .{ .id = "net", .name = "Net", .buildable = false },
         \\    .{ .id = "kiln", .name = "Kiln", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"hut"} } } },
         \\}
         ,
@@ -787,12 +788,12 @@ test "sortEntries: STATE groups by state (ready, reach, owned, blocked, locked) 
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
     const e = actor(&w, &cat, 14);
-    // Own sandals, and list the gated recipes too, so the shelf carries owned rows beside ready,
-    // in-reach and gated ones: the STATE sort must group them, not interleave by reach.
-    w.get(e, comp.Goods).?.count[cat.goodIndex("sandals").?] = 1;
+    // Own a leaf bed, and list the gated buildings too, so the shelf carries owned rows beside
+    // ready, in-reach and gated ones: the STATE sort must group them, not interleave by reach.
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("leaf_bed").?] = 1;
     requote(&w, e, &cat);
     const every = Shelf{ .act = 1, .subtitle = "" };
-    var buf: [roster.max_goods]Entry = undefined;
+    var buf: [roster.max_buildings]Entry = undefined;
     const list = collect(&w, e, &cat, .temperate, every, "", &buf);
 
     var seen: [6]bool = @splat(false);
@@ -819,7 +820,7 @@ test "sortEntries: name ascending is A–Z" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
     const e = actor(&w, &cat, 10);
-    var buf: [roster.max_goods]Entry = undefined;
+    var buf: [roster.max_buildings]Entry = undefined;
     const list = collect(&w, e, &cat, .temperate, Shelf{ .act = 1, .subtitle = "" }, "", &buf);
     sortEntries(list, .name, .ascending);
     for (list[1..], 0..) |ent, i| try testing.expect(std.ascii.lessThanIgnoreCase(list[i].name, ent.name) or std.ascii.eqlIgnoreCase(list[i].name, ent.name));
@@ -832,17 +833,17 @@ test "Act I: the shelf lists the recipes whose gates pass; a gated one appears w
     defer cat.deinit();
     const e = ha.sim.systems.run.spawn_player(&w, &cat);
     requote(&w, e, &cat);
-    var buf: [roster.max_goods]Entry = undefined;
+    var buf: [roster.max_buildings]Entry = undefined;
     // A fresh body: the crude recipes without a gate; the chicken coop, which gates on the
     // garden bed, is absent.
     const fresh = collect(&w, e, &cat, .temperate, act_one_test, "", &buf);
     try testing.expectEqual(shelfTotal(&w, e, &cat, act_one_test), fresh.len);
     for (fresh) |ent| try testing.expectEqual(roster.Tier.crude, ent.rec.tier.?);
-    const coop = cat.goodIndex("chicken_coop").?;
+    const coop = cat.buildingIndex("chicken_coop").?;
     try testing.expect(!onShelf(&w, e, &cat, act_one_test, coop));
 
     // Own a garden bed: the coop is listed (short, so dimmed), and the shelf grows by one.
-    w.get(e, comp.Goods).?.count[cat.goodIndex("garden_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
     requote(&w, e, &cat);
     try testing.expect(onShelf(&w, e, &cat, act_one_test, coop));
     const after = collect(&w, e, &cat, .temperate, act_one_test, "", &buf);

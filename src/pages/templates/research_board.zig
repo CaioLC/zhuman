@@ -874,7 +874,7 @@ pub fn research_board(parent: El, id: []const u8, b: Board, st: *ResearchState, 
 
         const opens = try detailSection(detail, "opens", "OPENS NEXT");
         var row_n: usize = 0;
-        for (cat.goods) |g| if (g.input.requires.names(t.id)) {
+        for (cat.buildings) |g| if (g.input.requires.names(t.id)) {
             try detailRow(opens, row_n, try a.print("{s} \u{00b7} BUILD", .{g.name}), "enabled");
             row_n += 1;
         };

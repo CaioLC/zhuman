@@ -26,7 +26,7 @@ test "Act I has no settlement: the column is PLAYER alone" {
     defer ctx.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = w.spawn(.{ comp.Outlook{}, comp.InventoryFood{}, comp.Vigor{}, comp.Goods{} });
+    const e = w.spawn(.{ comp.Outlook{}, comp.InventoryFood{}, comp.Vigor{}, comp.Goods{}, comp.Buildings{} });
     const c = try content(&ctx, &w, e);
     try std.testing.expect(c.settlement == null);
     try std.testing.expectEqual(@as(usize, 3), c.player.lines.len);

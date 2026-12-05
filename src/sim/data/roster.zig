@@ -110,10 +110,12 @@ test "materials is not a catalog resource id" {
     try std.testing.expectEqual(Resource.biomass, Catalog.resource("biomass").?);
 }
 
-/// The caps the sim's bounded per-agent containers rely on (`comp.Goods`, `comp.Research`,
-/// `comp.Quotes`); the validator holds the files to them.
+/// The caps the sim's bounded per-agent containers rely on (`comp.Goods`, `comp.Buildings`,
+/// `comp.Research`, `comp.Quotes`); the validator holds the files to them. The verbs count the
+/// buildings' recipes.
 pub const max_actions = 64;
 pub const max_goods = 128;
+pub const max_buildings = 64;
 pub const max_techs = 128;
 
 /// Whether struct `T` carries exactly one field per `Resource` tag beside the `extra` fields,
@@ -158,9 +160,22 @@ pub const Stock = struct {
     }
 };
 
-/// What a record spends: the body's energy (strictly below current vigor), the hours, and an
-/// amount of each resource. For a labor verb it is paid at begin; for a generator verb at each
-/// collection, `hours` being the cycle; for a good it is the build cost.
+/// An amount of one good, by id: what a cost spends of it.
+pub const ItemAmount = struct {
+    id: []const u8,
+    n: f32,
+};
+
+/// A draw of one good, by id: what a yield deposits of it.
+pub const ItemDraw = struct {
+    id: []const u8,
+    draw: Draw,
+};
+
+/// What a record spends: the body's energy (strictly below current vigor), the hours, an
+/// amount of each resource, and an amount of named goods. For a labor verb it is paid at begin;
+/// for a generator verb at each collection, `hours` being the cycle; for a building it is the
+/// construction cost.
 pub const Consumes = struct {
     energy: f32 = 0,
     hours: f32 = 0,
@@ -171,6 +186,7 @@ pub const Consumes = struct {
     metal: f32 = 0,
     minerals: f32 = 0,
     coin: f32 = 0,
+    items: []const ItemAmount = &.{},
 
     pub fn get(self: *const Consumes, r: Resource) f32 {
         return switch (r) {
@@ -184,21 +200,22 @@ pub const Consumes = struct {
         };
     }
 
-    /// Whether it spends nothing: no energy, hours or resource.
+    /// Whether it spends nothing: no energy, hours, resource or good.
     pub fn isEmpty(self: *const Consumes) bool {
-        if (self.energy != 0 or self.hours != 0) return false;
+        if (self.energy != 0 or self.hours != 0 or self.items.len > 0) return false;
         for (std.enums.values(Resource)) |r| if (self.get(r) != 0) return false;
         return true;
     }
 
     comptime {
-        std.debug.assert(keyedByResource(Consumes, &.{ "energy", "hours" }));
+        std.debug.assert(keyedByResource(Consumes, &.{ "energy", "hours", "items" }));
     }
 };
 
-/// What a record needs and keeps: its gates. A gate entry is a good id, satisfied while the
-/// agent owns at least one unit; a verb id, satisfied while the agent holds that verb; or a
-/// technology id, satisfied once it reads researched (`comp.Research`).
+/// What a record needs and keeps: its gates. A gate entry is a good or a building id, satisfied
+/// while the agent owns at least one unit (a building that costs nothing stands for everyone);
+/// a verb id, satisfied while the agent holds that verb; or a technology id, satisfied once it
+/// reads researched (`comp.Research`).
 pub const Requires = struct {
     /// At least one of these ids is satisfied.
     any: []const []const u8 = &.{},
@@ -264,7 +281,7 @@ pub const Draw = union(enum) {
 };
 
 /// What a verb yields at completion, or a generator at each collection: a draw per resource,
-/// keyed by name, and a direct vigor restoration.
+/// keyed by name, a draw of named goods, and a direct vigor restoration.
 pub const Output = struct {
     food: ?Draw = null,
     biomass: ?Draw = null,
@@ -275,6 +292,7 @@ pub const Output = struct {
     coin: ?Draw = null,
     /// Direct vigor restoration at completion, clamped at the ceiling.
     vigor: f32 = 0,
+    items: []const ItemDraw = &.{},
 
     pub fn get(self: *const Output, r: Resource) ?Draw {
         return switch (r) {
@@ -289,7 +307,7 @@ pub const Output = struct {
     }
 
     comptime {
-        std.debug.assert(keyedByResource(Output, &.{"vigor"}));
+        std.debug.assert(keyedByResource(Output, &.{ "vigor", "items" }));
     }
 };
 
@@ -331,24 +349,24 @@ pub const Family = struct {
     rank: u8,
 };
 
-/// Standing conditions a good asks of its builder, read once at begin — as against its
+/// Standing conditions a building asks of its builder, read once at begin — as against its
 /// resources, which are what the build spends.
 pub const Unlock = struct {
     /// Absolute current vigor, not a fraction of the ceiling.
     vigor_abs: f32,
     /// Units in the larder.
     food: f32,
-    /// How many good kinds already owned.
-    goods: u32,
+    /// How many building kinds already raised (`capital.buildingsOwned`).
+    buildings: u32,
 };
 
 pub const Tier = enum { crude, manufactured };
 
-/// The act a good's completion ends. At most one good per value.
+/// The act a building's completion ends. At most one building per value.
 pub const Milestone = enum {
     act_one,
 
-    /// The act that opens when this milestone's good is complete.
+    /// The act that opens when this milestone's building is complete.
     pub fn next(self: Milestone) u8 {
         return switch (self) {
             .act_one => 2,
@@ -359,14 +377,23 @@ pub const Milestone = enum {
 /// The act the research board opens in: a record a technology gates opens there.
 pub const board_act: u8 = 2;
 
-/// A good in the player's words. Empty strings mean the good has no copy on that surface.
+/// A good or a building in the player's words. Empty strings mean it has no copy on that
+/// surface.
 pub const Copy = struct {
-    /// What owning it changes, as a sentence fragment for the BUILD row.
+    /// What owning it changes, as a sentence fragment for its row.
     effect: []const u8 = "",
     /// The rail's compact form of the same fact.
     short: []const u8 = "",
-    /// The receipt line when the build completes.
+    /// The receipt line when a building completes, or when the first unit of a good arrives.
     built: []const u8 = "",
+};
+
+/// How a good wears away: its `type` and its rate, `time`. Nothing reads it yet.
+pub const Decay = struct {
+    time: f32,
+    @"type": Kind,
+
+    pub const Kind = enum { continuous, usage };
 };
 
 /// A verb. It has no act of its own: its gates place it (`Catalog.actionAct`).
@@ -382,24 +409,64 @@ pub const Action = struct {
     output: Output = .{},
 };
 
-/// A capital good. It has no act of its own: its gates place it (`Catalog.goodAct`).
+/// A good: an item an agent holds — raw, intermediate or finished. A verb's yield makes it, a
+/// trade brings it. It has no act of its own: the verbs that make it place it
+/// (`Catalog.goodAct`). Its resource fields say how much of each resource one unit counts for,
+/// zero for none.
 pub const Good = struct {
     id: []const u8,
     name: []const u8,
-    /// False for a good the passerby carries and no one builds; it then has no tier and an
-    /// empty `input`.
-    buildable: bool = true,
+    food: f32 = 0,
+    biomass: f32 = 0,
+    fiber: f32 = 0,
+    fuel: f32 = 0,
+    metal: f32 = 0,
+    minerals: f32 = 0,
+    coin: f32 = 0,
+    decay: ?Decay = null,
+    /// Words a surface shows beside the good (`Capital Good`).
+    tags: []const []const u8 = &.{},
+    sectors: []const []const u8 = &.{},
+    family: ?Family = null,
+    effects: []const Effect = &.{},
+    copy: Copy = .{},
+
+    /// How much of `r` one unit counts for.
+    pub fn get(self: *const Good, r: Resource) f32 {
+        return switch (r) {
+            inline else => |t| @field(self, @tagName(t)),
+        };
+    }
+
+    comptime {
+        std.debug.assert(keyedByResource(Good, &.{ "id", "name", "decay", "tags", "sectors", "family", "effects", "copy" }));
+    }
+};
+
+/// A building: a structure an agent raises. It has no act of its own: its gates place it
+/// (`Catalog.buildingAct`). Its `input` is the construction, and a build yields one unit. Its
+/// `recipes` are the verbs it runs: labor at the building, or a `generator` that runs on its own
+/// while it stands. The catalog lists them among the verbs, each gated on its building as well
+/// as on its own gates. A building whose `input` is empty costs nothing and stands for every
+/// agent (`stands`).
+pub const Building = struct {
+    id: []const u8,
+    name: []const u8,
     tier: ?Tier = null,
     sectors: []const []const u8 = &.{},
-    /// The build cost and its gates. A build yields one unit of the good.
     input: Input = .{},
-    family: ?Family = null,
     effects: []const Effect = &.{},
     unlock: ?Unlock = null,
     /// How many humans it houses. Zero for everything but a shelter.
     capacity: u32 = 0,
     milestone: ?Milestone = null,
     copy: Copy = .{},
+    recipes: []const Action = &.{},
+
+    /// Whether it costs nothing and so stands for every agent without being built.
+    pub fn stands(self: *const Building) bool {
+        return self.input.isEmpty();
+    }
 };
 
 /// An axial position on the research board. The ring and the pure/hybrid wedge derive from
@@ -440,13 +507,20 @@ pub const Technology = struct {
 /// The loaded roster. Owns its records' memory; immutable once handed out.
 pub const Catalog = struct {
     arena: std.heap.ArenaAllocator,
+    /// Every verb: the records of `actions.zon`, then each building's recipes in building
+    /// order, each gated on its building as well as on its own gates.
     actions: []const Action,
     goods: []const Good,
+    buildings: []const Building,
     technologies: []const Technology,
-    /// The act each verb and each good opens in, by catalog index, read off its gates at load
-    /// (`deriveActs`).
+    /// The building that runs verb `ai`, by building index, or null for a verb of
+    /// `actions.zon`.
+    recipe_of: []const ?u16,
+    /// The act each verb, good and building opens in, by catalog index, read off the gates at
+    /// load (`deriveActs`).
     action_acts: []const u8,
     good_acts: []const u8,
+    building_acts: []const u8,
 
     /// No records at all, over an arena that owns nothing — what a `Resources` holds before
     /// `load`, and what a UI test rig that never reads the roster gets for free.
@@ -454,9 +528,12 @@ pub const Catalog = struct {
         .arena = std.heap.ArenaAllocator.init(std.heap.page_allocator),
         .actions = &.{},
         .goods = &.{},
+        .buildings = &.{},
         .technologies = &.{},
+        .recipe_of = &.{},
         .action_acts = &.{},
         .good_acts = &.{},
+        .building_acts = &.{},
     };
 
     pub fn deinit(self: *Catalog) void {
@@ -474,6 +551,11 @@ pub const Catalog = struct {
         return self.good_acts[gi];
     }
 
+    /// The act building `bi` opens in.
+    pub fn buildingAct(self: *const Catalog, bi: usize) u8 {
+        return self.building_acts[bi];
+    }
+
     pub fn action(self: *const Catalog, id: []const u8) ?*const Action {
         for (self.actions) |*a| if (std.mem.eql(u8, a.id, id)) return a;
         return null;
@@ -481,6 +563,11 @@ pub const Catalog = struct {
 
     pub fn good(self: *const Catalog, id: []const u8) ?*const Good {
         for (self.goods) |*g| if (std.mem.eql(u8, g.id, id)) return g;
+        return null;
+    }
+
+    pub fn building(self: *const Catalog, id: []const u8) ?*const Building {
+        for (self.buildings) |*b| if (std.mem.eql(u8, b.id, id)) return b;
         return null;
     }
 
@@ -493,6 +580,11 @@ pub const Catalog = struct {
 
     pub fn goodIndex(self: *const Catalog, id: []const u8) ?u16 {
         for (self.goods, 0..) |g, i| if (std.mem.eql(u8, g.id, id)) return @intCast(i);
+        return null;
+    }
+
+    pub fn buildingIndex(self: *const Catalog, id: []const u8) ?u16 {
+        for (self.buildings, 0..) |b, i| if (std.mem.eql(u8, b.id, id)) return @intCast(i);
         return null;
     }
 
@@ -524,28 +616,33 @@ pub const Catalog = struct {
 pub const File = enum {
     actions,
     goods,
+    buildings,
     technologies,
 
     pub fn path(self: File) []const u8 {
         return switch (self) {
             .actions => "assets/roster/actions.zon",
             .goods => "assets/roster/goods.zon",
+            .buildings => "assets/roster/buildings.zon",
             .technologies => "assets/roster/technologies.zon",
         };
     }
 };
 
-/// The files' bytes. `shipped` is the copy compiled into the binary. `technologies`
-/// defaults to no records, so a rig over the two Act I files alone needs nothing.
+/// The files' bytes. `shipped` is the copy compiled into the binary. `buildings` and
+/// `technologies` default to no records, so a rig over the actions and goods alone needs
+/// nothing more.
 pub const Sources = struct {
     actions: [:0]const u8,
     goods: [:0]const u8,
+    buildings: [:0]const u8 = ".{}",
     technologies: [:0]const u8 = ".{}",
 };
 
 pub const shipped = Sources{
     .actions = @embedFile("actions.zon"),
     .goods = @embedFile("goods.zon"),
+    .buildings = @embedFile("buildings.zon"),
     .technologies = @embedFile("technologies.zon"),
 };
 
@@ -593,29 +690,32 @@ pub fn loadData(gpa: Allocator, io: std.Io, diag: ?*Diagnostics) Error!Catalog {
 pub const Rule = enum {
     /// An id is empty or not `[a-z][a-z0-9_]*`.
     bad_id,
-    /// An id is used twice across the verbs, goods and technologies, or collides with a
-    /// resource name.
+    /// An id is used twice across the verbs, goods, buildings and technologies, or collides
+    /// with a resource name.
     duplicate_id,
     /// An effect names a verb that does not exist.
     unknown_target,
-    /// A gate entry names no good, verb or technology.
+    /// A gate entry names no good, building, verb or technology.
     unknown_gate,
+    /// An item line names no good.
+    unknown_item,
     /// A sector is not a resource name.
     unknown_sector,
     /// A verb's gates lead back to itself through other verbs' gates.
     gate_cycle,
     /// Two goods share a rank in one family, or a rank is zero.
     rank_collision,
-    /// Two goods claim the same milestone.
+    /// Two buildings claim the same milestone.
     milestone_twice,
-    /// A buildable good lacks a tier, or a traded one carries a tier or any `input`.
+    /// A building that costs something lacks a tier.
     buildable_shape,
-    /// A negative amount, a non-positive draw scale or effect scale, a tile not established at
-    /// the curtain with no research cost, or a generator with no cycle.
+    /// A negative amount, a non-positive item amount, draw scale or effect scale, a tile not
+    /// established at the curtain with no research cost, or a generator with no cycle.
     bad_number,
     /// A technology sits on the foundation (ring 0) or shares a coordinate with another.
     bad_coord,
-    /// More verbs than `max_actions`, goods than `max_goods` or technologies than `max_techs`.
+    /// More verbs than `max_actions`, goods than `max_goods`, buildings than `max_buildings` or
+    /// technologies than `max_techs`.
     too_many,
 };
 
@@ -644,77 +744,125 @@ pub const Diagnostics = struct {
 pub const Error = error{ OutOfMemory, Invalid };
 
 /// Parse and validate the files. On `error.Invalid` nothing is allocated for the caller and
-/// `diag`, if given, says why.
+/// `diag`, if given, says why. The verbs are `actions.zon`'s, then every building's recipes in
+/// building order, each recipe gated on its building as well as on its own gates.
 pub fn load(gpa: Allocator, src: Sources, diag: ?*Diagnostics) Error!Catalog {
     var arena = std.heap.ArenaAllocator.init(gpa);
     errdefer arena.deinit();
     const a = arena.allocator();
-    const actions = try parseFile([]const Action, a, .actions, src.actions, diag);
+    const own_actions = try parseFile([]const Action, a, .actions, src.actions, diag);
     const goods = try parseFile([]const Good, a, .goods, src.goods, diag);
+    const buildings = try parseFile([]const Building, a, .buildings, src.buildings, diag);
     const technologies = try parseFile([]const Technology, a, .technologies, src.technologies, diag);
-    var v = Validator{ .actions = actions, .goods = goods, .technologies = technologies, .diag = diag };
+
+    var n = own_actions.len;
+    for (buildings) |b| n += b.recipes.len;
+    const actions = try a.alloc(Action, n);
+    const recipe_of = try a.alloc(?u16, n);
+    @memcpy(actions[0..own_actions.len], own_actions);
+    @memset(recipe_of[0..own_actions.len], null);
+    var i = own_actions.len;
+    for (buildings, 0..) |b, bi| for (b.recipes) |r| {
+        var rec = r;
+        const all = try a.alloc([]const u8, r.input.requires.all.len + 1);
+        @memcpy(all[0..r.input.requires.all.len], r.input.requires.all);
+        all[r.input.requires.all.len] = b.id;
+        rec.input.requires.all = all;
+        actions[i] = rec;
+        recipe_of[i] = @intCast(bi);
+        i += 1;
+    };
+
+    var v = Validator{ .actions = actions, .own_actions = own_actions.len, .goods = goods, .buildings = buildings, .technologies = technologies, .diag = diag };
     try v.run();
     const action_acts = try a.alloc(u8, actions.len);
     const good_acts = try a.alloc(u8, goods.len);
-    deriveActs(actions, goods, technologies, action_acts, good_acts);
+    const building_acts = try a.alloc(u8, buildings.len);
+    deriveActs(.{ .actions = actions, .goods = goods, .buildings = buildings, .technologies = technologies, .action_acts = action_acts, .good_acts = good_acts, .building_acts = building_acts });
     return .{
         .arena = arena,
         .actions = actions,
         .goods = goods,
+        .buildings = buildings,
         .technologies = technologies,
+        .recipe_of = recipe_of,
         .action_acts = action_acts,
         .good_acts = good_acts,
+        .building_acts = building_acts,
     };
 }
 
-/// The act each verb and good opens in, read off its gates. `all` asks every entry, so the
-/// latest of theirs; `any` asks one, so the earliest. A technology opens on the board
-/// (`board_act`); a milestone good opens the act after the one it ends; any other good or verb
-/// where its own gates do. A record with no gate is Act I's. Acts only rise and are bounded by
-/// the last milestone's, so the passes settle.
-fn deriveActs(actions: []const Action, goods: []const Good, technologies: []const Technology, action_acts: []u8, good_acts: []u8) void {
-    @memset(action_acts, 1);
-    @memset(good_acts, 1);
-    const Ctx = struct {
-        actions: []const Action,
-        goods: []const Good,
-        technologies: []const Technology,
-        action_acts: []const u8,
-        good_acts: []const u8,
+/// What `deriveActs` reads and fills.
+const Acts = struct {
+    actions: []const Action,
+    goods: []const Good,
+    buildings: []const Building,
+    technologies: []const Technology,
+    action_acts: []u8,
+    good_acts: []u8,
+    building_acts: []u8,
 
-        fn of(self: @This(), id: []const u8) u8 {
-            for (self.technologies) |t| if (eql(t.id, id)) return board_act;
-            for (self.goods, 0..) |g, gi| if (eql(g.id, id)) {
-                return if (g.milestone) |m| m.next() else self.good_acts[gi];
-            };
-            for (self.actions, 0..) |a, ai| if (eql(a.id, id)) return self.action_acts[ai];
-            return 1;
-        }
+    /// The act a gate naming `id` opens in.
+    fn of(self: Acts, id: []const u8) u8 {
+        for (self.technologies) |t| if (eql(t.id, id)) return board_act;
+        for (self.buildings, 0..) |b, bi| if (eql(b.id, id)) {
+            return if (b.milestone) |m| m.next() else self.building_acts[bi];
+        };
+        for (self.goods, 0..) |g, gi| if (eql(g.id, id)) return self.good_acts[gi];
+        for (self.actions, 0..) |rec, ai| if (eql(rec.id, id)) return self.action_acts[ai];
+        return 1;
+    }
 
-        fn gates(self: @This(), r: Requires) u8 {
-            var act: u8 = 1;
-            for (r.all) |id| act = @max(act, self.of(id));
-            if (r.any.len > 0) {
-                var earliest: u8 = std.math.maxInt(u8);
-                for (r.any) |id| earliest = @min(earliest, self.of(id));
-                act = @max(act, earliest);
-            }
-            return act;
+    fn gates(self: Acts, r: Requires) u8 {
+        var act: u8 = 1;
+        for (r.all) |id| act = @max(act, self.of(id));
+        if (r.any.len > 0) {
+            var earliest: u8 = std.math.maxInt(u8);
+            for (r.any) |id| earliest = @min(earliest, self.of(id));
+            act = @max(act, earliest);
         }
-    };
-    const ctx = Ctx{ .actions = actions, .goods = goods, .technologies = technologies, .action_acts = action_acts, .good_acts = good_acts };
+        return act;
+    }
+
+    /// The earliest act among the verbs that yield good `id`; 1 when nothing makes it.
+    fn made(self: Acts, id: []const u8) u8 {
+        var act: u8 = std.math.maxInt(u8);
+        for (self.actions, 0..) |rec, ai| for (rec.output.items) |it| {
+            if (eql(it.id, id)) act = @min(act, self.action_acts[ai]);
+        };
+        return if (act == std.math.maxInt(u8)) 1 else act;
+    }
+};
+
+/// The act each verb, building and good opens in. A verb or a building opens where its gates
+/// do: `all` asks every entry, so the latest of theirs; `any` asks one, so the earliest. A
+/// technology opens on the board (`board_act`); a milestone building opens the act after the
+/// one it ends; any other building, good or verb where its own act stands. A record with no
+/// gate is Act I's. A good opens with the earliest verb that yields it, or in Act I when nothing
+/// does. Acts only rise and are bounded by the last milestone's, so the passes settle.
+fn deriveActs(t: Acts) void {
+    @memset(t.action_acts, 1);
+    @memset(t.good_acts, 1);
+    @memset(t.building_acts, 1);
     var changed = true;
     while (changed) {
         changed = false;
-        for (actions, action_acts) |rec, *act| {
-            const n = ctx.gates(rec.input.requires);
+        for (t.actions, t.action_acts) |rec, *act| {
+            const n = t.gates(rec.input.requires);
             if (n != act.*) {
                 act.* = n;
                 changed = true;
             }
         }
-        for (goods, good_acts) |rec, *act| {
-            const n = ctx.gates(rec.input.requires);
+        for (t.buildings, t.building_acts) |rec, *act| {
+            const n = t.gates(rec.input.requires);
+            if (n != act.*) {
+                act.* = n;
+                changed = true;
+            }
+        }
+        for (t.goods, t.good_acts) |rec, *act| {
+            const n = t.made(rec.id);
             if (n != act.*) {
                 act.* = n;
                 changed = true;
@@ -750,8 +898,12 @@ const ZonErrors = struct {
 };
 
 const Validator = struct {
+    /// Every verb, `actions.zon`'s first: the first `own_actions` are that file's, the rest
+    /// the buildings' recipes.
     actions: []const Action,
+    own_actions: usize,
     goods: []const Good,
+    buildings: []const Building,
     technologies: []const Technology,
     diag: ?*Diagnostics,
 
@@ -760,32 +912,41 @@ const Validator = struct {
         return error.Invalid;
     }
 
+    /// The file verb `ai` was authored in.
+    fn fileOf(self: *const Validator, ai: usize) File {
+        return if (ai < self.own_actions) .actions else .buildings;
+    }
+
     fn run(self: *Validator) Error!void {
         try self.checkCapacity();
         try self.ids();
-        for (self.actions) |a| try self.checkAction(a);
+        for (self.actions, 0..) |a, ai| try self.checkAction(a, self.fileOf(ai));
+        for (self.goods, 0..) |g, gi| try self.checkGood(g, gi);
         var claimed: [@typeInfo(Milestone).@"enum".field_names.len]bool = @splat(false);
-        for (self.goods, 0..) |g, gi| try self.checkGood(g, gi, &claimed);
+        for (self.buildings) |b| try self.checkBuilding(b, &claimed);
         for (self.technologies, 0..) |t, ti| try self.checkTech(t, ti);
         var state: [max_actions]u8 = @splat(0);
         for (self.actions, 0..) |a, ai| {
-            if (self.cyclic(ai, &state)) return self.fail(.actions, .gate_cycle, a.id, "its own gate");
+            if (self.cyclic(ai, &state)) return self.fail(self.fileOf(ai), .gate_cycle, a.id, "its own gate");
         }
     }
 
     /// The caps the sim's bounded containers rely on.
     fn checkCapacity(self: *Validator) Error!void {
-        if (self.actions.len > max_actions) return self.fail(.actions, .too_many, self.actions[max_actions].id, "actions");
+        if (self.actions.len > max_actions) return self.fail(self.fileOf(max_actions), .too_many, self.actions[max_actions].id, "actions");
         if (self.goods.len > max_goods) return self.fail(.goods, .too_many, self.goods[max_goods].id, "goods");
+        if (self.buildings.len > max_buildings) return self.fail(.buildings, .too_many, self.buildings[max_buildings].id, "buildings");
         if (self.technologies.len > max_techs) return self.fail(.technologies, .too_many, self.technologies[max_techs].id, "technologies");
     }
 
-    /// One id space across the verbs, goods and technologies, since a gate names any of them.
+    /// One id space across the verbs, goods, buildings and technologies, since a gate names
+    /// any of them.
     fn ids(self: *Validator) Error!void {
         for (self.actions, 0..) |a, i| {
-            try self.checkId(.actions, a.id);
-            if (Catalog.resource(a.id) != null) return self.fail(.actions, .duplicate_id, a.id, "a resource");
-            for (self.actions[0..i]) |o| if (eql(a.id, o.id)) return self.fail(.actions, .duplicate_id, a.id, o.id);
+            const file = self.fileOf(i);
+            try self.checkId(file, a.id);
+            if (Catalog.resource(a.id) != null) return self.fail(file, .duplicate_id, a.id, "a resource");
+            for (self.actions[0..i]) |o| if (eql(a.id, o.id)) return self.fail(file, .duplicate_id, a.id, o.id);
         }
         for (self.goods, 0..) |g, i| {
             try self.checkId(.goods, g.id);
@@ -793,12 +954,20 @@ const Validator = struct {
             for (self.goods[0..i]) |o| if (eql(g.id, o.id)) return self.fail(.goods, .duplicate_id, g.id, o.id);
             for (self.actions) |a| if (eql(g.id, a.id)) return self.fail(.goods, .duplicate_id, g.id, "an action");
         }
+        for (self.buildings, 0..) |b, i| {
+            try self.checkId(.buildings, b.id);
+            if (Catalog.resource(b.id) != null) return self.fail(.buildings, .duplicate_id, b.id, "a resource");
+            for (self.buildings[0..i]) |o| if (eql(b.id, o.id)) return self.fail(.buildings, .duplicate_id, b.id, o.id);
+            for (self.actions) |a| if (eql(b.id, a.id)) return self.fail(.buildings, .duplicate_id, b.id, "an action");
+            for (self.goods) |g| if (eql(b.id, g.id)) return self.fail(.buildings, .duplicate_id, b.id, "a good");
+        }
         for (self.technologies, 0..) |t, i| {
             try self.checkId(.technologies, t.id);
             if (Catalog.resource(t.id) != null) return self.fail(.technologies, .duplicate_id, t.id, "a resource");
             for (self.technologies[0..i]) |o| if (eql(t.id, o.id)) return self.fail(.technologies, .duplicate_id, t.id, o.id);
             for (self.actions) |a| if (eql(t.id, a.id)) return self.fail(.technologies, .duplicate_id, t.id, "an action");
             for (self.goods) |g| if (eql(t.id, g.id)) return self.fail(.technologies, .duplicate_id, t.id, "a good");
+            for (self.buildings) |b| if (eql(t.id, b.id)) return self.fail(.technologies, .duplicate_id, t.id, "a building");
         }
     }
 
@@ -809,41 +978,47 @@ const Validator = struct {
         }
     }
 
-    /// A record's input: no negative amount, and every gate naming a good, a verb or a
-    /// technology.
+    /// A record's input: no negative amount, every item line naming a good with a positive
+    /// amount, and every gate naming a good, a building, a verb or a technology.
     fn checkInput(self: *Validator, file: File, id: []const u8, in: Input) Error!void {
         const c = in.consumes;
         if (c.energy < 0 or c.hours < 0) return self.fail(file, .bad_number, id, "a negative price");
         for (std.enums.values(Resource)) |res| {
             if (c.get(res) < 0) return self.fail(file, .bad_number, id, @tagName(res));
         }
+        for (c.items) |it| {
+            if (self.findGood(it.id) == null) return self.fail(file, .unknown_item, id, it.id);
+            if (it.n <= 0) return self.fail(file, .bad_number, id, it.id);
+        }
         for ([_][]const []const u8{ in.requires.any, in.requires.all }) |list| for (list) |gate| {
-            if (self.findAction(gate) == null and self.findGood(gate) == null and self.findTech(gate) == null) {
+            if (self.findAction(gate) == null and self.findGood(gate) == null and self.findBuilding(gate) == null and self.findTech(gate) == null) {
                 return self.fail(file, .unknown_gate, id, gate);
             }
         };
     }
 
-    fn checkAction(self: *Validator, a: Action) Error!void {
-        try self.checkInput(.actions, a.id, a.input);
-        if (a.generator and a.input.consumes.hours <= 0) return self.fail(.actions, .bad_number, a.id, "a generator with no cycle");
+    fn checkAction(self: *Validator, a: Action, file: File) Error!void {
+        try self.checkInput(file, a.id, a.input);
+        if (a.generator and a.input.consumes.hours <= 0) return self.fail(file, .bad_number, a.id, "a generator with no cycle");
         for (std.enums.values(Resource)) |res| {
             const d = a.output.get(res) orelse continue;
-            if (d.scale() <= 0) return self.fail(.actions, .bad_number, a.id, @tagName(res));
+            if (d.scale() <= 0) return self.fail(file, .bad_number, a.id, @tagName(res));
         }
-        if (a.output.vigor < 0) return self.fail(.actions, .bad_number, a.id, "a negative vigor");
-        for (a.sectors) |s| if (Catalog.resource(s) == null) return self.fail(.actions, .unknown_sector, a.id, s);
+        for (a.output.items) |it| {
+            if (self.findGood(it.id) == null) return self.fail(file, .unknown_item, a.id, it.id);
+            if (it.draw.scale() <= 0) return self.fail(file, .bad_number, a.id, it.id);
+        }
+        if (a.output.vigor < 0) return self.fail(file, .bad_number, a.id, "a negative vigor");
+        for (a.sectors) |s| if (Catalog.resource(s) == null) return self.fail(file, .unknown_sector, a.id, s);
     }
 
-    fn checkGood(self: *Validator, g: Good, gi: usize, claimed: []bool) Error!void {
-        if (g.buildable) {
-            if (g.tier == null) return self.fail(.goods, .buildable_shape, g.id, "a buildable good carries a tier");
-        } else if (g.tier != null or !g.input.isEmpty()) {
-            return self.fail(.goods, .buildable_shape, g.id, "a traded good has no tier and no input");
+    fn checkGood(self: *Validator, g: Good, gi: usize) Error!void {
+        for (std.enums.values(Resource)) |res| {
+            if (g.get(res) < 0) return self.fail(.goods, .bad_number, g.id, @tagName(res));
         }
-        try self.checkInput(.goods, g.id, g.input);
+        if (g.decay) |d| if (d.time < 0) return self.fail(.goods, .bad_number, g.id, "a negative decay");
         for (g.sectors) |s| if (Catalog.resource(s) == null) return self.fail(.goods, .unknown_sector, g.id, s);
-        for (g.effects) |e| try self.checkEffect(g, e);
+        for (g.effects) |e| try self.checkEffect(.goods, g.id, e);
         if (g.family) |f| {
             if (f.rank == 0) return self.fail(.goods, .rank_collision, g.id, "rank 0");
             for (self.goods[0..gi]) |o| {
@@ -852,22 +1027,29 @@ const Validator = struct {
                 }
             }
         }
-        if (g.milestone) |m| {
+    }
+
+    fn checkBuilding(self: *Validator, b: Building, claimed: []bool) Error!void {
+        if (!b.stands() and b.tier == null) return self.fail(.buildings, .buildable_shape, b.id, "a building that costs something carries a tier");
+        try self.checkInput(.buildings, b.id, b.input);
+        for (b.sectors) |s| if (Catalog.resource(s) == null) return self.fail(.buildings, .unknown_sector, b.id, s);
+        for (b.effects) |e| try self.checkEffect(.buildings, b.id, e);
+        if (b.milestone) |m| {
             const i = @backingInt(m);
-            if (claimed[i]) return self.fail(.goods, .milestone_twice, g.id, @tagName(m));
+            if (claimed[i]) return self.fail(.buildings, .milestone_twice, b.id, @tagName(m));
             claimed[i] = true;
         }
     }
 
-    fn checkEffect(self: *Validator, g: Good, e: Effect) Error!void {
+    fn checkEffect(self: *Validator, file: File, id: []const u8, e: Effect) Error!void {
         switch (e) {
             .scale, .add => |tw| {
-                if (self.findAction(tw.target) == null) return self.fail(.goods, .unknown_target, g.id, tw.target);
-                if (e == .scale and tw.by <= 0) return self.fail(.goods, .bad_number, g.id, "a scale must be positive");
+                if (self.findAction(tw.target) == null) return self.fail(file, .unknown_target, id, tw.target);
+                if (e == .scale and tw.by <= 0) return self.fail(file, .bad_number, id, "a scale must be positive");
             },
-            .vigor_ceiling => |v| if (v <= 0) return self.fail(.goods, .bad_number, g.id, "vigor_ceiling must be positive"),
+            .vigor_ceiling => |v| if (v <= 0) return self.fail(file, .bad_number, id, "vigor_ceiling must be positive"),
             .food_quality => {},
-            .spoil_scale => |s| if (s <= 0) return self.fail(.goods, .bad_number, g.id, "spoil_scale must be positive"),
+            .spoil_scale => |s| if (s <= 0) return self.fail(file, .bad_number, id, "spoil_scale must be positive"),
         }
     }
 
@@ -919,6 +1101,11 @@ const Validator = struct {
         for (self.goods) |*g| if (eql(g.id, id)) return g;
         return null;
     }
+
+    fn findBuilding(self: *Validator, id: []const u8) ?*const Building {
+        for (self.buildings) |*b| if (eql(b.id, id)) return b;
+        return null;
+    }
 };
 
 fn eql(a: []const u8, b: []const u8) bool {
@@ -943,7 +1130,7 @@ test "the shipped files load and validate" {
     try testing.expect(cat.actions.len > 0);
     try testing.expect(cat.goods.len > 0);
     try testing.expect(cat.actionIndex("forage") != null);
-    try testing.expect(cat.goodIndex("shelter") != null);
+    try testing.expect(cat.buildingIndex("shelter") != null);
 }
 
 test "a record's demands and yields read by resource" {
@@ -956,10 +1143,13 @@ test "a record's demands and yields read by resource" {
     try testing.expectEqual(dist.Kind.exponential, traps.output.get(.food).?.kind());
     try testing.expectEqual(@as(f32, 1.5), traps.output.get(.food).?.scale());
     try testing.expect(traps.output.get(.biomass) == null);
-    try testing.expectEqualStrings("wire_snares", traps.input.requires.all[0]);
-    try testing.expectEqual(@as(f32, 120.0), cat.good("shelter").?.input.consumes.biomass);
-    try testing.expectEqualStrings("rope_bag", cat.good("shelter").?.input.requires.all[0]);
-    try testing.expect(cat.good("fish_rod").?.input.isEmpty());
+    try testing.expectEqualStrings("wire_snares", traps.input.requires.all[0]); // its building, the implied gate
+    try testing.expectEqual(cat.buildingIndex("wire_snares").?, cat.recipe_of[cat.actionIndex("check_traps").?].?);
+    try testing.expect(cat.recipe_of[cat.actionIndex("forage").?] == null);
+    try testing.expectEqual(@as(f32, 120.0), cat.building("shelter").?.input.consumes.biomass);
+    try testing.expectEqualStrings("rope_bag", cat.building("shelter").?.input.requires.all[0]);
+    try testing.expect(cat.building("by_hand").?.stands());
+    try testing.expect(!cat.building("shelter").?.stands());
 }
 
 test "a record's act is read off its gates" {
@@ -972,13 +1162,18 @@ test "a record's act is read off its gates" {
         fn good(c: *const Catalog, id: []const u8) u8 {
             return c.goodAct(c.goodIndex(id).?);
         }
+        fn building(c: *const Catalog, id: []const u8) u8 {
+            return c.buildingAct(c.buildingIndex(id).?);
+        }
     };
     try testing.expectEqual(@as(u8, 1), act.verb(&cat, "forage")); // no gate
     try testing.expectEqual(@as(u8, 1), act.verb(&cat, "fish")); // an Act I tool
     try testing.expectEqual(@as(u8, 2), act.verb(&cat, "quarry_stone")); // a technology
-    try testing.expectEqual(@as(u8, 2), act.verb(&cat, "burn_charcoal")); // a good the shelter gates
-    try testing.expectEqual(@as(u8, 1), act.good(&cat, "shelter")); // the milestone is Act I's own
-    try testing.expectEqual(@as(u8, 2), act.good(&cat, "firepit")); // gated on the milestone
+    try testing.expectEqual(@as(u8, 2), act.verb(&cat, "burn_charcoal")); // a building the shelter gates
+    try testing.expectEqual(@as(u8, 1), act.building(&cat, "shelter")); // the milestone is Act I's own
+    try testing.expectEqual(@as(u8, 2), act.building(&cat, "firepit")); // gated on the milestone
+    try testing.expectEqual(@as(u8, 1), act.good(&cat, "spear")); // made by hand
+    try testing.expectEqual(@as(u8, 2), act.good(&cat, "glass_pane")); // made behind a technology
 }
 
 test "an act takes the latest of all and the earliest of any" {
@@ -990,9 +1185,11 @@ test "an act takes the latest of all and the earliest of any" {
         \\}
         ,
         .goods =
+        \\.{ .{ .id = "rod", .name = "Rod" } }
+        ,
+        .buildings =
         \\.{
-        \\    .{ .id = "rod", .name = "Rod", .tier = .crude },
-        \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .milestone = .act_one },
+        \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .hours = 1.0 } }, .milestone = .act_one },
         \\    .{ .id = "weir", .name = "Weir", .tier = .crude, .input = .{ .requires = .{ .all = .{"hut"} } } },
         \\}
         ,
@@ -1000,7 +1197,7 @@ test "an act takes the latest of all and the earliest of any" {
     defer cat.deinit();
     try testing.expectEqual(@as(u8, 1), cat.actionAct(cat.actionIndex("fish").?));
     try testing.expectEqual(@as(u8, 2), cat.actionAct(cat.actionIndex("smoke").?));
-    try testing.expectEqual(@as(u8, 2), cat.goodAct(cat.goodIndex("weir").?));
+    try testing.expectEqual(@as(u8, 2), cat.buildingAct(cat.buildingIndex("weir").?));
 }
 
 // —— the validator bites ————————————————————————————————————————————————————————————————
@@ -1014,13 +1211,19 @@ const ok_actions =
 
 const ok_goods =
     \\.{
-    \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0, .biomass = 1.0 } } },
+    \\    .{ .id = "rod", .name = "Rod", .food = 1.0 },
     \\}
 ;
 
-fn expectRule(actions_src: [:0]const u8, goods_src: [:0]const u8, rule: Rule) !void {
+const ok_buildings =
+    \\.{
+    \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0, .biomass = 1.0 } } },
+    \\}
+;
+
+fn expectRuleIn(src: Sources, rule: Rule) !void {
     var d = Diagnostics{};
-    if (load(testing.allocator, .{ .actions = actions_src, .goods = goods_src }, &d)) |*cat| {
+    if (load(testing.allocator, src, &d)) |*cat| {
         var c = cat.*;
         c.deinit();
         return error.ExpectedInvalid;
@@ -1031,8 +1234,16 @@ fn expectRule(actions_src: [:0]const u8, goods_src: [:0]const u8, rule: Rule) !v
     }
 }
 
+fn expectRule(actions_src: [:0]const u8, goods_src: [:0]const u8, rule: Rule) !void {
+    return expectRuleIn(.{ .actions = actions_src, .goods = goods_src }, rule);
+}
+
+fn expectBuildingRule(buildings_src: [:0]const u8, rule: Rule) !void {
+    return expectRuleIn(.{ .actions = ok_actions, .goods = ok_goods, .buildings = buildings_src }, rule);
+}
+
 test "the minimal fixture is valid" {
-    var cat = try load(testing.allocator, .{ .actions = ok_actions, .goods = ok_goods }, null);
+    var cat = try load(testing.allocator, .{ .actions = ok_actions, .goods = ok_goods, .buildings = ok_buildings }, null);
     defer cat.deinit();
 }
 
@@ -1059,9 +1270,14 @@ test "a parse error names the file, the line and the column" {
     try testing.expectError(error.Invalid, load(testing.allocator, .{ .actions =
         \\.{ .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .all = .{"rod"} } } } }
     , .goods = ok_goods }, &d));
+    // And a building's field on a good: a good is never built.
+    try testing.expectError(error.Invalid, load(testing.allocator, .{ .actions = ok_actions, .goods =
+        \\.{ .{ .id = "rod", .name = "Rod", .tier = .crude } }
+    }, &d));
+    try testing.expectEqual(File.goods, d.file);
 }
 
-test "ids are plain, unique across verbs, goods and technologies, and never a resource name" {
+test "ids are plain, unique across verbs, goods, buildings and technologies, and never a resource name" {
     try expectRule(
         \\.{ .{ .id = "Forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
     , ok_goods, .bad_id);
@@ -1069,7 +1285,14 @@ test "ids are plain, unique across verbs, goods and technologies, and never a re
         \\.{ .{ .id = "food", .name = "Food", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
     , ok_goods, .duplicate_id);
     try expectRule(ok_actions,
-        \\.{ .{ .id = "fish", .name = "Fish", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
+        \\.{ .{ .id = "fish", .name = "Fish" } }
+    , .duplicate_id);
+    try expectBuildingRule(
+        \\.{ .{ .id = "rod", .name = "Rod" } }
+    , .duplicate_id);
+    // A recipe is a verb, in the one space with the others.
+    try expectBuildingRule(
+        \\.{ .{ .id = "camp", .name = "Camp", .recipes = .{ .{ .id = "forage", .name = "Forage" } } } }
     , .duplicate_id);
     var d = Diagnostics{};
     try testing.expectError(error.Invalid, load(testing.allocator, .{ .actions = ok_actions, .goods = ok_goods, .technologies =
@@ -1089,20 +1312,41 @@ test "amounts are non-negative and yields positive" {
     try expectRule(
         \\.{ .{ .id = "traps", .name = "Traps", .generator = true, .input = .{ .consumes = .{ .energy = 1.0, .hours = 0.0 } } } }
     , ok_goods, .bad_number);
+    try expectRule(ok_actions,
+        \\.{ .{ .id = "rod", .name = "Rod", .fuel = -1.0 } }
+    , .bad_number);
 }
 
-test "a gate names a good, a verb or a technology, and never loops" {
+test "an item line names a good, in a positive amount" {
+    try expectRule(
+        \\.{ .{ .id = "carve", .name = "Carve", .input = .{ .consumes = .{ .items = .{ .{ .id = "plank", .n = 1 } } } } } }
+    , ok_goods, .unknown_item);
+    try expectRule(
+        \\.{ .{ .id = "carve", .name = "Carve", .output = .{ .items = .{ .{ .id = "plank", .draw = .{ .fixed = 1.0 } } } } } }
+    , ok_goods, .unknown_item);
+    try expectRule(
+        \\.{ .{ .id = "carve", .name = "Carve", .input = .{ .consumes = .{ .items = .{ .{ .id = "rod", .n = 0 } } } } } }
+    , ok_goods, .bad_number);
+    var cat = try load(testing.allocator, .{ .actions =
+        \\.{ .{ .id = "carve", .name = "Carve", .input = .{ .consumes = .{ .items = .{ .{ .id = "rod", .n = 2 } } } },
+        \\     .output = .{ .items = .{ .{ .id = "rod", .draw = .{ .fixed = 1.0 } } } } } }
+    , .goods = ok_goods }, null);
+    cat.deinit();
+}
+
+test "a gate names a good, a building, a verb or a technology, and never loops" {
     try expectRule(
         \\.{ .{ .id = "fish", .name = "Fish", .input = .{ .requires = .{ .any = .{"row"} } } } }
     , ok_goods, .unknown_gate);
-    try expectRule(ok_actions,
+    try expectBuildingRule(
         \\.{ .{ .id = "gloves", .name = "Gloves", .tier = .crude, .input = .{ .requires = .{ .all = .{"swim"} } } } }
     , .unknown_gate);
     var cat = try load(testing.allocator, .{
         .actions =
-        \\.{ .{ .id = "fish", .name = "Fish", .input = .{ .requires = .{ .all = .{"weirs"} } } } }
+        \\.{ .{ .id = "fish", .name = "Fish", .input = .{ .requires = .{ .all = .{ "weirs", "hut" } } } } }
         ,
         .goods = ok_goods,
+        .buildings = ok_buildings,
         .technologies =
         \\.{ .{ .id = "weirs", .name = "Weirs", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 1.0 } } }
         ,
@@ -1121,38 +1365,43 @@ test "a gate names a good, a verb or a technology, and never loops" {
 
 test "effects point at verbs that exist" {
     try expectRule(ok_actions,
-        \\.{ .{ .id = "gloves", .name = "Gloves", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } },
+        \\.{ .{ .id = "gloves", .name = "Gloves",
         \\     .effects = .{ .{ .scale = .{ .target = "fsh", .stat = .energy, .by = 0.5 } } } } }
     , .unknown_target);
     try expectRule(ok_actions,
-        \\.{ .{ .id = "gloves", .name = "Gloves", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"fish"} } },
+        \\.{ .{ .id = "gloves", .name = "Gloves",
         \\     .effects = .{ .{ .scale = .{ .target = "fish", .stat = .{ .output = .food }, .by = 0.0 } } } } }
     , .bad_number);
+    try expectBuildingRule(
+        \\.{ .{ .id = "bench", .name = "Bench", .tier = .crude, .input = .{ .consumes = .{ .hours = 1.0 } },
+        \\     .effects = .{ .{ .scale = .{ .target = "fsh", .stat = .energy, .by = 0.5 } } } } }
+    , .unknown_target);
 }
 
-test "goods keep their shape" {
-    try expectRule(ok_actions,
-        \\.{ .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
-    , .buildable_shape);
-    try expectRule(ok_actions,
-        \\.{ .{ .id = "net", .name = "Net", .buildable = false, .tier = .crude } }
-    , .buildable_shape);
-    try expectRule(ok_actions,
-        \\.{ .{ .id = "net", .name = "Net", .buildable = false, .input = .{ .consumes = .{ .biomass = 2.0 } } } }
+test "goods and buildings keep their shape" {
+    try expectBuildingRule(
+        \\.{ .{ .id = "hall", .name = "Hall", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
     , .buildable_shape);
     try expectRule(ok_actions,
         \\.{
-        \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } },
-        \\       .family = .{ .name = "fishing", .rank = 1 } },
-        \\    .{ .id = "net", .name = "Net", .buildable = false, .family = .{ .name = "fishing", .rank = 1 } },
+        \\    .{ .id = "rod", .name = "Rod", .family = .{ .name = "fishing", .rank = 1 } },
+        \\    .{ .id = "net", .name = "Net", .family = .{ .name = "fishing", .rank = 1 } },
         \\}
     , .rank_collision);
-    try expectRule(ok_actions,
+    try expectBuildingRule(
         \\.{
         \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .milestone = .act_one },
         \\    .{ .id = "hall", .name = "Hall", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .milestone = .act_one },
         \\}
     , .milestone_twice);
+    // A building with no cost stands for everyone and needs no tier.
+    var cat = try load(testing.allocator, .{ .actions = ok_actions, .goods = ok_goods, .buildings =
+        \\.{ .{ .id = "camp", .name = "Camp", .recipes = .{ .{ .id = "whittle", .name = "Whittle",
+        \\     .output = .{ .items = .{ .{ .id = "rod", .draw = .{ .fixed = 1.0 } } } } } } } }
+    }, null);
+    defer cat.deinit();
+    try testing.expect(cat.buildings[0].stands());
+    try testing.expectEqualStrings("camp", cat.action("whittle").?.input.requires.all[0]);
 }
 
 test "a roster over the verb cap is refused" {

@@ -177,5 +177,5 @@ test "every buildable good carries the compact copy the market lists beside it" 
         if (g.buildable) try testing.expect(g.copy.short.len > 0);
     }
     try testing.expectEqualStrings("forage costs less", cat.good("sandals").?.copy.short);
-    try testing.expectEqualStrings("food keeps 2\u{00d7}", cat.good("root_cellar").?.copy.short);
+    try testing.expectEqualStrings("food keeps 2\u{00d7}", cat.building("root_cellar").?.copy.short);
 }

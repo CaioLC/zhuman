@@ -42,6 +42,7 @@ pub fn heldItem(w: *const World, e: Entity, cat: *const @import("../data/roster.
     return switch (item) {
         .resource => |r| ledger.balance(w, e, r),
         .good => |gi| if (w.get(e, comp.Goods)) |g| @floatFromInt(g.count[gi]) else 0,
+        .building => |bi| @floatFromInt(capital.buildingCount(w, e, bi)),
     };
 }
 
@@ -134,6 +135,8 @@ fn moveItem(w: *World, e: Entity, res: *Resources, i: usize, n: f32) void {
             const units: u32 = @intFromFloat(@abs(n));
             if (n > 0) capital.acquire(w, e, res, gi, units) else _ = capital.release(w, e, res, gi, units);
         },
+        // A building is raised, never traded.
+        .building => {},
     }
 }
 

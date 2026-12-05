@@ -176,6 +176,7 @@ const Embedded = struct { name: []const u8, path: []const u8 };
 const roster_files = [_]Embedded{
     .{ .name = "actions.zon", .path = "assets/roster/actions.zon" },
     .{ .name = "goods.zon", .path = "assets/roster/goods.zon" },
+    .{ .name = "buildings.zon", .path = "assets/roster/buildings.zon" },
     .{ .name = "technologies.zon", .path = "assets/roster/technologies.zon" },
 };
 

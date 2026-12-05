@@ -34,7 +34,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
         var buf: [96]u8 = undefined;
         const lines = f.refund.slice();
         sim.log.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
-            capital.lowerName(cat.goods[f.gi].name, &nbuf),
+            capital.lowerName(cat.buildings[f.bi].name, &nbuf),
             f.refund.total(),
             if (lines.len > 0) actions.itemWordOf(cat, lines[0].item, f.act) else "units",
         }) catch "You gave up on the build.");
@@ -101,7 +101,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
         sim.log.push(.good, wr.buffered());
         // What it opens in BUILD and ACTIONS takes effect now (`capital.techMet` and
         // `actions.verbOf` read the board); a tile is researched once, so this is said once.
-        for (cat.goods) |g| if (g.input.requires.names(tech.id)) {
+        for (cat.buildings) |g| if (g.input.requires.names(tech.id)) {
             var gbuf: [128]u8 = undefined;
             sim.log.push(.normal, std.mem.print(&gbuf, "{s} can now be built.", .{g.name}) catch "A new recipe can now be built.");
         };
@@ -132,9 +132,11 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
         .labor => {
             var buf: [192]u8 = undefined;
             sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.workText(&buf, cat, f.payment, f.receipt, f.act));
+            // The first unit of a good says what it is for, in the good's own words.
+            if (actions.firstGood(f.receipt, f.owned)) |gi| if (cat.goods[gi].copy.built.len > 0) sim.log.push(.good, cat.goods[gi].copy.built);
         },
-        .build => |gi| {
-            const rec = &cat.goods[gi];
+        .build => |bi| {
+            const rec = &cat.buildings[bi];
             const units: u32 = if (f.receipt.len > 0) @intFromFloat(f.receipt.slice()[0].qty) else 0;
             if (f.owned > units) {
                 // A repeat build is stock, not a second effect: count it and say so.
@@ -161,7 +163,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
     while (reach.next()) |f| {
         var nbuf: [48]u8 = undefined;
         var buf: [96]u8 = undefined;
-        sim.log.push(.good, std.mem.print(&buf, "A new recipe is within reach: {s}.", .{capital.lowerName(cat.goods[f.gi].name, &nbuf)}) catch "A new recipe is within reach.");
+        sim.log.push(.good, std.mem.print(&buf, "A new building is within reach: {s}.", .{capital.lowerName(cat.buildings[f.bi].name, &nbuf)}) catch "A new building is within reach.");
     }
 
     var arrived = ev.reader(events.Arrived, .log);
@@ -331,14 +333,14 @@ test "a cancelled build names its salvage; a collected cycle lists its yield and
     refund.add(.{ .resource = .biomass }, 5);
     var crop = ledger.Receipt{};
     crop.add(.{ .resource = .food }, 2);
-    rig.emit(events.BuildCancelled{ .agent = 0, .gi = cat.goodIndex("spear").?, .refund = refund, .act = 1 });
-    rig.emit(events.BuildCancelled{ .agent = 0, .gi = cat.goodIndex("spear").? });
+    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("leaf_bed").?, .refund = refund, .act = 1 });
+    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("leaf_bed").? });
     rig.emit(events.Collected{ .agent = 0, .ai = cat.actionIndex("tend_garden").?, .receipt = crop, .vigor = 0.5 });
     rig.emit(events.Collected{ .agent = 0, .ai = cat.actionIndex("tend_garden").? });
     try rig.run();
     try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
-    try expectLine(&rig, 3, .warn, "You gave up on the spear. Salvaged 5 materials.");
-    try expectLine(&rig, 2, .warn, "You gave up on the spear. Salvaged 0 units.");
+    try expectLine(&rig, 3, .warn, "You gave up on the leaf bed. Salvaged 5 materials.");
+    try expectLine(&rig, 2, .warn, "You gave up on the leaf bed. Salvaged 0 units.");
     try expectLine(&rig, 1, .good, "Tend garden cycle collected: 2.0 food, +0.5 vigor.");
     try expectLine(&rig, 0, .good, "Tend garden cycle collected.");
 }
@@ -369,17 +371,17 @@ test "Traded with the passerby: a buy, and a sell naming the materials paid in t
     try expectLine(&rig, 1, .good, "You sell to the passerby for 5.0 materials.");
 }
 
-test "a broken good, a recipe in reach; GoodsChanged says nothing" {
+test "a broken good, a building in reach; GoodsChanged says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
     const cat = &rig.res.catalog;
     rig.emit(events.GoodBroke{ .agent = 0, .gi = cat.goodIndex("sandals").? });
-    rig.emit(events.RecipeInReach{ .agent = 0, .gi = cat.goodIndex("chicken_coop").? });
+    rig.emit(events.RecipeInReach{ .agent = 0, .bi = cat.buildingIndex("chicken_coop").? });
     rig.emit(events.GoodsChanged{ .agent = 0 });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
     try expectLine(&rig, 1, .warn, "Your sandals broke.");
-    try expectLine(&rig, 0, .good, "A new recipe is within reach: chicken coop.");
+    try expectLine(&rig, 0, .good, "A new building is within reach: chicken coop.");
 }
 
 test "RunBegun: the opening line, dim; ActEnded says nothing" {

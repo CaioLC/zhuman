@@ -33,11 +33,18 @@ pub const InventoryBiomass = struct {
     v: f32 = 0,
 };
 
-/// The capital goods an agent owns, as a count per catalog index of the authored roster
-/// (`roster.zig`); zero is not owned. Only ownership carries an effect (a second pair of
-/// sandals is stock), so what the goods *do* is derived, never stored here (`effects.zig`).
+/// The goods an agent holds, as a count per catalog index of the authored roster
+/// (`roster.zig`); zero is not held. Only holding carries an effect (a second pair of sandals is
+/// stock), so what the goods *do* is derived, never stored here (`effects.zig`).
 pub const Goods = struct {
     count: [roster.max_goods]u32 = @splat(0),
+};
+
+/// The buildings an agent has raised, as a count per catalog index of the authored roster; zero
+/// is none. A building that costs nothing stands without a count (`roster.Building.stands`).
+/// What the buildings do is derived the same way the goods' is.
+pub const Buildings = struct {
+    count: [roster.max_buildings]u32 = @splat(0),
 };
 
 /// The verbs an agent holds of its own, by catalog index of the authored roster: held whether
@@ -153,7 +160,7 @@ pub const Migrated = struct {
 /// the metabolism drains the body mid-work. Death mid-task loses the work: the component
 /// despawns with the agent, paid and undelivered.
 pub const Busy = struct {
-    /// The act that occupies the body: a labor verb or a capital build, by its index in the
+    /// The act that occupies the body: a labor verb or a building going up, by its index in the
     /// authored roster (`roster.Catalog`). `systems.resolve_busy` dispatches on the tag.
     pub const Doing = union(enum) {
         labor: u16,
@@ -303,8 +310,8 @@ pub const Quotes = struct {
 
     /// By verb index; null: the agent does not hold the verb.
     verbs: [roster.max_actions]?Verb = @splat(null),
-    /// By good index; null: not buildable, or the agent has no holdings.
-    builds: [roster.max_goods]?Build = @splat(null),
+    /// By building index; null: not buildable, or the agent has no holdings.
+    builds: [roster.max_buildings]?Build = @splat(null),
     /// By verb index; null: not a held generator verb.
     generators: [roster.max_actions]?Generator = @splat(null),
 };

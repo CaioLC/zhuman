@@ -643,7 +643,7 @@ pub const catalog = [_]Spec{
         .day = 112,
         .balances = settlement_balances,
         .settlement = settlement,
-        .research = .{ .select = "granary" },
+        .research = .{ .select = "bulk_storage" },
     },
     .{
         .name = "research_tooltip",
@@ -1152,20 +1152,23 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
         if (world.get(player, comp.Metabolism)) |met| met.rate = res.game.config.clampMetabolism(rate);
     }
 
-    // Set goods counts in the Goods component if catalog is loaded
+    // Set the goods' and the buildings' counts if the catalog is loaded (it may not be, in tests).
     if (world.get(player, comp.Goods)) |goods| {
-        // Only update Goods if catalog is loaded (may not be in tests)
-        if (res.game.catalog.goods.len > 0) {
-            // Use the goods list from balances
+        if (res.game.catalog.goods.len > 0 or res.game.catalog.buildings.len > 0) {
+            if (!world.has(player, comp.Buildings)) world.add(player, comp.Buildings{});
+            const buildings = world.get(player, comp.Buildings).?;
+            // Use the list from balances: each id a good or a building.
             for (b.goods) |pair| {
                 if (res.game.catalog.goodIndex(pair.id)) |gi| {
                     goods.count[gi] = pair.n;
-                    if (pair.mode) |mode| {
-                        const ai = ha.sim.rules.capital.generatorOf(&res.game.catalog, pair.id);
-                        if (ai != null) if (world.get(player, comp.Generators)) |gens| {
-                            gens.mode[ai.?] = mode;
-                        };
-                    }
+                } else if (res.game.catalog.buildingIndex(pair.id)) |bi| {
+                    buildings.count[bi] = pair.n;
+                } else continue;
+                if (pair.mode) |mode| {
+                    const ai = ha.sim.rules.capital.generatorOf(&res.game.catalog, pair.id);
+                    if (ai != null) if (world.get(player, comp.Generators)) |gens| {
+                        gens.mode[ai.?] = mode;
+                    };
                 }
             }
 
@@ -1179,12 +1182,12 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
     if (res.game.sim.merchant.remaining < 0) res.game.sim.merchant.remaining = 2.4 * res.game.config.secs_per_day;
     if (spec.building) |id| seedBuild(res, world, player, id);
     if (spec.working) |id| seedWork(res, world, player, id);
-    // A seeded state is set, not reached: the Act I recipes already listed and affordable are
+    // A seeded state is set, not reached: the Act I buildings already listed and affordable are
     // seen, so `track_reach` does not announce a fixture's stock as news.
     const cat = &res.game.catalog;
-    for (0..cat.goods.len) |gi| {
-        const price = ha.sim.rules.effects.price(cat, gi, res.game.sim.difficulty);
-        if (ha.sim.rules.capital.listed(world, player, cat, @intCast(gi), 1) and ha.sim.rules.ledger.short(world, player, &price, 1) == null) res.game.sim.reach_seen[gi] = true;
+    for (0..cat.buildings.len) |bi| {
+        const price = ha.sim.rules.effects.price(cat, bi, res.game.sim.difficulty);
+        if (ha.sim.rules.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.rules.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
     }
     derive(res, world);
 }
@@ -1212,10 +1215,10 @@ fn seedWork(res: *Resources, world: *World, player: Entity, id: []const u8) void
 /// A build of `id` in progress, half done (Act I's BUILD row with its cancel corner).
 fn seedBuild(res: *Resources, world: *World, player: Entity, id: []const u8) void {
     const cat = &res.game.catalog;
-    const gi = cat.goodIndex(id) orelse return;
-    const total = ha.sim.hours_to_secs(cat.goods[gi].input.consumes.hours, res.game.config.secs_per_day);
+    const bi = cat.buildingIndex(id) orelse return;
+    const total = ha.sim.hours_to_secs(cat.buildings[bi].input.consumes.hours, res.game.config.secs_per_day);
     if (world.has(player, comp.Busy)) world.remove(player, comp.Busy);
-    world.add(player, comp.Busy{ .doing = .{ .build = gi }, .total = total, .remaining = total / 2, .quality = 1 });
+    world.add(player, comp.Busy{ .doing = .{ .build = bi }, .total = total, .remaining = total / 2, .quality = 1 });
 }
 
 /// Carry the actor across the curtain and lay down a settlement: the board at its entry state
@@ -1471,8 +1474,8 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     const goods = rig.world.get(e, comp.Goods).?;
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
     const hatchet_gi = rig.res.game.catalog.goodIndex("hatchet").?;
-    const root_cellar_gi = rig.res.game.catalog.goodIndex("root_cellar").?;
-    const leaf_bed_gi = rig.res.game.catalog.goodIndex("leaf_bed").?;
+    const root_cellar_gi = rig.res.game.catalog.buildingIndex("root_cellar").?;
+    const leaf_bed_gi = rig.res.game.catalog.buildingIndex("leaf_bed").?;
     try testing.expectEqual(@as(u32, 2), goods.count[sandals_gi]);
     try testing.expectEqual(@as(u32, 2), goods.count[hatchet_gi]);
     try testing.expectEqual(@as(u32, 1), goods.count[root_cellar_gi]);

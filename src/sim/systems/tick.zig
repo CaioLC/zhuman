@@ -102,7 +102,7 @@ pub fn metabolize(
 /// Tick every act in progress, at the pace the body's eating keeps (`Config.pace`: the hours a
 /// job is authored at are its hours at the normal ration, and a body with no metabolism works
 /// at that pace), and resolve the ones whose time is up: dispatch `doing`
-/// back to its completion half (deposit + receipt for labor, the good for a build) and
+/// back to its completion half (deposit + receipt for labor, the building for a build) and
 /// drop the `Busy`. Collect-then-apply, like `despawn_dead`: finishing removes from the
 /// storage this query iterates. Runs after `metabolize` (the body pays its keep while
 /// working) and before `mark_dead` (a death this frame still forfeits nothing extra —
@@ -129,8 +129,8 @@ pub fn resolve_busy(
         switch (b.doing) {
             // labor: draw at the locked quality, deposit, receipt
             .labor => |ai| actions.finish(w, e, res, ai, b.quality, b.payment),
-            // capital: own the good, settle what it does, receipt
-            .build => |gi| capital.finish(w, e, res, gi),
+            // capital: own the building, settle what it does, receipt
+            .build => |bi| capital.finish(w, e, res, bi),
         }
     }
 }
@@ -178,9 +178,9 @@ pub fn despawn_dead(
     for (dead[0..n]) |e| w.despawn(e);
 }
 
-/// **Eligibility transition tracking.** For each Act I recipe, when it is first both listed on
+/// **Eligibility transition tracking.** For each Act I building, when it is first both listed on
 /// the BUILD shelf (`capital.listed`: its gates pass) and affordable (the ledger covers its
-/// resources), emit one `RecipeInReach` (the log's "A new recipe is within reach: {name}.").
+/// resources and goods), emit one `RecipeInReach` (the log's "A new recipe is within reach: {name}.").
 /// A recipe whose gate fails is absent and never announced. The seen-set is sim state
 /// (`Sim.reach_seen`, by catalog index), so it survives frames untouched by the UI — tab
 /// switches, filter/sort changes, and rebuilds cannot re-emit the fact; only this tick, on the
@@ -196,19 +196,19 @@ pub fn track_reach(
     var it = q.iter();
     while (it.next()) |entry| {
         const e: Entity = entry[0];
-        for (0..cat.goods.len) |gi| {
-            // A later act's recipe is announced by that act's own edge detector.
-            if (!capital.listed(w, e, cat, @intCast(gi), 1)) {
+        for (0..cat.buildings.len) |bi| {
+            // A later act's building is announced by that act's own edge detector.
+            if (!capital.listed(w, e, cat, @intCast(bi), 1)) {
                 // Absent: its gate failed (a tool sold or broke). Re-arm, so it is announced
                 // again when it returns.
-                res.sim.reach_seen[gi] = false;
+                res.sim.reach_seen[bi] = false;
                 continue;
             }
-            if (res.sim.reach_seen[gi]) continue;
-            const price = effects.price(cat, gi, res.sim.difficulty);
-            if (ledger.short(w, e, &price, 1) != null) continue;
-            res.sim.reach_seen[gi] = true;
-            _ = res.events.writer(events.RecipeInReach).push(.{ .agent = e, .gi = @intCast(gi) });
+            if (res.sim.reach_seen[bi]) continue;
+            const price = effects.price(cat, bi, res.sim.difficulty);
+            if (!ledger.affords(w, e, cat, &price, 1)) continue;
+            res.sim.reach_seen[bi] = true;
+            _ = res.events.writer(events.RecipeInReach).push(.{ .agent = e, .bi = @intCast(bi) });
         }
     }
 }
@@ -239,6 +239,7 @@ test "resolve_busy ticks the work and resolves it exactly once, at completion" {
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 0 },
         comp.Goods{},
+        comp.Buildings{},
         comp.Granted{},
         comp.Busy{ .doing = .{ .labor = forage }, .total = res_mod.hours_to_secs(4, res.config.secs_per_day), .remaining = res_mod.hours_to_secs(4, res.config.secs_per_day), .quality = 1 },
     });
@@ -422,9 +423,9 @@ test "track_reach logs a recipe once it is listed and affordable, not on repeats
     var res = test_res(0);
     res.catalog = try roster.load(std.testing.allocator, roster.shipped, null);
     defer res.catalog.deinit();
-    const garden = res.catalog.goodIndex("garden_bed").?;
+    const garden = res.catalog.buildingIndex("garden_bed").?;
     // Nothing stockpiled: every recipe is short, so nothing is in reach.
-    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryBiomass{ .v = 0 }, comp.Goods{}, comp.Granted{}, tag.Player{} });
+    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryBiomass{ .v = 0 }, comp.Goods{}, comp.Buildings{}, comp.Granted{}, tag.Player{} });
     ecs.run(&w, &res, track_reach);
     logged(&w, &res);
     try std.testing.expectEqual(@as(usize, 0), res.sim.log.count);
@@ -491,7 +492,7 @@ test "track_reach announces this act's recipes only" {
         ,
     }, null);
     defer res.catalog.deinit();
-    const e = w.spawn(.{ comp.Vigor{}, comp.Goods{}, comp.Granted{}, tag.Player{} });
+    const e = w.spawn(.{ comp.Vigor{}, comp.Goods{}, comp.Buildings{}, comp.Granted{}, tag.Player{} });
     w.get(e, comp.Goods).?.count[res.catalog.goodIndex("rod").?] = 1;
     ecs.run(&w, &res, track_reach);
     logged(&w, &res);

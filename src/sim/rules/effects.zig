@@ -1,23 +1,25 @@
 //! `effects` — the interpreter of the authored roster's gates and its `Effect` vocabulary.
 //!
 //! What an agent can do, and on what terms, is a pure function of the catalog and what the
-//! agent holds (`Holdings`): the verbs of its own (`comp.Verbs`), the goods it owns and its
-//! research. `held` says whether a verb is the agent's: its own, or gated and every gate
-//! passing — `any` of a list, `all` of a list; a good passes while one unit is owned, a verb
-//! while it is held, a technology once researched. `verb` returns a held verb's
-//! effective terms by folding every applying good's effects into the base record, in roster
-//! order, then scaling it by the run's difficulty (`Difficulty`: the energy and resources by
-//! its cost, the yields by its yield, the hours never). A good's build cost is `price`, scaled
-//! by the same cost. Nothing is cached and there is no remove path — losing a good is just a
-//! different input to the same function, which is what keeps a build → sell → build cycle
-//! bit-exact. A good's own gates are read by the same `gatesMet` (`capital.quote`).
+//! agent holds (`Holdings`): the verbs of its own (`comp.Verbs`), the goods it holds, the
+//! buildings it has raised and its research. `held` says whether a verb is the agent's: its
+//! own, or gated and every gate passing — `any` of a list, `all` of a list; a good passes while
+//! one unit is held, a building while one stands (one that costs nothing always does), a verb
+//! while it is held, a technology once researched. `verb` returns a held verb's effective terms
+//! by folding every applying good's effects, then every standing building's, into the base
+//! record, in roster order, then scaling it by the run's difficulty (`Difficulty`: the energy
+//! and resources by its cost, the yields by its yield, the hours never). A building's cost is
+//! `price`, scaled by the same cost. Nothing is cached and there is no remove path — losing a
+//! good is just a different input to the same function, which is what keeps a trade → sell →
+//! trade cycle bit-exact. A building's own gates are read by the same `gatesMet`
+//! (`capital.quote`).
 //!
 //! **A family's best rank wins.** A good in a family applies only while it is the highest
 //! rank of that family the agent owns; the lower ranks are superseded, not stacked. Goods
 //! outside any family stack freely.
 //!
 //! The body and the larder are the exception to "derive, never store": their components have
-//! other writers (the metabolism), so `apply` computes what the goods
+//! other writers (the metabolism), so `apply` computes what the goods and the buildings
 //! contribute, diffs it against `comp.Granted`, and applies the delta — raising the ceiling
 //! fills what it adds, lowering it only clamps.
 
@@ -40,19 +42,29 @@ pub const Verb = struct {
     output: roster.Output,
 };
 
-/// What a gate reads of an agent: the verbs of its own (none when null), the goods it owns,
-/// and its research board (nothing researched when null).
+/// What a gate reads of an agent: the verbs of its own (none when null), the goods it holds,
+/// the buildings it has raised (none when null) and its research board (nothing researched
+/// when null).
 pub const Holdings = struct {
     verbs: ?*const comp.Verbs = null,
     goods: *const comp.Goods,
+    buildings: ?*const comp.Buildings = null,
     research: ?*const comp.Research = null,
+
+    /// Whether building `bi` stands for the agent: raised, or costing nothing.
+    pub fn hasBuilding(self: Holdings, cat: *const Catalog, bi: usize) bool {
+        if (cat.buildings[bi].stands()) return true;
+        const b = self.buildings orelse return false;
+        return b.count[bi] > 0;
+    }
 };
 
-/// Agent `e`'s holdings, or null when it owns no `comp.Goods`.
+/// Agent `e`'s holdings, or null when it holds no `comp.Goods`.
 pub fn holdingsOf(w: *const World, e: Entity) ?Holdings {
     return .{
         .verbs = w.get(e, comp.Verbs),
         .goods = w.get(e, comp.Goods) orelse return null,
+        .buildings = w.get(e, comp.Buildings),
         .research = w.get(e, comp.Research),
     };
 }
@@ -76,11 +88,12 @@ pub fn applies(cat: *const Catalog, goods: *const comp.Goods, gi: usize) bool {
     return f.rank == bestRank(cat, goods, f.name);
 }
 
-/// Whether one gate entry passes: a good owned (one unit is all that counts), a verb held, or
-/// a technology researched on the agent's board. An id the catalog lacks never passes, and an
-/// agent without a board has researched nothing.
+/// Whether one gate entry passes: a good held or a building standing (one unit is all that
+/// counts), a verb held, or a technology researched on the agent's board. An id the catalog
+/// lacks never passes, and an agent without a board has researched nothing.
 pub fn gatePasses(cat: *const Catalog, h: Holdings, id: []const u8) bool {
     if (cat.goodIndex(id)) |gi| return h.goods.count[gi] > 0;
+    if (cat.buildingIndex(id)) |bi| return h.hasBuilding(cat, bi);
     if (cat.actionIndex(id)) |ai| return held(cat, h, ai);
     if (cat.techIndex(id)) |ti| {
         const research = h.research orelse return false;
@@ -126,25 +139,32 @@ pub fn held(cat: *const Catalog, h: Holdings, ai: usize) bool {
     return req.gated() and gatesMet(cat, h, req);
 }
 
+/// Whether the agent holds a generator verb: what gives it generator state (`capital`).
+pub fn holdsGenerator(cat: *const Catalog, h: Holdings) bool {
+    for (cat.actions, 0..) |a, ai| if (a.generator and held(cat, h, ai)) return true;
+    return false;
+}
+
 /// The effective terms of verb `ai` for an agent with holdings `h` at difficulty `d`, or null
 /// if not held.
 pub fn verb(cat: *const Catalog, h: Holdings, ai: usize, d: Difficulty) ?Verb {
     if (!held(cat, h, ai)) return null;
-    return terms(cat, h.goods, ai, d);
+    return terms(cat, h.goods, h.buildings, ai, d);
 }
 
-/// Verb `ai`'s terms with every applying good's effects folded in, then scaled by difficulty
-/// `d` (`harden`), without asking whether the agent holds it.
-pub fn terms(cat: *const Catalog, goods: *const comp.Goods, ai: usize, d: Difficulty) Verb {
+/// Verb `ai`'s terms with every applying good's effects, then every standing building's,
+/// folded in, then scaled by difficulty `d` (`harden`), without asking whether the agent holds
+/// it.
+pub fn terms(cat: *const Catalog, goods: *const comp.Goods, buildings: ?*const comp.Buildings, ai: usize, d: Difficulty) Verb {
     const rec = cat.actions[ai];
     var v = Verb{ .consumes = rec.input.consumes, .output = rec.output };
     for (cat.goods, 0..) |g, gi| {
         if (!applies(cat, goods, gi)) continue;
-        for (g.effects) |e| switch (e) {
-            .scale => |t| if (std.mem.eql(u8, t.target, rec.id)) tweak(&v, t, .scale),
-            .add => |t| if (std.mem.eql(u8, t.target, rec.id)) tweak(&v, t, .add),
-            else => {},
-        };
+        foldInto(&v, rec.id, g.effects);
+    }
+    for (cat.buildings, 0..) |b, bi| {
+        if (!standing(cat, buildings, bi)) continue;
+        foldInto(&v, rec.id, b.effects);
     }
     harden(&v.consumes, d, .tenth);
     if (d != .temperate) {
@@ -157,11 +177,27 @@ pub fn terms(cat: *const Catalog, goods: *const comp.Goods, ai: usize, d: Diffic
     return v;
 }
 
-/// Good `gi`'s build cost at difficulty `d`: what it consumes, with the energy and every
+/// The scale and add effects of `effects` that target verb `id`, folded into `v`.
+fn foldInto(v: *Verb, id: []const u8, effects: []const Effect) void {
+    for (effects) |e| switch (e) {
+        .scale => |t| if (std.mem.eql(u8, t.target, id)) tweak(v, t, .scale),
+        .add => |t| if (std.mem.eql(u8, t.target, id)) tweak(v, t, .add),
+        else => {},
+    };
+}
+
+/// Whether building `bi` stands among `buildings` (none when null), or costs nothing.
+pub fn standing(cat: *const Catalog, buildings: ?*const comp.Buildings, bi: usize) bool {
+    if (cat.buildings[bi].stands()) return true;
+    const b = buildings orelse return false;
+    return b.count[bi] > 0;
+}
+
+/// Building `bi`'s cost at difficulty `d`: what it consumes, with the energy and every
 /// resource scaled to whole units (`harden`) and the hours as authored. Every reader of a
 /// build's price reads it here: the quote, the begin, a cancel's refund, the BUILD rows.
-pub fn price(cat: *const Catalog, gi: usize, d: Difficulty) roster.Consumes {
-    var c = cat.goods[gi].input.consumes;
+pub fn price(cat: *const Catalog, bi: usize, d: Difficulty) roster.Consumes {
+    var c = cat.buildings[bi].input.consumes;
     harden(&c, d, .whole);
     return c;
 }
@@ -209,25 +245,32 @@ fn fold(x: f32, by: f32, op: Op) f32 {
     };
 }
 
-/// What the owned goods contribute to the body and the larder.
+/// What the held goods and standing buildings contribute to the body and the larder.
 pub const Contribution = struct {
     vigor_ceiling: f32 = 0,
     food_quality: u8 = 0,
     spoil_scale: f32 = 1,
 };
 
-pub fn contribution(cat: *const Catalog, goods: *const comp.Goods) Contribution {
+/// What the held goods and the standing buildings contribute to the body and the larder.
+pub fn contribution(cat: *const Catalog, goods: *const comp.Goods, buildings: ?*const comp.Buildings) Contribution {
     var c = Contribution{};
     for (cat.goods, 0..) |g, gi| {
-        if (!applies(cat, goods, gi)) continue;
-        for (g.effects) |e| switch (e) {
-            .vigor_ceiling => |a| c.vigor_ceiling += a,
-            .food_quality => |q| c.food_quality += q,
-            .spoil_scale => |s| c.spoil_scale *= s,
-            else => {},
-        };
+        if (applies(cat, goods, gi)) addBody(&c, g.effects);
+    }
+    for (cat.buildings, 0..) |b, bi| {
+        if (standing(cat, buildings, bi)) addBody(&c, b.effects);
     }
     return c;
+}
+
+fn addBody(c: *Contribution, effects: []const Effect) void {
+    for (effects) |e| switch (e) {
+        .vigor_ceiling => |a| c.vigor_ceiling += a,
+        .food_quality => |q| c.food_quality += q,
+        .spoil_scale => |s| c.spoil_scale *= s,
+        else => {},
+    };
 }
 
 /// Bring the body and the larder in line with what the owned goods now contribute. Called
@@ -237,7 +280,7 @@ pub fn contribution(cat: *const Catalog, goods: *const comp.Goods) Contribution 
 pub fn apply(w: *World, e: Entity, cat: *const Catalog) void {
     const goods = w.get(e, comp.Goods) orelse return;
     const granted = w.get(e, comp.Granted) orelse return;
-    const now = contribution(cat, goods);
+    const now = contribution(cat, goods, w.get(e, comp.Buildings));
     if (w.get(e, comp.Vigor)) |vigor| {
         const delta = now.vigor_ceiling - granted.vigor_ceiling;
         if (delta > 0) {
@@ -264,8 +307,8 @@ pub fn apply(w: *World, e: Entity, cat: *const Catalog) void {
 
 // ============================ Tests =====================================================
 // The interpreter over the shipped roster: base terms, stacks, family supersession, the body
-// and larder deltas, and the property everything rests on — owning then losing a good leaves
-// every verb, the vigor ceiling and the larder exactly where they were.
+// and larder deltas, and the property everything rests on — owning then losing a good or a
+// building leaves every verb, the vigor ceiling and the larder exactly where they were.
 
 const testing = std.testing;
 
@@ -275,18 +318,24 @@ fn fixture() !Catalog {
 
 /// An agent holding the starting pair of its own, as the player spawns.
 fn spawnAgent(w: *World, cat: *const Catalog) Entity {
-    return w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Goods{}, comp.Granted{}, comp.Verbs.of(cat, &.{ "forage", "scavenge" }) });
+    return w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Goods{}, comp.Buildings{}, comp.Granted{}, comp.Verbs.of(cat, &.{ "forage", "scavenge" }) });
 }
 
-/// Own one more of good `id`, settling the body and larder as the build path does.
+/// The count of good or building `id` the agent holds.
+fn countOf(w: *World, e: Entity, cat: *const Catalog, id: []const u8) *u32 {
+    if (cat.goodIndex(id)) |gi| return &w.get(e, comp.Goods).?.count[gi];
+    return &w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?];
+}
+
+/// Own one more of good or building `id`, settling the body and larder as the build path does.
 fn own(w: *World, e: Entity, cat: *const Catalog, id: []const u8) void {
-    w.get(e, comp.Goods).?.count[cat.goodIndex(id).?] += 1;
+    countOf(w, e, cat, id).* += 1;
     apply(w, e, cat);
 }
 
-/// Lose one of good `id`, spares first.
+/// Lose one of good or building `id`, spares first.
 fn lose(w: *World, e: Entity, cat: *const Catalog, id: []const u8) void {
-    w.get(e, comp.Goods).?.count[cat.goodIndex(id).?] -= 1;
+    countOf(w, e, cat, id).* -= 1;
     apply(w, e, cat);
 }
 
@@ -359,7 +408,7 @@ test "with nothing owned, the agent's own verbs are the base records and nothing
     try testing.expect(!held(&cat, .{ .goods = h.goods }, cat.actionIndex("forage").?)); // none of its own
 }
 
-test "owning a good and losing it again leaves every verb, the ceiling and the larder as they were" {
+test "owning a good or a building and losing it again leaves every verb, the ceiling and the larder as they were" {
     var cat = try fixture();
     defer cat.deinit();
     for (cat.goods, 0..) |g, gi| {
@@ -367,6 +416,12 @@ test "owning a good and losing it again leaves every verb, the ceiling and the l
         var w = try World.init(std.testing.allocator);
         defer w.deinit();
         try checkReversible(&w, &cat, g.id);
+    }
+    for (cat.buildings, 0..) |b, bi| {
+        if (cat.buildingAct(bi) != 1 or b.stands()) continue;
+        var w = try World.init(std.testing.allocator);
+        defer w.deinit();
+        try checkReversible(&w, &cat, b.id);
     }
 }
 
@@ -566,7 +621,7 @@ test "difficulty scales a verb's energy and resources by its cost and its yields
         .{ .d = .harsh, .energy = 3.8, .biomass = 0.3, .food = 3.6 }, // 3.75 and 0.25 round half away
         .{ .d = .barren, .energy = 4.5, .biomass = 0.3, .food = 2.925 },
     }) |want| {
-        const v = terms(&cat, &none, fish, want.d);
+        const v = terms(&cat, &none, null, fish, want.d);
         try testing.expectEqual(want.energy, v.consumes.energy);
         try testing.expectEqual(want.biomass, v.consumes.biomass);
         try testing.expectEqual(rec.input.consumes.hours, v.consumes.hours); // time is not a cost
@@ -580,8 +635,8 @@ test "difficulty scales a verb's energy and resources by its cost and its yields
 test "difficulty scales a build's price to whole units; never its hours" {
     var cat = try fixture();
     defer cat.deinit();
-    const spear = cat.goodIndex("spear").?;
-    const rec = cat.goods[spear];
+    const spear = cat.buildingIndex("lean_to").?;
+    const rec = cat.buildings[spear];
     try testing.expectEqual(@as(f32, 5), rec.input.consumes.energy);
     try testing.expectEqual(@as(f32, 10), rec.input.consumes.biomass);
     const Want = struct { d: Difficulty, energy: f32, biomass: f32 };
@@ -601,27 +656,27 @@ test "temperate is the authored terms bit for bit, for every verb, owned goods o
     var cat = try fixture();
     defer cat.deinit();
     var goods = comp.Goods{};
+    var buildings = comp.Buildings{};
     for (0..2) |pass| {
-        if (pass == 1) for (&goods.count) |*c| {
-            c.* = 1; // every good owned: every tweak folded in
-        };
+        if (pass == 1) {
+            for (&goods.count) |*c| c.* = 1; // every good owned: every tweak folded in
+            for (&buildings.count) |*c| c.* = 1;
+        }
         for (cat.actions, 0..) |rec, ai| {
-            const v = terms(&cat, &goods, ai, .temperate);
+            const v = terms(&cat, &goods, &buildings, ai, .temperate);
             if (pass == 0) try expectTerms(&Verb{ .consumes = rec.input.consumes, .output = rec.output }, &v);
             // The scaling is the last step, after every good's tweak: temperate adds nothing.
             var unscaled = Verb{ .consumes = rec.input.consumes, .output = rec.output };
             for (cat.goods, 0..) |g, gi| {
-                if (!applies(&cat, &goods, gi)) continue;
-                for (g.effects) |e| switch (e) {
-                    .scale => |t| if (std.mem.eql(u8, t.target, rec.id)) tweak(&unscaled, t, .scale),
-                    .add => |t| if (std.mem.eql(u8, t.target, rec.id)) tweak(&unscaled, t, .add),
-                    else => {},
-                };
+                if (applies(&cat, &goods, gi)) foldInto(&unscaled, rec.id, g.effects);
+            }
+            for (cat.buildings, 0..) |b, bi| {
+                if (standing(&cat, &buildings, bi)) foldInto(&unscaled, rec.id, b.effects);
             }
             try expectTerms(&unscaled, &v);
         }
     }
-    for (cat.goods, 0..) |g, gi| {
+    for (cat.buildings, 0..) |g, gi| {
         const p = price(&cat, gi, .temperate);
         try testing.expectEqual(g.input.consumes.energy, p.energy);
         try testing.expectEqual(g.input.consumes.hours, p.hours);

@@ -1,8 +1,8 @@
 //! The passerby: the update system that advances the Act I encounter on the sim clock
 //! (`market.tick`) and states each arrival and departure as a fact. A departure is when the
 //! passerby takes stock of the visit (`Encounter.remember`), on the run's own chance. The camp a
-//! visit waits on is read here, from the world: the buildable good kinds the player owns
-//! (`capital.goodsOwned`), none without a player.
+//! visit waits on is read here, from the world: the building kinds the player has raised
+//! (`capital.buildingsOwned`), none without a player.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -27,7 +27,7 @@ pub fn passerby(
     arrived: ecs.EventWriter(events.Arrived),
     departed: ecs.EventWriter(events.Departed),
 ) void {
-    const kinds: u32 = if (player.get()) |p| capital.goodsOwned(w, p[0], cat) else 0;
+    const kinds: u32 = if (player.get()) |p| capital.buildingsOwned(w, p[0], cat) else 0;
     switch (market.tick(&sim.encounter, time.dt, .{}, cfg.secs_per_day, kinds)) {
         .none => {},
         .arrived => _ = arrived.push(.{ .who = .passerby }),
@@ -44,13 +44,13 @@ const testing = std.testing;
 
 const spawn_player = @import("./run.zig").spawn_player;
 
-/// Give `e` one each of the first `n` buildable goods of the catalog.
+/// Give `e` one each of the first `n` buildings of the catalog that cost something.
 fn camp(w: *World, e: Entity, cat: *const roster.Catalog, n: u32) void {
     var left = n;
-    for (cat.goods, 0..) |g, gi| {
+    for (cat.buildings, 0..) |b, bi| {
         if (left == 0) return;
-        if (!g.buildable) continue;
-        w.get(e, comp.Goods).?.count[gi] = 1;
+        if (b.stands()) continue;
+        w.get(e, comp.Buildings).?.count[bi] = 1;
         left -= 1;
     }
 }
@@ -78,7 +78,7 @@ test "passerby emits Arrived when the encounter opens and Departed when it ends"
     try testing.expectEqual(events.Who.passerby, res.events.readerAt(events.Departed, &cursor).next().?.who);
 }
 
-test "passerby waits for the player's camp, read from the goods the player owns" {
+test "passerby waits for the player's camp, read from the buildings the player has raised" {
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
@@ -89,7 +89,7 @@ test "passerby waits for the player's camp, read from the goods the player owns"
     res.time.dt = 0.001;
     ecs.run(&w, &res, passerby);
     try testing.expectEqual(market.Phase.absent, res.sim.encounter.phase);
-    // A bare-handed player, then one good short of a camp: still no one, however long.
+    // A bare-handed player, then one building short of a camp: still no one, however long.
     const e = spawn_player(&w, &res.catalog);
     camp(&w, e, &res.catalog, sched.camp_kinds - 1);
     res.time.dt = 20 * res.config.secs_per_day;

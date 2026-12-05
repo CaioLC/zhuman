@@ -71,15 +71,16 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     var w = try World.init(testing.allocator);
     defer w.deinit();
 
-    // A rested, stocked body owning five kinds, the rope bag and leaf bed among them, holding
-    // the order.
+    // A rested, stocked body with five buildings raised, the leaf bed among them, holding the
+    // rope bag and the order.
     const e = ha.sim.systems.run.spawn_player(&w, cat);
     w.get(e, comp.Vigor).?.* = .{ .v = 15, .max = 15 };
     w.get(e, comp.InventoryFood).?.v = 16;
-    w.get(e, comp.InventoryBiomass).?.v = cat.goods[cat.goodIndex("shelter").?].input.consumes.biomass + 10;
-    for ([_][]const u8{ "sandals", "rope_bag", "root_cellar", "leaf_bed", "wire_snares" }) |id| w.get(e, comp.Goods).?.count[cat.goodIndex(id).?] = 1;
+    w.get(e, comp.InventoryBiomass).?.v = cat.buildings[cat.buildingIndex("shelter").?].input.consumes.biomass + 10;
+    w.get(e, comp.Goods).?.count[cat.goodIndex("rope_bag").?] = 1;
+    for ([_][]const u8{ "root_cellar", "leaf_bed", "garden_bed", "wire_snares", "chicken_coop" }) |id| w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?] = 1;
     capital.settle(&w, e, cat);
-    const shelter = cat.goodIndex("shelter").?;
+    const shelter = cat.buildingIndex("shelter").?;
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -89,8 +90,8 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     var fx = ShelterFixture{ .world = &w, .e = e };
     var r = uic.Replay.init(&driver, uic.replay.hostOf(ShelterFixture, &fx));
 
-    // The hands on a Spear: everything is on hand, so the card waits on them, not on inputs.
-    const spear = cat.goodIndex("spear").?;
+    // The hands on a lean-to: everything is on hand, so the card waits on them, not on inputs.
+    const spear = cat.buildingIndex("lean_to").?;
     w.add(e, comp.Busy{ .doing = .{ .build = spear }, .total = 10, .remaining = 5, .quality = 1 });
     requote(&w, e, cat);
     try testing.expectEqual(comp.Quotes.BuildStanding.busy, w.get(e, comp.Quotes).?.builds[shelter].?.standing);

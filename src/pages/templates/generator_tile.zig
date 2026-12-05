@@ -233,6 +233,7 @@ const GenRig = struct {
             comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
             comp.InventoryBiomass{ .v = 10 },
             comp.Goods{},
+            comp.Buildings{},
             comp.Generators{},
             comp.Granted{},
             comp.Condition{},
@@ -240,7 +241,7 @@ const GenRig = struct {
         });
         const cat = &self.res.game.catalog;
         const ai: u16 = cat.actionIndex("tend_garden").?;
-        self.world.get(e, comp.Goods).?.count[cat.goodIndex("garden_bed").?] = 1;
+        self.world.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
         self.world.get(e, comp.Generators).?.progress[ai] = 1e9;
         ha.sim.ecs.run(&self.world, &self.res.game, ha.sim.systems.quotes.quotes);
         return .{ .world = &self.world, .e = e, .ai = ai };

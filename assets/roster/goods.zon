@@ -1,50 +1,49 @@
-// Stock and Capital
+// The goods: every item an agent holds — raw, intermediate and finished. A verb's yield
+// makes one (`assets/roster/actions.zon`, or a building's recipe in
+// `assets/roster/buildings.zon`); a trade brings one. A resource field (`.food`, `.biomass`,
+// `.fuel` …) says how much of that resource one unit counts for. The grammar is described in
+// `src/README.md` ("The authored roster").
 .{
     // —— Food types ———————————————————————————————
     .{
         .id = "egg",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
+        .decay = .{ .time = 0.1, .type = .continuous },
     },
     .{
         .id = "meat",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
+        .decay = .{ .time = 0.1, .type = .continuous },
     },
     .{
-        .id = "fish",
+        .id = "raw_fish",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
+        .decay = .{ .time = 0.1, .type = .continuous },
     },
     .{
         .id = "milk",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
+        .decay = .{ .time = 0.1, .type = .continuous },
     },
     .{
         .id = "chesse",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
+        .decay = .{ .time = 0.1, .type = .continuous },
     },
     .{
         .id = "corn",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
+        .decay = .{ .time = 0.1, .type = .continuous },
     },
     .{
         .id = "flour",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
+        .decay = .{ .time = 0.1, .type = .continuous },
     },
     .{
         .id = "bread",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
-    },
-    .{
-        .id = "egg",
-        .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = "continuous" },
+        .decay = .{ .time = 0.1, .type = .continuous },
     },
 
     // BIOMASS types
@@ -63,23 +62,19 @@
     .{
         .id = "fish_rod",
         .name = "Fishing rod",
-        .decay = .{ .time = 0.01, .type = "usage" },
+        .decay = .{ .time = 0.01, .type = .usage },
         .tags = .{"Capital Good"}, // this is used to write 'Capital Good. Can be sold or used.'
     },
     .{
         .id = "hatchet",
         .name = "Hatchet",
-        .decay = .{ .time = 0.01, .type = "usage" },
+        .decay = .{ .time = 0.01, .type = .usage },
         .tags = .{"Capital Good"},
     },
     .{
         .id = "spear",
         .name = "Spear",
-        .decay = .{ .time = 0.05, .type = "usage" },
-        .input = .{
-            .consumes = .{ .energy = 5.0, .hours = 6.0, .biomass = 10.0 },
-            .requires = .{},
-        },
+        .decay = .{ .time = 0.05, .type = .usage },
         .copy = .{
             .effect = "you can hunt",
             .short = "can hunt",
@@ -91,11 +86,6 @@
     .{
         .id = "sandals",
         .name = "Sandals",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 1.0, .hours = 6.0, .biomass = 3.0 },
-            .requires = .{},
-        },
         .effects = .{
             .{ .scale = .{ .target = "forage", .stat = .energy, .by = 0.85 } },
         },
@@ -106,47 +96,8 @@
         },
     },
     .{
-        .id = "root_cellar",
-        .name = "Root cellar",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 12.0, .biomass = 10.0 },
-            .requires = .{},
-        },
-        .effects = .{
-            .{ .spoil_scale = 0.5 },
-        },
-        .copy = .{
-            .effect = "food keeps twice as long",
-            .short = "food keeps 2×",
-            .built = "You dug a root cellar. Food keeps twice as long.",
-        },
-    },
-    .{
-        .id = "leaf_bed",
-        .name = "Leaf bed",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 10.0, .biomass = 14.0 },
-            .requires = .{},
-        },
-        .effects = .{
-            .{ .vigor_ceiling = 1.0 },
-        },
-        .copy = .{
-            .effect = "+1 vigor ceiling",
-            .short = "vigor ceiling +1",
-            .built = "You piled a leaf bed. You sleep off the ground now.",
-        },
-    },
-    .{
         .id = "rope_bag",
         .name = "Rope bag",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 8.0, .biomass = 15.0 },
-            .requires = .{},
-        },
         .effects = .{
             .{ .vigor_ceiling = 1.0 },
         },
@@ -157,77 +108,12 @@
         },
     },
 
-    // —— Generators: each opens the generator verb whose cycle it runs ———————————————————
-    .{
-        .id = "garden_bed",
-        .name = "Garden bed",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 8.0, .hours = 16.0, .biomass = 20.0 },
-            .requires = .{},
-        },
-        .copy = .{
-            .effect = "grows food on its own",
-            .short = "grows food",
-            .built = "You planted a garden bed. It grows without you.",
-        },
-    },
-    .{
-        .id = "chicken_coop",
-        .name = "Chicken coop",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 200.0, .biomass = 144.0 },
-            .requires = .{ .all = .{"garden_bed"} },
-        },
-        .copy = .{
-            .effect = "the hens lay for you",
-            .short = "hens lay food",
-            .built = "You raised a chicken coop. The hens lay without you.",
-        },
-    },
-    .{
-        .id = "wire_snares",
-        .name = "Wire snares",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 16.0, .biomass = 8.0 },
-            .requires = .{},
-        },
-        .copy = .{
-            .effect = "readies game to collect",
-            .short = "traps game",
-            .built = "You set wire snares. They will ready game without occupying you.",
-        },
-    },
-    // —— Shelter: the roof that ends Act I ————————————————————————————————————————————————
-    // `unlock` is what it asks of the builder (absolute current vigor, a larder, goods already
-    // owned) as against its `consumes`, which is what the build spends.
-    .{
-        .id = "shelter",
-        .name = "Shelter",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 8.0, .hours = 144.0, .biomass = 120.0 },
-            .requires = .{ .all = .{ "rope_bag", "leaf_bed" } },
-        },
-        .unlock = .{ .vigor_abs = 12.0, .food = 15.0, .goods = 5 },
-        .capacity = 4,
-        .milestone = .act_one,
-        .copy = .{
-            .effect = "room here for four",
-            .short = "room for four",
-            .built = "You raised a shelter. There is room here for others.",
-        },
-    },
-
     // —— Traded only: the passerby's rank-2 tools, then its modifiers. A family's verb takes
     // the stats of the best rank owned; losing the better tool restores the next-best
     // exactly. ———————————————————————————————————————————————————————————————————————————
     .{
         .id = "fish_net",
         .name = "Fishing net",
-        .buildable = false,
         .family = .{ .name = "fishing", .rank = 2 },
         .effects = .{
             .{ .scale = .{ .target = "fish", .stat = .energy, .by = 0.7 } },
@@ -243,7 +129,6 @@
     .{
         .id = "hand_axe",
         .name = "Hand axe",
-        .buildable = false,
         .family = .{ .name = "chopping", .rank = 2 },
         .effects = .{
             .{ .scale = .{ .target = "chop_wood", .stat = .energy, .by = 0.7 } },
@@ -258,7 +143,6 @@
     .{
         .id = "work_gloves",
         .name = "Work gloves",
-        .buildable = false,
         .effects = .{
             .{ .scale = .{ .target = "chop_wood", .stat = .energy, .by = 0.85 } },
         },
@@ -271,7 +155,6 @@
     .{
         .id = "cookpot",
         .name = "Cookpot",
-        .buildable = false,
         .effects = .{
             .{ .food_quality = 1 },
         },
@@ -282,65 +165,10 @@
         },
     },
 
-    // —— Act II infrastructure ———————————————————————————————————————————————————————————
-    // The population-scale recipes. Each is Act II's through its gates: most name a research
-    // tile (an id from `assets/roster/technologies.zon`), offered only once that tile reads
-    // researched; the rest name the shelter, so they open with the curtain. A good a verb's
-    // gate names opens that verb (the firepit, the forge, the settlement's garden bed); the
-    // rest are capital that is simply owned. Costs follow the prototype's BUILD fixture.
-
-    // —— Open from the curtain: gated on the shelter —————————————————————————————————————
-    .{
-        .id = "firepit",
-        .name = "Firepit",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 8.0, .biomass = 8.0 },
-            .requires = .{ .all = .{"shelter"} },
-        },
-        .copy = .{
-            .effect = "converts materials to fuel",
-            .short = "makes fuel",
-            .built = "You built a firepit. It converts materials to fuel.",
-        },
-    },
-    .{
-        .id = "lean_to",
-        .name = "Lean-to",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 5.0, .hours = 10.0, .biomass = 10.0 },
-            .requires = .{ .all = .{"shelter"} },
-        },
-        .capacity = 2,
-        .copy = .{
-            .effect = "shelters two",
-            .short = "shelters two",
-            .built = "You built a lean-to. It shelters two.",
-        },
-    },
-    .{
-        .id = "garden_bed_two",
-        .name = "Garden bed",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 7.0, .biomass = 20.0 },
-            .requires = .{ .all = .{"shelter"} },
-        },
-        .copy = .{
-            .effect = "grows food on its own",
-            .short = "grows food",
-            .built = "You planted a garden bed. It grows without you.",
-        },
-    },
+    // —— Act II goods ——————————————————————————————————————————————————————————————————
     .{
         .id = "worked_stone",
         .name = "Cut stone",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 11.0, .minerals = 12.0 },
-            .requires = .{ .all = .{"stoneworks"} },
-        },
         .copy = .{
             .effect = "stone dressed for building",
             .short = "cuts stone",
@@ -348,64 +176,8 @@
         },
     },
     .{
-        .id = "carpenter_bench",
-        .name = "Carpenter bench",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 24.0, .biomass = 24.0, .metal = 2.0 },
-            .requires = .{ .all = .{"carpentry"} },
-        },
-        .copy = .{
-            .effect = "makes wooden tools and parts",
-            .short = "wood capital",
-            .built = "You built a carpenter bench. Complex joinery is possible.",
-        },
-    },
-    .{
-        .id = "forge",
-        .name = "Forge",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 4.0,
-                .hours = 23.0,
-                .biomass = 8.0,
-                .metal = 4.0,
-                .minerals = 10.0,
-            },
-            .requires = .{ .all = .{"smithy"} },
-        },
-        .copy = .{
-            .effect = "works metal into tools",
-            .short = "works metal",
-            .built = "You raised a forge. Metalworking has a home.",
-        },
-    },
-    .{
-        .id = "charcoal_kiln",
-        .name = "Charcoal kiln",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 18.0, .biomass = 18.0, .minerals = 4.0 },
-            .requires = .{ .all = .{ "burn_charcoal", "charcoal_works" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "burn_charcoal", .stat = .{ .output = .fuel }, .by = 1.4 } },
-        },
-        .copy = .{
-            .effect = "converts materials into fuel",
-            .short = "better fuel",
-            .built = "You built a charcoal kiln. It yields more fuel.",
-        },
-    },
-    .{
         .id = "hand_tools",
         .name = "Hand tools",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 2.0, .hours = 14.0, .biomass = 8.0, .metal = 10.0 },
-            .requires = .{ .all = .{ "repair_tools", "smithy" } },
-        },
         .effects = .{
             .{ .scale = .{ .target = "repair_tools", .stat = .hours, .by = 0.8 } },
         },
@@ -416,77 +188,8 @@
         },
     },
     .{
-        .id = "water_cistern",
-        .name = "Water cistern",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 20.0, .metal = 6.0, .minerals = 24.0 },
-            .requires = .{ .all = .{"well_cistern"} },
-        },
-        .copy = .{
-            .effect = "buffers water supply",
-            .short = "stores water",
-            .built = "You built a water cistern. It buffers dry spells.",
-        },
-    },
-    .{
-        .id = "cart",
-        .name = "Cart",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 22.0, .biomass = 24.0, .metal = 8.0 },
-            .requires = .{ .all = .{ "carry_freight", "carpentry" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "carry_freight", .stat = .hours, .by = 0.75 } },
-        },
-        .copy = .{
-            .effect = "moves local goods faster",
-            .short = "faster freight",
-            .built = "You built a cart. Local goods move faster.",
-        },
-    },
-    .{
-        .id = "handcart",
-        .name = "Handcart",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 15.0, .biomass = 16.0, .metal = 4.0 },
-            .requires = .{ .all = .{ "carry_freight", "carpentry" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "carry_freight", .stat = .energy, .by = 0.85 } },
-        },
-        .copy = .{
-            .effect = "moves hand-carried loads farther",
-            .short = "carries more",
-            .built = "You built a handcart. Loads go farther.",
-        },
-    },
-
-    // —— Tech-gated recipes ————————————————————————————————————————————————————————————————
-    .{
-        .id = "ropewalk",
-        .name = "Ropewalk",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 8.0, .biomass = 14.0 },
-            .requires = .{ .all = .{"loom_ropewalk"} },
-        },
-        .copy = .{
-            .effect = "turns materials into rope",
-            .short = "makes rope",
-            .built = "You built a ropewalk. It spins rope from fiber.",
-        },
-    },
-    .{
         .id = "fishing_net",
         .name = "Fishing net",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 2.0, .hours = 12.0, .biomass = 12.0 },
-            .requires = .{ .all = .{"net_fishery"} },
-        },
         .copy = .{
             .effect = "raises fish yield",
             .short = "nets fish",
@@ -494,118 +197,8 @@
         },
     },
     .{
-        .id = "granary",
-        .name = "Granary",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 5.0, .hours = 28.0, .biomass = 20.0, .minerals = 16.0 },
-            .requires = .{ .all = .{"bulk_storage"} },
-        },
-        .effects = .{
-            .{ .spoil_scale = 0.6 },
-        },
-        .copy = .{
-            .effect = "stores food in bulk",
-            .short = "stores food",
-            .built = "You built a granary. Food keeps at scale.",
-        },
-    },
-    .{
-        .id = "irrigation_pump",
-        .name = "Irrigation pump",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 6.0, .hours = 34.0, .biomass = 16.0, .metal = 28.0 },
-            .requires = .{ .all = .{"pumping_station"} },
-        },
-        .copy = .{
-            .effect = "moves water without river access",
-            .short = "pumps water",
-            .built = "You built an irrigation pump. Water reaches dry fields.",
-        },
-    },
-    .{
-        .id = "grain_mill",
-        .name = "Grain mill",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 7.0,
-                .hours = 35.0,
-                .biomass = 20.0,
-                .metal = 16.0,
-                .minerals = 12.0,
-            },
-            .requires = .{ .all = .{ "mill_grain", "food_processing" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "mill_grain", .stat = .{ .output = .food }, .by = 1.5 } },
-        },
-        .copy = .{
-            .effect = "multiplies prepared food output",
-            .short = "mills grain",
-            .built = "You built a grain mill. Prepared food multiplies.",
-        },
-    },
-    .{
-        .id = "steam_engine",
-        .name = "Steam engine",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 8.0,
-                .hours = 52.0,
-                .fiber = 10.0,
-                .fuel = 18.0,
-                .metal = 28.0,
-            },
-            .requires = .{ .all = .{"steam_power"} },
-        },
-        .copy = .{
-            .effect = "turns fuel and water into power",
-            .short = "makes power",
-            .built = "You raised a steam engine. Fuel becomes work.",
-        },
-    },
-    .{
-        .id = "river_barge",
-        .name = "River barge",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 6.0, .hours = 48.0, .biomass = 42.0, .metal = 16.0 },
-            .requires = .{ .all = .{ "carry_freight", "fishing_boats" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "carry_freight", .stat = .{ .output = .biomass }, .by = 2.0 } },
-        },
-        .copy = .{
-            .effect = "moves bulk goods by water",
-            .short = "barges bulk",
-            .built = "You built a river barge. Bulk moves by water.",
-        },
-    },
-    .{
-        .id = "brick_press",
-        .name = "Brick press",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 5.0, .hours = 31.0, .fuel = 10.0, .minerals = 32.0 },
-            .requires = .{ .all = .{"brickworks"} },
-        },
-        .copy = .{
-            .effect = "makes brick for building",
-            .short = "presses brick",
-            .built = "You built a brick press. Brick comes out true.",
-        },
-    },
-    .{
         .id = "glass_pane",
         .name = "Glass pane",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 6.0, .hours = 36.0, .fuel = 16.0, .minerals = 30.0 },
-            .requires = .{ .all = .{"glassblowing"} },
-        },
         .copy = .{
             .effect = "glazes windows",
             .short = "makes glass",
@@ -615,11 +208,6 @@
     .{
         .id = "work_clothes",
         .name = "Work clothes",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 17.0, .biomass = 24.0 },
-            .requires = .{ .all = .{"loom_ropewalk"} },
-        },
         .copy = .{
             .effect = "reduces exposure and strain",
             .short = "clothes workers",
@@ -627,50 +215,8 @@
         },
     },
     .{
-        .id = "bathhouse",
-        .name = "Bathhouse",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 8.0,
-                .hours = 40.0,
-                .fiber = 14.0,
-                .fuel = 10.0,
-                .minerals = 28.0,
-            },
-            .requires = .{ .all = .{"sanitation"} },
-        },
-        .copy = .{
-            .effect = "raises shared health and comfort",
-            .short = "health up",
-            .built = "You built a bathhouse. Shared health rises.",
-        },
-    },
-    .{
-        .id = "smokehouse",
-        .name = "Smokehouse",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 21.0, .biomass = 20.0, .fuel = 8.0 },
-            .requires = .{ .all = .{"salting_smoking"} },
-        },
-        .effects = .{
-            .{ .spoil_scale = 0.5 },
-        },
-        .copy = .{
-            .effect = "preserves meat and fish",
-            .short = "smokes food",
-            .built = "You built a smokehouse. Meat and fish keep.",
-        },
-    },
-    .{
         .id = "clay_crock",
         .name = "Clay crock",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 2.0, .hours = 10.0, .fuel = 4.0, .minerals = 14.0 },
-            .requires = .{ .all = .{"pottery_works"} },
-        },
         .effects = .{
             .{ .spoil_scale = 0.7 },
         },
@@ -681,366 +227,12 @@
         },
     },
     .{
-        .id = "saw_pit",
-        .name = "Saw pit",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 20.0, .biomass = 20.0, .metal = 6.0 },
-            .requires = .{ .all = .{"carpentry"} },
-        },
-        .copy = .{
-            .effect = "turns timber into regular boards",
-            .short = "cuts boards",
-            .built = "You dug a saw pit. Timber becomes boards.",
-        },
-    },
-    .{
-        .id = "timber_wall",
-        .name = "Timber wall",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 5.0, .hours = 27.0, .biomass = 34.0 },
-            .requires = .{ .all = .{"carpentry"} },
-        },
-        .copy = .{
-            .effect = "shelters a larger common boundary",
-            .short = "walls the camp",
-            .built = "You raised a timber wall. The boundary holds.",
-        },
-    },
-    .{
-        .id = "lime_kiln_two",
-        .name = "Lime kiln",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 5.0, .hours = 30.0, .fuel = 12.0, .minerals = 26.0 },
-            .requires = .{ .all = .{"lime_kiln"} },
-        },
-        .copy = .{
-            .effect = "produces mortar and whitewash",
-            .short = "burns lime",
-            .built = "You built a lime kiln. Mortar and whitewash flow.",
-        },
-    },
-    .{
-        .id = "weaver_frame",
-        .name = "Weaver frame",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 22.0, .biomass = 22.0, .metal = 4.0 },
-            .requires = .{ .all = .{ "weave_cloth", "loom_ropewalk" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "weave_cloth", .stat = .hours, .by = 0.75 } },
-        },
-        .copy = .{
-            .effect = "turns fiber into regular cloth",
-            .short = "weaves cloth",
-            .built = "You built a weaver frame. Cloth comes regular.",
-        },
-    },
-    .{
-        .id = "bakery_oven",
-        .name = "Bakery oven",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 5.0, .hours = 28.0, .fuel = 10.0, .minerals = 24.0 },
-            .requires = .{ .all = .{ "bake_bread", "food_processing" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "bake_bread", .stat = .{ .output = .food }, .by = 1.5 } },
-        },
-        .copy = .{
-            .effect = "bakes food in batches",
-            .short = "bakes bread",
-            .built = "You built a bakery oven. Bread comes in batches.",
-        },
-    },
-    .{
-        .id = "apiary",
-        .name = "Apiary",
-        .tier = .crude,
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 24.0, .biomass = 26.0 },
-            .requires = .{ .all = .{"field_cultivation"} },
-        },
-        .copy = .{
-            .effect = "adds honey and wax yield",
-            .short = "keeps bees",
-            .built = "You set up an apiary. The hives yield honey.",
-        },
-    },
-    .{
-        .id = "tannery",
-        .name = "Tannery",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 6.0, .hours = 33.0, .biomass = 24.0, .fiber = 18.0 },
-            .requires = .{ .all = .{"animal_husbandry"} },
-        },
-        .copy = .{
-            .effect = "turns hides into durable leather",
-            .short = "tans leather",
-            .built = "You built a tannery. Hides become leather.",
-        },
-    },
-    .{
-        .id = "sail_loft",
-        .name = "Sail loft",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 6.0, .hours = 32.0, .biomass = 36.0 },
-            .requires = .{ .all = .{"fishing_boats"} },
-        },
-        .copy = .{
-            .effect = "equips boats for longer routes",
-            .short = "rigs sail",
-            .built = "You built a sail loft. Boats reach longer routes.",
-        },
-    },
-    .{
-        .id = "waterwheel",
-        .name = "Waterwheel",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 7.0, .hours = 41.0, .biomass = 42.0, .metal = 12.0 },
-            .requires = .{ .all = .{"water_wheel"} },
-        },
-        .copy = .{
-            .effect = "turns stream flow into shaft power",
-            .short = "turns the wheel",
-            .built = "You built a waterwheel. The stream turns the shaft.",
-        },
-    },
-    .{
-        .id = "canal_lock",
-        .name = "Canal lock",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 9.0,
-                .hours = 60.0,
-                .biomass = 28.0,
-                .metal = 14.0,
-                .minerals = 48.0,
-            },
-            .requires = .{ .all = .{"aqueduct"} },
-        },
-        .copy = .{
-            .effect = "moves barges between water levels",
-            .short = "locks the canal",
-            .built = "You built a canal lock. Barges step between levels.",
-        },
-    },
-    .{
-        .id = "warehouse",
-        .name = "Warehouse",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 8.0, .hours = 50.0, .biomass = 44.0, .minerals = 32.0 },
-            .requires = .{ .all = .{"stoneworks"} },
-        },
-        .copy = .{
-            .effect = "stores goods for trade",
-            .short = "stores stock",
-            .built = "You built a warehouse. Trade stock consolidates.",
-        },
-    },
-    .{
-        .id = "printing_press",
-        .name = "Printing press",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 8.0, .hours = 46.0, .biomass = 24.0, .metal = 30.0 },
-            .requires = .{ .all = .{"papermaking"} },
-        },
-        .copy = .{
-            .effect = "duplicates records and instructions",
-            .short = "prints pages",
-            .built = "You built a printing press. Records duplicate fast.",
-        },
-    },
-    .{
-        .id = "infirmary",
-        .name = "Infirmary",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 8.0,
-                .hours = 45.0,
-                .biomass = 34.0,
-                .fiber = 12.0,
-                .minerals = 24.0,
-            },
-            .requires = .{ .all = .{ "treat_illness", "sanitation" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "treat_illness", .stat = .hours, .by = 0.7 } },
-        },
-        .copy = .{
-            .effect = "concentrates care and recovery",
-            .short = "heals faster",
-            .built = "You built an infirmary. Care concentrates here.",
-        },
-    },
-    .{
-        .id = "street_lamp",
-        .name = "Street lamp",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 5.0, .hours = 27.0, .fuel = 14.0, .metal = 18.0 },
-            .requires = .{ .all = .{"glassblowing"} },
-        },
-        .copy = .{
-            .effect = "extends safe movement after dark",
-            .short = "lights the way",
-            .built = "You raised street lamps. The dark is safer.",
-        },
-    },
-    .{
-        .id = "brewery",
-        .name = "Brewery",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 7.0,
-                .hours = 40.0,
-                .food = 22.0,
-                .fiber = 18.0,
-                .fuel = 12.0,
-            },
-            .requires = .{ .all = .{"pottery_works"} },
-        },
-        .copy = .{
-            .effect = "turns grain into a storable drink",
-            .short = "brews drink",
-            .built = "You built a brewery. Grain keeps as drink.",
-        },
-    },
-    .{
-        .id = "foundry",
-        .name = "Foundry",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 10.0,
-                .hours = 62.0,
-                .fuel = 20.0,
-                .metal = 24.0,
-                .minerals = 40.0,
-            },
-            .requires = .{ .all = .{ "smelt_metal", "smelting_hearth" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "smelt_metal", .stat = .{ .output = .metal }, .by = 1.6 } },
-        },
-        .copy = .{
-            .effect = "casts repeatable metal components",
-            .short = "casts metal",
-            .built = "You raised a foundry. Metal casts repeatably.",
-        },
-    },
-    .{
-        .id = "machine_shop",
-        .name = "Machine shop",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 11.0, .hours = 65.0, .fuel = 18.0, .metal = 46.0 },
-            .requires = .{ .all = .{ "forge_parts", "precision_machining" } },
-        },
-        .effects = .{
-            .{ .scale = .{ .target = "forge_parts", .stat = .hours, .by = 0.7 } },
-        },
-        .copy = .{
-            .effect = "makes interchangeable machine parts",
-            .short = "machines parts",
-            .built = "You built a machine shop. Parts interchange.",
-        },
-    },
-    .{
         .id = "rail_cart",
         .name = "Rail cart",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 9.0, .hours = 54.0, .biomass = 22.0, .metal = 38.0 },
-            .requires = .{ .all = .{"railways"} },
-        },
         .copy = .{
             .effect = "moves heavy lots on fixed rails",
             .short = "rails freight",
             .built = "You built a rail cart. Heavy lots run on rails.",
-        },
-    },
-    .{
-        .id = "telegraph_station",
-        .name = "Telegraph station",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 9.0, .hours = 50.0, .biomass = 20.0, .metal = 34.0 },
-            .requires = .{ .all = .{"railways"} },
-        },
-        .copy = .{
-            .effect = "coordinates distant market messages",
-            .short = "sends word",
-            .built = "You built a telegraph station. Word travels fast.",
-        },
-    },
-    .{
-        .id = "pump_house",
-        .name = "Pump house",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 9.0,
-                .hours = 51.0,
-                .fuel = 20.0,
-                .metal = 32.0,
-                .minerals = 18.0,
-            },
-            .requires = .{ .all = .{"pumping_station"} },
-        },
-        .copy = .{
-            .effect = "pressurizes water for a district",
-            .short = "pumps a district",
-            .built = "You built a pump house. A district gets pressure.",
-        },
-    },
-    .{
-        .id = "cold_store",
-        .name = "Cold store",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{
-                .energy = 10.0,
-                .hours = 58.0,
-                .fuel = 24.0,
-                .metal = 36.0,
-                .minerals = 20.0,
-            },
-            .requires = .{ .all = .{"ice_houses"} },
-        },
-        .effects = .{
-            .{ .spoil_scale = 0.3 },
-        },
-        .copy = .{
-            .effect = "slows food loss at market scale",
-            .short = "chills food",
-            .built = "You built a cold store. Food loss slows.",
-        },
-    },
-    .{
-        .id = "assembly_hall",
-        .name = "Assembly hall",
-        .tier = .manufactured,
-        .input = .{
-            .consumes = .{ .energy = 10.0, .hours = 60.0, .biomass = 52.0, .minerals = 38.0 },
-            .requires = .{ .all = .{"carpentry"} },
-        },
-        .capacity = 8,
-        .copy = .{
-            .effect = "gives collective decisions a place",
-            .short = "meets together",
-            .built = "You raised an assembly hall. Decisions have a place.",
         },
     },
 }

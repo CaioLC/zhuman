@@ -3,7 +3,7 @@
 //! `capital.quote`, `capital.generator_quote`) and writes each standing into its slot, so the
 //! ACTIONS tile (a verb or a generator), the BUILD row and a decider read the same answer. It runs
 //! before `log` in each act's `handle` and `update` sets, after every writer of what a quote
-//! reads (the ledger, the goods, the busy body, the condition band), so an intent applied while
+//! reads (the ledger, the goods, the buildings, the busy body, the condition band), so an intent applied while
 //! the run is paused shows in the tiles the next frame. Running it again on an unchanged world
 //! changes nothing.
 //!
@@ -35,7 +35,7 @@ pub fn quotes(
 }
 
 /// Write every slot of agent `e`'s quotes at difficulty `d`: the verbs the catalog has, its
-/// generator verbs, then its goods; every slot past the catalog's records is null.
+/// generator verbs, then its buildings; every slot past the catalog's records is null.
 pub fn fill(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: res_mod.Difficulty, out: *Quotes) void {
     out.* = .{};
     for (0..cat.actions.len) |i| {
@@ -57,9 +57,9 @@ pub fn fill(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config
             .total = gq.total,
         };
     }
-    for (0..cat.goods.len) |i| {
-        const gi: u16 = @intCast(i);
-        if (capital.quote(w, e, cat, d, gi)) |bq| out.builds[i] = .{
+    for (0..cat.buildings.len) |i| {
+        const bi: u16 = @intCast(i);
+        if (capital.quote(w, e, cat, d, bi)) |bq| out.builds[i] = .{
             .standing = bq.standing,
             .short = bq.short,
             .count = bq.count,
@@ -87,17 +87,18 @@ test "quotes answers what the rules answer, slot by slot" {
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 0 },
         comp.Goods{},
+        comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
         comp.Condition{},
         comp.Quotes{},
     });
-    const spear = cat.goodIndex("spear").?;
+    const bed = cat.buildingIndex("leaf_bed").?;
     const garden = cat.actionIndex("tend_garden").?;
     const fish = cat.actionIndex("fish").?;
-    w.get(e, comp.Goods).?.count[spear] = 1;
+    w.get(e, comp.Goods).?.count[cat.goodIndex("spear").?] = 1;
     w.get(e, comp.Goods).?.count[cat.goodIndex("fish_rod").?] = 1; // the rod opens Fish, whose bait is short
-    w.get(e, comp.Goods).?.count[cat.goodIndex("garden_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
 
     ecs.run(&w, &res, quotes);
     const got = w.get(e, comp.Quotes).?;
@@ -110,7 +111,7 @@ test "quotes answers what the rules answer, slot by slot" {
         }
         try testing.expectEqual(capital.generator_quote(&w, e, cat, res.config, .temperate, @intCast(i)) == null, got.generators[i] == null);
     }
-    for (0..cat.goods.len) |i| {
+    for (0..cat.buildings.len) |i| {
         const want = capital.quote(&w, e, cat, .temperate, @intCast(i));
         try testing.expectEqual(want == null, got.builds[i] == null);
         if (want) |b| {
@@ -125,9 +126,9 @@ test "quotes answers what the rules answer, slot by slot" {
     const fish_q = got.verbs[fish].?;
     try testing.expectEqual(Quotes.VerbStanding.short, fish_q.standing);
     try testing.expectEqual(roster.Resource.biomass, fish_q.short.?);
-    const spear_q = got.builds[spear].?;
-    try testing.expectEqual(Quotes.BuildStanding.short, spear_q.standing);
-    try testing.expectEqual(roster.Resource.biomass, spear_q.short.?);
+    const bed_q = got.builds[bed].?;
+    try testing.expectEqual(Quotes.BuildStanding.short, bed_q.standing);
+    try testing.expectEqual(roster.Resource.biomass, bed_q.short.?);
     try testing.expectEqual(Quotes.GeneratorStanding.charging, got.generators[garden].?.standing);
 }
 
@@ -141,6 +142,7 @@ test "quotes is idempotent: a second run on an unchanged world writes the same a
         comp.InventoryFood{ .v = 3, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 7 },
         comp.Goods{},
+        comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
         comp.Condition{},

@@ -120,6 +120,21 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
         }
     }
 
+    // Buildings: each count follows its id.
+    {
+        var q: ecs.Query(.{comp.Buildings}) = .{ .world = w };
+        var it = q.iter();
+        while (it.next()) |entry| {
+            const buildings: *comp.Buildings = entry;
+            const was = buildings.*;
+            buildings.* = .{};
+            for (old.buildings, 0..) |b, bi| {
+                if (was.count[bi] == 0) continue;
+                if (cat.buildingIndex(b.id)) |ni| buildings.count[ni] = was.count[bi];
+            }
+        }
+    }
+
     // An agent's own verbs: each follows its id.
     {
         var q: ecs.Query(.{comp.Verbs}) = .{ .world = w };
@@ -167,7 +182,7 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
         }
     }
 
-    // Work in progress: the verb or recipe follows its id; work on a record that is gone stops.
+    // Work in progress: the verb or building follows its id; work on a record that is gone stops.
     {
         var gone: [world.MAX_ENTITIES]Entity = undefined;
         var n: usize = 0;
@@ -177,7 +192,7 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
             const e: Entity, const busy: *comp.Busy = entry;
             const moved: ?comp.Busy.Doing = switch (busy.doing) {
                 .labor => |ai| if (cat.actionIndex(old.actions[ai].id)) |ni| .{ .labor = ni } else null,
-                .build => |gi| if (cat.goodIndex(old.goods[gi].id)) |ni| .{ .build = ni } else null,
+                .build => |bi| if (cat.buildingIndex(old.buildings[bi].id)) |ni| .{ .build = ni } else null,
             };
             if (moved) |d| busy.doing = d else {
                 gone[n] = e;
@@ -192,10 +207,10 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
 
     // The reach seen-set follows its ids.
     {
-        var seen: [roster.max_goods]bool = @splat(false);
-        for (old.goods, 0..) |g, gi| {
-            if (!res.sim.reach_seen[gi]) continue;
-            if (cat.goodIndex(g.id)) |ni| seen[ni] = true;
+        var seen: [roster.max_buildings]bool = @splat(false);
+        for (old.buildings, 0..) |b, bi| {
+            if (!res.sim.reach_seen[bi]) continue;
+            if (cat.buildingIndex(b.id)) |ni| seen[ni] = true;
         }
         res.sim.reach_seen = seen;
     }
@@ -281,7 +296,7 @@ fn rig(src: roster.Sources) !Resources {
 }
 
 fn agent(w: *World) Entity {
-    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.Goods{}, comp.Granted{} });
+    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.Goods{}, comp.Buildings{}, comp.Granted{} });
 }
 
 test "a swap carries verbs, goods, generator state, research, work, the reach seen-set and the Act I offers to the new indices by id" {

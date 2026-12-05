@@ -4,8 +4,9 @@
 //! and a poke at an agent without the component (or with no agent at all) changes nothing.
 //!
 //! `rate` is clamped into the configured band by `Config.clampMetabolism`, as `SetRation` is;
-//! `good` sets one good's count and `settle` then lets the goods' effects follow
-//! (`capital.settle`), so a harness sets several counts and settles once. `generator_mode` sets
+//! `good` sets one good's count, `building` one building's (adding the component when the agent
+//! has none), and `settle` then lets their effects follow (`capital.settle`), so a harness sets
+//! several counts and settles once. `generator_mode` sets
 //! one generator verb's mode, as the toggle's cycle would leave it.
 
 const std = @import("std");
@@ -41,6 +42,11 @@ pub fn poke(
         .good => |g| if (w.get(it.agent, comp.Goods)) |goods| {
             if (g.gi < goods.count.len) goods.count[g.gi] = g.count;
         },
+        .building => |b| {
+            if (!w.has(it.agent, comp.Buildings)) w.add(it.agent, comp.Buildings{});
+            const blds = w.get(it.agent, comp.Buildings).?;
+            if (b.bi < blds.count.len) blds.count[b.bi] = b.count;
+        },
         .settle => if (w.has(it.agent, comp.Goods)) capital.settle(w, it.agent, cat),
         .generator_mode => |g| if (w.get(it.agent, comp.Generators)) |gens| {
             if (g.ai < gens.mode.len) gens.mode[g.ai] = g.mode;
@@ -57,7 +63,7 @@ test "a poke sets the named component, the rate clamped into the band" {
     defer w.deinit();
     var res = res_mod.Resources{};
     res.events.update();
-    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Metabolism{}, comp.Goods{}, comp.Generators{} });
+    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Metabolism{}, comp.Goods{}, comp.Buildings{}, comp.Generators{} });
     const poker = res.events.writer(events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .food = 7.8 } });
     _ = poker.push(.{ .agent = e, .what = .{ .vigor = .{ .v = 14.4, .max = 15 } } });

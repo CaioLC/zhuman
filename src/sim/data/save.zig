@@ -4,7 +4,7 @@
 //! `std.zon.stringify.serialize` and read by `std.zon.parse.fromSlice`. One record per live
 //! entity, in entity order; entity ids are not saved, so a load spawns fresh ones. The plain
 //! components are saved as they are. The components kept by catalog index (`Verbs`, `Goods`,
-//! `Generators`, `Research`, `Busy`) are saved as records keyed by the roster's ids, so a save
+//! `Buildings`, `Generators`, `Research`, `Busy`) are saved as records keyed by the roster's ids, so a save
 //! survives a roster edit: a load resolves each id against the roster it finds, and a record
 //! naming an id the roster no longer has is dropped and counted (`Report.dropped`). Labor's
 //! `Busy.payment` is saved with it, each amount keyed by the resource's or the good's id; a
@@ -84,7 +84,7 @@ const plain = .{
     .{ "outlook", comp.Outlook },
 };
 /// Kept by catalog index, saved as records keyed by id.
-const keyed = .{ comp.Verbs, comp.Goods, comp.Generators, comp.Research, comp.Busy };
+const keyed = .{ comp.Verbs, comp.Goods, comp.Buildings, comp.Generators, comp.Research, comp.Busy };
 /// Derived: saved as presence only.
 const presence = .{comp.Quotes};
 /// Not saved.
@@ -153,8 +153,12 @@ pub const AgentSave = struct {
     outlook: ?comp.Outlook = null,
     /// The ids of the verbs the agent holds of its own.
     verbs: ?[]const []const u8 = null,
-    /// Only the goods owned (a count above zero).
+    /// Only the goods held (a count above zero). A file written before the buildings had a
+    /// file of their own lists them here, and a load places each id that names a building
+    /// among the buildings.
     goods: ?[]const GoodSave = null,
+    /// Only the buildings raised (a count above zero).
+    buildings: ?[]const GoodSave = null,
     generators: ?[]const GeneratorSave = null,
     /// Every technology of the roster the save was made with.
     research: ?[]const ResearchSave = null,
@@ -271,6 +275,13 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
         }
         a.goods = list.items;
     }
+    if (w.get(e, comp.Buildings)) |b| {
+        var list: std.ArrayList(GoodSave) = .empty;
+        for (cat.buildings, 0..) |rec, bi| {
+            if (b.count[bi] > 0) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .count = b.count[bi] });
+        }
+        a.buildings = list.items;
+    }
     if (w.get(e, comp.Generators)) |g| {
         var list: std.ArrayList(GeneratorSave) = .empty;
         for (cat.actions, 0..) |rec, ai| {
@@ -287,7 +298,7 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
         a.busy = .{
             .doing = switch (b.doing) {
                 .labor => |ai| .{ .labor = try arena.dupe(u8, cat.actions[ai].id) },
-                .build => |gi| .{ .build = try arena.dupe(u8, cat.goods[gi].id) },
+                .build => |bi| .{ .build = try arena.dupe(u8, cat.buildings[bi].id) },
             },
             .total = b.total,
             .remaining = b.remaining,
@@ -306,6 +317,7 @@ fn capturePayment(arena: Allocator, cat: *const roster.Catalog, p: comp.Busy.Pay
         .id = try arena.dupe(u8, switch (l.item) {
             .resource => |r| @tagName(r),
             .good => |gi| cat.goods[gi].id,
+            .building => |bi| cat.buildings[bi].id,
         }),
         .qty = l.qty,
     };
@@ -325,8 +337,8 @@ fn applyPayment(cat: *const roster.Catalog, s: BusySave.Payment, report: *Report
 fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
     const s = &res.sim;
     var reach: std.ArrayList([]const u8) = .empty;
-    for (res.catalog.goods, 0..) |g, gi| {
-        if (s.reach_seen[gi]) try reach.append(arena, try arena.dupe(u8, g.id));
+    for (res.catalog.buildings, 0..) |b, bi| {
+        if (s.reach_seen[bi]) try reach.append(arena, try arena.dupe(u8, b.id));
     }
     const lines = try arena.alloc(LineSave, s.log.count);
     for (lines, 0..) |*l, k| {
@@ -497,12 +509,18 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
         }
         w.add(e, verbs);
     }
-    if (a.goods) |list| {
+    if (a.goods != null or a.buildings != null) {
         var goods = comp.Goods{};
-        for (list) |r| {
-            if (cat.goodIndex(r.id)) |gi| goods.count[gi] = r.count else report.dropped += 1;
-        }
-        w.add(e, goods);
+        var buildings = comp.Buildings{};
+        for ([_]?[]const GoodSave{ a.goods, a.buildings }) |maybe| for (maybe orelse &.{}) |r| {
+            if (cat.goodIndex(r.id)) |gi| {
+                goods.count[gi] = r.count;
+            } else if (cat.buildingIndex(r.id)) |bi| {
+                buildings.count[bi] = r.count;
+            } else report.dropped += 1;
+        };
+        if (a.goods != null) w.add(e, goods);
+        w.add(e, buildings);
     }
     if (a.generators) |list| {
         var gens = comp.Generators{};
@@ -525,7 +543,7 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
     if (a.busy) |b| {
         const doing: ?comp.Busy.Doing = switch (b.doing) {
             .labor => |id| if (cat.actionIndex(id)) |ai| .{ .labor = ai } else null,
-            .build => |id| if (cat.goodIndex(id)) |gi| .{ .build = gi } else null,
+            .build => |id| if (cat.buildingIndex(id)) |bi| .{ .build = bi } else null,
         };
         if (doing) |d| {
             w.add(e, comp.Busy{
@@ -548,8 +566,9 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, report: *R
     sim.elapsed = s.elapsed;
     sim.tutorial_done = s.tutorial_done;
     sim.prng.s = s.prng;
+    // The reach set is the buildings'; a good an older file names there no longer has one.
     for (s.reach_seen) |id| {
-        if (cat.goodIndex(id)) |gi| sim.reach_seen[gi] = true else report.dropped += 1;
+        if (cat.buildingIndex(id)) |bi| sim.reach_seen[bi] = true else if (cat.goodIndex(id) == null) report.dropped += 1;
     }
     sim.encounter = .{ .phase = s.encounter.phase, .id = s.encounter.id, .remaining = s.encounter.remaining };
     for (s.encounter.stock[0..@min(s.encounter.stock.len, market.ware_count)], 0..) |v, i| sim.encounter.stock[i] = v;
@@ -640,7 +659,7 @@ fn settle(res: *Resources, w: *World) Entity {
     const goods = w.get(e, comp.Goods).?;
     goods.count[cat.goodIndex("sandals").?] = 2;
     goods.count[cat.goodIndex("hatchet").?] = 1;
-    goods.count[cat.goodIndex("garden_bed").?] = 1;
+    goods.count[cat.buildingIndex("garden_bed").?] = 1;
     effects.apply(w, e, cat);
     const gens = w.get(e, comp.Generators).?;
     gens.progress[cat.actionIndex("tend_garden").?] = 3.75;

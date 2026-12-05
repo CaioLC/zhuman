@@ -399,7 +399,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         _ = try t.eating_policy(demo, "ep", 50, true);
     } else if (eq(name, "capital_row")) {
         if (player.get()) |a| {
-            const gi = ctx.res.game.catalog.goodIndex("sandals").?;
+            const gi = ctx.res.game.catalog.buildingIndex("leaf_bed").?;
             if (if (world.get(a[0], comp.Quotes)) |quotes| quotes.builds[gi] else null) |q| {
                 // Act I's lanes; the demo owns the row's tracks, as the BUILD list does, and is
                 // the framed table's width (the lane less the scroll gutter), which the row spans.
@@ -408,7 +408,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                     .w = .{ .fixed = t.build_lane_width - t.build_scroll_gutter }, .h = .fit_children,
                     .flow = .{ .dir = .column }, .tracks = set,
                 }, .{});
-                _ = try t.capital_row(demo, world, a[0], set, &ctx.res.game.catalog.goods[gi], &ha.sim.rules.effects.price(&ctx.res.game.catalog, gi, ctx.res.game.sim.difficulty), q, .ready);
+                _ = try t.capital_row(demo, world, a[0], set, &ctx.res.game.catalog.buildings[gi], &ha.sim.rules.effects.price(&ctx.res.game.catalog, gi, ctx.res.game.sim.difficulty), q, .ready);
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});
@@ -426,11 +426,11 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         // BUILD pins; the held amounts are samples, floored as the live card floors them.
         const demo = try stage.box("milestone_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children, .flow = .{ .dir = .column }, .gap = 10 }, .{});
         const cat = &ctx.res.game.catalog;
-        const gi = cat.goodIndex("shelter") orelse {
+        const gi = cat.buildingIndex("shelter") orelse {
             try stage.label("na", "(the roster has no shelter)", .{});
             return null;
         };
-        const rec = &cat.goods[gi];
+        const rec = &cat.buildings[gi];
         const u = rec.unlock orelse return null;
         const words = @import("./templates/act_one_surface.zig").build_shelf.milestone.?;
         const bl = @import("./templates/build_list.zig");
@@ -449,11 +449,11 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             }
         };
 
-        // Locked: vigor, food and goods short, the materials far off.
+        // Locked: vigor, food and buildings short, the materials far off.
         const requirements = [_]t.MilestoneRequirement{
             .{ .label = "VIGOR", .value = try Count.of(a, 11.6, u.vigor_abs), .met = 11.6 >= u.vigor_abs },
             .{ .label = "FOOD", .value = try Count.of(a, 11.6, u.food), .met = 11.6 >= u.food },
-            .{ .label = "GOODS", .value = try a.print("{d}/{d}", .{ u.goods -| 1, u.goods }) },
+            .{ .label = "BUILDINGS", .value = try a.print("{d}/{d}", .{ u.buildings -| 1, u.buildings }) },
             .{ .label = resource_label, .value = try Count.of(a, 31.4, order) },
         };
         var hold_buf: [160]u8 = undefined;
@@ -473,7 +473,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const paid = [_]t.MilestoneRequirement{
             .{ .label = "VIGOR", .value = try Count.of(a, 15 - rec.input.consumes.energy, u.vigor_abs), .met = true },
             .{ .label = "FOOD", .value = try Count.of(a, 16.4, u.food), .met = true },
-            .{ .label = "GOODS", .value = try a.print("{d}/{d}", .{ u.goods, u.goods }), .met = true },
+            .{ .label = "BUILDINGS", .value = try a.print("{d}/{d}", .{ u.buildings, u.buildings }), .met = true },
             .{ .label = resource_label, .value = try a.print("{d:.0} paid", .{order}), .met = true },
         };
         _ = try t.milestone_goal(demo, "mg_building", .{
@@ -492,7 +492,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const on_hand = [_]t.MilestoneRequirement{
             .{ .label = "VIGOR", .value = try Count.of(a, 15, u.vigor_abs), .met = true },
             .{ .label = "FOOD", .value = try Count.of(a, 16.4, u.food), .met = true },
-            .{ .label = "GOODS", .value = try a.print("{d}/{d}", .{ u.goods, u.goods }), .met = true },
+            .{ .label = "BUILDINGS", .value = try a.print("{d}/{d}", .{ u.buildings, u.buildings }), .met = true },
             .{ .label = resource_label, .value = try Count.of(a, order + 9.6, order), .met = true },
         };
         _ = try t.milestone_goal(demo, "mg_busy", .{
@@ -673,17 +673,18 @@ fn poke(ctx: *UiCtx, e: Entity, what: ha.sim.events.DebugPoke.What) void {
     _ = ctx.res.game.events.writer(ha.sim.events.DebugPoke).push(.{ .agent = e, .what = what });
 }
 
-/// Debug-only holdings: poke the counts of the named goods, then settle, so the verbs they
-/// open and the margins they move are derived exactly as in production.
+/// Debug-only holdings: poke the counts of the named goods and buildings, then settle, so the
+/// verbs they open and the margins they move are derived exactly as in production.
 fn fixtureGoods(ctx: *UiCtx, e: Entity, counts: []const struct { []const u8, u32 }) void {
     const cat = &ctx.res.game.catalog;
     for (counts) |c| {
         if (cat.goodIndex(c[0])) |gi| poke(ctx, e, .{ .good = .{ .gi = @intCast(gi), .count = c[1] } });
+        if (cat.buildingIndex(c[0])) |bi| poke(ctx, e, .{ .building = .{ .bi = @intCast(bi), .count = c[1] } });
     }
     poke(ctx, e, .settle);
 }
 
-/// Debug-only generator mode: poke the mode of the generator verb good `id` opens, as the tile's
+/// Debug-only generator mode: poke the mode of the generator verb building `id` runs, as the tile's
 /// corner would leave it.
 fn fixtureMode(ctx: *UiCtx, e: Entity, id: []const u8, mode: comp.Generators.Mode) void {
     if (ha.sim.rules.capital.generatorOf(&ctx.res.game.catalog, id)) |ai| poke(ctx, e, .{ .generator_mode = .{ .ai = ai, .mode = mode } });

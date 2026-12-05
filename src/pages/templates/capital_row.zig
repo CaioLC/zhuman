@@ -300,7 +300,7 @@ fn name_cell(parent: El, id: []const u8, text: []const u8, secondary: []const u8
 
 /// The first verb or tool a recipe's gates name (its `any` list first, then `all`), in the
 /// player's words; a technology gate is `techName`'s.
-fn needsName(cat: *const roster.Catalog, rec: *const roster.Good) []const u8 {
+fn needsName(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 {
     const req = &rec.input.requires;
     for ([_][]const []const u8{ req.any, req.all }) |list| for (list) |id| {
         if (cat.action(id)) |a| return a.name;
@@ -310,7 +310,7 @@ fn needsName(cat: *const roster.Catalog, rec: *const roster.Good) []const u8 {
 }
 
 /// The technology a research-gated recipe waits on, in the player's words.
-fn techName(cat: *const roster.Catalog, rec: *const roster.Good) []const u8 {
+fn techName(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 {
     const t = cat.gateTech(&rec.input.requires) orelse return "research";
     return t.name;
 }
@@ -336,7 +336,7 @@ fn energyText(buf: []u8, price: *const roster.Consumes) []const u8 {
 
 /// The authored build cost's length in characters — what an act's COST width must hold
 /// (`Widths.costFits`).
-pub fn orderChars(act: u8, rec: *const roster.Good) usize {
+pub fn orderChars(act: u8, rec: *const roster.Building) usize {
     var buf: [64]u8 = undefined;
     return orderText(act, &buf, &rec.input.consumes).len;
 }
@@ -359,7 +359,7 @@ fn cost_cell(parent: El, id: []const u8, act: u8, price: *const roster.Consumes,
 /// The word a recipe's row names its kind with, under the name and for `type:` — what the
 /// good *does*, read from its record: a generator runs a cycle, a shelter houses, storage keeps
 /// food, comfort raises the vigor ceiling, and a tool opens or tunes a verb.
-pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Good) []const u8 {
+pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 {
     if (ha.sim.rules.capital.generatorOf(cat, rec.id) != null) return "generator";
     if (rec.capacity > 0) return "shelter";
     for (rec.effects) |fx| switch (fx) {
@@ -384,7 +384,7 @@ pub fn capital_row(
     world: *const World,
     e: Entity,
     set: *uic.TrackSet,
-    rec: *const roster.Good,
+    rec: *const roster.Building,
     price: *const roster.Consumes,
     q: comp.Quotes.Build,
     kind: Kind,
@@ -730,15 +730,15 @@ test "the cost cell is the order, then the energy" {
     var buf: [40]u8 = undefined;
     try std.testing.expectEqualStrings("10ma", orderText(1, &buf, &cat.good("spear").?.input.consumes));
     try std.testing.expectEqualStrings("5e", energyText(&buf, &cat.good("spear").?.input.consumes));
-    try std.testing.expectEqualStrings("Garden bed", needsName(&cat, cat.good("chicken_coop").?));
+    try std.testing.expectEqualStrings("Garden bed", needsName(&cat, cat.building("chicken_coop").?));
     try std.testing.expectEqualStrings("a tool", needsName(&cat, cat.good("sandals").?));
 }
 
 test "recipeType reads what the good does" {
     var cat = try roster.load(std.testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    try std.testing.expectEqualStrings("generator", recipeType(&cat, cat.good("garden_bed").?));
-    try std.testing.expectEqualStrings("storage", recipeType(&cat, cat.good("root_cellar").?));
-    try std.testing.expectEqualStrings("comfort", recipeType(&cat, cat.good("leaf_bed").?));
+    try std.testing.expectEqualStrings("generator", recipeType(&cat, cat.building("garden_bed").?));
+    try std.testing.expectEqualStrings("storage", recipeType(&cat, cat.building("root_cellar").?));
+    try std.testing.expectEqualStrings("comfort", recipeType(&cat, cat.building("leaf_bed").?));
     try std.testing.expectEqualStrings("tool", recipeType(&cat, cat.good("sandals").?));
 }

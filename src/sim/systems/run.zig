@@ -36,9 +36,10 @@ fn spawn_agent(world: *World, cat: *const roster.Catalog) Entity {
         comp.InventoryBiomass{ .v = 0 }, // nothing stockpiled yet
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
         comp.Verbs.of(cat, &starting_verbs), // the starting verbs; an id the catalog lacks is skipped
-        comp.Goods{}, // owns nothing yet; what else it can do is derived from this and the roster
+        comp.Goods{}, // holds nothing yet; what else it can do is derived from this and the roster
+        comp.Buildings{}, // has raised nothing yet; what costs nothing stands without a count
         comp.Generators{}, // collectable capital accumulates independently of the body's work
-        comp.Granted{}, // and the goods contribute nothing to the body or larder yet
+        comp.Granted{}, // and the goods and buildings contribute nothing to the body or larder yet
         comp.Condition{}, // rested; the `condition` system keeps the band
         comp.Outlook{}, // the body's projection, written by the `outlook` system
         comp.Quotes{}, // what each verb, recipe and generator answers, written by `quotes`

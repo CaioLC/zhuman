@@ -1,23 +1,25 @@
-//! Capital: the build path over the authored roster, and what owning a good does.
+//! Capital: the build path over the authored roster's buildings, and what owning a good or a
+//! building does.
 //!
-//! A good is a record in `assets/roster/goods.zon` (`roster.zig`); an agent owns it as a count on
-//! `comp.Goods`. Building, buying, selling and breaking all move that count, and every change
-//! of ownership *settles* the body and larder (`effects.apply`). What a good does to a **verb**
-//! is never stored —
+//! A building is a record in `assets/roster/buildings.zon` (`roster.zig`); an agent owns it as
+//! a count on `comp.Buildings`, and a building that costs nothing stands without one. A good is
+//! a record in `assets/roster/goods.zon`, held as a count on `comp.Goods`: a verb's yield makes
+//! it, a trade moves it. Every change of ownership *settles* the body and larder
+//! (`effects.apply`). What a good or a building does to a **verb** is never stored —
 //! `effects.verb` derives it. `quote` is the one gate calculation: the `quotes` system writes its
 //! answer onto `comp.Quotes` for the BUILD row and a decider, and `begin` asks it again at
 //! apply time.
 //!
-//! Gates beside the price. A good's `input.requires` lists goods, verbs and technologies in
-//! `any`/`all` (`effects.gatesMet`, the verbs' own gate reading): a modifier lists the verb it
-//! works on, so you need the hatchet before the tools that sharpen it. `unlock` — standing conditions, read at `begin` and not again, so a dip mid-build
-//! doesn't stop work already paid for. The affordability gates are asymmetric on purpose:
-//! energy is strict (vigor may never reach zero), a resource may be spent to exactly zero.
+//! Gates beside the price. A building's `input.requires` lists goods, buildings, verbs and
+//! technologies in `any`/`all` (`effects.gatesMet`, the verbs' own gate reading). `unlock` —
+//! standing conditions, read at `begin` and not again, so a dip mid-build doesn't stop work
+//! already paid for. The affordability gates are asymmetric on purpose: energy is strict
+//! (vigor may never reach zero), a resource may be spent to exactly zero.
 //!
-//! Every good carries a count, and owning one is no reason you can't make another — building
-//! for someone else is what a count is for. **Only the first unit carries the effect**: a
-//! second pair of sandals is stock, not a deeper discount, so the effect lands on the way in
-//! from absent and leaves with the last unit; losing a spare keeps it.
+//! Every building and good carries a count, and owning one is no reason you can't make
+//! another. **Only the first unit carries the effect**: a second pair of sandals is stock, not
+//! a deeper discount, so the effect lands on the way in from absent and leaves with the last
+//! unit; losing a spare keeps it.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -42,20 +44,21 @@ const Reason = events.Refused.Reason;
 // --- the quote ---------------------------------------------------------------------------
 
 /// Why a build cannot begin right now, or `ready`: the standing `comp.Quotes` carries per
-/// recipe. The order is the precedence: a technology not yet researched says "tech" before
+/// building. The order is the precedence: a technology not yet researched says "tech" before
 /// anything else, then an `any`/`all` gate that does not pass "needs", standing conditions
 /// before the body.
 pub const Standing = comp.Quotes.BuildStanding;
 
 pub const Quote = struct {
-    gi: u16,
-    rec: *const roster.Good,
+    bi: u16,
+    rec: *const roster.Building,
     /// The build cost at the run's difficulty (`effects.price`): what `begin` charges.
     price: roster.Consumes,
-    /// Units already owned. Owning some is no reason not to build more.
+    /// Units already raised. Owning some is no reason not to build more.
     count: u32,
     standing: Standing,
-    /// The first unpayable resource of the build cost when `standing == .short`.
+    /// The first unpayable resource of the build cost when `standing == .short`; null when what
+    /// falls short is a good.
     short: ?roster.Resource = null,
     /// How close the build cost is to affordable: the smallest held/needed over its
     /// resources, 1 when it names none.
@@ -66,19 +69,25 @@ pub const Quote = struct {
     }
 };
 
-/// The quote for good `gi` at difficulty `d`, or null when it is not buildable or the agent has
-/// no holdings.
-pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, gi: u16) ?Quote {
-    const rec = &cat.goods[gi];
-    if (!rec.buildable) return null;
+/// The count of building `bi` the agent has raised.
+pub fn buildingCount(w: *const World, e: Entity, bi: u16) u32 {
+    const b = w.get(e, comp.Buildings) orelse return 0;
+    return b.count[bi];
+}
+
+/// The quote for building `bi` at difficulty `d`, or null when it stands without a build (it
+/// costs nothing) or the agent has no holdings.
+pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, bi: u16) ?Quote {
+    const rec = &cat.buildings[bi];
+    if (rec.stands()) return null;
     const h = effects.holdingsOf(w, e) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    var q = Quote{ .gi = gi, .rec = rec, .price = effects.price(cat, gi, d), .count = h.goods.count[gi], .standing = .ready, .reach = 1 };
+    var q = Quote{ .bi = bi, .rec = rec, .price = effects.price(cat, bi, d), .count = buildingCount(w, e, bi), .standing = .ready, .reach = 1 };
     const req = &q.price;
     q.reach = reachOf(w, e, req);
     if (effects.firstUnmet(cat, h, &rec.input.requires)) |gate| {
         q.standing = if (cat.techIndex(gate) != null) .tech else .needs;
-    } else if (!unlockMet(w, e, cat, gi)) {
+    } else if (!unlockMet(w, e, cat, bi)) {
         q.standing = .unlock;
     } else if (w.has(e, comp.Busy)) {
         q.standing = .busy;
@@ -87,6 +96,8 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, gi:
     } else if (ledger.short(w, e, req, 1)) |r| {
         q.standing = .short;
         q.short = r;
+    } else if (ledger.shortGood(w, e, cat, req, 1) != null) {
+        q.standing = .short;
     }
     return q;
 }
@@ -101,92 +112,97 @@ fn reachOf(w: *const World, e: Entity, req: *const roster.Consumes) f32 {
     return r;
 }
 
-/// Whether every technology a recipe's gates name is researched for this agent. None named
+/// Whether every technology a building's gates name is researched for this agent. None named
 /// means yes; an agent without a board has researched nothing.
-pub fn techMet(w: *const World, e: Entity, cat: *const Catalog, gi: u16) bool {
+pub fn techMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool {
     const h = effects.holdingsOf(w, e) orelse return false;
-    return effects.techMet(cat, h, &cat.goods[gi].input.requires);
+    return effects.techMet(cat, h, &cat.buildings[bi].input.requires);
 }
 
-/// Whether good `gi` is one of act `act`'s recipes listed for this agent: buildable, of the
-/// act, not its milestone, and every gate passing (`effects.gatesMet`). A
-/// recipe whose gate fails is absent from Act I's BUILD shelf, and `track_reach` announces a
-/// recipe only once it is listed.
-pub fn listed(w: *const World, e: Entity, cat: *const Catalog, gi: u16, act: u8) bool {
-    const rec = &cat.goods[gi];
-    if (!rec.buildable or rec.milestone != null or cat.goodAct(gi) != act) return false;
+/// Whether building `bi` is one of act `act`'s listed for this agent: built rather than
+/// standing, of the act, not its milestone, and every gate passing (`effects.gatesMet`). A
+/// building whose gate fails is absent from Act I's BUILD shelf, and `track_reach` announces a
+/// building only once it is listed.
+pub fn listed(w: *const World, e: Entity, cat: *const Catalog, bi: u16, act: u8) bool {
+    const rec = &cat.buildings[bi];
+    if (rec.stands() or rec.milestone != null or cat.buildingAct(bi) != act) return false;
     const h = effects.holdingsOf(w, e) orelse return false;
     return effects.gatesMet(cat, h, &rec.input.requires);
 }
 
-/// Whether a recipe's `any` and `all` gates pass for this agent: a good owned, a verb held, a
-/// technology researched.
-pub fn gatesMet(w: *const World, e: Entity, cat: *const Catalog, gi: u16) bool {
-    return firstUnmetGate(w, e, cat, gi) == null;
+/// Whether a building's `any` and `all` gates pass for this agent: a good held, a building
+/// standing, a verb held, a technology researched.
+pub fn gatesMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool {
+    return firstUnmetGate(w, e, cat, bi) == null;
 }
 
-/// The id of the first `any`/`all` gate entry that stands in the way of recipe `gi`, or null
+/// The id of the first `any`/`all` gate entry that stands in the way of building `bi`, or null
 /// when they pass (`effects.firstUnmet`).
-pub fn firstUnmetGate(w: *const World, e: Entity, cat: *const Catalog, gi: u16) ?[]const u8 {
-    const req = &cat.goods[gi].input.requires;
+pub fn firstUnmetGate(w: *const World, e: Entity, cat: *const Catalog, bi: u16) ?[]const u8 {
+    const req = &cat.buildings[bi].input.requires;
     const h = effects.holdingsOf(w, e) orelse return if (req.any.len > 0) req.any[0] else if (req.all.len > 0) req.all[0] else null;
     return effects.firstUnmet(cat, h, req);
 }
 
-/// Whether the builder meets the good's standing conditions. No `unlock` means none.
-pub fn unlockMet(w: *const World, e: Entity, cat: *const Catalog, gi: u16) bool {
-    const u = cat.goods[gi].unlock orelse return true;
+/// Whether the builder meets the building's standing conditions. No `unlock` means none.
+pub fn unlockMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool {
+    const u = cat.buildings[bi].unlock orelse return true;
     const vigor = w.get(e, comp.Vigor) orelse return false;
     if (vigor.v < u.vigor_abs) return false; // absolute current vigor, not a fraction
     if (ledger.balance(w, e, .food) < u.food) return false;
-    return goodsOwned(w, e, cat) >= u.goods;
+    return buildingsOwned(w, e, cat) >= u.buildings;
 }
 
-/// How many buildable good **kinds** the agent owns — four pairs of sandals are one.
-pub fn goodsOwned(w: *const World, e: Entity, cat: *const Catalog) u32 {
-    const goods = w.get(e, comp.Goods) orelse return 0;
+/// How many building **kinds** the agent has raised — two leaf beds are one. A building that
+/// costs nothing is not raised and does not count.
+pub fn buildingsOwned(w: *const World, e: Entity, cat: *const Catalog) u32 {
+    const b = w.get(e, comp.Buildings) orelse return 0;
     var n: u32 = 0;
-    for (cat.goods, 0..) |g, gi| {
-        if (g.buildable and goods.count[gi] > 0) n += 1;
+    for (cat.buildings, 0..) |rec, bi| {
+        if (!rec.stands() and b.count[bi] > 0) n += 1;
     }
     return n;
 }
 
+/// Whether the agent owns `id`: a good held, or a building standing.
 pub fn owns(w: *const World, e: Entity, cat: *const Catalog, id: []const u8) bool {
-    const goods = w.get(e, comp.Goods) orelse return false;
-    const gi = cat.goodIndex(id) orelse return false;
-    return goods.count[gi] > 0;
+    if (cat.goodIndex(id)) |gi| {
+        const goods = w.get(e, comp.Goods) orelse return false;
+        return goods.count[gi] > 0;
+    }
+    const bi = cat.buildingIndex(id) orelse return false;
+    return effects.standing(cat, w.get(e, comp.Buildings), bi);
 }
 
-/// Whether the agent owns the good that ends `m` — what the curtain routes on.
+/// Whether the agent owns the building that ends `m` — what the curtain routes on.
 pub fn ownsMilestone(w: *const World, e: Entity, cat: *const Catalog, m: roster.Milestone) bool {
-    const goods = w.get(e, comp.Goods) orelse return false;
-    for (cat.goods, 0..) |g, gi| {
-        if (g.milestone == m and goods.count[gi] > 0) return true;
+    const b = w.get(e, comp.Buildings) orelse return false;
+    for (cat.buildings, 0..) |rec, bi| {
+        if (rec.milestone == m and b.count[bi] > 0) return true;
     }
     return false;
 }
 
-/// How many humans the agent's goods house.
+/// How many humans the agent's buildings house.
 pub fn capacity(w: *const World, e: Entity, cat: *const Catalog) u32 {
-    const goods = w.get(e, comp.Goods) orelse return 0;
+    const b = w.get(e, comp.Buildings) orelse return 0;
     var n: u32 = 0;
-    for (cat.goods, 0..) |g, gi| {
-        if (goods.count[gi] > 0) n += g.capacity;
+    for (cat.buildings, 0..) |rec, bi| {
+        if (b.count[bi] > 0) n += rec.capacity;
     }
     return n;
 }
 
 // --- build / acquire / release ------------------------------------------------------------
 
-/// Begin building `gi`: pay the energy and the resources upfront and start the work — the
-/// good, and whatever it does, arrives only when `finish` resolves, `input.consumes.hours` later.
-/// Emits `WorkBegun` and returns null; when the quote is not ready it changes nothing and
-/// returns why. Dying mid-build loses the work.
-pub fn begin(w: *World, e: Entity, res: *Resources, gi: u16) ?Reason {
+/// Begin building `bi`: pay the energy, the resources and the goods upfront and start the work
+/// — the building, and whatever it does, arrives only when `finish` resolves,
+/// `input.consumes.hours` later. Emits `WorkBegun` and returns null; when the quote is not ready
+/// it changes nothing and returns why. Dying mid-build loses the work.
+pub fn begin(w: *World, e: Entity, res: *Resources, bi: u16) ?Reason {
     const cat = &res.catalog;
-    if (gi >= cat.goods.len) return .unavailable;
-    const q = quote(w, e, cat, res.sim.difficulty, gi) orelse return .unavailable;
+    if (bi >= cat.buildings.len) return .unavailable;
+    const q = quote(w, e, cat, res.sim.difficulty, bi) orelse return .unavailable;
     if (!q.ready()) return switch (q.standing) {
         .ready => unreachable,
         inline else => |t| @field(Reason, @tagName(t)),
@@ -196,48 +212,54 @@ pub fn begin(w: *World, e: Entity, res: *Resources, gi: u16) ?Reason {
     vigor.v -= price.energy;
     // The band the toll moves is the build's, not the metabolism's (`rules/condition`).
     const crossing = if (w.get(e, comp.Condition)) |c| condition.refresh(&res.config, vigor, c) else null;
-    ledger.pay(w, e, price, 1);
+    ledger.pay(w, e, cat, price, 1);
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
-        .doing = .{ .build = gi },
+        .doing = .{ .build = bi },
         .weary = condition.wearied(crossing),
         .energy = price.energy,
-        .paid = ledger.receiptOf(price, 1),
+        .paid = ledger.receiptOf(cat, price, 1),
         .act = migration.actOf(w, e),
     });
     const total = res_mod.hours_to_secs(price.hours, res.config.secs_per_day);
     // quality is a labor concept — a build either completes or it doesn't, so lock 1.
-    w.add(e, comp.Busy{ .doing = .{ .build = gi }, .total = total, .remaining = total, .quality = 1 });
+    w.add(e, comp.Busy{ .doing = .{ .build = bi }, .total = total, .remaining = total, .quality = 1 });
     return null;
+}
+
+fn ensureBuildings(w: *World, e: Entity) *comp.Buildings {
+    if (w.get(e, comp.Buildings)) |b| return b;
+    w.add(e, comp.Buildings{});
+    return w.get(e, comp.Buildings).?;
 }
 
 /// Completion of a build: own one more unit, settle its effect if this is the first (a repeat
 /// build is stock, not a second effect), and emit `WorkDone` with the unit as its receipt and
 /// the count now owned, then `GoodsChanged`. Called by `systems.resolve_busy`.
-pub fn finish(w: *World, e: Entity, res: *Resources, gi: u16) void {
+pub fn finish(w: *World, e: Entity, res: *Resources, bi: u16) void {
     const cat = &res.catalog;
-    const goods = w.get(e, comp.Goods) orelse return;
-    const was = goods.count[gi];
-    const units: u32 = 1;
-    goods.count[gi] += units;
+    const b = ensureBuildings(w, e);
+    const was = b.count[bi];
+    b.count[bi] += 1;
+    const owned = b.count[bi];
     if (was == 0) {
         settle(w, e, cat);
         ensureIfGenerating(w, e, cat);
     }
     var receipt = ledger.Receipt{};
-    receipt.add(.{ .good = gi }, @floatFromInt(units));
+    receipt.add(.{ .building = bi }, 1);
     _ = res.events.writer(events.WorkDone).push(.{
         .agent = e,
-        .doing = .{ .build = gi },
+        .doing = .{ .build = bi },
         .receipt = receipt,
-        .owned = goods.count[gi],
+        .owned = owned,
         .act = migration.actOf(w, e),
     });
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
-/// Own `units` more of a good that arrived without a build (a trade). The effect lands once,
-/// on the way in from absent. Emits `GoodsChanged`; the trade states its own outcome.
+/// Own `units` more of a good that arrived without a verb (a trade). The effect lands once, on
+/// the way in from absent. Emits `GoodsChanged`; the trade states its own outcome.
 pub fn acquire(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) void {
     const goods = w.get(e, comp.Goods) orelse return;
     const was = goods.count[gi];
@@ -247,6 +269,14 @@ pub fn acquire(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) void 
         ensureIfGenerating(w, e, &res.catalog);
     }
     if (units > 0) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
+}
+
+/// After a verb's yield or a payment moved goods: settle the body and larder, give the agent
+/// generator state if a good opened a generator, and emit `GoodsChanged`.
+pub fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
+    settle(w, e, &res.catalog);
+    ensureIfGenerating(w, e, &res.catalog);
+    _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
 /// Lose up to `units` of a good, spares first; the effect leaves with the last unit.
@@ -261,8 +291,8 @@ pub fn release(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) u32 {
     return taken;
 }
 
-/// Break one unit: `release` plus `GoodBroke`. Nothing calls it (goods have no durability); it
-/// is the one path for losing a good to breakage.
+/// Break one unit: `release` plus `GoodBroke`. Nothing calls it (nothing reads a good's
+/// `decay`); it is the one path for losing a good to breakage.
 pub fn break_one(w: *World, e: Entity, res: *Resources, gi: u16) void {
     if (release(w, e, res, gi, 1) == 0) return;
     _ = res.events.writer(events.GoodBroke).push(.{ .agent = e, .gi = gi });
@@ -277,15 +307,16 @@ pub fn break_one(w: *World, e: Entity, res: *Resources, gi: u16) void {
 /// with what came back and returns null.
 pub fn cancel_build(w: *World, e: Entity, res: *Resources) ?Reason {
     const busy = w.get(e, comp.Busy) orelse return .nothing_to_cancel;
-    const gi = switch (busy.doing) {
-        .build => |g| g,
+    const bi = switch (busy.doing) {
+        .build => |b| b,
         .labor => return .nothing_to_cancel,
     };
     const cat = &res.catalog;
-    const price = effects.price(cat, gi, res.sim.difficulty);
-    const refund = ledger.refund(w, e, &price, res.config.cancel_refund);
+    const price = effects.price(cat, bi, res.sim.difficulty);
+    const refund = ledger.refund(w, e, cat, &price, res.config.cancel_refund);
     w.remove(e, comp.Busy);
-    _ = res.events.writer(events.BuildCancelled).push(.{ .agent = e, .gi = gi, .refund = refund, .act = migration.actOf(w, e) });
+    if (ledger.hasGood(&refund)) goodsMoved(w, e, res);
+    _ = res.events.writer(events.BuildCancelled).push(.{ .agent = e, .bi = bi, .refund = refund, .act = migration.actOf(w, e) });
     return null;
 }
 
@@ -342,21 +373,18 @@ fn ensureGenerators(w: *World, e: Entity) *comp.Generators {
 /// accumulating; an agent that holds none is left without one.
 fn ensureIfGenerating(w: *World, e: Entity, cat: *const Catalog) void {
     if (w.has(e, comp.Generators)) return;
-    for (cat.actions, 0..) |a, i| {
-        if (a.generator and actions.holds(w, e, cat, @intCast(i))) {
-            w.add(e, comp.Generators{});
-            return;
-        }
-    }
+    const h = effects.holdingsOf(w, e) orelse return;
+    if (effects.holdsGenerator(cat, h)) w.add(e, comp.Generators{});
 }
 
-/// The first generator verb whose gate names the good `id`, if one does: what its BUILD row
-/// calls a generator and a fixture's mode corner names.
+/// The first generator verb whose gate names `id` — a building whose recipe it is, or a good —
+/// if one does: what its BUILD row calls a generator and a fixture's mode corner names.
 pub fn generatorOf(cat: *const Catalog, id: []const u8) ?u16 {
     return gatedBy(cat, id, true);
 }
 
-/// The first verb whose gate names the good `id`, if one does: the verb owning it opens.
+/// The first verb whose gate names `id`, a good or a building, if one does: the verb owning it
+/// opens.
 pub fn opens(cat: *const Catalog, id: []const u8) ?u16 {
     return gatedBy(cat, id, false);
 }
@@ -392,6 +420,8 @@ pub fn generator_quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res
     } else if (ledger.short(w, e, &v.consumes, 1)) |r| {
         q.standing = .short;
         q.short = r;
+    } else if (ledger.shortGood(w, e, cat, &v.consumes, 1) != null) {
+        q.standing = .short;
     }
     return q;
 }
@@ -472,10 +502,12 @@ pub fn collect_generator(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason
 fn collect(w: *World, e: Entity, res: *Resources, q: GeneratorQuote) void {
     std.debug.assert(q.ready());
     const ai = q.ai;
+    const cat = &res.catalog;
     const vigor = w.get(e, comp.Vigor).?;
     vigor.v -= q.verb.consumes.energy;
-    ledger.pay(w, e, &q.verb.consumes, 1);
-    const receipt = ledger.draw(w, e, &q.verb.output, res.random(), 1, 1);
+    ledger.pay(w, e, cat, &q.verb.consumes, 1);
+    const receipt = ledger.draw(w, e, cat, &q.verb.output, res.random(), 1, 1);
+    if (q.verb.consumes.items.len > 0 or ledger.hasGood(&receipt)) goodsMoved(w, e, res);
     const restored = @max(0, @min(q.verb.output.vigor, vigor.max - vigor.v));
     vigor.v += restored;
     // A collection's net toll is the collection's, not hunger: the band takes it silently
@@ -512,47 +544,49 @@ fn spawn_test_agent(w: *World, materials: f32) Entity {
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0.05 },
         comp.InventoryBiomass{ .v = materials },
         comp.Goods{},
+        comp.Buildings{},
         comp.Granted{},
     });
 }
 
 fn count(w: *World, e: Entity, cat: *const Catalog, id: []const u8) u32 {
-    return w.get(e, comp.Goods).?.count[cat.goodIndex(id).?];
+    if (cat.goodIndex(id)) |gi| return w.get(e, comp.Goods).?.count[gi];
+    return w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?];
 }
 
 fn heldVerb(w: *World, e: Entity, cat: *const Catalog, id: []const u8) bool {
     return effects.held(cat, effects.holdingsOf(w, e).?, cat.actionIndex(id).?);
 }
 
-test "build pays upfront and starts the work; finish owns the spear and opens the verb" {
+test "build pays upfront and starts the work; finish raises the garden bed and opens its recipe" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const rod = cat.goodIndex("spear").?;
-    const price = cat.goods[rod].input.consumes;
-    const order = cat.goods[rod].input.consumes.biomass;
-    const e = spawn_test_agent(&w, order); // exactly the order — spendable to 0
-    try testing.expect(!heldVerb(&w, e, cat, "hunt")); // no spear, no verb
+    const bed = cat.buildingIndex("garden_bed").?;
+    const price = cat.buildings[bed].input.consumes;
+    const e = spawn_test_agent(&w, price.biomass); // exactly the order — spendable to 0
+    try testing.expect(!heldVerb(&w, e, cat, "tend_garden")); // no bed, no recipe
 
-    try testing.expect(begin(&w, e, &res, rod) == null);
+    try testing.expect(begin(&w, e, &res, bed) == null);
 
-    // Paid and busy — the spear doesn't exist until the work completes.
-    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "spear"));
-    try testing.expect(!heldVerb(&w, e, cat, "hunt"));
+    // Paid and busy — the bed doesn't exist until the work completes.
+    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "garden_bed"));
+    try testing.expect(!heldVerb(&w, e, cat, "tend_garden"));
     try testing.expectEqual(10 - price.energy, w.get(e, comp.Vigor).?.v);
     try testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryBiomass).?.v); // spent to 0
     const b = w.get(e, comp.Busy).?;
-    try testing.expect(b.isBuild(rod));
+    try testing.expect(b.isBuild(bed));
     try testing.expectEqual(res_mod.hours_to_secs(price.hours, res.config.secs_per_day), b.total);
 
-    finish(&w, e, &res, rod);
+    finish(&w, e, &res, bed);
     logged(&w, &res);
-    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "spear"));
-    try testing.expect(heldVerb(&w, e, cat, "hunt")); // the unlock
+    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "garden_bed"));
+    try testing.expect(heldVerb(&w, e, cat, "tend_garden")); // the recipe it runs
+    try testing.expect(w.has(e, comp.Generators)); // and the generator state it needs
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expectEqualStrings(cat.goods[rod].copy.built, res.sim.log.get(0).text());
+    try testing.expectEqualStrings(cat.buildings[bed].copy.built, res.sim.log.get(0).text());
 }
 
 test "begin refuses when unaffordable or busy; the quote says why" {
@@ -561,8 +595,8 @@ test "begin refuses when unaffordable or busy; the quote says why" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const rod = cat.goodIndex("spear").?;
-    const order = cat.goods[rod].input.consumes.biomass;
+    const rod = cat.buildingIndex("leaf_bed").?;
+    const order = cat.buildings[rod].input.consumes.biomass;
     const e = spawn_test_agent(&w, order - 1); // one material short
 
     try testing.expectEqual(Standing.short, quote(&w, e, cat, .temperate, rod).?.standing);
@@ -590,27 +624,40 @@ test "a repeat build is stock: the count rises, the effect does not" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
+    const bed = cat.buildingIndex("leaf_bed").?;
+    const e = spawn_test_agent(&w, cat.buildings[bed].input.consumes.biomass * 3);
+
+    _ = begin(&w, e, &res, bed);
+    finish(&w, e, &res, bed);
+    w.remove(e, comp.Busy);
+    const once = w.get(e, comp.Vigor).?.max;
+    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "leaf_bed"));
+    try testing.expectEqual(@as(f32, 11), once); // the first bed is capital in use
+
+    _ = begin(&w, e, &res, bed);
+    finish(&w, e, &res, bed);
+    w.remove(e, comp.Busy);
+    try testing.expectEqual(@as(u32, 2), count(&w, e, cat, "leaf_bed"));
+    try testing.expectEqual(once, w.get(e, comp.Vigor).?.max); // no second ceiling
+    logged(&w, &res);
+    try testing.expectEqualStrings("Another leaf bed. You have 2.", res.sim.log.get(0).text());
+    try testing.expectEqual(@as(u32, 1), buildingsOwned(&w, e, cat)); // kinds, not units
+}
+
+test "a spare good keeps its effect; the last one takes it" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
     const sandals = cat.goodIndex("sandals").?;
     const forage = cat.actionIndex("forage").?;
-    const e = spawn_test_agent(&w, cat.goods[sandals].input.consumes.biomass * 3);
+    const e = spawn_test_agent(&w, 0);
     w.add(e, comp.Verbs.of(cat, &.{"forage"}));
     const base = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy;
-
-    _ = begin(&w, e, &res, sandals);
-    finish(&w, e, &res, sandals);
-    w.remove(e, comp.Busy);
+    acquire(&w, e, &res, sandals, 2);
     const once = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy;
-    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "sandals"));
     try testing.expect(once < base); // the first pair is capital in use
-
-    _ = begin(&w, e, &res, sandals);
-    finish(&w, e, &res, sandals);
-    w.remove(e, comp.Busy);
-    try testing.expectEqual(@as(u32, 2), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy); // no second discount
-    logged(&w, &res);
-    try testing.expectEqualStrings("Another sandals. You have 2.", res.sim.log.get(0).text());
-    try testing.expectEqual(@as(u32, 1), goodsOwned(&w, e, cat)); // kinds, not units
 
     // Losing a spare keeps the discount; losing the last pair takes it back.
     break_one(&w, e, &res, sandals);
@@ -623,7 +670,7 @@ test "a repeat build is stock: the count rises, the effect does not" {
     try testing.expectEqualStrings("Your sandals broke.", res.sim.log.get(0).text());
 }
 
-test "the hatchet unlocks splitting wood; a modifier on it refuses until then" {
+test "the hatchet unlocks splitting wood; a building on it refuses until then" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res_over(.{
@@ -632,9 +679,11 @@ test "the hatchet unlocks splitting wood; a modifier on it refuses until then" {
         \\      .output = .{ .biomass = .{ .uniform = 8.0 } } } }
         ,
         .goods =
+        \\.{ .{ .id = "hatchet", .name = "Hatchet" } }
+        ,
+        .buildings =
         \\.{
-        \\    .{ .id = "hatchet", .name = "Hatchet", .buildable = false },
-        \\    .{ .id = "work_gloves", .name = "Work gloves", .tier = .crude,
+        \\    .{ .id = "work_gloves", .name = "Chopping block", .tier = .crude,
         \\       .input = .{ .consumes = .{ .energy = 1.0, .hours = 4.0, .biomass = 4.0 }, .requires = .{ .all = .{"chop_wood"} } },
         \\       .effects = .{ .{ .scale = .{ .target = "chop_wood", .stat = .energy, .by = 0.75 } } } },
         \\}
@@ -644,10 +693,10 @@ test "the hatchet unlocks splitting wood; a modifier on it refuses until then" {
     const cat = &res.catalog;
     const e = spawn_test_agent(&w, 100);
     const hatchet = cat.goodIndex("hatchet").?;
-    const gloves = cat.goodIndex("work_gloves").?;
+    const gloves = cat.buildingIndex("work_gloves").?;
     try testing.expect(!heldVerb(&w, e, cat, "chop_wood")); // not held bare-handed
 
-    // No hatchet ⟹ no Split wood ⟹ gloves have nothing to improve.
+    // No hatchet ⟹ no Split wood ⟹ the block has nothing to improve.
     try testing.expectEqual(Standing.needs, quote(&w, e, cat, .temperate, gloves).?.standing);
     try testing.expectEqual(Reason.needs, begin(&w, e, &res, gloves).?);
     try testing.expect(!w.has(e, comp.Busy)); // refused, not a panic
@@ -676,10 +725,11 @@ test "a generator accumulates without moving resources and settles only when col
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 0.2 }, // exactly one cycle of upkeep
         comp.Goods{},
+        comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
     });
-    w.get(e, comp.Goods).?.count[res.catalog.goodIndex("garden_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[res.catalog.buildingIndex("garden_bed").?] = 1;
 
     run_generators(&w, &res); // halfway through the cycle
     try testing.expectApproxEqAbs(@as(f32, 0.2), w.get(e, comp.InventoryBiomass).?.v, 1e-6);
@@ -702,10 +752,11 @@ fn spawn_gardener(w: *World, cat: *const Catalog, biomass: f32) Entity {
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = biomass },
         comp.Goods{},
+        comp.Buildings{},
         comp.Generators{},
         comp.Granted{},
     });
-    w.get(e, comp.Goods).?.count[cat.goodIndex("garden_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
     return e;
 }
 
@@ -752,28 +803,28 @@ test "an off generator keeps its progress; on accumulates and waits for the play
     try testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryFood).?.v);
 }
 
-test "a generator whose good is gone keeps its progress and does not accumulate" {
+test "a generator whose building is gone keeps its progress and does not accumulate" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const garden = cat.actionIndex("tend_garden").?;
-    const bed = cat.goodIndex("garden_bed").?;
+    const bed = cat.buildingIndex("garden_bed").?;
     const e = spawn_gardener(&w, cat, 1);
     const state = w.get(e, comp.Generators).?;
     state.progress[garden] = 3;
     state.mode[garden] = .auto;
     res.time = .{ .dt = 5 };
 
-    try testing.expectEqual(@as(u32, 1), release(&w, e, &res, bed, 1));
+    w.get(e, comp.Buildings).?.count[bed] = 0;
     run_generators(&w, &res);
     try testing.expectEqual(@as(f32, 3), state.progress[garden]);
     try testing.expectEqual(comp.Generators.Mode.auto, state.mode[garden]);
     try testing.expect(generator_quote(&w, e, cat, res.config, .temperate, garden) == null);
     try testing.expectEqual(Reason.unavailable, collect_generator(&w, e, &res, garden).?);
 
-    acquire(&w, e, &res, bed, 2); // a second bed is stock: one cycle runs
+    w.get(e, comp.Buildings).?.count[bed] = 2; // a second bed is stock: one cycle runs
     run_generators(&w, &res);
     try testing.expectEqual(@as(f32, 8), state.progress[garden]);
 }
@@ -843,13 +894,15 @@ fn spawn_settler(w: *World, cat: *const Catalog) Entity {
     const e = w.spawn(.{
         comp.Vigor{ .v = 13, .max = 20 }, // 13 >= the absolute 12, max is irrelevant
         comp.InventoryFood{ .v = 25, .quality = 1, .spoils = 0 }, // >= the unlock's 15
-        comp.InventoryBiomass{ .v = cat.good("shelter").?.input.consumes.biomass + 80 }, // the price and 80 over
+        comp.InventoryBiomass{ .v = cat.building("shelter").?.input.consumes.biomass + 80 }, // the price and 80 over
         comp.Goods{},
+        comp.Buildings{},
         comp.Granted{},
     });
-    const goods = w.get(e, comp.Goods).?;
-    for ([_][]const u8{ "sandals", "leaf_bed", "rope_bag", "root_cellar", "wire_snares" }) |id| {
-        goods.count[cat.goodIndex(id).?] = 1; // five goods owned >= the unlock's 5
+    w.get(e, comp.Goods).?.count[cat.goodIndex("rope_bag").?] = 1;
+    const blds = w.get(e, comp.Buildings).?;
+    for ([_][]const u8{ "leaf_bed", "root_cellar", "garden_bed", "wire_snares", "chicken_coop" }) |id| {
+        blds.count[cat.buildingIndex(id).?] = 1; // five buildings raised >= the unlock's 5
     }
     return e;
 }
@@ -860,10 +913,10 @@ test "the shelter is offered only once its standing conditions are met" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const shelter = cat.goodIndex("shelter").?;
+    const shelter = cat.buildingIndex("shelter").?;
     const e = spawn_settler(&w, cat);
 
-    try testing.expectEqual(@as(u32, 5), goodsOwned(&w, e, cat));
+    try testing.expectEqual(@as(u32, 5), buildingsOwned(&w, e, cat));
     try testing.expect(unlockMet(&w, e, cat, shelter));
     try testing.expect(!ownsMilestone(&w, e, cat, .act_one));
 
@@ -884,15 +937,14 @@ test "each standing condition refuses the shelter on its own" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const shelter = cat.goodIndex("shelter").?;
+    const shelter = cat.buildingIndex("shelter").?;
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     // Its gate: without the rope bag the shelter needs it, before any standing condition.
     {
         const e = spawn_settler(&w, cat);
         w.get(e, comp.Goods).?.count[cat.goodIndex("rope_bag").?] = 0;
-        w.get(e, comp.Goods).?.count[cat.goodIndex("spear").?] = 1; // five kinds still
-        try testing.expect(unlockMet(&w, e, cat, shelter));
+        try testing.expect(unlockMet(&w, e, cat, shelter)); // five buildings still
         try testing.expectEqual(Standing.needs, quote(&w, e, cat, .temperate, shelter).?.standing);
         try testing.expectEqualStrings("rope_bag", firstUnmetGate(&w, e, cat, shelter).?);
         try testing.expectEqual(Reason.needs, begin(&w, e, &res, shelter).?);
@@ -926,22 +978,24 @@ test "each standing condition refuses the shelter on its own" {
     // Nothing built yet - a full larder is not a settled life.
     {
         const e = spawn_settler(&w, cat);
-        w.get(e, comp.Goods).?.count[cat.goodIndex("sandals").?] = 0;
-        try testing.expectEqual(@as(u32, 4), goodsOwned(&w, e, cat));
+        w.get(e, comp.Buildings).?.count[cat.buildingIndex("wire_snares").?] = 0;
+        try testing.expectEqual(@as(u32, 4), buildingsOwned(&w, e, cat));
         try testing.expect(!unlockMet(&w, e, cat, shelter));
     }
 }
 
-test "a good with no unlock has no standing conditions, and a traded good has no quote" {
+test "a building with no unlock has no standing conditions, and one that costs nothing has no quote" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const e = spawn_test_agent(&w, 0);
-    try testing.expect(unlockMet(&w, e, cat, cat.goodIndex("fish_rod").?));
-    try testing.expect(unlockMet(&w, e, cat, cat.goodIndex("chicken_coop").?));
-    try testing.expect(quote(&w, e, cat, .temperate, cat.goodIndex("fish_rod").?) == null);
+    try testing.expect(unlockMet(&w, e, cat, cat.buildingIndex("chicken_coop").?));
+    const hand = cat.buildingIndex("by_hand").?;
+    try testing.expect(quote(&w, e, cat, .temperate, hand) == null);
+    try testing.expect(owns(&w, e, cat, "by_hand")); // it stands without a build
+    try testing.expectEqual(@as(u32, 0), buildingsOwned(&w, e, cat)); // and is not one raised
 }
 
 test "cancel salvages half the build order, frees the body, and opens nothing" {
@@ -950,9 +1004,9 @@ test "cancel salvages half the build order, frees the body, and opens nothing" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const rod = cat.goodIndex("spear").?;
-    const order = cat.goods[rod].input.consumes.biomass;
-    const price = cat.goods[rod].input.consumes;
+    const rod = cat.buildingIndex("garden_bed").?;
+    const order = cat.buildings[rod].input.consumes.biomass;
+    const price = cat.buildings[rod].input.consumes;
     const e = spawn_test_agent(&w, order);
 
     _ = begin(&w, e, &res, rod);
@@ -961,10 +1015,10 @@ test "cancel salvages half the build order, frees the body, and opens nothing" {
     try testing.expect(cancel_build(&w, e, &res) == null);
     logged(&w, &res);
     try testing.expect(!w.has(e, comp.Busy)); // the body is free again
-    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "spear")); // and owns nothing for the trouble
-    try testing.expect(!heldVerb(&w, e, cat, "hunt"));
+    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "garden_bed")); // and owns nothing for the trouble
+    try testing.expect(!heldVerb(&w, e, cat, "tend_garden"));
     try testing.expectApproxEqAbs(order * res.config.cancel_refund, w.get(e, comp.InventoryBiomass).?.v, 1e-5);
-    try testing.expectEqualStrings("You gave up on the spear. Salvaged 5 materials.", res.sim.log.get(0).text());
+    try testing.expectEqualStrings("You gave up on the garden bed. Salvaged 10 materials.", res.sim.log.get(0).text());
     // The energy is gone with the hours — cancelling is an exit, not an undo.
     try testing.expectEqual(10 - price.energy, w.get(e, comp.Vigor).?.v);
 }

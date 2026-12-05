@@ -35,8 +35,8 @@ pub const Who = enum { passerby, merchant };
 
 /// Begin labor verb `ai` (`actions.begin`).
 pub const BeginLabor = struct { agent: Entity, ai: u16 };
-/// Begin building good `gi` (`capital.begin`).
-pub const BeginBuild = struct { agent: Entity, gi: u16 };
+/// Begin raising building `bi` (`capital.begin`).
+pub const BeginBuild = struct { agent: Entity, bi: u16 };
 /// Abandon the build in progress (`capital.cancel_build`).
 pub const CancelBuild = struct { agent: Entity };
 /// Move generator verb `ai` to its next mode: on, auto, off, on (`capital.toggle_generator`).
@@ -67,7 +67,7 @@ pub const PostOffer = struct { agent: Entity, item: neighbours.Holding, qty: u16
 pub const NewRun = struct {};
 /// The template audit harness's door: a debug-only poke of one component, applied by `systems/debug.zig`.
 pub const DebugPoke = struct {
-    pub const What = union(enum) { food: f32, vigor: struct { v: f32, max: f32 }, rate: f32, biomass: f32, good: struct { gi: u16, count: u32 }, settle, generator_mode: struct { ai: u16, mode: comp.Generators.Mode } };
+    pub const What = union(enum) { food: f32, vigor: struct { v: f32, max: f32 }, rate: f32, biomass: f32, good: struct { gi: u16, count: u32 }, building: struct { bi: u16, count: u32 }, settle, generator_mode: struct { ai: u16, mode: comp.Generators.Mode } };
     agent: Entity,
     what: What,
 };
@@ -151,8 +151,8 @@ pub const WorkBegun = struct {
 };
 
 /// `agent` finished `doing` and `receipt` landed. For labor, `payment` is what it paid to begin
-/// (`Busy.payment`), null when that was not recorded. For a build, `owned` is the count of the
-/// good held after it.
+/// (`Busy.payment`), null when that was not recorded. `owned` is the count held after it: of the
+/// building for a build, of the first good the receipt names for labor.
 pub const WorkDone = struct {
     agent: Entity,
     doing: comp.Busy.Doing,
@@ -165,8 +165,8 @@ pub const WorkDone = struct {
 /// `agent`'s work finished as nothing: the verb was lost mid-task.
 pub const WorkLost = struct { agent: Entity, doing: comp.Busy.Doing };
 
-/// `agent` abandoned building `gi` and `refund` came back.
-pub const BuildCancelled = struct { agent: Entity, gi: u16, refund: Receipt = .{}, act: u8 = 1 };
+/// `agent` abandoned raising building `bi` and `refund` came back.
+pub const BuildCancelled = struct { agent: Entity, bi: u16, refund: Receipt = .{}, act: u8 = 1 };
 
 /// One unit of `agent`'s good `gi` broke.
 pub const GoodBroke = struct { agent: Entity, gi: u16 };
@@ -183,11 +183,11 @@ pub const FoodRanOut = struct { agent: Entity };
 /// `agent` died.
 pub const Died = struct { agent: Entity };
 
-/// The goods `agent` owns changed.
+/// The goods or buildings `agent` owns changed.
 pub const GoodsChanged = struct { agent: Entity };
 
-/// Recipe `gi`'s prerequisite became satisfied for `agent`.
-pub const RecipeInReach = struct { agent: Entity, gi: u16 };
+/// Building `bi`'s prerequisite became satisfied for `agent`.
+pub const RecipeInReach = struct { agent: Entity, bi: u16 };
 
 /// `agent` traded with `with` in `direction`, moving `biomass_moved` materials (for a sell to
 /// the passerby, what it paid). A merchant trade names the lot by index in the merchant's

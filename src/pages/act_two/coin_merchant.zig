@@ -34,14 +34,12 @@ fn resolve(arena: std.mem.Allocator, cat: *const roster.Catalog, id: []const u8)
     return switch (item) {
         .resource => |r| .{ .item = item, .key = r.wordIn(2) },
         .good => |gi| .{ .item = item, .key = try std.ascii.allocLowerString(arena, cat.goods[gi].name) },
+        .building => |bi| .{ .item = item, .key = try std.ascii.allocLowerString(arena, cat.buildings[bi].name) },
     };
 }
 
 fn heldOf(world: *const World, e: Entity, item: ledger.Item) f32 {
-    return switch (item) {
-        .resource => |r| ledger.balance(world, e, r),
-        .good => |gi| if (world.get(e, comp.Goods)) |g| @floatFromInt(g.count[gi]) else 0,
-    };
+    return ledger.heldItem(world, e, item);
 }
 
 /// Lot `li`'s terms as the dialog's, at this visit's amounts (`merchant.amount`).
