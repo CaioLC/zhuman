@@ -4,113 +4,242 @@
 // `.fuel` …) says how much of that resource one unit counts for. The grammar is described in
 // `src/README.md` ("The authored roster").
 .{
-    // —— Food types ———————————————————————————————
+    // —— Consumables ———————————————————————————————————————————————
+    // Each counts toward the group it sits under.
+
+    // Food
     .{
         .id = "egg",
         .name = "Eggs",
         .decay = .{ .time = 0.1, .type = .continuous },
+        .food = 0.2,
     },
     .{
         .id = "meat",
-        .name = "Eggs",
+        .name = "Meat",
         .decay = .{ .time = 0.1, .type = .continuous },
+        .food = 4.0,
     },
     .{
-        .id = "raw_fish",
-        .name = "Eggs",
+        .id = "fish",
+        .name = "Fish",
         .decay = .{ .time = 0.1, .type = .continuous },
+        .food = 2.0,
     },
     .{
         .id = "milk",
-        .name = "Eggs",
+        .name = "Milk",
         .decay = .{ .time = 0.1, .type = .continuous },
+        .food = 1.0,
     },
     .{
         .id = "chesse",
-        .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = .continuous },
+        .name = "Cheese",
+        .decay = .{ .time = 0.02, .type = .continuous },
+        .food = 2.0,
     },
     .{
         .id = "corn",
-        .name = "Eggs",
+        .name = "Corn",
         .decay = .{ .time = 0.1, .type = .continuous },
+        .food = 1.0,
     },
     .{
         .id = "flour",
-        .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = .continuous },
+        .name = "Flour",
+        .decay = .{ .time = 0.01, .type = .continuous },
+        .food = 1.5,
     },
     .{
         .id = "bread",
-        .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = .continuous },
+        .name = "Bread",
+        .decay = .{ .time = 0.3, .type = .continuous },
+        .food = 3.0,
     },
 
-    // BIOMASS types
+    // Fiber and timber (`.biomass`, `.fiber`)
+    .{
+        .id = "sticks",
+        .name = "Sticks",
+        .biomass = 0.5,
+    },
     .{
         .id = "wood",
         .name = "Wood",
-        // no decay component, as it does not decay
         .biomass = 1,
     },
     .{
         .id = "plank",
         .name = "plank",
+        .biomass = 2,
+    },
+    .{
+        .id = "flax",
+        .name = "Flax",
+        .fiber = 1,
+    },
+    .{
+        .id = "cotton",
+        .name = "Cotton",
+        .fiber = 1,
+    },
+    .{
+        .id = "wool",
+        .name = "Wool",
+        .fiber = 1.5,
+    },
+    .{
+        .id = "leather",
+        .name = "Leather",
+        .fiber = 3,
+    },
+    .{
+        .id = "rope",
+        .name = "Rope",
+        .fiber = 4,
+    },
+    .{
+        .id = "rubber",
+        .name = "glue",
     },
 
-    // —— Action unlockers ———————————————————————————————
+    // Energy (`.fuel`)
     .{
-        .id = "fish_rod",
-        .name = "Fishing rod",
-        .decay = .{ .time = 0.01, .type = .usage },
-        .tags = .{"Capital Good"}, // this is used to write 'Capital Good. Can be sold or used.'
+        .id = "charcoal",
+        .name = "Charcoal",
     },
     .{
-        .id = "hatchet",
-        .name = "Hatchet",
-        .decay = .{ .time = 0.01, .type = .usage },
-        .tags = .{"Capital Good"},
+        .id = "coal",
+        .name = "Coal",
+        .fuel = 8,
     },
     .{
-        .id = "spear",
-        .name = "Spear",
-        .decay = .{ .time = 0.05, .type = .usage },
+        .id = "oil",
+        .name = "Oil",
+    },
+    .{
+        .id = "gas",
+        .name = "Gas",
+        .fuel = 12,
+    },
+    .{
+        .id = "uranium",
+        .name = "Uranium",
+        .fuel = 100,
+    },
+
+    // Metals
+    .{
+        .id = "iron_ore",
+        .name = "Iron Ore",
+    },
+    .{
+        .id = "copper_ore",
+        .name = "Copper Ore",
+        .metal = 1,
+    },
+    .{
+        .id = "aluminum_ore",
+        .name = "Aluminum Ore",
+        .metal = 1,
+    },
+    .{
+        .id = "lithium_ore",
+        .name = "Lithium Ore",
+        .metal = 1,
+    },
+    .{
+        .id = "gold_ore",
+        .name = "Gold Ore",
+    },
+
+    // Minerals
+    .{
+        .id = "clay",
+        .name = "Clay",
+        .minerals = 1,
+    },
+    .{
+        .id = "stone",
+        .name = "Stone",
+        .minerals = 1,
+    },
+    .{
+        .id = "sand",
+        .name = "Sand",
+        .minerals = 1,
+    },
+    .{
+        .id = "gravel",
+        .name = "Gravel",
+        .minerals = 1,
+    },
+    .{
+        .id = "salt",
+        .name = "Salt",
+        .minerals = 1,
+    },
+    .{
+        .id = "fertilizer_rock",
+        .name = "Fertilizer rock",
+        .minerals = 1,
+    },
+    .{
+        .id = "worked_stone",
+        .name = "Cut stone",
         .copy = .{
-            .effect = "you can hunt",
-            .short = "can hunt",
-            .built = "A sharp, long stick. You can hunt now.",
+            .effect = "stone dressed for building",
+            .short = "cuts stone",
+            .built = "You dressed cut stone. It stacks true.",
+        },
+    },
+    .{
+        .id = "brick",
+        .name = "Brick",
+    },
+    .{
+        .id = "cement",
+        .name = "Cement",
+        .minerals = 3,
+    },
+    .{
+        .id = "pottery",
+        .name = "Pottery",
+    },
+    .{
+        .id = "glass_pane",
+        .name = "Glass pane",
+        .copy = .{
+            .effect = "glazes windows",
+            .short = "makes glass",
+            .built = "You blew glass panes. Interiors keep their light.",
         },
     },
 
-    // —— Modifiers: a margin on a verb you already have ——————————————————————————————————
+    // Water
+    .{
+        .id = "water",
+        .name = "Water",
+    },
+
+    // —— Capital goods ———————————————————————————————————————————————
+    // Each sits under the consumable whose verb it opens or improves.
+
+    // Food · forage
     .{
         .id = "sandals",
         .name = "Sandals",
         .effects = .{
             .{ .scale = .{ .target = "forage", .stat = .energy, .by = 0.85 } },
         },
-        .copy = .{
-            .effect = "foraging costs less",
-            .short = "forage costs less",
-            .built = "You bound sandals from bark. Foraging costs a little less.",
-        },
-    },
-    .{
-        .id = "rope_bag",
-        .name = "Rope bag",
-        .effects = .{
-            .{ .vigor_ceiling = 1.0 },
-        },
-        .copy = .{
-            .effect = "+1 vigor ceiling",
-            .short = "vigor ceiling +1",
-            .built = "You knotted a rope bag. Carrying is easier now.",
-        },
     },
 
-    // —— Traded only: the passerby's rank-2 tools, then its modifiers. A family's verb takes
-    // the stats of the best rank owned; losing the better tool restores the next-best
-    // exactly. ———————————————————————————————————————————————————————————————————————————
+    // Food · fish
+    .{
+        .id = "fish_rod",
+        .name = "Fishing rod",
+        .decay = .{ .time = 0.01, .type = .usage },
+    },
     .{
         .id = "fish_net",
         .name = "Fishing net",
@@ -125,6 +254,57 @@
             .short = "fish better",
             .built = "The passerby's fishing net is yours. Fishing is quicker, costs less and catches more.",
         },
+    },
+    .{
+        .id = "fishing_net",
+        .name = "Fishing net",
+        .copy = .{
+            .effect = "raises fish yield",
+            .short = "nets fish",
+            .built = "You wove a fishing net. The catch rises.",
+        },
+    },
+
+    // Food · meat
+    .{
+        .id = "spear",
+        .name = "Spear",
+        .decay = .{ .time = 0.05, .type = .usage },
+    },
+
+    // Food · all of it
+    .{
+        .id = "cookpot",
+        .name = "Cookpot",
+        .effects = .{
+            .{ .food_quality = 1 },
+        },
+        .copy = .{
+            .effect = "food feeds you further",
+            .short = "food feeds further",
+            .built = "The passerby's cookpot is yours. Cooked food feeds you further.",
+        },
+    },
+    .{
+        .id = "clay_crock",
+        .name = "Clay crock",
+        .effects = .{
+            .{ .spoil_scale = 0.7 },
+        },
+        .copy = .{
+            .effect = "stores prepared food in sealed lots",
+            .short = "seals food",
+            .built = "You fired a clay crock. Food seals in lots.",
+        },
+    },
+
+    // Food · none yet: egg, milk, cheese, corn, flour, bread
+
+    // Fiber and timber · wood
+    .{
+        .id = "hatchet",
+        .name = "Hatchet",
+        .decay = .{ .time = 0.01, .type = .usage },
     },
     .{
         .id = "hand_axe",
@@ -152,29 +332,12 @@
             .built = "The passerby's work gloves are yours. Splitting wood costs less.",
         },
     },
-    .{
-        .id = "cookpot",
-        .name = "Cookpot",
-        .effects = .{
-            .{ .food_quality = 1 },
-        },
-        .copy = .{
-            .effect = "food feeds you further",
-            .short = "food feeds further",
-            .built = "The passerby's cookpot is yours. Cooked food feeds you further.",
-        },
-    },
 
-    // —— Act II goods ——————————————————————————————————————————————————————————————————
-    .{
-        .id = "worked_stone",
-        .name = "Cut stone",
-        .copy = .{
-            .effect = "stone dressed for building",
-            .short = "cuts stone",
-            .built = "You dressed cut stone. It stacks true.",
-        },
-    },
+    // Fiber and timber · none yet: sticks, plank, flax, cotton, wool, leather, rope, rubber
+
+    // Energy · none yet: charcoal, coal, oil, gas, uranium
+
+    // Metals · Repair tools
     .{
         .id = "hand_tools",
         .name = "Hand tools",
@@ -187,22 +350,25 @@
             .built = "You forged hand tools. Work takes less time.",
         },
     },
+
+    // Metals · none yet: iron ore, copper ore, aluminum ore, lithium ore, gold ore
+
+    // Minerals · none yet: clay, stone, sand, gravel, salt, fertilizer rock, cut stone, brick,
+    // cement, pottery, glass pane
+
+    // Water · none yet: water
+
+    // The body and the haul: no one consumable
     .{
-        .id = "fishing_net",
-        .name = "Fishing net",
-        .copy = .{
-            .effect = "raises fish yield",
-            .short = "nets fish",
-            .built = "You wove a fishing net. The catch rises.",
+        .id = "rope_bag",
+        .name = "Rope bag",
+        .effects = .{
+            .{ .vigor_ceiling = 1.0 },
         },
-    },
-    .{
-        .id = "glass_pane",
-        .name = "Glass pane",
         .copy = .{
-            .effect = "glazes windows",
-            .short = "makes glass",
-            .built = "You blew glass panes. Interiors keep their light.",
+            .effect = "+1 vigor ceiling",
+            .short = "vigor ceiling +1",
+            .built = "You knotted a rope bag. Carrying is easier now.",
         },
     },
     .{
@@ -212,18 +378,6 @@
             .effect = "reduces exposure and strain",
             .short = "clothes workers",
             .built = "You stitched work clothes. Exposure costs less.",
-        },
-    },
-    .{
-        .id = "clay_crock",
-        .name = "Clay crock",
-        .effects = .{
-            .{ .spoil_scale = 0.7 },
-        },
-        .copy = .{
-            .effect = "stores prepared food in sealed lots",
-            .short = "seals food",
-            .built = "You fired a clay crock. Food seals in lots.",
         },
     },
     .{
