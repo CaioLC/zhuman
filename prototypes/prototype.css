@@ -792,7 +792,7 @@ button:disabled {
 
 .act-one .action-tile {
   min-height: 76px;
-  padding: 9px 10px 7px;
+  padding: 9px 11px 7px;
 }
 
 .action-tile:hover {
@@ -806,11 +806,14 @@ button:disabled {
   color: var(--dim);
 }
 
+/* A tile's lines are as tall as their fonts (`line-height: normal`), as the game's text leaves
+   are, with the game's 2px between the name and the metrics. */
 .action-name {
   display: block;
   overflow: hidden;
-  margin-bottom: 7px;
-  font-size: 19px;
+  margin-bottom: 2px;
+  font-size: var(--h3);
+  line-height: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -822,6 +825,7 @@ button:disabled {
   min-width: 0;
   color: var(--dim);
   font-size: var(--body);
+  line-height: normal;
   white-space: nowrap;
 }
 
@@ -926,11 +930,11 @@ button:disabled {
   min-width: 0;
 }
 
-/* A tile fills its cell, so every tile of a row is as tall as the row's tallest (a generator's
-   state line makes it 88.4px beside an 82px verb) and its border, underbar and corners sit on
-   the row's real edges. The content is pinned to the top at the tile's own padding (a button
-   would centre it), so a verb's name and a generator's stand on one line across the grid, 12px
-   from the tile's top (7px in Act II), and whatever height the content leaves falls below it. */
+/* A tile fills its cell, so every tile of a row is as tall as the row's tallest and its border,
+   underbar and corners sit on the row's real edges. The content is pinned to the top at the
+   tile's own padding (a button would centre it), so a verb's name and a generator's stand on one
+   line across the grid, 10px from the tile's top (7px in Act II), and whatever height the
+   content leaves falls below it. */
 .action-cell .action-tile {
   display: flex;
   flex-direction: column;
@@ -956,6 +960,12 @@ button:disabled {
   margin: -4px 0 4px;
   color: var(--acc);
   font-size: 11px;
+}
+
+/* At Act I's regular density a generator writes no state word, as in the game: its underbar,
+   mode corner and lit body say it, and it stands as tall as a verb. */
+.act-one .generator-tile .action-state {
+  display: none;
 }
 
 .generator-toggle {
@@ -1806,7 +1816,7 @@ button:disabled {
 
 .act-two .action-tile {
   min-height: 52px;
-  padding: 6px 8px 5px;
+  padding: 6px 7px 5px;
 }
 
 .act-two .action-name {
@@ -1826,7 +1836,7 @@ button:disabled {
 }
 
 .act-two .tile-hide {
-  top: 5px;
+  top: 7px;
   right: 8px;
 }
 
@@ -1855,7 +1865,7 @@ button:disabled {
 
 .act-two .generator-tile .action-metrics {
   flex: 1 0 100%;
-  margin-top: 3px;
+  margin-top: 0;
 }
 
 .act-two .generator-toggle {
@@ -2032,13 +2042,17 @@ button:disabled {
   max-height: min(700px, calc(100vh - 28px));
 }
 
+/* The game's dialog frame: the kicker over the title, the × centred beside them in a 28px box
+   15px further in than the band's padding, and every line as tall as its font (`line-height:
+   normal`), as the game's text leaves are. */
 .dialog-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 13px 15px 10px;
+  padding: 13px 30px 10px 15px;
   border-bottom: 1px solid var(--line);
+  line-height: normal;
 }
 
 .dialog-kicker {
@@ -2049,6 +2063,14 @@ button:disabled {
 }
 
 .dialog-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  /* The game centres the glyph itself, which sits low in its line. */
+  padding-bottom: 5px;
   color: var(--dim);
   font-size: 18px;
 }
@@ -2170,9 +2192,9 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 48px;
   padding: 9px 15px;
   border-top: 1px solid var(--line);
+  line-height: normal;
 }
 
 .dialog-note {
@@ -2186,13 +2208,15 @@ button:disabled {
   gap: 10px;
 }
 
+/* The game's button: its label 4px inside the outline, as tall as its font. */
 .primary-action,
 .secondary-action {
-  padding: 5px 8px;
+  padding: 3px 8px;
   cursor: pointer;
   border: 1px solid var(--fg);
   color: var(--fg);
   background: transparent;
+  line-height: normal;
 }
 
 .primary-action:hover,

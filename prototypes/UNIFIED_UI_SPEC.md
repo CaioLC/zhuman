@@ -166,25 +166,29 @@ Header (kicker + title + close) · direction tabs (+ lot search when busy) · bo
   force. `default` is the authored order, the verbs then the generators.
 - **[decided]** Every tile has a `hide` corner at the top right; in the hidden view it reads
   `unhide`.
-- **[decided]** A generator tile keeps its state line (`accumulating`, `off`), its
-  accumulation underbar, and a mode corner at the lower right that cycles on one click:
+- **[decided]** A generator tile stands as tall as a verb tile in both acts. It keeps its
+  accumulation underbar and a mode corner at the lower right that cycles on one click:
   `● ON` (accumulates and waits to be collected, good ink) → `◉ AUTO` (collects by itself
-  when the cycle completes, fg ink) → `○ OFF` (pauses, keeps its progress, dim ink). Act I
-  lists Check traps and Garden bed; Act II lists the union of the Act I and Act II generators
-  the settlement owns (adding Charcoal kiln and Spring well). Act II's generator tile is
-  slim: the state word rides the name row, so it stands 52px tall like a verb.
+  when the cycle completes, fg ink) → `○ OFF` (pauses, keeps its progress, dim ink). Act
+  II's tile rides its state word (`accumulating`, `off`…) on the name row; Act I's writes
+  none, so its underbar, its mode corner and its lit or dimmed body say it. The card is
+  named for the building and the recipe it runs, `Farm bed [Tend garden]`, and a generator
+  that lists several recipes picks one in the recipe dialog (`generator.html`). Act I lists
+  Check traps and Garden bed; Act II lists the union of the Act I and Act II generators the
+  settlement owns (adding Charcoal kiln and Spring well).
 - **[decided]** URL parameters seed the pane: `actionq`, `sort`, `dir`, `hidden` (a comma
   list of names), `showhidden=1`, `kind=verb|generator`.
 - **[proposal, item 8]** One action tile format in both acts:
   - One left-aligned metrics run: `−{energy}e {inputs} · {duration} {curve} +{lo}–{hi}{code}`
     (true minus sign, en dash ranges): `−2e −2ma · 24h ⌒ +0–3fo`. No READY/state badge on
-    action tiles: an unaffordable tile is dimmed instead. Generators keep their state line
-    (`accumulating`, `off`…).
+    action tiles: an unaffordable tile is dimmed instead. Act II's generators ride their state
+    word on the name row (`accumulating`, `off`…).
   - The numbers are the roster's: the energy, every input the verb spends, the hours, the
     curve of the dominant yield and its p10–p90 band rounded to whole units (a band that
     rounds to one value reads `+1me`).
-- **[decided, item 9]** Yields and inputs use the two-letter codes (§2.1) in both acts;
-  materials is `ma` in both (`+3–12ma`). Same numbers where the verb is the same.
+- **[decided, item 9]** Resource yields and inputs use the two-letter codes (§2.1) in both
+  acts; materials is `ma` in both (`+3–12ma`). A verb that yields goods names the one it
+  yields most (`+1–2 berries`, `+1 rope bag`). Same numbers where the verb is the same.
 - Distribution icons: shared `distributionLabels` map for `alt` text in both acts (keep
   "Poisson distribution" capitalization consistent).
 
@@ -454,8 +458,8 @@ Header (kicker + title + close) · direction tabs (+ lot search when busy) · bo
 | 5 | materials vs typed | decided | materials in both acts (`MA`, `ma`); Act II adds water, fuel, metal, minerals |
 | 6 | header glyphs | decided / proposal | two-letter tokens and resource codes (decided); population and energy on the rail's SETTLEMENT, not the header (decided) (§2, §8) |
 | 7 | actions grid vs catalog | decided | one ACTIONS catalog both acts: verbs + generators, kind toggles, hide, sort chips |
-| 8 | tile metric format | proposal | `−Xe {inputs} · Yh` + curve + roster band, optional state line |
-| 9 | yields resource | decided | two-letter codes, equal numbers |
+| 8 | tile metric format | proposal | `−Xe {inputs} · Yh` + curve + roster band; Act II generators' state word on the name row |
+| 9 | yields resource | decided | two-letter codes for resources, goods by name, equal numbers |
 | 10 | dist alt text | proposal | shared `distributionLabels` map |
 | 11 | build filters | decided | one BUILD in both acts |
 | 12 | summary wording | proposal | `{n} of {m} recipes shown` |

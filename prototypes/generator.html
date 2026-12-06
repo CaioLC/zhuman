@@ -18,7 +18,7 @@
        (`Wire snares [Check traps]`) fits a two-column Act I tile beside the `hide` corner. Only
        the slot's label gives way when the row is short: it ellipsizes, its brackets stay, and the
        name keeps its width. */
-    .gen-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; margin-bottom: 7px; padding-right: 26px; white-space: nowrap; }
+    .gen-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; margin-bottom: 2px; white-space: nowrap; }
     .generator-tile .gen-title .action-name { flex: 0 0 auto; max-width: 100%; min-width: 0; margin: 0; }
     .recipe-slot { display: flex; flex: 0 100 auto; min-width: 0; padding: 0; border: 0; color: var(--fg); background: transparent; font: var(--body) var(--font); letter-spacing: inherit; }
     .slot-br { flex: none; color: var(--dim); }
@@ -30,6 +30,15 @@
     /* A generator with one recipe has nothing to choose: its slot only names what it runs. */
     .recipe-slot.is-fixed .slot-label { color: var(--dim); }
     .recipe-slot.is-fixed .slot-br { color: var(--line-2); }
+
+    /* The state word (compact only) is dim, and accent while the recipe accumulates. */
+    .generator-tile .action-state { color: var(--dim); }
+    .generator-tile.is-charging .action-state { color: var(--acc); }
+
+    /* A generator that cannot act (off) dims as a verb you cannot afford does, its recipe with it,
+       and does not lift under the pointer. */
+    .generator-tile.unavailable .slot-label { color: var(--dim); }
+    .generator-tile.unavailable:hover { border-color: var(--line-2); color: var(--dim); }
 
     /* A generator with a choice: the slot is a control, accent under the pointer or focus. */
     button.recipe-slot { cursor: pointer; }
@@ -48,15 +57,10 @@
     .generator-tile.is-ready:hover .action-name { color: var(--acc); }
     .generator-tile .action-metrics .gen-reach { overflow: hidden; color: var(--dim); text-overflow: ellipsis; }
 
-    /* A running generator's metrics keep clear of the mode corner: an item's yield is a word
-       (`+1 rope bag`), longer than a lettered stock's, and ellipsizes before it reaches `◉ AUTO`. */
-    .generator-tile.has-mode .action-metrics { padding-right: 52px; }
-
     /* At the compact density the slot and the state word ride the name row: the slot's label
        gives way, and the state keeps clear of the `hide` corner. */
     .act-two .gen-title { flex: 1 0 100%; margin: 0; padding-right: 0; gap: 6px; }
     .act-two .recipe-slot { font-size: 10px; }
-    .act-two .generator-tile.has-mode .action-metrics { padding-right: 44px; }
 
     /* ---- the recipe dialog ----
        The trade dialog's ledger, one column: a row per recipe the generator can run, its cost
@@ -65,16 +69,19 @@
     .recipe-dialog .dialog-shell { display: flex; flex-direction: column; }
     .recipe-dialog .dialog-header,
     .recipe-dialog .dialog-footer { flex: none; }
-    .recipe-ledger { min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+    /* The rows paint their own ground, so the ledger stands 1px inside the dialog's outline. */
+    .recipe-ledger { min-height: 0; overflow-y: auto; padding: 0 1px 8px; line-height: normal; }
+    .recipe-dialog .dialog-note { max-width: 360px; }
     .ledger-head,
     .ledger-row { display: grid; grid-template-columns: minmax(0, 1fr) 118px 104px 92px; gap: 9px; align-items: center; width: 100%; padding: 6px 15px; text-align: left; }
     .ledger-head { position: sticky; top: 0; z-index: 1; padding-top: 10px; padding-bottom: 7px; color: var(--dim); background: var(--bg); font-size: 10px; letter-spacing: 0.07em; }
-    .ledger-row { cursor: pointer; border: 1px solid transparent; border-width: 1px 0; color: var(--fg); background: transparent; font: inherit; }
+    .ledger-row { cursor: pointer; border: 0; color: var(--fg); background: transparent; font: inherit; }
+    .ledger-row:focus-visible { outline: none; }
     .ledger-row:hover,
     .ledger-row:focus-visible { background: var(--panel); }
     .ledger-row:hover .row-lot,
     .ledger-row:focus-visible .row-lot { color: var(--acc); }
-    .ledger-row[aria-current="true"] { border-color: var(--line-2); }
+    .ledger-row[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--line-2); }
     .row-item { display: grid; gap: 1px; min-width: 0; }
     .row-lot { min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
     .row-sub { overflow: hidden; color: var(--line-2); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
@@ -184,12 +191,12 @@
       const RATE = 1.5;
       const TICK_MS = 250;
 
-      // The labor verbs, for context: unchanged by this proposal.
+      // The labor verbs, for context. A verb that yields goods names the one it yields most.
       const VERBS = [
-        { name: 'Forage',     cost: '−1.7e · 4h', dist: 'normal',      yield: '+1–2fo' },
-        { name: 'Scavenge',   cost: '−2e · 5h',   dist: 'exponential', yield: '+0–6ma' },
-        { name: 'Split wood', cost: '−4e · 5h',   dist: 'uniform',     yield: '+3–12ma' },
-        { name: 'Fish',       cost: '−2e · 6h',   dist: 'poisson',     yield: '+2–7fo' },
+        { name: 'Forage',     cost: '−1.7e · 4h', dist: 'normal',      yield: '+1–2 berries' },
+        { name: 'Scavenge',   cost: '−2e · 5h',   dist: 'exponential', yield: '+0–6 sticks' },
+        { name: 'Split wood', cost: '−4e · 5h',   dist: 'uniform',     yield: '+3–10 wood' },
+        { name: 'Fish',       cost: '−2e · 6h',   dist: 'poisson',     yield: '+2–7 fish' },
       ];
 
       // The recipes, from buildings.zon: the cost a collection pays, the cycle, the yield's band.
@@ -313,7 +320,8 @@
         const state = standing(gen.attached);
         const choosable = gen.recipes.length > 1;
         const bar = state === 'charging' ? `<span class="generator-progress" style="width: ${run.progress * 100}%" aria-hidden="true"></span>` : '';
-        return `<div class="action-tile generator-tile has-mode${state === 'ready' ? ' is-ready' : ''}" role="button" tabindex="0" data-body aria-disabled="${state !== 'ready'}" aria-label="${gen.name} · ${recipe.name}: ${STATE_WORDS[state]}">
+        const look = { ready: ' is-ready', off: ' unavailable', charging: ' is-charging' }[state];
+        return `<div class="action-tile generator-tile has-mode${look}" role="button" tabindex="0" data-body aria-disabled="${state !== 'ready'}" aria-label="${gen.name} · ${recipe.name}: ${STATE_WORDS[state]}">
             ${titleHTML(gen, slotHTML(gen, recipe, choosable), STATE_WORDS[state])}
             <span class="action-metrics"><span>${recipe.cost} · ${recipe.hours}h</span>${distIcon(recipe.dist)}<span class="yield">${recipe.yield}</span></span>
             ${bar}
