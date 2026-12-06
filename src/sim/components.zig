@@ -100,9 +100,9 @@ pub const Buildings = struct {
     count: [roster.max_buildings]u32 = @splat(0),
 };
 
-/// Passive progress and mode for the agent's generator verbs, keyed by catalog action index.
-/// `mode` defaults to `on` so a generator starts accumulating as soon as its verb is held;
-/// `off` preserves `progress` and consumes nothing, and so does a verb no longer held.
+/// Passive progress and mode for the agent's generator recipes, keyed by catalog action index.
+/// `mode` defaults to `off`: a recipe accumulates only once the player switches it on. `off`
+/// preserves `progress` and consumes nothing, and so does a recipe that is not running.
 pub const Generators = struct {
     /// What a generator does with its time (`capital.run_generators`): `on` accumulates and
     /// waits for the player to collect; `auto` accumulates and collects itself whenever the
@@ -123,12 +123,14 @@ pub const Generators = struct {
     };
 
     /// The recipe the player attached to each generator, by building index: a verb index, or
-    /// null for its first (`capital.attachedOf`). Only the attached recipe runs.
+    /// null for none. A generator that lists one recipe runs it without one attached; one that
+    /// lists several stands empty until the player attaches one (`capital.attachedOf`). Only
+    /// the attached recipe runs.
     attached: [roster.max_buildings]?u16 = @splat(null),
     /// Each generator recipe's cycle and mode, by verb index: a recipe is run by one generator,
     /// so its index names that generator's run of it.
     progress: [roster.max_actions]f32 = @splat(0),
-    mode: [roster.max_actions]Mode = @splat(.on),
+    mode: [roster.max_actions]Mode = @splat(.off),
 };
 
 /// What the owned goods currently contribute to the body and the larder, so those

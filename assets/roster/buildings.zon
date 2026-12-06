@@ -1,9 +1,9 @@
 // The buildings, and beside them the recipes, verbs in the `actions.zon` grammar. A building
-// that lists `recipes` is a generator: it runs the one attached on its own, its first until the
-// player attaches another, and a recipe it lists is never labor. Any other recipe is labor, at a
-// building it names among its gates, or by hand when it has none. A building with no `input`
-// costs nothing and stands for everyone from the start. The grammar is described in
-// `src/README.md` ("The authored roster").
+// that lists `recipes` is a generator: it runs the one attached on its own (its only one, when it
+// lists one; with several it stands empty until the player attaches one), and a recipe it lists
+// is never labor. Any other recipe is labor, at a building it names among its gates, or by hand
+// when it has none. A building with no `input` costs nothing and stands for everyone from the
+// start. The grammar is described in `src/README.md` ("The authored roster").
 .{
     .buildings = .{
         .{

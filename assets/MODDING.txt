@@ -196,10 +196,11 @@ recipes   actions in the actions.zon format, listed after the buildings. A
           it; a recipe with no .requires is made by hand and is everyone's
           from the start.
 generators a building with .recipes = .{ "id", ... } is a generator: once
-          built it runs one of those recipes on its own (the first, until
-          you attach another); every "hours" it is ready to collect, and
-          collecting pays what the recipe consumes and draws its output. A
-          recipe a generator lists is never done by hand.
+          built it runs one of those recipes on its own. With one recipe it
+          runs that one; with several it stands empty until you choose one.
+          It starts switched off: once on, every "hours" it is ready to
+          collect, and collecting pays what the recipe consumes and draws
+          its output. A recipe a generator lists is never done by hand.
 
 Amounts may not be negative; a yield's number, a scale, a vigor_ceiling, a
 spoil_scale, a decay and a wear must be above zero, and a generator's recipe

@@ -56,13 +56,14 @@ const Sim = res_mod.Sim;
 pub const version: u32 = 6;
 
 /// The oldest version a load reads. A version-2 file keys a generator record by the good that
-/// ran it; a load reads such an id as the first recipe the generator of that id runs
-/// (`capital.generatorOf`). A file before version 6 attaches no recipe, so each generator runs
-/// its first (`capital.attachedOf`). A version-2 or -3 file made in Act II
-/// does not parse, because it holds a water balance and names neighbours by the `carrier`
-/// trade, neither of which the game has; one made in Act I holds neither and loads. A file
-/// before version 5 keeps the hand axe among the passerby's wares (`v4_hand_axe`); a load
-/// passes over it.
+/// ran it; a load reads such an id as the recipe the generator of that id runs
+/// (`capital.generatorOf`). A file before version 6 attaches no recipe, so a generator with one
+/// recipe runs it and any other stands empty (`capital.attachedOf`); it saves only the recipes
+/// that are not on, so a load turns on every generator recipe it does not name. A version-2 or
+/// -3 file made in Act II does not parse, because it holds a water balance and names neighbours
+/// by the `carrier` trade, neither of which the game has; one made in Act I holds neither and
+/// loads. A file before version 5 keeps the hand axe among the passerby's wares
+/// (`v4_hand_axe`); a load passes over it.
 pub const oldest: u32 = 2;
 
 /// Where a file before version 5 kept the hand axe in the encounter's per-ware lists: the
@@ -129,9 +130,9 @@ comptime {
 
 /// One good held or one building raised, by id: a good's amount, or a building's count.
 pub const GoodSave = struct { id: []const u8, count: f32 };
-/// A generator recipe whose progress or mode differs from the default, by the recipe's id.
-/// `off` is the older record's word for the mode: a load reads `off = true` as `mode = .off`; a
-/// capture never writes it.
+/// A generator recipe whose progress or mode differs from the component's (no progress, `off`),
+/// by the recipe's id. A record that names no mode is `on`. `off` is the older record's word for
+/// the mode: a load reads `off = true` as `mode = .off`; a capture never writes it.
 pub const GeneratorSave = struct { id: []const u8, progress: f32 = 0, mode: comp.Generators.Mode = .on, off: bool = false };
 /// The recipe attached to a generator, by the generator's id and the recipe's.
 pub const AttachSave = struct { building: []const u8, recipe: []const u8 };
@@ -297,7 +298,7 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
     if (w.get(e, comp.Generators)) |g| {
         var list: std.ArrayList(GeneratorSave) = .empty;
         for (cat.actions, 0..) |rec, ai| {
-            if (g.progress[ai] != 0 or g.mode[ai] != .on) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .progress = g.progress[ai], .mode = g.mode[ai] });
+            if (g.progress[ai] != 0 or g.mode[ai] != .off) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .progress = g.progress[ai], .mode = g.mode[ai] });
         }
         a.generators = list.items;
         var attached: std.ArrayList(AttachSave) = .empty;
@@ -492,7 +493,7 @@ pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
     var report: Report = .{};
     const cat = &res.catalog;
     w.clear();
-    for (s.agents[0..@min(s.agents.len, ecs.MAX_ENTITIES)]) |*a| applyAgent(w, cat, a, &report);
+    for (s.agents[0..@min(s.agents.len, ecs.MAX_ENTITIES)]) |*a| applyAgent(w, cat, a, s.version, &report);
     applySim(&res.sim, cat, &s.sim, s.version, &report);
     // The run's difficulty is also the one asked for, so no day boundary moves it before the
     // host's setting follows the load.
@@ -502,13 +503,13 @@ pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
 }
 
 /// The recipe a generator record names: the recipe by its id, or, for a version-2 record, the
-/// first recipe the generator of that id runs.
+/// recipe the generator of that id runs.
 fn generatorIndex(cat: *const roster.Catalog, id: []const u8) ?u16 {
     if (cat.actionIndex(id)) |ai| return ai;
     return capital.generatorOf(cat, id);
 }
 
-fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report: *Report) void {
+fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, file_version: u32, report: *Report) void {
     const e = w.spawn(.{});
     for (a.tags) |t| switch (t) {
         inline else => |k| {
@@ -532,6 +533,10 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
     }
     if (a.generators != null or a.attached != null) {
         var gens = comp.Generators{};
+        // A file before version 6 named only the recipes that were not on.
+        if (file_version < 6) for (0..cat.actions.len) |ai| {
+            if (cat.runBy(ai) != null) gens.mode[ai] = .on;
+        };
         for (a.generators orelse &.{}) |r| {
             if (generatorIndex(cat, r.id)) |ai| {
                 gens.progress[ai] = r.progress;

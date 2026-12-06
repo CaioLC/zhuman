@@ -330,7 +330,7 @@ test "a swap carries goods, generator state, research, work, the reach seen-set 
     const carried = w.get(e, comp.Generators).?;
     try testing.expectEqual(@as(f32, 2.5), carried.progress[b.actionIndex("fish").?]); // index 1 there, 1 here
     try testing.expectEqual(comp.Generators.Mode.auto, carried.mode[b.actionIndex("forage").?]); // index 0 there, 2 here
-    try testing.expectEqual(comp.Generators.Mode.on, carried.mode[0]);
+    try testing.expectEqual(comp.Generators.Mode.off, carried.mode[0]);
     try testing.expect(res.sim.reach_seen[b.goodIndex("hut").?]);
     try testing.expect(!res.sim.reach_seen[b.goodIndex("net").?]);
     try testing.expectEqual(@as(u16, 1), res.sim.neighbours.act_one.of(.{ .good = b.goodIndex("rod").? })); // index 0 there, 3 here

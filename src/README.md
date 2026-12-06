@@ -510,13 +510,14 @@ take materials back from — and on an idle body, with `nothing_to_cancel`.
 
 **A generator is a building that runs a recipe.** A building that lists `recipes` is a
 generator, and each recipe it lists is its alone: never labor (`effects.held`), and run only
-attached. A generator runs its first recipe until the `AttachRecipe` intent attaches another of
-its recipes whose own gates pass (`attach_recipe`); the one attached before stops and keeps its
-progress (`attachedOf`). An attached recipe accumulates its
-`input.consumes.hours` without occupying `Busy` (`runningTerms` reads its terms); the state is
-`comp.Generators`: the recipe the player attached per building index (none: the first), and a
-progress and a mode per
-recipe's action index, a recipe being run by one generator. `run_generators` matures every
+attached. A generator that lists one recipe runs it; one that lists several stands empty
+until the `AttachRecipe` intent attaches one of its recipes whose own gates pass
+(`attach_recipe`), and the one attached before stops and keeps its progress (`attachedOf`). An
+attached recipe accumulates its `input.consumes.hours` without occupying `Busy` (`runningTerms`
+reads its terms); the state is `comp.Generators`: the recipe the player attached per building
+index (none: the only one, or nothing), and a progress and a mode per recipe's action index, a
+recipe being run by one generator. Every recipe starts `off`: a generator accumulates nothing
+until the player switches it on. `run_generators` matures every
 running recipe whose mode is not `off` by the frame's dt, up to its cycle, then collects each
 `auto` one whose `generator_quote` is ready. A collection, the player's (`collect_generator`,
 which refuses with the quote's standing) or an `auto` one, is one private path: it pays the
@@ -854,9 +855,9 @@ is placed among the buildings, and the list of verbs an older file kept for an a
 over), drops and counts a record whose id is gone (a `Busy` on one is dropped whole; labor's payment is keyed
 by each item's id, and a `Busy` written without it loads with none), reads a generator record's
 `off = true`, the older word for its mode, as mode `off`, reads a version-2 generator record,
-keyed by the good that ran it, as the first recipe the generator of that id runs, keeps an
-attached recipe while the generator still runs it and attaches each generator's first recipe
-where the file attaches none, opens a technology new to
+keyed by the good that ran it, as the recipe the generator of that id runs, keeps an attached
+recipe while the generator still runs it, turns on every generator recipe a file before
+version 6 does not name (those saved only the recipes that were not on), opens a technology new to
 the roster at its authored initial, and resettles each agent's body and larder through
 `effects.apply`, which changes nothing on an unchanged roster. `Quotes` is derived, so a save
 says only that an agent carries it; the `quotes` writer refills it on the load frame's tick,

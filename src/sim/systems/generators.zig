@@ -69,7 +69,7 @@ const Rig = struct {
     e: ecs.Entity = 0,
     ai: u16 = 0,
 
-    /// An agent owning one garden bed whose Tend garden cycle is complete.
+    /// An agent owning one garden bed whose Tend garden is switched on and its cycle complete.
     fn init(self: *Rig) !void {
         self.w = try World.init(testing.allocator);
         errdefer self.w.deinit();
@@ -86,6 +86,7 @@ const Rig = struct {
         });
         self.w.get(self.e, comp.Buildings).?.count[self.res.catalog.buildingIndex("farm_bed").?] = 1;
         self.w.get(self.e, comp.Generators).?.progress[self.ai] = 1e9;
+        self.w.get(self.e, comp.Generators).?.mode[self.ai] = .on;
     }
 
     fn deinit(self: *Rig) void {
@@ -106,7 +107,7 @@ test "toggle refuses a verb that is not a held generator, without mutating" {
     const hunt = rig.res.catalog.actionIndex("hunt").?;
     _ = rig.res.events.writer(events.ToggleGenerator).push(.{ .agent = rig.e, .ai = hunt });
     ecs.run(&rig.w, &rig.res, generators_toggle);
-    try testing.expectEqual(comp.Generators.Mode.on, rig.w.get(rig.e, comp.Generators).?.mode[hunt]);
+    try testing.expectEqual(comp.Generators.Mode.off, rig.w.get(rig.e, comp.Generators).?.mode[hunt]);
     try testing.expectEqual(events.Refused{ .agent = rig.e, .intent = .toggle_generator, .reason = .unavailable }, rig.refusal().?);
 }
 

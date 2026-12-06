@@ -377,20 +377,26 @@ fn ensureIfGenerating(w: *World, e: Entity, cat: *const Catalog) void {
 }
 
 /// The recipe generator `bi` runs for the agent whose state is `state`: the one the player
-/// attached (`attach_recipe`), or else its first. Null for a building that is no generator.
+/// attached (`attach_recipe`), or else its only one (`soleRecipe`). Null for a generator that
+/// lists several recipes and has none attached — it stands empty — and for a building that is
+/// no generator.
 pub fn attachedOf(cat: *const Catalog, state: *const comp.Generators, bi: usize) ?u16 {
     if (state.attached[bi]) |ai| return ai;
+    return soleRecipe(cat, bi);
+}
+
+/// The recipe generator `bi` runs without one attached: its only recipe, or null for a
+/// generator that lists several (the player chooses) and for a building that is no generator.
+pub fn soleRecipe(cat: *const Catalog, bi: usize) ?u16 {
     const b = &cat.buildings[bi];
-    if (!b.isGenerator()) return null;
+    if (b.recipes.len != 1) return null;
     return cat.actionIndex(b.recipes[0]);
 }
 
-/// The recipe building `id` runs as a generator — the one attached by default, its first — or
-/// null for a building that is no generator: what a fixture's mode corner names.
+/// The recipe building `id` runs without one attached (`soleRecipe`), or null: what a
+/// fixture's mode corner names.
 pub fn generatorOf(cat: *const Catalog, id: []const u8) ?u16 {
-    const b = cat.building(id) orelse return null;
-    if (!b.isGenerator()) return null;
-    return cat.actionIndex(b.recipes[0]);
+    return soleRecipe(cat, cat.buildingIndex(id) orelse return null);
 }
 
 /// The first verb whose gate names `id`, a good or a building, if one does: the verb owning it
@@ -756,6 +762,7 @@ test "a generator accumulates without moving resources and settles only when col
         comp.Granted{},
     });
     w.get(e, comp.Buildings).?.count[res.catalog.buildingIndex("farm_bed").?] = 1;
+    w.get(e, comp.Generators).?.mode[garden] = .on;
 
     run_generators(&w, &res); // halfway through the cycle
     try testing.expectApproxEqAbs(@as(f32, 0.2), w.get(e, comp.InventoryBiomass).?.v, 1e-6);
@@ -771,7 +778,8 @@ test "a generator accumulates without moving resources and settles only when col
     try testing.expectEqual(GeneratorStanding.charging, generator_quote(&w, e, &res.catalog, res.config, .temperate, garden).?.standing);
 }
 
-/// An agent owning one garden bed, its generator state fresh, with `biomass` on hand.
+/// An agent owning one garden bed, its generator state fresh (Tend garden off), with `biomass`
+/// on hand.
 fn spawn_gardener(w: *World, cat: *const Catalog, biomass: f32) Entity {
     const e = w.spawn(.{
         comp.Vigor{ .v = 10, .max = 10 },
@@ -785,7 +793,7 @@ fn spawn_gardener(w: *World, cat: *const Catalog, biomass: f32) Entity {
     return e;
 }
 
-test "the toggle cycles a generator on, auto, off and on again, keeping its progress" {
+test "a generator starts off; the toggle cycles it on, auto and off again, keeping its progress" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
@@ -796,8 +804,10 @@ test "the toggle cycles a generator on, auto, off and on again, keeping its prog
     const state = w.get(e, comp.Generators).?;
     state.progress[garden] = 3;
 
-    try testing.expectEqual(comp.Generators.Mode.on, state.mode[garden]);
-    for ([_]comp.Generators.Mode{ .auto, .off, .on }) |want| {
+    try testing.expectEqual(comp.Generators.Mode.off, state.mode[garden]);
+    run_generators(&w, &res);
+    try testing.expectEqual(@as(f32, 3), state.progress[garden]);
+    for ([_]comp.Generators.Mode{ .on, .auto, .off }) |want| {
         try testing.expect(toggle_generator(&w, e, cat, garden) == null);
         try testing.expectEqual(want, state.mode[garden]);
         try testing.expectEqual(@as(f32, 3), state.progress[garden]);
@@ -852,6 +862,44 @@ test "a generator whose building is gone keeps its progress and does not accumul
     w.get(e, comp.Buildings).?.count[bed] = 2; // a second bed is stock: one cycle runs
     run_generators(&w, &res);
     try testing.expectEqual(@as(f32, 8), state.progress[garden]);
+}
+
+test "a generator with several recipes stands empty until one is attached; one with a single recipe runs it" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const shack = cat.buildingIndex("shack").?;
+    const bed = cat.buildingIndex("farm_bed").?;
+    const sandals = cat.actionIndex("make_sandals").?;
+    const rope_bag = cat.actionIndex("make_rope_bag").?;
+    const e = spawn_gardener(&w, cat, 1);
+    const state = w.get(e, comp.Generators).?;
+
+    // The shack stands for everyone and lists five recipes: it runs none of them yet.
+    try testing.expect(attachedOf(cat, state, shack) == null);
+    try testing.expect(runningTerms(&w, e, cat, .temperate, sandals) == null);
+    try testing.expectEqual(Reason.unavailable, toggle_generator(&w, e, cat, sandals).?);
+    // The farm bed lists one: it runs it with nothing attached.
+    try testing.expectEqual(cat.actionIndex("tend_garden").?, attachedOf(cat, state, bed).?);
+    try testing.expectEqual(cat.actionIndex("tend_garden").?, generatorOf(cat, "farm_bed").?);
+    try testing.expect(generatorOf(cat, "shack") == null);
+
+    // Attaching one runs it, off until the player switches it on; another takes its place and
+    // the first keeps its progress.
+    try testing.expect(attach_recipe(&w, e, cat, shack, rope_bag) == null);
+    try testing.expectEqual(rope_bag, attachedOf(cat, state, shack).?);
+    try testing.expectEqual(comp.Generators.Mode.off, state.mode[rope_bag]);
+    try testing.expect(runningTerms(&w, e, cat, .temperate, rope_bag) != null);
+    state.progress[rope_bag] = 4;
+    try testing.expect(attach_recipe(&w, e, cat, shack, sandals) == null);
+    try testing.expect(runningTerms(&w, e, cat, .temperate, rope_bag) == null);
+    try testing.expectEqual(@as(f32, 4), state.progress[rope_bag]);
+
+    // A recipe another generator runs is refused.
+    try testing.expectEqual(Reason.unavailable, attach_recipe(&w, e, cat, shack, cat.actionIndex("tend_garden").?).?);
+    try testing.expectEqual(sandals, attachedOf(cat, state, shack).?);
 }
 
 test "an auto generator collects itself in the run that completes its cycle" {
