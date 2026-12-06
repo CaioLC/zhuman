@@ -246,7 +246,12 @@
 
     // —— Capital goods ———————————————————————————————————————————————
     // Each sits under the consumable whose verb it opens or improves.
-
+    // all
+    .{
+        .id = "shovel",
+        .name = "Shovel",
+        .copy = "Digs through dirt",
+    },
     // Food · all
     .{
         .id = "cookpot",
@@ -274,7 +279,7 @@
         .id = "fish_net",
         .name = "Fishing net",
         .effects = .{
-            .target = "fish",
+            .target = "go_fish",
             .mod = .{
                 .{ .stat = .energy, .type = .scale, .value = 0.7 },
                 .{ .stat = .output, .type = .scale, .value = 2.0 },
@@ -308,7 +313,14 @@
 
     // Fiber and timber · none yet: sticks, plank, flax, cotton, wool, leather, rope, rubber
 
-    // Energy · none yet: charcoal, coal, oil, gas, uranium
+    // Energy · charcoal
+    .{
+        .id = "firepit",
+        .name = "Firepit",
+        .copy = "Converts materials to fuel.",
+    },
+
+    // Energy · none yet: coal, oil, gas, uranium
 
     // Metals · ores
     .{
@@ -316,6 +328,12 @@
         .name = "Pick Axe",
         .wear = 0.05,
         .copy = "Allows for mining ores and stone",
+    },
+    .{
+        .id = "pan",
+        .name = "Gold pan",
+        .wear = 0.02,
+        .copy = "Washes gold out of river gravel.",
     },
 
     // Minerals · none yet: clay, stone, sand, gravel, salt, fertilizer rock, brick, cement,
@@ -339,6 +357,12 @@
         .name = "Rope bag",
         .effects = .{ .target = .vigor_ceiling, .mod = .{.{ .type = .add, .value = 1.0 }} },
         .copy = "Raises your vigor ceiling by one.",
+    },
+    .{
+        .id = "leaf_bed",
+        .name = "Leaf bed",
+        .effects = .{ .target = .vigor_ceiling, .mod = .{.{ .type = .add, .value = 1.0 }} },
+        .copy = "You sleep off the ground: your vigor ceiling rises by one.",
     },
     .{
         .id = "work_clothes",

@@ -1,4 +1,5 @@
-// The verbs: these are actions and generators available to the user and the AI player.
+// The verbs: the labor available to the player and the AI. The recipes, the generators' among
+// them, sit beside the buildings in `assets/roster/buildings.zon`.
 .{
     // ACTIONS.resources
     // FOOD
@@ -29,7 +30,6 @@
         },
         .output = .{ .items = .{.{ .id = "meat", .draw = .{ .poisson = 5.5 } }} },
     },
-
     // BIOMASS
     .{
         .id = "scavenge",
@@ -60,14 +60,13 @@
         },
         .output = .{ .items = .{.{ .id = "water", .draw = .{ .normal = 6.0 } }} },
     },
-
     // MINERALS & METALS
     .{
         .id = "mine",
         .name = "Mine ore",
         .input = .{
             .consumes = .{ .energy = 2.0, .hours = 5.0 },
-            .requires = .{ .all = .{"surface_ore"} },
+            .requires = .{ .all = .{"pick_axe"} },
         },
         .output = .{ .items = .{
             .{ .id = "iron_ore", .draw = .{ .poisson = 1.5 } },
@@ -79,7 +78,7 @@
         .name = "Pan for gold",
         .input = .{
             .consumes = .{ .energy = 2.5, .hours = 6.0 },
-            .requires = .{ .all = .{"surface_ore"} },
+            .requires = .{ .all = .{ "pan", "shovel" } },
         },
         .output = .{ .items = .{.{ .id = "gold_ore", .draw = .{ .exponential = 0.3 } }} },
     },
@@ -88,7 +87,7 @@
         .name = "Gather clay",
         .input = .{
             .consumes = .{ .energy = 2.1, .hours = 5.0 },
-            .requires = .{ .all = .{"quarry_pit"} },
+            .requires = .{ .all = .{"shovel"} },
         },
         .output = .{ .items = .{.{ .id = "clay", .draw = .{ .normal = 4.0 } }} },
     },
@@ -97,7 +96,7 @@
         .name = "Dig sand",
         .input = .{
             .consumes = .{ .energy = 2.4, .hours = 5.0 },
-            .requires = .{ .all = .{"quarry_pit"} },
+            .requires = .{ .all = .{"shovel"} },
         },
         .output = .{ .items = .{
             .{ .id = "sand", .draw = .{ .normal = 3.0 } },
@@ -114,90 +113,14 @@
         .output = .{ .items = .{.{ .id = "stone", .draw = .{ .poisson = 3.5 } }} },
     },
     .{
-        .id = "fire_pottery",
-        .name = "Fire pottery",
+        .id = "fetch_water",
+        .name = "Fetch Water",
         .input = .{
-            .consumes = .{ .energy = 2.0, .hours = 5.0, .fuel = 1.0, .minerals = 2.0 },
-            .requires = .{ .all = .{"pottery_works"} },
+            .consumes = .{ .energy = 2.0, .hours = 3.0 },
+            .requires = .{},
         },
-        .output = .{ .items = .{.{ .id = "pottery", .draw = .{ .uniform = 3.0 } }} },
+        .output = .{ .items = .{
+            .{ .id = "water", .draw = .{ .uniform = 2.0 } },
+        } },
     },
-    .{
-        .id = "repair_tools",
-        .name = "Repair tools",
-        .input = .{
-            .consumes = .{ .energy = 1.6, .hours = 3.0, .biomass = 2.0 },
-            .requires = .{ .all = .{"smithy"} },
-        },
-        .output = .{ .metal = .{ .normal = 1.0 } },
-    },
-    .{
-        .id = "smelt_ore",
-        .name = "Smelt ore",
-        .input = .{
-            .consumes = .{ .energy = 3.0, .hours = 6.0, .fuel = 2.0, .minerals = 2.0 },
-            .requires = .{ .all = .{"smelting_hearth"} },
-        },
-        .output = .{ .metal = .{ .fixed = 2.0 } },
-    },
-    .{
-        .id = "smelt_metal",
-        .name = "Smelt metal",
-        .input = .{
-            .consumes = .{ .energy = 2.8, .hours = 7.0, .fuel = 2.0, .minerals = 2.0 },
-            .requires = .{ .all = .{"iron_smelting"} },
-        },
-        .output = .{ .metal = .{ .uniform = 3.0 } },
-    },
-
-    // FUEL
-    .{
-        .id = "cut_peat",
-        .name = "Cut peat",
-        .input = .{
-            .consumes = .{ .energy = 2.7, .hours = 6.0 },
-            .requires = .{ .all = .{"peat_works"} },
-        },
-        .output = .{ .fuel = .{ .poisson = 3.0 } },
-    },
-
-    // GENERATORS.resources
-    // FOOD
-    .{
-        .id = "mill_grain",
-        .name = "Mill grain",
-        .input = .{
-            .consumes = .{ .energy = 2.0, .hours = 5.0, .food = 2.0 },
-            .requires = .{ .any = .{"water_wheel"} },
-        },
-        .output = .{ .items = .{.{ .id = "flour", .draw = .{ .normal = 5.0 } }} },
-    },
-    .{
-        .id = "bake_bread",
-        .name = "Bake bread",
-        .input = .{
-            .consumes = .{ .energy = 1.8, .hours = 4.0, .fuel = 1.0, .items = .{.{ .id = "flour", .n = 5 }} },
-            .requires = .{ .all = .{"bulk_storage"} },
-        },
-        .output = .{ .items = .{.{ .id = "bread", .draw = .{ .uniform = 5.0 } }} },
-    },
-    .{
-        .id = "weave_cloth",
-        .name = "Weave cloth",
-        .input = .{
-            .consumes = .{ .energy = 2.2, .hours = 6.0, .biomass = 2.0 },
-            .requires = .{ .all = .{"loom_ropewalk"} },
-        },
-        .output = .{ .items = .{.{ .id = "cloth", .draw = .{ .normal = 1.0 } }} },
-    },
-    // FUEL
-    .{
-        .id = "light_firepit",
-        .name = "Light Fire",
-        .input = .{
-            .consumes = .{ .energy = 2.0, .hours = 5.0, .fuel = 2.0 },
-            .requires = .{ .any = .{ "wood", "timber", "twig" } },
-        },
-        .output = .{},
-    }
 }
