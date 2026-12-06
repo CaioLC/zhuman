@@ -1,0 +1,176 @@
+//! The recipe dialog, headless through the replay rig with the real font (SDL_ttf needs no
+//! window) and a software renderer over a surface for the yield icons, over a real world: an
+//! agent whose shack runs Make rope bag. Synthetic clicks and keys go through the router onto the
+//! rows' stamped geometry, found by their accessible names, and the next frame's handler stage
+//! attaches what the dialog asked for.
+
+const std = @import("std");
+const ha = @import("ha");
+const uic = ha.ui_client;
+const style = uic.style;
+const comp = ha.sim.comp;
+const roster = ha.sim.data.roster;
+const World = ha.sim.ecs.World;
+const Entity = ha.sim.ecs.Entity;
+const recipe_overlay = @import("./recipe_dialog.zig").recipe_overlay;
+
+const testing = std.testing;
+
+const RecipeFixture = struct {
+    world: *World,
+    e: Entity,
+    st: uic.UiState.RecipeState = .{},
+    /// The dialog stood open after this frame's build.
+    shown: bool = false,
+
+    pub fn build(self: *RecipeFixture, ctx: *uic.UiCtx) anyerror!uic.Trees {
+        const root = try recipe_overlay(ctx, self.world, self.e, &self.st);
+        self.shown = root != null;
+        // The next frame's handler stage, as the host runs it between builds.
+        ctx.res.game.events.update();
+        ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.generators.generators_attach);
+        ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.quotes.quotes);
+        const out = try ctx.arena.alloc(*uic.Node, if (root != null) 1 else 0);
+        if (root) |r| out[0] = r;
+        return out;
+    }
+};
+
+const RecipeRig = struct {
+    fonts: ha.font.Fonts,
+    surface: ha.sdl.surface.Surface,
+    renderer: ha.sdl.render.Renderer,
+    res: ha.res.Resources,
+    arena: std.heap.ArenaAllocator,
+    ui: uic.UiCtx,
+    driver: uic.FrameDriver,
+    world: World,
+    fx: RecipeFixture,
+
+    fn setUp(self: *RecipeRig) !void {
+        try ha.sdl.ttf.init();
+        self.fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
+        self.surface = try ha.sdl.surface.Surface.init(16, 16, .packed_argb_8_8_8_8);
+        self.renderer = try ha.sdl.render.Renderer.initSoftwareRenderer(self.surface);
+        self.res = uic.replay.headlessResources();
+        self.res.platform.font = &self.fonts;
+        self.res.platform.renderer = &self.renderer;
+        self.res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
+        self.arena = std.heap.ArenaAllocator.init(testing.allocator);
+        self.ui = uic.UiCtx.init(&self.res, testing.allocator, self.arena.allocator());
+        self.driver = uic.FrameDriver.init(&self.ui, &self.arena, testing.io, .none);
+        self.world = try World.init(testing.allocator);
+        const cat = &self.res.game.catalog;
+        const e = self.world.spawn(.{
+            comp.Vigor{ .v = 10, .max = 10 },
+            comp.InventoryFood{ .v = 10, .quality = 1, .spoils = 0 },
+            comp.InventoryBiomass{ .v = 40 },
+            comp.Buildings{},
+            comp.Generators{},
+            comp.Granted{},
+            comp.Condition{},
+            comp.Quotes{},
+        });
+        self.world.get(e, comp.Generators).?.attached[cat.buildingIndex("shack").?] = cat.actionIndex("make_rope_bag").?;
+        ha.sim.ecs.run(&self.world, &self.res.game, ha.sim.systems.quotes.quotes);
+        self.fx = .{ .world = &self.world, .e = e };
+    }
+
+    fn tearDown(self: *RecipeRig) void {
+        self.world.deinit();
+        self.ui.deinit();
+        self.arena.deinit();
+        self.res.game.catalog.deinit();
+        self.renderer.deinit();
+        self.surface.deinit();
+        self.fonts.deinit();
+        ha.sdl.ttf.quit();
+    }
+
+    /// Open the shack's dialog and run two frames, so the rows are stamped.
+    fn open(self: *RecipeRig, r: *uic.Replay) !void {
+        self.fx.st = .{ .open = true, .bi = self.res.game.catalog.buildingIndex("shack").? };
+        try r.idle(2);
+    }
+
+    fn node(self: *RecipeRig, name: []const u8) !uic.SemanticNode {
+        for (self.res.semantics.snapshot()) |n| {
+            if (std.mem.eql(u8, n.labelText(), name)) return n;
+        }
+        return error.NoSuchControl;
+    }
+
+    fn click(self: *RecipeRig, r: *uic.Replay, name: []const u8) !void {
+        const box = self.ui.rectOf((try self.node(name)).key) orelse return error.NotStamped;
+        const x = box.x + box.w / 2;
+        const y = box.y + box.h / 2;
+        try r.frame(&.{ .{ .pointer_press = .{ .x = x, .y = y } }, .{ .pointer_release = .{ .x = x, .y = y } } });
+    }
+
+    fn attached(self: *RecipeRig) ?u16 {
+        const cat = &self.res.game.catalog;
+        return self.world.get(self.fx.e, comp.Generators).?.attached[cat.buildingIndex("shack").?];
+    }
+};
+
+test "recipes: the dialog opens on the recipe running, one row per recipe the shack lists" {
+    var rig: RecipeRig = undefined;
+    try rig.setUp();
+    defer rig.tearDown();
+    var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(RecipeFixture, &rig.fx));
+    try rig.open(&r);
+    try testing.expect(rig.fx.shown);
+    const cat = &rig.res.game.catalog;
+    for (cat.building("shack").?.recipes) |id| _ = try rig.node(cat.actions[cat.actionIndex(id).?].name);
+    const running = try rig.node("Make rope bag");
+    try testing.expect(running.state.selected);
+    try testing.expectEqual(@as(?u64, running.key), rig.ui.focusedKey());
+    try testing.expect(!(try rig.node("Make sandals")).state.selected);
+}
+
+test "recipes: a click on another recipe attaches it and closes; the one before keeps its progress" {
+    var rig: RecipeRig = undefined;
+    try rig.setUp();
+    defer rig.tearDown();
+    const cat = &rig.res.game.catalog;
+    const rope_bag = cat.actionIndex("make_rope_bag").?;
+    rig.world.get(rig.fx.e, comp.Generators).?.progress[rope_bag] = 7;
+    var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(RecipeFixture, &rig.fx));
+    try rig.open(&r);
+
+    try rig.click(&r, "Make sandals");
+    try testing.expect(!rig.fx.st.open and !rig.fx.shown);
+    try testing.expectEqual(cat.actionIndex("make_sandals"), rig.attached());
+    try testing.expectEqual(@as(f32, 7), rig.world.get(rig.fx.e, comp.Generators).?.progress[rope_bag]);
+    // A switched recipe starts off, like any other.
+    try testing.expectEqual(comp.Generators.Mode.off, rig.world.get(rig.fx.e, comp.Generators).?.mode[cat.actionIndex("make_sandals").?]);
+}
+
+test "recipes: a click on the recipe running, or Escape, closes without a change" {
+    var rig: RecipeRig = undefined;
+    try rig.setUp();
+    defer rig.tearDown();
+    const cat = &rig.res.game.catalog;
+    var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(RecipeFixture, &rig.fx));
+    try rig.open(&r);
+    try rig.click(&r, "Make rope bag");
+    try testing.expect(!rig.fx.st.open);
+    try testing.expectEqual(@as(usize, 0), rig.res.game.events.len(ha.sim.events.AttachRecipe));
+    try testing.expectEqual(cat.actionIndex("make_rope_bag"), rig.attached());
+
+    try rig.open(&r);
+    try r.frame(&.{.{ .key_press = .{ .key = .escape } }});
+    try r.frame(&.{.{ .key_release = .{ .key = .escape } }});
+    try testing.expect(!rig.fx.st.open);
+    try testing.expectEqual(cat.actionIndex("make_rope_bag"), rig.attached());
+}
+
+test "recipes: a generator with one recipe has no dialog" {
+    var rig: RecipeRig = undefined;
+    try rig.setUp();
+    defer rig.tearDown();
+    var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(RecipeFixture, &rig.fx));
+    rig.fx.st = .{ .open = true, .bi = rig.res.game.catalog.buildingIndex("wire_snares").? };
+    try r.idle(1);
+    try testing.expect(!rig.fx.st.open and !rig.fx.shown);
+}

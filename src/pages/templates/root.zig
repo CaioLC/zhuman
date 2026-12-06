@@ -55,6 +55,8 @@ pub const ActionsShow = @import("./actions_section.zig").Show;
 pub const actionsSlotOf = @import("./actions_section.zig").slotOf;
 pub const actions_sort_keys = @import("./actions_section.zig").sort_keys;
 pub const generatorTile = @import("./generator_tile.zig").generatorTile;
+pub const recipe_dialog = @import("./recipe_dialog.zig").recipe_dialog;
+pub const recipe_overlay = @import("./recipe_dialog.zig").recipe_overlay;
 pub const status = status_mod.status;
 pub const Tabs = tabs_mod.Tabs;
 pub const tabs = tabs_mod.tabs;
@@ -225,6 +227,8 @@ test {
     _ = log_view_mod;
     _ = action_tile_mod;
     _ = @import("./generator_tile.zig");
+    _ = @import("./recipe_dialog.zig");
+    _ = @import("./recipe_dialog_test.zig");
     _ = tabs_mod;
     _ = curtain_mod;
     _ = @import("./scene.zig");

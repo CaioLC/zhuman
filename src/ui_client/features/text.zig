@@ -221,6 +221,24 @@ fn orientMetrics(orientation: State.Orientation, upright: Metrics) Metrics {
 /// Shared write-through of measured metrics onto a node's size — used by `attach` and by
 /// `style.apply`'s re-measure so the two never diverge. Public so `style.zig` can call it
 /// without duplicating the wrap-vs-single-line branch.
+/// The logical width a single-line label of `str` takes on screen at `logical_px` with
+/// `tracking_em`: measured as `remeasure` measures it, at the device size (whose integer
+/// advances do not scale with the frame's scale) with the same tracking, then returned in
+/// logical px. What a template sizes a box to when the box must hold a label exactly. Null when
+/// the font cannot measure it.
+pub fn labelWidth(ctx: *UiCtx, str: []const u8, logical_px: f32, tracking_em: f32) ?f32 {
+    const typ = @import("../type.zig");
+    const scale = if (ctx.res.view.scale > 0) ctx.res.view.scale else 1;
+    const px = typ.toDevice(logical_px, scale);
+    const tracking = typ.deviceTracking(tracking_em, px);
+    const font = ctx.res.platform.font.at(px) catch return null;
+    const w: f32 = if (tracking == 0) blk: {
+        const tw, _ = font.getStringSize(str) catch return null;
+        break :blk @floatFromInt(tw);
+    } else trackedWidth(font, str, tracking);
+    return w / scale;
+}
+
 pub fn remeasure(ctx: *UiCtx, node: *Node) void {
     const st = node.state(ctx, State);
     const measured = st.text() orelse "";

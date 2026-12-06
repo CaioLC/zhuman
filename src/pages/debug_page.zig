@@ -258,15 +258,16 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             // I's regular tile above Act II's compact one. The corner cycles the mode live and a
             // ready tile collects, as in the pane.
             fixtureGoods(ctx, a[0], &.{.{ "wire_snares", 1 }});
-            const ai: u16 = ctx.res.game.catalog.actionIndex("check_traps").?;
+            fixtureMode(ctx, a[0], "wire_snares", .on);
+            const bi: u16 = ctx.res.game.catalog.buildingIndex("wire_snares").?;
             const col = try stage.box("densities", .{
                 .w = .{ .fixed = 300 }, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start },
                 .gap = 10,
             }, .{});
-            // The tile is keyed by the good's id, so each density gets a lane of its own.
+            // The tile is keyed by the building's id, so each density gets a lane of its own.
             inline for (.{ .{ "gt", t.ActionDensity.regular }, .{ "gtc", t.ActionDensity.compact } }) |d| {
                 const lane = try col.box(d[0], .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children }, .{});
-                _ = try t.generatorTile(lane, world, a[0], act, ai, d[1], .none);
+                _ = try t.generatorTile(lane, world, a[0], act, bi, d[1], .none);
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});

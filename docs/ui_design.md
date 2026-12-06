@@ -62,10 +62,12 @@ Twenty unlocked verbs do not fit as large cards, so ACTIONS is one search-first 
 with compact two-column rows. Each row is one full button and carries name, readiness, energy,
 time, distribution shape and expected output. Plain text plus `in:`, `out:`, `type:`/`kind:`,
 `state:`/`status:` and `is:` qualifiers search all 20 actions; comma alternatives, leading `-` and
-`*` use the same grammar as BUILD. The grid also lists the held generator verbs, after the labor
-verbs, as the generator tile (collect on the body, the mode corner on its lower right): Check
-traps while the wire snares are owned, Tend garden while a garden bed is; a generator answers
-`type:generator`, a verb `type:verb`. A toolbar under the search holds the hidden count on the
+`*` use the same grammar as BUILD. The grid also lists the generators the body holds, after the
+labor verbs, as the generator tile (collect on the body, the mode corner on its lower right),
+one per building and named for it and the recipe it runs: `Farm bed [Tend garden]`, `Wire snares
+[Check traps]`, and the shack, which stands for everyone, as `Shack [EMPTY]` until it runs one;
+a generator answers `type:generator`, a verb `type:verb`, and free text finds a generator by its
+name or its recipe's. A toolbar under the search holds the hidden count on the
 left and the sort chips `SORT DEFAULT · STATE · NAME · COST · TIME` on the right: a chip
 pressed first sorts in its natural direction (DEFAULT the authored order, verbs then
 generators; STATE ready first; the rest ascending), pressed again it flips, and equal keys read
@@ -83,16 +85,35 @@ regular density; Act II lists the settlement's verbs and the union of both acts'
 generators, compact.
 
 **A generator is collectable passive capital.** Its tile's underbar fills from authoritative
-simulation progress; while charging it is not collectable, at completion its state line reads
-`ready — collect`, and collection pays the displayed small Vigor/upkeep price and realizes the
+simulation progress; while charging it is not collectable, at completion the tile lights as a
+ready verb does, and collection pays the displayed small Vigor/upkeep price and realizes the
 complete cycle immediately. Collection never creates or interrupts `Busy`, so a trap round, a
 garden's crop or the eggs can be collected while the body is already working. The mode corner
-cycles `● ON`, `◉ AUTO` and `○ OFF` with one click. On accumulates and waits to be collected;
+cycles `● ON`, `◉ AUTO` and `○ OFF` with one click, and a recipe starts `○ OFF`: a generator
+accumulates nothing until the player switches it on. On accumulates and waits to be collected;
 auto collects each complete cycle itself whenever it is payable; off freezes its current progress
-and consumes nothing, and turning it on resumes from that exact point. At Act II's compact
-density the state word rides the name row, so a generator tile stands as tall as a verb tile.
+and consumes nothing, and turning it on resumes from that exact point. A generator tile stands
+as tall as a verb tile. At Act II's compact density a state word (`accumulating`, `off`, `ready —
+collect`, `needs vigor`, `needs input`) rides the name row after the recipe; Act I's regular tile
+has no room for one beside the recipe, so its underbar, its mode corner and its lit body say it.
 A generator's cost and yield are authored per cycle. No generator transfers resources every frame. Selling the good
 that opens a generator stops its cycle where it stands; a second unit runs no second cycle.
+
+**A generator runs one recipe, and the player chooses it.** The tile's name row reads
+`Generator [recipe]`: the building at the name's size, then the recipe in brackets at the
+metrics' size on the same baseline, so the longest pair fits a two-column Act I tile beside the
+`hide` corner. A generator that lists one recipe runs it and its slot only names it, dimmed. One
+that lists several stands empty until the player picks one: its slot reads `[EMPTY]` in warn,
+its metrics line counts and names what it could make
+(`5 recipes · sandals, rope bag, …`), and it has no underbar and no mode corner; a click
+anywhere on it opens the recipe dialog. Once it runs a recipe, its `[recipe]` slot is the button
+that opens the dialog, beside the body that collects. The dialog (`generator.html`) is the trade
+dialog's ledger in one column under `GENERATOR · SHACK · 5 RECIPES` and `What should the shack
+make?`: a row per recipe with what the player holds of what it makes and that good's line, the
+cost and cycle each collection pays, the yield, and where it stands (`● running`, or the
+progress kept by one switched away from). One click on a row runs it and closes the dialog;
+switching loses nothing, because each recipe keeps its own progress and mode, so there is no
+confirmation. A recipe whose own gates fail is listed disabled with why.
 
 The action collection—not the whole play surface—scrolls on desktop. Eating Policy is not a verb,
 so it lives inside the Status rail's PLAYER panel in both acts, collapsing with it. It is a `0..100` slider, not a set of named

@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Human Action — generators that run a recipe</title>
+  <link rel="stylesheet" href="prototype.css">
+  <style>
+    /* ---- review harness only; not part of the design ---- */
+    .proto-switch { position: fixed; top: 10px; left: 12px; z-index: 5; display: flex; gap: 6px; align-items: baseline; color: var(--line-2); font-size: 10px; letter-spacing: 0.08em; }
+    .proto-switch button { padding: 2px 7px; cursor: pointer; border: 1px solid var(--line); color: var(--dim); background: transparent; font-size: 10px; }
+    .proto-switch button[aria-pressed="true"] { border-color: var(--line-2); color: var(--fg); }
+
+    /* ---- the generator card ----
+       The name row reads `Generator [recipe]`: the building's name at the tile's name size, then
+       the recipe slot at body size on the same baseline, so the longest pair the roster has
+       (`Wire snares [Check traps]`) fits a two-column Act I tile beside the `hide` corner. Only
+       the slot's label gives way when the row is short: it ellipsizes, its brackets stay, and the
+       name keeps its width. */
+    .gen-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; margin-bottom: 7px; padding-right: 26px; white-space: nowrap; }
+    .generator-tile .gen-title .action-name { flex: 0 0 auto; max-width: 100%; min-width: 0; margin: 0; }
+    .recipe-slot { display: flex; flex: 0 100 auto; min-width: 0; padding: 0; border: 0; color: var(--fg); background: transparent; font: var(--body) var(--font); letter-spacing: inherit; }
+    .slot-br { flex: none; color: var(--dim); }
+    .slot-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+    /* An empty generator's slot says so in warn: idle capital is the thing to fix. */
+    .recipe-slot[data-empty] .slot-label { color: var(--warn); }
+
+    /* A generator with one recipe has nothing to choose: its slot only names what it runs. */
+    .recipe-slot.is-fixed .slot-label { color: var(--dim); }
+    .recipe-slot.is-fixed .slot-br { color: var(--line-2); }
+
+    /* A generator with a choice: the slot is a control, accent under the pointer or focus. */
+    button.recipe-slot { cursor: pointer; }
+    button.recipe-slot:hover .slot-label,
+    button.recipe-slot:hover .slot-br,
+    button.recipe-slot:focus-visible .slot-label,
+    button.recipe-slot:focus-visible .slot-br { color: var(--acc); }
+
+    /* The tile's body is a control only when it has something to do: an empty generator opens
+       the recipes, a ready one collects. Then it accents as a verb does. */
+    .generator-tile.is-empty,
+    .generator-tile.is-ready { cursor: pointer; }
+    .generator-tile.is-empty:hover,
+    .generator-tile.is-ready:hover { border-color: var(--acc); }
+    .generator-tile.is-empty:hover .action-name,
+    .generator-tile.is-ready:hover .action-name { color: var(--acc); }
+    .generator-tile .action-metrics .gen-reach { overflow: hidden; color: var(--dim); text-overflow: ellipsis; }
+
+    /* A running generator's metrics keep clear of the mode corner: an item's yield is a word
+       (`+1 rope bag`), longer than a lettered stock's, and ellipsizes before it reaches `◉ AUTO`. */
+    .generator-tile.has-mode .action-metrics { padding-right: 52px; }
+
+    /* At the compact density the slot and the state word ride the name row: the slot's label
+       gives way, and the state keeps clear of the `hide` corner. */
+    .act-two .gen-title { flex: 1 0 100%; margin: 0; padding-right: 0; gap: 6px; }
+    .act-two .recipe-slot { font-size: 10px; }
+    .act-two .generator-tile.has-mode .action-metrics { padding-right: 44px; }
+
+    /* ---- the recipe dialog ----
+       The trade dialog's ledger, one column: a row per recipe the generator can run, its cost
+       and cycle, its yield, and where it stands. A click on a row runs it and closes. */
+    .recipe-dialog { width: min(640px, calc(100vw - 28px)); }
+    .recipe-dialog .dialog-shell { display: flex; flex-direction: column; }
+    .recipe-dialog .dialog-header,
+    .recipe-dialog .dialog-footer { flex: none; }
+    .recipe-ledger { min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+    .ledger-head,
+    .ledger-row { display: grid; grid-template-columns: minmax(0, 1fr) 118px 104px 92px; gap: 9px; align-items: center; width: 100%; padding: 6px 15px; text-align: left; }
+    .ledger-head { position: sticky; top: 0; z-index: 1; padding-top: 10px; padding-bottom: 7px; color: var(--dim); background: var(--bg); font-size: 10px; letter-spacing: 0.07em; }
+    .ledger-row { cursor: pointer; border: 1px solid transparent; border-width: 1px 0; color: var(--fg); background: transparent; font: inherit; }
+    .ledger-row:hover,
+    .ledger-row:focus-visible { background: var(--panel); }
+    .ledger-row:hover .row-lot,
+    .ledger-row:focus-visible .row-lot { color: var(--acc); }
+    .ledger-row[aria-current="true"] { border-color: var(--line-2); }
+    .row-item { display: grid; gap: 1px; min-width: 0; }
+    .row-lot { min-width: 0; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+    .row-sub { overflow: hidden; color: var(--line-2); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+    .row-price { color: var(--fg); font-size: 12px; white-space: nowrap; }
+    .row-yield { display: flex; gap: 6px; align-items: center; min-width: 0; color: var(--fg); font-size: 12px; white-space: nowrap; }
+    .row-yield .dist-icon { width: 12px; height: 12px; }
+    .row-corner { color: var(--dim); font-size: 10px; text-align: right; white-space: nowrap; }
+    .row-corner[data-kind="running"] { color: var(--good); }
+  </style>
+</head>
+<body>
+  <div class="proto-switch" aria-label="Review harness">
+    <span>DENSITY</span>
+    <button type="button" data-density="regular" aria-pressed="true">I · REGULAR</button>
+    <button type="button" data-density="compact" aria-pressed="false">II · COMPACT</button>
+    <span>&nbsp;</span>
+    <button type="button" id="proto-reset">RESET</button>
+  </div>
+
+  <main class="terminal act-one" id="terminal" aria-label="Generators that run a recipe">
+    <header class="hud-header">
+      <div class="stockline" aria-label="Current stocks">
+        <span class="stock-token"><span class="stock-label">VI:</span> <span class="stock-value">14/15</span></span>
+        <span class="sep" aria-hidden="true">|</span>
+        <span class="stock-token"><span class="stock-label">FO:</span> <span class="stock-value" id="stock-food">11.6</span></span>
+        <span class="sep" aria-hidden="true">|</span>
+        <span class="stock-token"><span class="stock-label">MA:</span> <span class="stock-value">31</span></span>
+      </div>
+      <div class="runline">
+        <span>Act I · <strong>Day 19</strong></span>
+        <button class="menu-button" type="button" aria-label="Open menu">MENU</button>
+      </div>
+    </header>
+
+    <div class="page-grid" id="page-grid">
+      <aside class="side-rail" aria-label="Persistent actor readout">
+        <section class="panel player-panel rail-lead" aria-label="Your own condition">
+          <h2 class="panel-heading"><span>PLAYER</span></h2>
+          <ul class="margin-list">
+            <li class="margin-row"><span>Food lasts</span><span class="value">5.2d</span></li>
+            <li class="margin-row"><span>Full vigor in</span><span class="value">0.2d</span></li>
+            <li class="margin-row"><span>Work pace</span><span class="value">100%</span></li>
+            <li class="margin-row"><span>Eating policy</span><span class="value">normal · 1.00×</span></li>
+          </ul>
+        </section>
+      </aside>
+
+      <section class="surface" aria-label="Act I action surface">
+        <nav class="surface-nav" aria-label="Act I surfaces">
+          <button class="tab" type="button" role="tab" aria-selected="true">ACTIONS</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1">BUILD</button>
+          <button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1">MARKET</button>
+        </nav>
+
+        <section id="view-actions" role="tabpanel">
+          <div class="surface-heading">
+            <div>
+              <h1>ACTIONS</h1>
+              <p>Work available to you.</p>
+            </div>
+            <span class="eyebrow kind-filter"><button class="text-button kind-toggle" type="button">4 verbs</button><span aria-hidden="true"> · </span><button class="text-button kind-toggle" type="button">3 generators</button></span>
+          </div>
+
+          <div class="build-query-bar">
+            <label class="build-query-field" for="action-query"><input id="action-query" type="search" autocomplete="off" spellcheck="false" placeholder="Search actions · out:food state:ready" aria-label="Search and filter actions"><kbd aria-hidden="true">/</kbd></label>
+          </div>
+          <div class="action-toolbar">
+            <div class="build-summary action-summary">0 hidden out of 7</div>
+            <div class="sort-chips" role="group" aria-label="Sort actions"><span>sort</span><button class="sort-header" type="button" aria-sort="ascending">default</button><button class="sort-header" type="button">state</button><button class="sort-header" type="button">name</button><button class="sort-header" type="button">cost</button><button class="sort-header" type="button">time</button></div>
+          </div>
+
+          <div class="action-grid" id="action-rows" aria-label="Available actions"></div>
+        </section>
+      </section>
+    </div>
+
+    <footer class="screen-footer" id="event-log" aria-label="Event log" aria-live="polite">
+      <div class="log-line"><span class="time">D19 19:08</span><span>Someone is walking the shoreline. Their pack carries made goods.</span></div>
+      <div class="log-line"><span class="time">D19 18:22</span><span>You finish a second hatchet. The spare can be traded.</span></div>
+      <div class="log-line"><span class="time">D19 16:11</span><span>You return with 4 materials.</span></div>
+    </footer>
+  </main>
+
+  <dialog class="terminal-dialog recipe-dialog" id="recipe-dialog" aria-labelledby="recipe-title">
+    <form class="dialog-shell" method="dialog">
+      <header class="dialog-header">
+        <div>
+          <div class="dialog-kicker" id="recipe-kicker"></div>
+          <h2 class="dialog-title" id="recipe-title"></h2>
+        </div>
+        <button class="dialog-close" type="submit" value="cancel" aria-label="Close">&times;</button>
+      </header>
+      <div class="recipe-ledger" id="recipe-ledger" aria-label="Recipes"></div>
+      <footer class="dialog-footer">
+        <span class="dialog-note" id="recipe-note">One recipe runs at a time. The one you switch from stops where it stands and keeps its progress.</span>
+        <div class="dialog-actions">
+          <button class="secondary-action" type="submit" value="cancel">CLOSE</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <script>
+    (() => {
+      const params = new URLSearchParams(location.search);
+      // Game hours that pass per real second here, so a 6h cycle fills in about four seconds.
+      const RATE = 1.5;
+      const TICK_MS = 250;
+
+      // The labor verbs, for context: unchanged by this proposal.
+      const VERBS = [
+        { name: 'Forage',     cost: '−1.7e · 4h', dist: 'normal',      yield: '+1–2fo' },
+        { name: 'Scavenge',   cost: '−2e · 5h',   dist: 'exponential', yield: '+0–6ma' },
+        { name: 'Split wood', cost: '−4e · 5h',   dist: 'uniform',     yield: '+3–12ma' },
+        { name: 'Fish',       cost: '−2e · 6h',   dist: 'poisson',     yield: '+2–7fo' },
+      ];
+
+      // The recipes, from buildings.zon: the cost a collection pays, the cycle, the yield's band.
+      // `good` is what a collection deposits; `copy` that good's own line, where it has one.
+      const RECIPES = {
+        make_sandals:  { name: 'Make sandals',  cost: '−1e −3ma',   hours: 6,   dist: 'fixed',       yield: '+1 sandals',  good: 'sandals',  work: 'a pair of sandals', copy: '',                                  draw: () => 1, done: 'A pair of sandals comes off the shack’s bench.' },
+        make_rope_bag: { name: 'Make rope bag', cost: '−3e −15ma',  hours: 8,   dist: 'fixed',       yield: '+1 rope bag', good: 'rope bag', work: 'a rope bag',        copy: 'Raises your vigor ceiling by one.', draw: () => 1, done: 'A rope bag comes off the shack’s bench.' },
+        make_leaf_bed: { name: 'Make leaf bed', cost: '−4e −14ma',  hours: 10,  dist: 'fixed',       yield: '+1 leaf bed', good: 'leaf bed', work: 'a leaf bed',        copy: 'You sleep off the ground: your vigor ceiling rises by one.', draw: () => 1, done: 'A leaf bed is laid in the shack.' },
+        make_spear:    { name: 'Make spear',    cost: '−5e −10ma',  hours: 6,   dist: 'fixed',       yield: '+1 spear',    good: 'spear',    work: 'a spear',           copy: '',                                  draw: () => 1, done: 'A spear comes off the shack’s bench.' },
+        make_firepit:  { name: 'Make firepit',  cost: '−4e −8ma',   hours: 8,   dist: 'fixed',       yield: '+1 firepit',  good: 'firepit',  work: 'a firepit',         copy: 'Converts materials to fuel.',       draw: () => 1, done: 'A firepit is ringed with stones.' },
+        check_traps:   { name: 'Check traps',   cost: '−2e −0.3fo', hours: 24,  dist: 'exponential', yield: '+0–3fo',      good: 'food',     copy: '',                                  draw: () => Math.round(-1.5 * Math.log(1 - Math.random())), done: 'The snares give up {n} food.' },
+        tend_garden:   { name: 'Tend garden',   cost: '−2e −1ma',   hours: 168, dist: 'uniform',     yield: '+5–18fo',     good: 'food',     copy: '',                                  draw: () => Math.round(3 + Math.random() * 16.2), done: 'The farm bed gives {n} food.' },
+      };
+
+      // The generators the actor holds, in buildings.zon's order. The shack stands from the start
+      // and lists five recipes; the farm bed and the snares one each.
+      function freshGenerators() {
+        const shack = params.get('shack');
+        return [
+          { id: 'shack',       name: 'Shack',       recipes: ['make_sandals', 'make_rope_bag', 'make_leaf_bed', 'make_spear', 'make_firepit'], attached: RECIPES[shack] ? shack : null },
+          { id: 'farm_bed',    name: 'Farm bed',    recipes: ['tend_garden'], attached: 'tend_garden' },
+          { id: 'wire_snares', name: 'Wire snares', recipes: ['check_traps'], attached: 'check_traps' },
+        ];
+      }
+
+      // Each recipe's own cycle and mode, as the sim keys them (by recipe): switching away keeps
+      // a recipe's progress, and switching back resumes it. Every recipe starts off; the snares
+      // and the farm bed here were switched on by the player.
+      function freshRuns() {
+        const runs = Object.fromEntries(Object.keys(RECIPES).map(id => [id, { progress: 0, mode: 'off' }]));
+        runs.check_traps = { progress: 1, mode: 'on' };
+        runs.tend_garden = { progress: 0.18, mode: 'auto' };
+        return runs;
+      }
+
+      function freshHeld() {
+        return { food: 11.6, sandals: 0, 'rope bag': 0, 'leaf bed': 0, spear: 0, firepit: 0 };
+      }
+
+      let generators = freshGenerators();
+      let runs = freshRuns();
+      let held = freshHeld();
+      let logMinutes = 19 * 60 + 8;
+
+      const grid = document.querySelector('#action-rows');
+      const dialog = document.querySelector('#recipe-dialog');
+      const ledger = document.querySelector('#recipe-ledger');
+      const eventLog = document.querySelector('#event-log');
+      let density = 'regular';
+      let picking = null;   // the generator the dialog is choosing for
+      let opener = null;    // the control that opened it, which gets focus back
+
+      const MODES = ['on', 'auto', 'off'];
+      const MODE_LABELS = { on: '● ON', auto: '◉ AUTO', off: '○ OFF' };
+      const fmt = n => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+      const pct = p => `${Math.floor(p * 100)}%`;
+      const distIcon = (kind, cls = 'dist-icon') => `<img class="${cls}" src="../assets/svg/dist_${kind}.svg" alt="${kind} distribution">`;
+      const genById = id => generators.find(g => g.id === id);
+
+      function log(text) {
+        logMinutes += 7;
+        const h = String(Math.floor(logMinutes / 60) % 24).padStart(2, '0');
+        const m = String(logMinutes % 60).padStart(2, '0');
+        const line = document.createElement('div');
+        line.className = 'log-line';
+        line.innerHTML = `<span class="time">D19 ${h}:${m}</span><span>${text}</span>`;
+        eventLog.prepend(line);
+        while (eventLog.children.length > 4) eventLog.lastElementChild.remove();
+      }
+
+      /* ---------- where a running recipe stands ---------- */
+      function standing(id) {
+        const run = runs[id];
+        if (run.mode === 'off') return 'off';
+        return run.progress >= 1 ? 'ready' : 'charging';
+      }
+      const STATE_WORDS = { charging: 'accumulating', off: 'off', ready: 'ready — collect' };
+
+      /* ---------- the cards ---------- */
+      function verbCell(v) {
+        return `<div class="action-cell">
+          <button class="action-tile" type="button">
+            <span class="action-name">${v.name}</span>
+            <span class="action-metrics"><span>${v.cost}</span>${distIcon(v.dist)}<span class="yield">${v.yield}</span></span>
+          </button>
+          <button class="tile-hide" type="button" aria-label="Hide ${v.name}">hide</button>
+        </div>`;
+      }
+
+      function slotHTML(gen, recipe, interactive) {
+        const inner = `<span class="slot-br">[</span><span class="slot-label">${recipe ? recipe.name : 'EMPTY'}</span><span class="slot-br">]</span>`;
+        const empty = recipe ? '' : ' data-empty';
+        if (!interactive) return `<span class="recipe-slot${gen.recipes.length > 1 ? '' : ' is-fixed'}"${empty}>${inner}</span>`;
+        return `<button class="recipe-slot" type="button" data-pick${empty} aria-haspopup="dialog" aria-label="${gen.name} runs ${recipe.name} · choose a recipe">${inner}</button>`;
+      }
+
+      // The name row. At the compact density the state word rides it after the slot; the regular
+      // tile has no room for it beside the slot, and no line to spare under it, so it stands as
+      // tall as a verb and its underbar, mode corner and lit body say the state.
+      function titleHTML(gen, slot, word) {
+        const state = density === 'compact' ? `<span class="action-state">${word}</span>` : '';
+        return `<span class="gen-title"><span class="action-name">${gen.name}</span>${slot}${state}</span>`;
+      }
+
+      // An empty generator: the whole tile opens the recipes; it has no cycle, so no metrics,
+      // underbar or mode corner. The metrics line lists what it could make.
+      function emptyCell(gen) {
+        const makes = gen.recipes.map(id => RECIPES[id].good).join(', ');
+        return `<div class="action-tile generator-tile is-empty" role="button" tabindex="0" data-body aria-haspopup="dialog" aria-label="${gen.name}: empty · choose a recipe">
+            ${titleHTML(gen, slotHTML(gen, null, false), 'choose a recipe')}
+            <span class="action-metrics"><span class="gen-reach">${gen.recipes.length} recipes · ${makes}</span></span>
+          </div>
+          <button class="tile-hide" type="button" aria-label="Hide ${gen.name}">hide</button>`;
+      }
+
+      // A generator running a recipe: today's generator tile under the new name row. The body
+      // collects when ready; the slot (a generator with a choice) opens the recipes.
+      function runningCell(gen) {
+        const recipe = RECIPES[gen.attached];
+        const run = runs[gen.attached];
+        const state = standing(gen.attached);
+        const choosable = gen.recipes.length > 1;
+        const bar = state === 'charging' ? `<span class="generator-progress" style="width: ${run.progress * 100}%" aria-hidden="true"></span>` : '';
+        return `<div class="action-tile generator-tile has-mode${state === 'ready' ? ' is-ready' : ''}" role="button" tabindex="0" data-body aria-disabled="${state !== 'ready'}" aria-label="${gen.name} · ${recipe.name}: ${STATE_WORDS[state]}">
+            ${titleHTML(gen, slotHTML(gen, recipe, choosable), STATE_WORDS[state])}
+            <span class="action-metrics"><span>${recipe.cost} · ${recipe.hours}h</span>${distIcon(recipe.dist)}<span class="yield">${recipe.yield}</span></span>
+            ${bar}
+          </div>
+          <button class="generator-toggle" type="button" data-toggle data-mode="${run.mode}" aria-label="${gen.name} generator · ${run.mode}">${MODE_LABELS[run.mode]}</button>
+          <button class="tile-hide" type="button" aria-label="Hide ${gen.name}">hide</button>`;
+      }
+
+      function generatorCell(gen) {
+        return `<div class="action-cell" data-gen="${gen.id}">${gen.attached ? runningCell(gen) : emptyCell(gen)}</div>`;
+      }
+
+      // Rebuild one generator's cell, keeping focus on the same control (cards are keyed by the
+      // generator, as the game keys them by the building's id).
+      function renderCard(gen) {
+        const cell = grid.querySelector(`[data-gen="${gen.id}"]`);
+        const focused = cell.contains(document.activeElement)
+          ? ['data-pick', 'data-toggle', 'data-body'].find(a => document.activeElement.hasAttribute(a)) : null;
+        cell.outerHTML = generatorCell(gen);
+        if (focused) {
+          const next = grid.querySelector(`[data-gen="${gen.id}"] [${focused}]`) || grid.querySelector(`[data-gen="${gen.id}"] [data-body]`);
+          next?.focus();
+        }
+      }
+
+      function renderGrid() {
+        grid.innerHTML = VERBS.map(verbCell).join('') + generators.map(generatorCell).join('');
+        document.querySelector('#stock-food').textContent = fmt(Math.round(held.food * 10) / 10);
+      }
+
+      /* ---------- behaviour ---------- */
+      function collect(gen) {
+        const recipe = RECIPES[gen.attached];
+        const n = recipe.draw();
+        held[recipe.good] = (held[recipe.good] ?? 0) + n;
+        runs[gen.attached].progress = 0;
+        log(recipe.done.replace('{n}', fmt(n)));
+        document.querySelector('#stock-food').textContent = fmt(Math.round(held.food * 10) / 10);
+      }
+
+      function attach(gen, id) {
+        const was = gen.attached;
+        if (was === id) return;
+        gen.attached = id;
+        const who = `The ${gen.name.toLowerCase()}`;
+        const now = RECIPES[id].work;
+        if (!was) log(`${who} starts on ${now}.`);
+        else if (runs[was].progress > 0) log(`${who} sets ${RECIPES[was].work} aside at ${pct(runs[was].progress)} and starts on ${now}.`);
+        else log(`${who} turns from ${RECIPES[was].work} to ${now}.`);
+        renderCard(gen);
+      }
+
+      grid.addEventListener('click', event => {
+        const cell = event.target.closest('[data-gen]');
+        if (!cell) return;
+        const gen = genById(cell.dataset.gen);
+        if (event.target.closest('[data-pick]')) { openPicker(gen, event.target.closest('[data-pick]')); return; }
+        if (event.target.closest('[data-toggle]')) {
+          const run = runs[gen.attached];
+          run.mode = MODES[(MODES.indexOf(run.mode) + 1) % MODES.length];
+          renderCard(gen);
+          return;
+        }
+        const body = event.target.closest('[data-body]');
+        if (!body) return;
+        if (!gen.attached) { openPicker(gen, body); return; }
+        if (standing(gen.attached) === 'ready') { collect(gen); renderCard(gen); }
+      });
+
+      grid.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (!event.target.matches('[data-body]')) return;
+        event.preventDefault();
+        event.target.click();
+      });
+
+      /* ---------- the recipe dialog ---------- */
+      function rowHTML(gen, id) {
+        const recipe = RECIPES[id];
+        const run = runs[id];
+        const running = gen.attached === id;
+        const have = held[recipe.good] ?? 0;
+        const sub = [`you hold ${fmt(have)}`, recipe.copy].filter(Boolean).join(' · ');
+        const corner = running
+          ? `<span class="row-corner" data-kind="running">● running${run.progress > 0 && run.progress < 1 ? ` · ${pct(run.progress)}` : ''}</span>`
+          : `<span class="row-corner">${run.progress > 0 ? `kept ${pct(run.progress)}` : ''}</span>`;
+        return `<button class="ledger-row" type="button" data-id="${id}" aria-current="${running}">
+            <span class="row-item"><span class="row-lot">${recipe.name}</span><span class="row-sub">${sub}</span></span>
+            <span class="row-price">${recipe.cost} · ${recipe.hours}h</span>
+            <span class="row-yield">${distIcon(recipe.dist)}${recipe.yield}</span>
+            ${corner}
+          </button>`;
+      }
+
+      function openPicker(gen, from) {
+        picking = gen;
+        opener = from;
+        document.querySelector('#recipe-kicker').textContent = `GENERATOR · ${gen.name.toUpperCase()} · ${gen.recipes.length} RECIPES`;
+        document.querySelector('#recipe-title').textContent = `What should the ${gen.name.toLowerCase()} make?`;
+        ledger.innerHTML = `<div class="ledger-head" aria-hidden="true"><span>RECIPE</span><span>EACH CYCLE</span><span>YIELD</span><span style="text-align:right">STANDS</span></div>`
+          + gen.recipes.map(id => rowHTML(gen, id)).join('');
+        dialog.showModal();
+        (ledger.querySelector('[aria-current="true"]') || ledger.querySelector('.ledger-row')).focus();
+      }
+
+      ledger.addEventListener('click', event => {
+        const row = event.target.closest('.ledger-row');
+        if (!row || !picking) return;
+        const gen = picking;
+        dialog.close();
+        attach(gen, row.dataset.id);
+      });
+
+      // Up and Down walk the rows, as the trade ledger's do.
+      ledger.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        const rows = [...ledger.querySelectorAll('.ledger-row')];
+        const i = rows.indexOf(document.activeElement);
+        if (i < 0) return;
+        event.preventDefault();
+        rows[Math.max(0, Math.min(rows.length - 1, i + (event.key === 'ArrowDown' ? 1 : -1)))].focus();
+      });
+
+      dialog.addEventListener('close', () => {
+        const gen = picking;
+        picking = null;
+        // Focus returns to the opener; an empty tile that just got its recipe hands it to the slot.
+        const target = gen && (grid.querySelector(`[data-gen="${gen.id}"] [data-pick]`) || grid.querySelector(`[data-gen="${gen.id}"] [data-body]`));
+        (target && document.contains(target) ? target : opener)?.focus();
+      });
+
+      // A click on the backdrop closes, as Escape does.
+      dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+
+      /* ---------- time ---------- */
+      setInterval(() => {
+        for (const gen of generators) {
+          if (!gen.attached) continue;
+          const recipe = RECIPES[gen.attached];
+          const run = runs[gen.attached];
+          if (run.mode === 'off' || run.progress >= 1) continue;
+          const was = standing(gen.attached);
+          run.progress = Math.min(1, run.progress + (RATE * TICK_MS / 1000) / recipe.hours);
+          if (run.mode === 'auto' && run.progress >= 1) collect(gen);
+          const cell = grid.querySelector(`[data-gen="${gen.id}"]`);
+          if (standing(gen.attached) !== was) renderCard(gen);
+          else {
+            const bar = cell.querySelector('.generator-progress');
+            if (bar) bar.style.width = `${run.progress * 100}%`;
+          }
+        }
+      }, TICK_MS);
+
+      /* ---------- review harness ---------- */
+      function setDensity(d) {
+        density = d;
+        const terminal = document.querySelector('#terminal');
+        terminal.classList.toggle('act-one', d === 'regular');
+        terminal.classList.toggle('act-two', d === 'compact');
+        document.querySelectorAll('[data-density]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.density === d)));
+        renderGrid();
+      }
+      document.querySelectorAll('[data-density]').forEach(b => b.addEventListener('click', () => setDensity(b.dataset.density)));
+      document.querySelector('#proto-reset').addEventListener('click', () => {
+        generators = freshGenerators();
+        runs = freshRuns();
+        held = freshHeld();
+        renderGrid();
+      });
+
+      setDensity(params.get('density') === 'compact' ? 'compact' : 'regular');
+      // `?open=shack` opens the shack's recipes on load, for review.
+      const toOpen = params.get('open') && genById(params.get('open'));
+      if (toOpen) openPicker(toOpen, grid.querySelector(`[data-gen="${toOpen.id}"] [data-body]`));
+    })();
+  </script>
+</body>
+</html>

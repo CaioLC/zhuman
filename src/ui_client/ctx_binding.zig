@@ -361,6 +361,12 @@ pub const UiState = struct {
         heard: u64 = 0,
         visit: [16]f32 = @splat(0),
     };
+    /// The recipe dialog's state, on the page's always-built owner: whether it is open and the
+    /// generator, by building index, it chooses a recipe for. Bitwise zero is closed.
+    pub const RecipeState = struct {
+        open: bool = false,
+        bi: u16 = 0,
+    };
     /// The MARKET view's state, on the view's always-built owner so it survives a tab switch:
     /// the grouping (0 natural, 1 by person, 2 by good), the stall and its side (0 selling,
     /// 1 buying), the page, the pick (0 none, 1 a neighbour, 2 a good, with its index; in Act I a

@@ -73,7 +73,7 @@ pub const Node  = ui.Node(RenderData);
   follows that same contract. The registry contains `TextState` (a bounded owned buffer + the px to render at — `update` copies a source in full or **refuses it as a whole** past `TextState.cap`, setting a
   `refused` flag and rendering nothing rather than a silently cut / mid-codepoint tail; a `wrap_width` of 0 keeps the fast single-line path, a positive value opts the node into constrained word-wrapped multiline via `features/wrap.zig` while an `overflow` cell clips/ellipsizes a fixed width and `tracking` sets device-px letter-spacing, and `orientation` rotates a single-line label 90° counter-clockwise at blit for the collapsed rail. It also **owns a cached GPU texture** (`tex` + `cache_key`): **every** accepted variant — single-line (tracked or not), wrapped, `.clip`, and `.ellipsis`, including the tracked combinations — rasterizes into **one composite white texture** the first time it is drawn, caches the uploaded composite keyed by every render-affecting input, and re-blits it — tinted at draw, so color is not a key dimension (nor is orientation, a final-blit transform) — instead of re-rasterizing every frame; no variant re-rasterizes on a cache hit. The composite is generated atomically (`renderComposite`) into a scoped render-target texture with the renderer's target/clip/draw-color/blend snapshotted and restored, so a failed generation caches nothing and retries; it declares `deinit` like `SvgState` so the eviction hook frees the texture exactly once), `ScrollState`,
   `TabsState`, `StepState`,
-  `TextInputState`, `GeometryState` and `SvgState`, plus the templates' logical states (`TabsState`, `DisclosureState`, `SliderState`, `RailState`, `CatalogState`, `TradeState`, `ModalState`). `GeometryState` is the one that carries
+  `TextInputState`, `GeometryState` and `SvgState`, plus the templates' logical states (`TabsState`, `DisclosureState`, `SliderState`, `RailState`, `CatalogState`, `TradeState`, `RecipeState`, `ModalState`). `GeometryState` is the one that carries
   *variable-length* data — an indexed triangle mesh's vertices/indices — since `RenderData` holds a single payload
   per feature and coordinates don't fit in a tint; fixed capacity keeps them POD (a mesh too large for the cap is refused whole, so an over-budget shape draws nothing rather than a torn mesh). `SvgState` and `TextState` own a GPU texture, so they declare `deinit` and the cache's
   eviction hook frees it when the node disappears. The pure cache-key/decision/lifecycle logic for `TextState`'s texture lives SDL-free in `features/text_cache.zig` (with a deterministic fake backend), so hit/miss/invalidation/reset/prune/reuse/growth is unit-tested without a graphics context. Feature `State` types live *here*, not
@@ -1138,6 +1138,12 @@ layout box *and* hit box are the allocated cell, **never** the unbounded glyph w
 widening label can never shove its neighbors, and a shorter one still reserves its column;
 `data_height`/`baseline` still come from the font, so a cell baseline-aligns like a plain
 label. Only the *visible glyphs* are bounded:
+
+A template that must size a box to a label's own width — the generator tile's `[recipe]` slot,
+which grows to its text and no further and ellipsizes inside its brackets on a short row —
+asks `labelWidth(ctx, str, logical_px, tracking_em)`: the width `remeasure` would give the
+label, measured at the device size with the same tracking (integer advances do not scale with
+the frame's scale, so a logical-size measure would come up short at 110%), in logical px.
 
 - **`.clip`** — `draw` blits the whole accepted string, but scopes the SDL renderer clip to
   the intersection of the *prior* clip and the cell, then **restores the prior clip in a

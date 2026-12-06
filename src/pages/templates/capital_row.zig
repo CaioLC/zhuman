@@ -361,7 +361,7 @@ fn cost_cell(parent: El, id: []const u8, act: u8, price: *const roster.Consumes,
 /// building *does*, read from its record: a generator runs a cycle, a shelter houses, storage keeps
 /// food, comfort raises the vigor ceiling, and a tool opens or tunes a verb.
 pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 {
-    if (ha.sim.rules.capital.generatorOf(cat, rec.id) != null) return "generator";
+    if (rec.isGenerator()) return "generator";
     if (rec.capacity > 0) return "shelter";
     for (rec.effects) |fx| switch (fx) {
         .spoil_scale, .food_quality => return "storage",
@@ -738,6 +738,7 @@ test "recipeType reads what the building does" {
     var cat = try roster.load(std.testing.allocator, roster.shipped, null);
     defer cat.deinit();
     try std.testing.expectEqualStrings("generator", recipeType(&cat, cat.building("farm_bed").?));
+    try std.testing.expectEqualStrings("generator", recipeType(&cat, cat.building("shack").?)); // several recipes
     try std.testing.expectEqualStrings("storage", recipeType(&cat, cat.building("root_cellar").?));
     try std.testing.expectEqualStrings("comfort", recipeType(&cat, cat.building("wire_snares").?));
     try std.testing.expectEqualStrings("tool", recipeType(&cat, cat.building("forge").?));

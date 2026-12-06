@@ -103,8 +103,8 @@ pub const Options = struct {
 
 pub const ResearchSeed = t.ResearchSeed;
 
-/// Build the Act II page. Returns its roots in draw order: the shell, then the merchant dialog's
-/// overlay root while it is open.
+/// Build the Act II page. Returns its roots in draw order: the shell, then the open dialog's
+/// overlay root (the merchant dialog's or a generator's recipe dialog's).
 pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
     const player = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
     const agent: ?Entity = if (player.get()) |a| a[0] else null;
@@ -194,9 +194,14 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
         };
     }
 
+    // A generator tile's pick opens its recipe dialog, whose state shares the merchant dialog's
+    // owner.
+    const recipes = trade_owner.state(uic.UiState.RecipeState);
     if (agent) |e| switch (@as(View, @enumFromInt(s.active))) {
         // ACTIONS fills the view: its heading, search and toolbar stay put, only the tiles scroll.
-        .actions => _ = try t.actions_section(s.view, world, e, "a2_actions", actions_shelf, s.catalog, s.owner, s.scroll),
+        .actions => if ((try t.actions_section(s.view, world, e, "a2_actions", actions_shelf, s.catalog, s.owner, s.scroll)).pick) |bi| {
+            recipes.* = .{ .open = true, .bi = bi };
+        },
         // BUILD is the shared pane: it fills the view and scrolls only its table.
         .build => {
             var shelf = build_shelf;
@@ -219,13 +224,15 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
 
     // --- the Coin Merchant overlay (its own top-layer root) ---------------------------------
     const merchant_root: ?*Node = if (agent) |e| try coin_merchant(ctx, world, e, "a2_trade", trade_owner.state(uic.UiState.TradeState)) else null;
+    // The two dialogs never stand together: each covers the page that opens the other.
+    const recipe_root: ?*Node = if (merchant_root == null) (if (agent) |e| try t.recipe_overlay(ctx, world, e, recipes) else null) else null;
 
     return page.finish(.{
         .stocks = stocks[0..n],
         .compact_stocks = true,
         .act_label = if (ctx.res.game.states.in(.act_three)) "Act III" else "Act II",
         .log = !s.focus,
-        .overlay = merchant_root,
+        .overlay = merchant_root orelse recipe_root,
     });
 }
 

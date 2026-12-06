@@ -1,7 +1,7 @@
 /// The live Act-I page while the actor is alive: header and run context, the complete
 /// Status rail and ACTIONS/BUILD/MARKET workspace, the event log (MARKET, a focus view, drops it), and
-/// an optional trade overlay. The passerby's trade dialog keeps its state on an always-built
-/// node, so a focus view that hides the strip loses nothing.
+/// an optional overlay: the trade dialog, or a generator's recipe dialog. Both keep their state
+/// on an always-built node, so a focus view that hides the strip loses nothing.
 const std = @import("std");
 // general lib ECS
 const ha = @import("ha");
@@ -25,6 +25,9 @@ pub const Options = struct {
     initial_collapsed: ?bool = null,
     /// Open the trade dialog on this frame if the passerby is dealable (a fixture's first frame).
     open_trade: bool = false,
+    /// Open the recipe dialog of the generator with this building id on this frame (a
+    /// fixture's first frame).
+    open_recipes: ?[]const u8 = null,
     /// Seed the active view's search and sort, open the Shelter card, and pick the trade
     /// dialog's tab and lot (a fixture's first frame).
     initial_query: ?[]const u8 = null,
@@ -35,8 +38,8 @@ pub const Options = struct {
     market: ?uic.UiState.MarketState = null,
 };
 
-/// Build the page. Returns its roots in draw order: the shell, then the trade dialog's root
-/// while the dialog is open, so the dialog covers the screen by construction.
+/// Build the page. Returns its roots in draw order: the shell, then the open dialog's root (the
+/// trade dialog's or the recipe dialog's), so the dialog covers the screen by construction.
 pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Trees {
     // `shell` supplies the same responsive terminal geometry used by the debug fixture's
     // `shell_content`;
@@ -101,6 +104,16 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         // tabs, stock, preview, and both `YOU GIVE` directions are authoritative, and a confirmed
         // offer is a `Barter` intent, which the handler resolves at the top of the next frame.
         overlay = try trade_overlay(ctx, world, e, trade_ts);
+
+        // A generator tile's pick opens its recipe dialog, whose state shares the trade
+        // dialog's owner. The two never stand together: each covers the page that opens the
+        // other.
+        const recipes = trade_owner.state(uic.UiState.RecipeState);
+        if (workspace.surface.pick_recipe) |bi| recipes.* = .{ .open = true, .bi = bi };
+        if (opts.open_recipes) |id| if (ctx.res.game.catalog.buildingIndex(id)) |bi| {
+            recipes.* = .{ .open = true, .bi = bi };
+        };
+        if (overlay == null) overlay = try t.recipe_overlay(ctx, world, e, recipes);
     }
 
     // The header (stocks left, run context right) and the log.

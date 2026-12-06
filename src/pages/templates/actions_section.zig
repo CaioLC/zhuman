@@ -1,9 +1,8 @@
 //! `actions_section` — the ACTIONS pane, the same template on every act: the heading with the
 //! act's kind counts as two toggles, one search field, a toolbar with the hidden-tile summary
 //! and the sort chips, and the held verbs then the held generators in two growing columns (one
-//! at the compact breakpoint). A verb is an `action_tile`, a generator a `generator_tile`; the
-//! tiles of one row stand as tall as its tallest (`rowHeight`), so a verb beside a regular
-//! generator takes the generator's 83px, its content where a 75px verb keeps it. Only
+//! at the compact breakpoint). A verb is an `action_tile`, a generator a `generator_tile`, and
+//! both stand at the density's tile height (`action_tile.height`). Only
 //! the content differs per act (`Shelf`: which verbs and generators, the subtitle, the density);
 //! the behavior is one.
 //!
@@ -15,18 +14,20 @@
 //! `TIME` (its hours) ascend. Equal keys fall back to the name, A to Z in either direction. A
 //! blank query lists every entry, the ones that cannot run now dimmed; the shared `query` parser
 //! answers `type:` with `verb` or `generator`, `in:`/`out:` from a verb's lines (a generator's
-//! are per cycle), `state:` from the standing (a verb: ready, busy, short; a
-//! generator: ready, accumulating, off, short) and free text from the name. The standing is the
-//! agent's `comp.Quotes`; a verb's lines are its terms (`actions.verbOf`). A generator is the
-//! recipe one of the agent's generators runs (`capital.runningTerms`), listed while it runs.
+//! are its recipe's, per cycle), `state:` from the standing (a verb: ready, busy, short; a
+//! generator: ready, accumulating, off, short, empty) and free text from the name (a
+//! generator's and its recipe's). The standing is the agent's `comp.Quotes`; a verb's lines are
+//! its terms (`actions.verbOf`). A generator is a building the agent holds that runs recipes,
+//! listed by the building whether it runs one (`capital.runningTerms`) or stands empty; a pick on
+//! its tile is the pane's `Pane.pick`, for the page to open the recipe dialog.
 //!
 //! **Kind toggles.** The eyebrow `{n} VERBS · {m} GENERATORS` is two toggles: pressing one shows
 //! that kind alone, pressing it again shows every kind. The kind lives in the catalog state's
 //! `kind` (`Show`), beside the view's query.
 //!
 //! **Hidden tiles.** Every tile carries a `hide` corner at its top right; pressing it adds the
-//! entry to the view's hidden set (`CatalogState.hidden`, numbered by the entry's action index)
-//! and it leaves the grid. A hidden generator keeps
+//! entry to the view's hidden set (`CatalogState.hidden`, numbered by `slot`: a verb by its
+//! action index, a generator after them by its building index) and it leaves the grid. A hidden generator keeps
 //! running; it is only out of sight. The summary is one toggle, `{n} hidden out of {N} →`, `N`
 //! every entry of the pane: pressed, it opens the hidden view (`show_hidden`), which lists only
 //! the hidden entries, dashed and dim with an `unhide` corner, under `← {n} hidden out of {N} ·
@@ -64,8 +65,8 @@ const grid_gap: f32 = 10;
 const compact_grid_gap: f32 = 6;
 /// The most verbs one frame lists.
 const max_verbs = 64;
-/// The most entries one frame lists: the verbs and the generators share the action indices.
-const max_entries = max_verbs;
+/// The most entries one frame lists: the verbs, then the generators by building.
+const max_entries = max_verbs + roster.max_buildings;
 
 /// One act's ACTIONS content.
 pub const Shelf = struct {
@@ -79,10 +80,10 @@ pub const Shelf = struct {
         return cat.runBy(ai) == null and cat.actionAct(ai) == self.act;
     }
 
-    /// Whether verb `ai` is one of this shelf's generators: a recipe a generator runs, of this
-    /// act or an earlier one (the settlement keeps what the household built).
-    pub fn holdsGenerator(self: Shelf, cat: *const roster.Catalog, ai: usize) bool {
-        return cat.runBy(ai) != null and cat.actionAct(ai) <= self.act;
+    /// Whether building `bi` is one of this shelf's generators: a building that runs recipes,
+    /// of this act or an earlier one (the settlement keeps what the household built).
+    pub fn holdsGenerator(self: Shelf, cat: *const roster.Catalog, bi: usize) bool {
+        return cat.buildings[bi].isGenerator() and cat.buildingAct(bi) <= self.act;
     }
 };
 
@@ -121,12 +122,15 @@ pub const Show = enum(u8) {
 /// and name, its standing, what it sorts by, and its line items joined for `in:`/`out:`.
 pub const Entry = struct {
     kind: Kind,
-    /// The entry's index in `cat.actions`.
+    /// The entry's index: a verb's in `cat.actions`, a generator's in `cat.buildings`.
     index: u16,
-    /// The tile's key: the verb's id.
+    /// The tile's key: the verb's id, or the generator building's.
     id: []const u8,
-    /// What free text searches: the verb's name.
+    /// What `NAME` sorts by: the verb's name, or the generator's.
     name: []const u8,
+    /// What free text searches: the name, and after it the recipe a generator runs.
+    hay_buf: [96]u8 = undefined,
+    hay_len: usize = 0,
     /// The word `state:` answers with.
     state: []const u8,
     /// Whether it can run now: the verb can begin, the generator can be collected.
@@ -150,6 +154,9 @@ pub const Entry = struct {
     fn outs(self: *const Entry) []const u8 {
         return self.out_buf[0..self.out_len];
     }
+    fn hay(self: *const Entry) []const u8 {
+        return if (self.hay_len > 0) self.hay_buf[0..self.hay_len] else self.name;
+    }
 };
 
 /// The `STATE` sort's rank of a standing word, the prototype's `actionStateRank`: a busy verb is
@@ -170,7 +177,8 @@ fn verbState(s: actions.Standing) []const u8 {
 }
 
 /// The word a generator's `state:` answers with, in the prototype's words: a charging cycle is
-/// accumulating, and vigor or inputs it cannot pay read as short.
+/// accumulating, and vigor or inputs it cannot pay read as short. One that runs no recipe is
+/// `empty`.
 fn generatorState(q: comp.Quotes.Generator) []const u8 {
     return switch (q.standing) {
         .ready => "ready",
@@ -217,7 +225,7 @@ const ActionRow = struct {
         };
     }
     pub fn haystack(self: ActionRow) []const u8 {
-        return self.e.name;
+        return self.e.hay();
     }
     pub fn inReach(self: ActionRow) bool {
         return self.e.ready;
@@ -225,8 +233,9 @@ const ActionRow = struct {
 };
 
 /// Every entry of the shelf: the verbs the agent's `comp.Quotes` answers for in authored order,
-/// then the generators it quotes in authored order, on their terms at difficulty `d` (the
-/// run's, `Sim.difficulty`). Pure over world + catalog.
+/// then the generators it holds in authored order — each on the terms of the recipe it runs at
+/// difficulty `d` (the run's, `Sim.difficulty`), or `empty` when it runs none. Pure over world +
+/// catalog.
 pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, shelf: Shelf, buf: []Entry) []Entry {
     const quotes = world.get(e, comp.Quotes) orelse return buf[0..0];
     var n: usize = 0;
@@ -245,38 +254,55 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
         buf[n].out_len = joinOutput(&buf[n].out_buf, &verb.output);
         n += 1;
     }
-    for (cat.actions, 0..) |*rec, i| {
-        if (!shelf.holdsGenerator(cat, i)) continue;
+    const holdings = ha.sim.rules.effects.holdingsOf(world, e) orelse return buf[0..n];
+    const none = comp.Generators{};
+    const gens = world.get(e, comp.Generators) orelse &none;
+    for (cat.buildings, 0..) |*b, i| {
+        if (!shelf.holdsGenerator(cat, i) or !holdings.hasBuilding(cat, i)) continue;
         if (n == buf.len) break;
-        const ai: u16 = @intCast(i);
-        const q = quotes.generators[ai] orelse continue;
-        const verb = ha.sim.rules.capital.runningTerms(world, e, cat, d, ai) orelse continue;
-        const state = generatorState(q);
-        buf[n] = .{
-            .kind = .generator, .index = ai, .id = rec.id, .name = rec.name, .state = state, .ready = q.ready(),
-            .order = @intCast(n), .energy = verb.consumes.energy, .hours = verb.consumes.hours, .rank = stateRank(state),
+        const bi: u16 = @intCast(i);
+        buf[n] = .{ .kind = .generator, .index = bi, .id = b.id, .name = b.name, .state = "empty", .ready = false, .order = @intCast(n) };
+        // The recipe it runs, on its running terms; none leaves the entry empty.
+        if (ha.sim.rules.capital.attachedOf(cat, gens, bi)) |ai| if (quotes.generators[ai]) |q| {
+            if (ha.sim.rules.capital.runningTerms(world, e, cat, d, ai)) |verb| {
+                const state = generatorState(q);
+                // A generator answers to its name and to the recipe it runs.
+                const hay = std.mem.print(&buf[n].hay_buf, "{s} {s}", .{ b.name, cat.actions[ai].name }) catch "";
+                buf[n].hay_len = hay.len;
+                buf[n].state = state;
+                buf[n].ready = q.ready();
+                buf[n].energy = verb.consumes.energy;
+                buf[n].hours = verb.consumes.hours;
+                buf[n].rank = stateRank(state);
+                buf[n].in_len = joinRequires(&buf[n].in_buf, &verb.consumes);
+                buf[n].out_len = joinOutput(&buf[n].out_buf, &verb.output);
+            }
         };
-        buf[n].in_len = joinRequires(&buf[n].in_buf, &verb.consumes);
-        buf[n].out_len = joinOutput(&buf[n].out_buf, &verb.output);
         n += 1;
     }
     return buf[0..n];
 }
 
-/// The hidden set's number for an entry: its action index.
+/// The hidden set's number for an entry: a verb's action index, a generator's building index
+/// after every action's.
 pub fn slot(ent: *const Entry) usize {
-    return ent.index;
+    return switch (ent.kind) {
+        .verb => ent.index,
+        .generator => roster.max_actions + @as(usize, ent.index),
+    };
 }
 
-/// The hidden set's number for the verb or generator record `id`, as `slot` numbers its entry;
-/// null when the catalog holds no such record.
+/// The hidden set's number for the verb or generator building `id`, as `slot` numbers its
+/// entry; null when the catalog holds no such record.
 pub fn slotOf(cat: *const roster.Catalog, id: []const u8) ?usize {
-    return if (cat.actionIndex(id)) |ai| ai else null;
+    if (cat.actionIndex(id)) |ai| return ai;
+    if (cat.buildingIndex(id)) |bi| return roster.max_actions + @as(usize, bi);
+    return null;
 }
 
 comptime {
     std.debug.assert(max_verbs >= roster.max_actions);
-    std.debug.assert(max_verbs <= CatalogState.max_hidden);
+    std.debug.assert(roster.max_actions + roster.max_buildings <= CatalogState.max_hidden);
 }
 
 /// Whether the view's hidden set holds `ent`.
@@ -427,15 +453,20 @@ fn kindToggles(top: El, list: []const Entry, st: *CatalogState) !void {
     try kindToggle(row, "generators", gtext, "Show the generators alone", st, .generators);
 }
 
+/// The pane, and the generator, by building index, whose tile asked for the recipe dialog this
+/// frame.
+pub const Pane = struct { el: El, pick: ?u16 = null };
+
 /// Build the pane for agent `e`. A ready verb tile's click writes `BeginLabor` for its verb; a
-/// generator tile collects and cycles its mode itself (`generator_tile`). `catalog_state` and
+/// generator tile collects and cycles its mode itself (`generator_tile`), and its pick is the
+/// pane's `pick`. `catalog_state` and
 /// `search_owner` keep the query and the kind on an always-built owner when given; without them
 /// the pane's own node keeps the catalog state.
 ///
 /// With `scroll` the pane fills its parent's height, which must be definite: the heading,
 /// search and toolbar stay put and only the tiles scroll (Act II's long catalog). Without it
 /// the pane is content-high and the caller scrolls it whole (Act I's short roster).
-pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u8, shelf: Shelf, catalog_state: ?*CatalogState, search_owner: ?El, scroll: ?*uic.UiState.ScrollState) !El {
+pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u8, shelf: Shelf, catalog_state: ?*CatalogState, search_owner: ?El, scroll: ?*uic.UiState.ScrollState) !Pane {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
 
@@ -495,40 +526,26 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
         _ = try copy.empty_line(grid.grid, "empty", msg);
     }
     const act = ha.sim.data.migration.actOf(world, e);
-    // Keyed by the verb's id, so focus follows it through a re-sort or a query.
+    var pick: ?u16 = null;
+    // Keyed by the verb's or the generator's id, so focus follows it through a re-sort or a query.
     for (shown, 0..) |*ent, pos| {
         const lane = grid.lanes[pos % 2];
         const tile: ?action_tile_mod.Tile = switch (ent.kind) {
-            .generator => try generator_tile.generatorTile(lane, world, e, act, ent.index, shelf.density, hide),
+            .generator => if (try generator_tile.generatorTile(lane, world, e, act, ent.index, shelf.density, hide)) |g| blk: {
+                if (g.pick) pick = ent.index;
+                break :blk g.tile;
+            } else null,
             .verb => if (try action_tile_mod.action_tile(lane, world, e, ent.index, ent.id, shelf.density, hide)) |tl| blk: {
                 if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = e, .ai = ent.index });
                 break :blk tl;
             } else null,
         };
         if (tile) |tl| {
-            action_tile_mod.place(tl, ownHeight(ent.kind, shelf.density), rowHeight(shown, pos, if (compact) 1 else 2, shelf.density));
+            action_tile_mod.place(tl, shelf.density);
             if (tl.hide_clicked) toggleHidden(st, ent);
         }
     }
-    return section;
-}
-
-/// An entry's own tile height at `density`: a verb's or a generator's.
-pub fn ownHeight(kind: Kind, density: action_tile_mod.Density) f32 {
-    return switch (kind) {
-        .verb => action_tile_mod.height(density),
-        .generator => generator_tile.height(density),
-    };
-}
-
-/// The height of the grid row holding `list[pos]` when the tiles alternate between `lanes`
-/// columns: the tallest own height among the row's entries, so every tile of a row stands as
-/// tall as the row (the prototype's stretched grid cells) and the lanes' rows line up.
-pub fn rowHeight(list: []const Entry, pos: usize, lanes: usize, density: action_tile_mod.Density) f32 {
-    const first = pos - pos % lanes;
-    var h: f32 = 0;
-    for (list[first..@min(first + lanes, list.len)]) |ent| h = @max(h, ownHeight(ent.kind, density));
-    return h;
+    return .{ .el = section, .pick = pick };
 }
 
 // ============================ Tests =====================================================
@@ -557,21 +574,31 @@ fn requote(w: *World, e: Entity, cat: *const roster.Catalog) void {
     ha.sim.systems.quotes.fill(w, e, cat, .{}, .temperate, w.get(e, comp.Quotes).?);
 }
 
-/// Own the three goods that open the Act I verbs the actor does not start with.
+/// Own the goods that open the Act I verbs the actor does not start with.
 fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    for ([_][]const u8{ "hatchet", "fish_rod", "spear" }) |id| @import("ha").sim.rules.stacks.set(w, cat, e, cat.goodIndex(id).?, 1);
+    for ([_][]const u8{ "hatchet", "fish_rod", "spear", "firepit" }) |id| @import("ha").sim.rules.stacks.set(w, cat, e, cat.goodIndex(id).?, 1);
     requote(w, e, cat);
 }
 
-/// Raise the snares, a garden bed whose Tend garden is ready and a chicken coop with its Collect
-/// eggs switched off: generators accumulating, ready and off.
+/// Act I's three generators, in building order: the shack (which stands for everyone) running
+/// Make rope bag switched off, a farm bed whose Tend garden is on and ready, and the snares on
+/// and accumulating.
 fn ownGenerators(w: *World, e: Entity, cat: *const roster.Catalog) void {
     const blds = w.get(e, comp.Buildings).?;
     const gens = w.get(e, comp.Generators).?;
-    for ([_][]const u8{ "wire_snares", "farm_bed", "coop" }) |id| blds.count[cat.buildingIndex(id).?] = 1;
+    for ([_][]const u8{ "wire_snares", "farm_bed" }) |id| blds.count[cat.buildingIndex(id).?] = 1;
+    gens.attached[cat.buildingIndex("shack").?] = cat.actionIndex("make_rope_bag").?;
+    gens.mode[cat.actionIndex("tend_garden").?] = .on;
     gens.progress[cat.actionIndex("tend_garden").?] = 1e9;
-    gens.mode[cat.actionIndex("collect_eggs").?] = .off;
+    gens.mode[cat.actionIndex("check_traps").?] = .on;
     requote(w, e, cat);
+}
+
+/// How many of `list` are verbs.
+fn verbCount(list: []const Entry) usize {
+    var n: usize = 0;
+    for (list) |ent| n += @intFromBool(ent.kind == .verb);
+    return n;
 }
 
 /// The entries `query_text` admits of `show`, over a copy of `list`.
@@ -589,8 +616,12 @@ test "an equipped actor lists every verb of the act in authored order" {
     equipAll(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
     const list = held(&w, e, &cat, .temperate, act_one_test, &buf);
-    try testing.expectEqual(authoredTotal(&cat, act_one_test), list.len);
-    for (list[1..], 0..) |ent, i| try testing.expect(ent.index > list[i].index);
+    const verbs = verbCount(list);
+    try testing.expectEqual(authoredTotal(&cat, act_one_test), verbs);
+    for (list[1..verbs], 0..) |ent, i| try testing.expect(ent.index > list[i].index);
+    // The shack stands for everyone, so even a bare actor lists it after the verbs.
+    try testing.expectEqual(verbs + 1, list.len);
+    try testing.expectEqualStrings("shack", list[verbs].id);
 }
 
 test "the list is the verbs, then the held generators" {
@@ -606,14 +637,43 @@ test "the list is the verbs, then the held generators" {
     const verbs = authoredTotal(&cat, act_one_test);
     try testing.expectEqual(verbs + 3, list.len);
     for (list[0..verbs]) |ent| try testing.expectEqual(Kind.verb, ent.kind);
-    const want = [_][]const u8{ "check_traps", "tend_garden", "collect_eggs" };
+    // One entry per generator building, keyed by its id.
+    const want = [_][]const u8{ "shack", "farm_bed", "wire_snares" };
     for (list[verbs..], want) |ent, id| {
         try testing.expectEqual(Kind.generator, ent.kind);
         try testing.expectEqualStrings(id, ent.id);
-        try testing.expectEqualStrings(id, cat.actions[ent.index].id);
+        try testing.expectEqualStrings(id, cat.buildings[ent.index].id);
     }
-    // The snares' round searches by its verb's name.
-    try testing.expectEqualStrings("Check traps", list[verbs].name);
+    // The snares sort by their own name and search by the recipe they run as well.
+    try testing.expectEqualStrings("Wire snares", list[verbs + 2].name);
+    var work: [max_entries]Entry = undefined;
+    const found = filtered(&work, list, "traps", .all);
+    try testing.expectEqual(@as(usize, 1), found.len);
+    try testing.expectEqualStrings("wire_snares", found[0].id);
+}
+
+test "a generator with several recipes is listed empty until one is attached" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var cat = try roster.load(testing.allocator, roster.shipped, null);
+    defer cat.deinit();
+    const e = actor(&w, &cat);
+    var buf: [max_entries]Entry = undefined;
+    var work: [max_entries]Entry = undefined;
+    const bare = held(&w, e, &cat, .temperate, act_one_test, &buf);
+    const shack = bare[verbCount(bare)];
+    try testing.expectEqualStrings("shack", shack.id);
+    try testing.expectEqualStrings("empty", shack.state);
+    try testing.expect(!shack.ready);
+    try testing.expectEqual(@as(usize, 1), filtered(&work, bare, "state:empty", .all).len);
+    try testing.expectEqual(@as(usize, 0), filtered(&work, bare, "sandals", .all).len);
+
+    // Attached, it runs the recipe, off until switched on, and answers to the recipe's name.
+    w.get(e, comp.Generators).?.attached[cat.buildingIndex("shack").?] = cat.actionIndex("make_sandals").?;
+    requote(&w, e, &cat);
+    const attached = held(&w, e, &cat, .temperate, act_one_test, &buf);
+    try testing.expectEqualStrings("off", attached[verbCount(attached)].state);
+    try testing.expectEqual(@as(usize, 1), filtered(&work, attached, "make sandals", .all).len);
 }
 
 test "type: and the catalog state's kind keep one kind" {
@@ -632,6 +692,7 @@ test "type: and the catalog state's kind keep one kind" {
     const by_type = filtered(&work, list, "type:generator", .all);
     try testing.expectEqual(@as(usize, 3), by_type.len);
     for (by_type) |ent| try testing.expectEqual(Kind.generator, ent.kind);
+    try testing.expectEqual(verbs, verbCount(list));
     try testing.expectEqual(verbs, filtered(&work, list, "type:verb", .all).len);
     try testing.expectEqual(verbs, filtered(&work, list, "-type:generator", .all).len);
 
@@ -662,22 +723,23 @@ test "a generator answers in: and out: from its cycle's lines, state: from its s
     const list = held(&w, e, &cat, .temperate, act_one_test, &buf);
     var work: [max_entries]Entry = undefined;
 
-    // The garden and the coop eat biomass and the snares' round eats food, and every one yields
-    // food.
-    try testing.expectEqual(@as(usize, 2), filtered(&work, list, "type:generator in:biomass out:food", .all).len);
+    // The rope bag and the garden eat biomass and the snares' round eats food; the garden and the
+    // snares yield food.
+    try testing.expectEqual(@as(usize, 2), filtered(&work, list, "type:generator in:biomass", .all).len);
+    try testing.expectEqual(@as(usize, 1), filtered(&work, list, "type:generator in:biomass out:food", .all).len);
     const baited = filtered(&work, list, "type:generator in:food out:food", .all);
     try testing.expectEqual(@as(usize, 1), baited.len);
-    try testing.expectEqualStrings("check_traps", baited[0].id);
+    try testing.expectEqualStrings("wire_snares", baited[0].id);
 
     const ready = filtered(&work, list, "type:generator state:ready", .all);
     try testing.expectEqual(@as(usize, 1), ready.len);
-    try testing.expectEqualStrings("tend_garden", ready[0].id);
+    try testing.expectEqualStrings("farm_bed", ready[0].id);
     const off = filtered(&work, list, "state:off", .all);
     try testing.expectEqual(@as(usize, 1), off.len);
-    try testing.expectEqualStrings("collect_eggs", off[0].id);
+    try testing.expectEqualStrings("shack", off[0].id);
     const accumulating = filtered(&work, list, "state:accumulating", .all);
     try testing.expectEqual(@as(usize, 1), accumulating.len);
-    try testing.expectEqualStrings("check_traps", accumulating[0].id);
+    try testing.expectEqualStrings("wire_snares", accumulating[0].id);
     // `is:` reads the type as well as the state.
     try testing.expectEqual(@as(usize, 3), filtered(&work, list, "is:generator", .all).len);
 }
@@ -718,23 +780,6 @@ test "actions tiles keep their height and top inset by density" {
     try testing.expectEqual(@as(f32, 10), action_tile_mod.nameTop(.regular));
     try testing.expectEqual(@as(f32, 51), action_tile_mod.height(.compact));
     try testing.expectEqual(@as(f32, 7), action_tile_mod.nameTop(.compact));
-    // A regular generator adds its state line; a compact one rides it on the name row.
-    try testing.expectEqual(@as(f32, 83), generator_tile.height(.regular));
-    try testing.expectEqual(@as(f32, 51), generator_tile.height(.compact));
-}
-
-test "a grid row stands as tall as its tallest tile" {
-    const v = sortable("Forage", 0, 3, 2, 4);
-    var g = sortable("Snares", 1, 2, 1, 24);
-    g.kind = .generator;
-    // Two lanes: verb + generator, then verb + verb, then generator + generator, then a lone verb.
-    const list = [_]Entry{ v, g, v, v, g, g, v };
-    const want = [_]f32{ 83, 83, 75, 75, 83, 83, 75 };
-    for (want, 0..) |h, pos| try testing.expectEqual(h, rowHeight(&list, pos, 2, .regular));
-    // One lane (the compact breakpoint): every tile keeps its own height.
-    for (list, 0..) |ent, pos| try testing.expectEqual(ownHeight(ent.kind, .regular), rowHeight(&list, pos, 1, .regular));
-    // Compact density: a verb and a generator already share a height.
-    for (0..list.len) |pos| try testing.expectEqual(@as(f32, 51), rowHeight(&list, pos, 2, .compact));
 }
 
 /// An entry with only what the sort reads: its name, its authored place and its keys.
@@ -825,19 +870,20 @@ test "the held entries carry their authored place, price and state rank" {
     const list = held(&w, e, &cat, .temperate, act_one_test, &buf);
     for (list, 0..) |ent, i| try testing.expectEqual(@as(u16, @intCast(i)), ent.order);
     const verbs = authoredTotal(&cat, act_one_test);
-    // The generators: the snares accumulating, the ready bed, the coop switched off.
-    try testing.expectEqual(@as(u8, 2), list[verbs].rank);
+    // The generators: the shack switched off, the ready bed, the snares accumulating.
+    try testing.expectEqual(@as(u8, 0), list[verbs].rank);
     try testing.expectEqual(@as(u8, 3), list[verbs + 1].rank);
-    try testing.expectEqual(@as(u8, 0), list[verbs + 2].rank);
-    const spec = cat.actions[list[verbs].index].input.consumes;
-    try testing.expectEqual(spec.energy, list[verbs].energy);
-    try testing.expectEqual(spec.hours, list[verbs].hours);
-    // `STATE` puts a ready entry first and the coop that is off last.
+    try testing.expectEqual(@as(u8, 2), list[verbs + 2].rank);
+    // A generator's price and time are its recipe's.
+    const spec = cat.actions[cat.actionIndex("check_traps").?].input.consumes;
+    try testing.expectEqual(spec.energy, list[verbs + 2].energy);
+    try testing.expectEqual(spec.hours, list[verbs + 2].hours);
+    // `STATE` puts a ready entry first and the shack that is off last.
     var work: [max_entries]Entry = undefined;
     @memcpy(work[0..list.len], list);
     sortEntries(work[0..list.len], .state, .none);
     try testing.expectEqual(@as(u8, 3), work[0].rank);
-    try testing.expectEqualStrings("collect_eggs", work[list.len - 1].id);
+    try testing.expectEqualStrings("shack", work[list.len - 1].id);
 }
 
 /// The view of `list` in force under `st`, filtered by `query_text` and its kind and sorted by
@@ -885,8 +931,10 @@ test "hiding moves an entry from the full grid to the hidden view; unhide all re
     try testing.expectEqual(@as(usize, 2), hidden.len);
     try testing.expect(has(hidden, list[0].id) and has(hidden, list[verbs].id));
 
-    // A generator is numbered by its action index, as a verb is.
-    try testing.expectEqual(@as(usize, list[verbs].index), slot(&list[verbs]));
+    // A generator is numbered by its building index, after every action's.
+    try testing.expectEqual(roster.max_actions + @as(usize, list[verbs].index), slot(&list[verbs]));
+    try testing.expectEqual(slot(&list[verbs]), slotOf(&cat, list[verbs].id).?);
+    try testing.expectEqual(slot(&list[0]), slotOf(&cat, list[0].id).?);
 
     // Unhiding one keeps the view open on the other.
     toggleHidden(&st, &list[0]);
@@ -932,7 +980,7 @@ test "the kind, the query and the sort apply in the hidden view" {
 
     const off = viewed(&work, list, &st, "state:off");
     try testing.expectEqual(@as(usize, 1), off.len);
-    try testing.expectEqualStrings("collect_eggs", off[0].id);
+    try testing.expectEqualStrings("shack", off[0].id);
 
     // `NAME` orders the hidden entries A to Z; `DEFAULT` descending reverses the authored order.
     st.sort = @intFromEnum(Sort.name);

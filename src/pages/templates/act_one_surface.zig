@@ -81,10 +81,14 @@ pub const Result = struct {
     focus: bool,
     /// The strip's trailing action, or null on a focus view.
     market_action: ?El,
+    /// The generator, by building index, whose ACTIONS tile asked for the recipe dialog this
+    /// frame.
+    pick_recipe: ?u16 = null,
 };
 
-/// Compose Act I's work surface. The returned market control is the strip's trailing action;
-/// callers own eligibility and modal lifecycle.
+/// Compose Act I's work surface. The returned market control is the strip's trailing action and
+/// `pick_recipe` a generator tile's ask for its recipes; callers own eligibility and modal
+/// lifecycle.
 pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u8, opts: Options) !Result {
     const s = try surface_mod.act_surface(parent, id, .{
         .labels = &view_labels,
@@ -100,10 +104,11 @@ pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u
 
     // ACTIONS scrolls whole; BUILD keeps its heading, search and column header put and scrolls
     // only its table, so it takes the view directly.
+    var pick: ?u16 = null;
     switch (@as(View, @enumFromInt(s.active))) {
         .actions => {
             const scroll = try scroll_view_mod.scroll_view(s.view, "scroll", .{ .height = 0, .framed = false, .name = "Available actions" }, s.scroll);
-            _ = try actions_section_mod.actions_section(scroll.content, world, e, "actions_section", actions_shelf, s.catalog, s.owner, null);
+            pick = (try actions_section_mod.actions_section(scroll.content, world, e, "actions_section", actions_shelf, s.catalog, s.owner, null)).pick;
         },
         .build => {
             var shelf = build_shelf;
@@ -112,7 +117,7 @@ pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u
         },
         .market => try market(s, world, e, opts.market_state),
     }
-    return .{ .el = s.el, .active = s.active, .focus = s.focus, .market_action = s.market_action };
+    return .{ .el = s.el, .active = s.active, .focus = s.focus, .market_action = s.market_action, .pick_recipe = pick };
 }
 
 /// What the lone actor holds, in the INVENTORY's order: food, materials, then each good owned

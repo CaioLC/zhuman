@@ -48,9 +48,10 @@ pub const Screen = enum { act_one, act_two, gameover, act_one_end, title };
 /// open. Mirrors `market.Phase` but names only the two states a fixture cares to reach.
 pub const Encounter = enum { absent, present };
 
-/// One owned good for a fixture: a record id, how many, and for a good that opens a generator the
-/// mode the verb's corner shows, seeded every frame like the count (null leaves the run's mode).
-pub const Owned = struct { id: []const u8, n: u32, mode: ?comp.Generators.Mode = null };
+/// One owned good or building for a fixture: a record id, how many, and for a generator the
+/// recipe attached (null keeps the run's: its only one, or none) and the mode its corner shows,
+/// seeded every frame like the count (null leaves the run's mode).
+pub const Owned = struct { id: []const u8, n: u32, mode: ?comp.Generators.Mode = null, recipe: ?[]const u8 = null };
 
 /// Owning the hatchet, fishing rod and spear puts all five body-occupying verbs on ACTIONS.
 const five_verbs = [_]Owned{
@@ -122,6 +123,8 @@ pub const Spec = struct {
     reduced_motion: bool = false,
     /// Open on the first frame with the trade dialog showing (Act I needs `encounter = .present`).
     trade_open: bool = false,
+    /// Open on the first frame with the recipe dialog of the generator with this building id.
+    recipes_open: ?[]const u8 = null,
     /// Open on the first frame with the session menu showing.
     menu_open: bool = false,
     /// The menu's screen when `menu_open` (save, load, settings, quit).
@@ -265,9 +268,10 @@ const act_one_market_balances = Balances{
     },
 };
 
-/// Act I's two generators: the snares on, the garden bed on auto.
+/// Act I's generators: the shack (which stands for everyone) empty, the snares on, the farm bed
+/// on auto.
 const act_one_generators = [_]Owned{
-    .{ .id = "wire_snares", .n = 1 },
+    .{ .id = "wire_snares", .n = 1, .mode = .on },
     .{ .id = "farm_bed", .n = 1, .mode = .auto },
 };
 
@@ -303,7 +307,7 @@ const settlement_generator_balances = Balances{
         .{ .id = "firepit", .n = 1 },
         .{ .id = "forge", .n = 1 },
         .{ .id = "lean_to", .n = 1 },
-        .{ .id = "wire_snares", .n = 1 },
+        .{ .id = "wire_snares", .n = 1, .mode = .on },
         .{ .id = "farm_bed", .n = 1, .mode = .auto },
         .{ .id = "garden_bed_two", .n = 1, .mode = .off },
     },
@@ -499,14 +503,44 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_one_actions_generators",
-        .about = "Act I ACTIONS with the GENERATORS kind toggle pressed: the held generators alone, their mode corners and underbars.",
+        .about = "Act I ACTIONS with the GENERATORS kind toggle pressed: the held generators alone, the empty shack, their mode corners and underbars.",
         .day = 19,
         .kind = .generators,
         .balances = .{
             .food = 11.6,
             .biomass = 31,
             .goods = &.{
-                .{ .id = "wire_snares", .n = 1 },
+                .{ .id = "wire_snares", .n = 1, .mode = .on },
+                .{ .id = "farm_bed", .n = 1, .mode = .auto },
+            },
+        },
+    },
+    .{
+        .name = "act_one_shack_running",
+        .about = "Act I ACTIONS with the generators alone and the shack running Make rope bag: the name row's recipe slot beside the snares' and the farm bed's.",
+        .day = 19,
+        .kind = .generators,
+        .balances = .{
+            .food = 11.6,
+            .biomass = 31,
+            .goods = &.{
+                .{ .id = "shack", .n = 0, .recipe = "make_rope_bag", .mode = .on },
+                .{ .id = "wire_snares", .n = 1, .mode = .on },
+                .{ .id = "farm_bed", .n = 1, .mode = .auto },
+            },
+        },
+    },
+    .{
+        .name = "act_one_recipes",
+        .about = "Act I with the shack's recipe dialog open over ACTIONS, Make rope bag running.",
+        .day = 19,
+        .recipes_open = "shack",
+        .balances = .{
+            .food = 11.6,
+            .biomass = 31,
+            .goods = &.{
+                .{ .id = "shack", .n = 0, .recipe = "make_rope_bag", .mode = .on },
+                .{ .id = "wire_snares", .n = 1, .mode = .on },
                 .{ .id = "farm_bed", .n = 1, .mode = .auto },
             },
         },
@@ -1162,12 +1196,16 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
                 } else if (res.game.catalog.buildingIndex(pair.id)) |bi| {
                     buildings.count[bi] = pair.n;
                 } else continue;
-                if (pair.mode) |mode| {
-                    const ai = ha.sim.rules.capital.generatorOf(&res.game.catalog, pair.id);
-                    if (ai != null) if (world.get(player, comp.Generators)) |gens| {
+                if (pair.recipe != null or pair.mode != null) if (world.get(player, comp.Generators)) |gens| {
+                    const cat = &res.game.catalog;
+                    const ai = if (pair.recipe) |r| cat.actionIndex(r) else ha.sim.rules.capital.generatorOf(cat, pair.id);
+                    if (pair.recipe != null) if (cat.buildingIndex(pair.id)) |bi| {
+                        gens.attached[bi] = ai;
+                    };
+                    if (ai != null) if (pair.mode) |mode| {
                         gens.mode[ai.?] = mode;
                     };
-                }
+                };
             }
 
             // Apply effects and shadow typed components
@@ -1314,6 +1352,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
             .initial_view = opening,
             .initial_collapsed = collapsed,
             .open_trade = open_trade,
+            .open_recipes = if (first) spec.recipes_open else null,
             .initial_query = if (first) spec.query else null,
             .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
             .milestone_open = first and spec.milestone_open,
