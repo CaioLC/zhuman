@@ -1,4 +1,4 @@
-// The goods: every item an agent holds — raw, intermediate and finished. A verb's yield
+// The goods: every item an agent may hold — raw, intermediate and finished. A verb's yield
 // makes one (`assets/roster/actions.zon`, or a building's recipe in
 // `assets/roster/buildings.zon`); a trade brings one. A resource field (`.food`, `.biomass`,
 // `.fuel` …) says how much of that resource one unit counts for. The grammar is described in
@@ -9,51 +9,57 @@
 
     // Food
     .{
+        .id = "berries",
+        .name = "Berries",
+        .decay = 0.1,
+        .food = 0.2,
+    },
+    .{
         .id = "egg",
         .name = "Eggs",
-        .decay = .{ .time = 0.1, .type = .continuous },
+        .decay = 0.1,
         .food = 0.2,
     },
     .{
         .id = "meat",
         .name = "Meat",
-        .decay = .{ .time = 0.1, .type = .continuous },
+        .decay = 0.1,
         .food = 4.0,
     },
     .{
         .id = "fish",
         .name = "Fish",
-        .decay = .{ .time = 0.1, .type = .continuous },
+        .decay = 0.1,
         .food = 2.0,
     },
     .{
         .id = "milk",
         .name = "Milk",
-        .decay = .{ .time = 0.1, .type = .continuous },
+        .decay = 0.1,
         .food = 1.0,
     },
     .{
         .id = "chesse",
         .name = "Cheese",
-        .decay = .{ .time = 0.02, .type = .continuous },
+        .decay = 0.1,
         .food = 2.0,
     },
     .{
         .id = "corn",
         .name = "Corn",
-        .decay = .{ .time = 0.1, .type = .continuous },
+        .decay = 0.1,
         .food = 1.0,
     },
     .{
         .id = "flour",
         .name = "Flour",
-        .decay = .{ .time = 0.01, .type = .continuous },
+        .decay = 0.1,
         .food = 1.5,
     },
     .{
         .id = "bread",
         .name = "Bread",
-        .decay = .{ .time = 0.3, .type = .continuous },
+        .decay = 0.1,
         .food = 3.0,
     },
 
@@ -87,6 +93,11 @@
         .id = "wool",
         .name = "Wool",
         .fiber = 1.5,
+    },
+    .{
+        .id = "cloth",
+        .name = "Cloth",
+        .fiber = 2,
     },
     .{
         .id = "leather",
@@ -134,9 +145,19 @@
         .name = "Iron Ore",
     },
     .{
+        .id = "iron",
+        .name = "Iron",
+        .metal = 2,
+    },
+    .{
         .id = "copper_ore",
         .name = "Copper Ore",
         .metal = 1,
+    },
+    .{
+        .id = "copper",
+        .name = "Copper",
+        .metal = 2,
     },
     .{
         .id = "aluminum_ore",
@@ -144,13 +165,28 @@
         .metal = 1,
     },
     .{
+        .id = "aluminum",
+        .name = "Aluminum",
+        .metal = 2,
+    },
+    .{
         .id = "lithium_ore",
         .name = "Lithium Ore",
         .metal = 1,
     },
     .{
+        .id = "lithium",
+        .name = "Lithium",
+        .metal = 2,
+    },
+    .{
         .id = "gold_ore",
         .name = "Gold Ore",
+    },
+    .{
+        .id = "gold",
+        .name = "Gold",
+        .metal = 2,
     },
 
     // Minerals
@@ -185,15 +221,6 @@
         .minerals = 1,
     },
     .{
-        .id = "worked_stone",
-        .name = "Cut stone",
-        .copy = .{
-            .effect = "stone dressed for building",
-            .short = "cuts stone",
-            .built = "You dressed cut stone. It stacks true.",
-        },
-    },
-    .{
         .id = "brick",
         .name = "Brick",
     },
@@ -207,13 +234,8 @@
         .name = "Pottery",
     },
     .{
-        .id = "glass_pane",
-        .name = "Glass pane",
-        .copy = .{
-            .effect = "glazes windows",
-            .short = "makes glass",
-            .built = "You blew glass panes. Interiors keep their light.",
-        },
+        .id = "glass",
+        .name = "Glass",
     },
 
     // Water
@@ -225,12 +247,20 @@
     // —— Capital goods ———————————————————————————————————————————————
     // Each sits under the consumable whose verb it opens or improves.
 
+    // Food · all
+    .{
+        .id = "cookpot",
+        .name = "Cookpot",
+        .effects = .{ .target = .decays, .mod = .{.{ .type = .scale, .value = 0.85 }} },
+        .copy = "Cooked food feeds you further.",
+    },
     // Food · forage
     .{
         .id = "sandals",
         .name = "Sandals",
         .effects = .{
-            .{ .scale = .{ .target = "forage", .stat = .energy, .by = 0.85 } },
+            .target = "forage",
+            .mod = .{.{ .stat = .energy, .type = .scale, .value = 0.85 }},
         },
     },
 
@@ -238,64 +268,24 @@
     .{
         .id = "fish_rod",
         .name = "Fishing rod",
-        .decay = .{ .time = 0.01, .type = .usage },
+        .wear = 0.02, // per use decay
     },
     .{
         .id = "fish_net",
         .name = "Fishing net",
-        .family = .{ .name = "fishing", .rank = 2 },
         .effects = .{
-            .{ .scale = .{ .target = "fish", .stat = .energy, .by = 0.7 } },
-            .{ .scale = .{ .target = "fish", .stat = .{ .output = .food }, .by = 1.5 } },
-            .{ .scale = .{ .target = "fish", .stat = .hours, .by = 0.67 } },
-        },
-        .copy = .{
-            .effect = "fishing is quicker, costs less and catches more",
-            .short = "fish better",
-            .built = "The passerby's fishing net is yours. Fishing is quicker, costs less and catches more.",
+            .target = "fish",
+            .mod = .{
+                .{ .stat = .energy, .type = .scale, .value = 0.7 },
+                .{ .stat = .output, .type = .scale, .value = 2.0 },
+            },
         },
     },
-    .{
-        .id = "fishing_net",
-        .name = "Fishing net",
-        .copy = .{
-            .effect = "raises fish yield",
-            .short = "nets fish",
-            .built = "You wove a fishing net. The catch rises.",
-        },
-    },
-
     // Food · meat
     .{
         .id = "spear",
         .name = "Spear",
-        .decay = .{ .time = 0.05, .type = .usage },
-    },
-
-    // Food · all of it
-    .{
-        .id = "cookpot",
-        .name = "Cookpot",
-        .effects = .{
-            .{ .food_quality = 1 },
-        },
-        .copy = .{
-            .effect = "food feeds you further",
-            .short = "food feeds further",
-            .built = "The passerby's cookpot is yours. Cooked food feeds you further.",
-        },
-    },
-    .{
-        .id = "clay_crock",
-        .name = "Clay crock",
-        .effects = .{
-            .{ .spoil_scale = 0.7 },
-        },
-        .copy = .{
-            .effect = "stores prepared food in sealed lots",
-            .short = "seals food",
-            .built = "You fired a clay crock. Food seals in lots.",
-        },
+        .wear = 0.05,
     },
 
     // Food · none yet: egg, milk, cheese, corn, flour, bread
@@ -304,32 +294,15 @@
     .{
         .id = "hatchet",
         .name = "Hatchet",
-        .decay = .{ .time = 0.01, .type = .usage },
-    },
-    .{
-        .id = "hand_axe",
-        .name = "Hand axe",
-        .family = .{ .name = "chopping", .rank = 2 },
-        .effects = .{
-            .{ .scale = .{ .target = "chop_wood", .stat = .energy, .by = 0.7 } },
-            .{ .scale = .{ .target = "chop_wood", .stat = .{ .output = .biomass }, .by = 2.0 } },
-        },
-        .copy = .{
-            .effect = "splitting wood costs less and yields more",
-            .short = "split wood better",
-            .built = "The passerby's hand axe is yours. Splitting wood costs less and yields more.",
-        },
+        .wear = 0.05,
     },
     .{
         .id = "work_gloves",
         .name = "Work gloves",
+        .wear = 0.01,
         .effects = .{
-            .{ .scale = .{ .target = "chop_wood", .stat = .energy, .by = 0.85 } },
-        },
-        .copy = .{
-            .effect = "splitting wood costs less",
-            .short = "split wood costs less",
-            .built = "The passerby's work gloves are yours. Splitting wood costs less.",
+            .target = "chop_wood",
+            .mod = .{.{ .stat = .energy, .type = .scale, .value = 0.85 }},
         },
     },
 
@@ -337,56 +310,44 @@
 
     // Energy · none yet: charcoal, coal, oil, gas, uranium
 
-    // Metals · Repair tools
+    // Metals · ores
     .{
-        .id = "hand_tools",
-        .name = "Hand tools",
-        .effects = .{
-            .{ .scale = .{ .target = "repair_tools", .stat = .hours, .by = 0.8 } },
-        },
-        .copy = .{
-            .effect = "general work takes less time",
-            .short = "work is faster",
-            .built = "You forged hand tools. Work takes less time.",
-        },
+        .id = "pick_axe",
+        .name = "Pick Axe",
+        .wear = 0.05,
+        .copy = "Allows for mining ores and stone",
     },
 
-    // Metals · none yet: iron ore, copper ore, aluminum ore, lithium ore, gold ore
+    // Minerals · none yet: clay, stone, sand, gravel, salt, fertilizer rock, brick, cement,
+    // pottery, glass
 
-    // Minerals · none yet: clay, stone, sand, gravel, salt, fertilizer rock, cut stone, brick,
-    // cement, pottery, glass pane
+    // Water · water
+    .{
+        .id = "yoke",
+        .name = "Carrying yoke",
+        .wear = 0.02,
+        .effects = .{
+            .target = "haul_water",
+            .mod = .{.{ .stat = .output, .type = .scale, .value = 1.5 }},
+        },
+        .copy = "Two buckets a trip: hauling water brings in more.",
+    },
 
-    // Water · none yet: water
-
-    // The body and the haul: no one consumable
+    // No one consumable
     .{
         .id = "rope_bag",
         .name = "Rope bag",
-        .effects = .{
-            .{ .vigor_ceiling = 1.0 },
-        },
-        .copy = .{
-            .effect = "+1 vigor ceiling",
-            .short = "vigor ceiling +1",
-            .built = "You knotted a rope bag. Carrying is easier now.",
-        },
+        .effects = .{ .target = .vigor_ceiling, .mod = .{.{ .type = .add, .value = 1.0 }} },
+        .copy = "Raises your vigor ceiling by one.",
     },
     .{
         .id = "work_clothes",
         .name = "Work clothes",
-        .copy = .{
-            .effect = "reduces exposure and strain",
-            .short = "clothes workers",
-            .built = "You stitched work clothes. Exposure costs less.",
-        },
+        .copy = "Reduces exposure and strain.",
     },
     .{
         .id = "rail_cart",
         .name = "Rail cart",
-        .copy = .{
-            .effect = "moves heavy lots on fixed rails",
-            .short = "rails freight",
-            .built = "You built a rail cart. Heavy lots run on rails.",
-        },
+        .copy = "Moves heavy lots on fixed rails.",
     },
 }

@@ -9,16 +9,16 @@
             .consumes = .{ .energy = 1.7, .hours = 4.0 },
             .requires = .{},
         },
-        .output = .{ .item = "fish", .dist = .{ .normal = 1.8 } },
+        .output = .{ .items = .{.{ .id = "berries", .draw = .{ .normal = 1.8 } }} },
     },
     .{
-        .id = "fish",
+        .id = "go_fish",
         .name = "Fish",
         .input = .{
             .consumes = .{ .energy = 3.0, .hours = 6.0, .biomass = 0.2 },
             .requires = .{ .any = .{ "fish_rod", "fish_net" } },
         },
-        .output = .{ .food = .{ .poisson = 4.5 } },
+        .output = .{ .items = .{.{ .id = "fish", .draw = .{ .poisson = 4.5 } }} },
     },
     .{
         .id = "hunt",
@@ -27,7 +27,7 @@
             .consumes = .{ .energy = 6.0, .hours = 8.0 },
             .requires = .{ .all = .{"spear"} },
         },
-        .output = .{ .food = .{ .poisson = 5.5 } },
+        .output = .{ .items = .{.{ .id = "meat", .draw = .{ .poisson = 5.5 } }} },
     },
 
     // BIOMASS
@@ -38,19 +38,19 @@
             .consumes = .{ .energy = 2.0, .hours = 5.0 },
             .requires = .{},
         },
-        .output = .{ .biomass = .{ .exponential = 2.5 } },
+        .output = .{ .items = .{.{ .id = "sticks", .draw = .{ .exponential = 2.5 } }} },
     },
     .{
         .id = "chop_wood",
         .name = "Split wood",
         .input = .{
             .consumes = .{ .energy = 5.0, .hours = 5.0 },
-            .requires = .{ .any = .{ "hatchet", "hand_axe" } },
+            .requires = .{ .all = .{"hatchet"} },
         },
-        .output = .{ .biomass = .{ .uniform = 7.0 } },
+        .output = .{ .items = .{.{ .id = "wood", .draw = .{ .uniform = 7.0 } }} },
     },
 
-    // FIBER
+    // WATER
     .{
         .id = "haul_water",
         .name = "Haul water",
@@ -58,7 +58,7 @@
             .consumes = .{ .energy = 2.6, .hours = 5.0, .biomass = 1.0 },
             .requires = .{ .all = .{"well_cistern"} },
         },
-        .output = .{ .fiber = .{ .normal = 6.0 } },
+        .output = .{ .items = .{.{ .id = "water", .draw = .{ .normal = 6.0 } }} },
     },
 
     // MINERALS & METALS
@@ -69,7 +69,19 @@
             .consumes = .{ .energy = 2.0, .hours = 5.0 },
             .requires = .{ .all = .{"surface_ore"} },
         },
-        .output = .{ .minerals = .{ .poisson = 1.5 }, .metal = .{ .poisson = 0.5 } },
+        .output = .{ .items = .{
+            .{ .id = "iron_ore", .draw = .{ .poisson = 1.5 } },
+            .{ .id = "copper_ore", .draw = .{ .poisson = 0.5 } },
+        } },
+    },
+    .{
+        .id = "pan_gold",
+        .name = "Pan for gold",
+        .input = .{
+            .consumes = .{ .energy = 2.5, .hours = 6.0 },
+            .requires = .{ .all = .{"surface_ore"} },
+        },
+        .output = .{ .items = .{.{ .id = "gold_ore", .draw = .{ .exponential = 0.3 } }} },
     },
     .{
         .id = "gather_clay",
@@ -78,7 +90,19 @@
             .consumes = .{ .energy = 2.1, .hours = 5.0 },
             .requires = .{ .all = .{"quarry_pit"} },
         },
-        .output = .{ .minerals = .{ .normal = 4.0 } },
+        .output = .{ .items = .{.{ .id = "clay", .draw = .{ .normal = 4.0 } }} },
+    },
+    .{
+        .id = "dig_sand",
+        .name = "Dig sand",
+        .input = .{
+            .consumes = .{ .energy = 2.4, .hours = 5.0 },
+            .requires = .{ .all = .{"quarry_pit"} },
+        },
+        .output = .{ .items = .{
+            .{ .id = "sand", .draw = .{ .normal = 3.0 } },
+            .{ .id = "gravel", .draw = .{ .normal = 2.0 } },
+        } },
     },
     .{
         .id = "quarry_stone",
@@ -87,7 +111,7 @@
             .consumes = .{ .energy = 3.2, .hours = 6.0 },
             .requires = .{ .all = .{"stoneworks"} },
         },
-        .output = .{ .minerals = .{ .poisson = 3.5 } },
+        .output = .{ .items = .{.{ .id = "stone", .draw = .{ .poisson = 3.5 } }} },
     },
     .{
         .id = "fire_pottery",
@@ -96,7 +120,7 @@
             .consumes = .{ .energy = 2.0, .hours = 5.0, .fuel = 1.0, .minerals = 2.0 },
             .requires = .{ .all = .{"pottery_works"} },
         },
-        .output = .{ .minerals = .{ .uniform = 3.0 } },
+        .output = .{ .items = .{.{ .id = "pottery", .draw = .{ .uniform = 3.0 } }} },
     },
     .{
         .id = "repair_tools",
@@ -155,7 +179,7 @@
             .consumes = .{ .energy = 1.8, .hours = 4.0, .fuel = 1.0, .items = .{.{ .id = "flour", .n = 5 }} },
             .requires = .{ .all = .{"bulk_storage"} },
         },
-        .output = .{ .food = .{ .uniform = 5.0 } },
+        .output = .{ .items = .{.{ .id = "bread", .draw = .{ .uniform = 5.0 } }} },
     },
     .{
         .id = "weave_cloth",
@@ -164,6 +188,16 @@
             .consumes = .{ .energy = 2.2, .hours = 6.0, .biomass = 2.0 },
             .requires = .{ .all = .{"loom_ropewalk"} },
         },
-        .output = .{ .food = .{ .normal = 1.0 } },
+        .output = .{ .items = .{.{ .id = "cloth", .draw = .{ .normal = 1.0 } }} },
     },
+    // FUEL
+    .{
+        .id = "light_firepit",
+        .name = "Light Fire",
+        .input = .{
+            .consumes = .{ .energy = 2.0, .hours = 5.0, .fuel = 2.0 },
+            .requires = .{ .any = .{ "wood", "timber", "twig" } },
+        },
+        .output = .{},
+    }
 }
