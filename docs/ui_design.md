@@ -2,8 +2,8 @@
 
 **How the screens are shaped, and why.** [`design.md`](design.md) is what the game *is*;
 this is what its interface is. The two are parallel: both describe an intended shape, and
-both leave the list of work to [`roadmap.md`](roadmap.md), which stays the only document
-that discusses what isn't built.
+both leave the list of work to [`roadmap.md`](roadmap.md) and [`branch_roadmap.md`](branch_roadmap.md),
+the only documents that discuss what isn't built.
 
 Mechanism lives elsewhere and is not repeated here — how a node is built and laid out is
 [`../src/ui/README.md`](../src/ui/README.md), how a screen binds to it is
