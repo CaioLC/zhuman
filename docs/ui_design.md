@@ -62,8 +62,10 @@ Twenty unlocked verbs do not fit as large cards, so ACTIONS is one search-first 
 with compact two-column rows. Each row is one full button and carries name, readiness, energy,
 time, distribution shape and expected output. Plain text plus `in:`, `out:`, `type:`/`kind:`,
 `state:`/`status:` and `is:` qualifiers search all 20 actions; comma alternatives, leading `-` and
-`*` use the same grammar as BUILD. The grid also lists the generators the body holds, after the
-labor verbs, as the generator tile (collect on the body, the mode corner on its lower right),
+`*` use the same grammar as BUILD; `in:` and `out:` name a good by its name or by the resource
+it counts toward, so `out:food` and `out:berries` both find Forage. The grid also lists the
+generators the body holds, after the labor verbs, as the generator tile (collect on the body,
+the mode corner on its lower right),
 one per building and named for it and the recipe it runs: `Farm bed [Tend garden]`, `Wire snares
 [Check traps]`, and the shack, which stands for everyone, as `Shack [EMPTY]` until it runs one;
 a generator answers `type:generator`, a verb `type:verb`, and free text finds a generator by its

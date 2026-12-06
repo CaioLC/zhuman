@@ -14,7 +14,8 @@
 //! `TIME` (its hours) ascend. Equal keys fall back to the name, A to Z in either direction. A
 //! blank query lists every entry, the ones that cannot run now dimmed; the shared `query` parser
 //! answers `type:` with `verb` or `generator`, `in:`/`out:` from a verb's lines (a generator's
-//! are its recipe's, per cycle), `state:` from the standing (a verb: ready, busy, short; a
+//! are its recipe's, per cycle: a good by its name or by a resource it counts toward, so
+//! `out:food` and `out:berries` both find Forage), `state:` from the standing (a verb: ready, busy, short; a
 //! generator: ready, accumulating, off, short, empty) and free text from the name (a
 //! generator's and its recipe's). The standing is the agent's `comp.Quotes`; a verb's lines are
 //! its terms (`actions.verbOf`). A generator is a building the agent holds that runs recipes,
@@ -143,9 +144,9 @@ pub const Entry = struct {
     hours: f32 = 0,
     /// The `STATE` sort's rank: ready 3, working or accumulating 2, short 1, off 0.
     rank: u8 = 0,
-    in_buf: [64]u8 = undefined,
+    in_buf: [128]u8 = undefined,
     in_len: usize = 0,
-    out_buf: [64]u8 = undefined,
+    out_buf: [128]u8 = undefined,
     out_len: usize = 0,
 
     fn ins(self: *const Entry) []const u8 {
@@ -188,28 +189,43 @@ fn generatorState(q: comp.Quotes.Generator) []const u8 {
     };
 }
 
-/// The resources a verb spends, by name and space-separated, into `out`; returns the length
-/// written.
-fn joinRequires(out: []u8, req: *const roster.Consumes) usize {
+/// What a verb spends, for `in:` (`joinLine`); returns the length written.
+fn joinRequires(cat: *const roster.Catalog, act: u8, out: []u8, req: *const roster.Consumes) usize {
+    var moved: std.EnumSet(roster.Resource) = .empty;
+    for (std.enums.values(roster.Resource)) |r| if (req.get(r) > 0) moved.insert(r);
+    return joinLine(cat, act, out, moved, req.items);
+}
+
+/// What a verb yields, for `out:` (`joinLine`); returns the length written.
+fn joinOutput(cat: *const roster.Catalog, act: u8, out: []u8, o: *const roster.Output) usize {
+    var moved: std.EnumSet(roster.Resource) = .empty;
+    for (std.enums.values(roster.Resource)) |r| if (o.get(r) != null) moved.insert(r);
+    return joinLine(cat, act, out, moved, o.items);
+}
+
+/// One side of a verb's lines, space-separated into `out`: the resources it moves and the ones
+/// its goods count toward, each by its id and the word the player reads where they differ
+/// (`biomass materials`), then each good by its name. So `out:food` finds a verb that yields
+/// berries, and `out:berries` finds it too. Returns the length written; a line that overflows
+/// `out` keeps the words that fit.
+fn joinLine(cat: *const roster.Catalog, act: u8, out: []u8, moved: std.EnumSet(roster.Resource), items: anytype) usize {
+    var groups = moved;
+    for (items) |it| if (cat.goodIndex(it.id)) |gi| {
+        for (std.enums.values(roster.Resource)) |r| if (cat.goods[gi].get(r) > 0) groups.insert(r);
+    };
     var w = std.Io.Writer.fixed(out);
-    for (std.enums.values(roster.Resource)) |r| {
-        if (req.get(r) <= 0) continue;
-        if (w.buffered().len > 0) w.writeByte(' ') catch break;
-        w.writeAll(@tagName(r)) catch break;
+    var rs = groups.iterator();
+    while (rs.next()) |r| {
+        joinWord(&w, @tagName(r)) catch break;
+        if (!std.mem.eql(u8, r.wordIn(act), @tagName(r))) joinWord(&w, r.wordIn(act)) catch break;
     }
+    for (items) |it| joinWord(&w, if (cat.goodIndex(it.id)) |gi| cat.goods[gi].name else it.id) catch break;
     return w.buffered().len;
 }
 
-/// The resources a verb yields, by name and space-separated, into `out`; returns the length
-/// written.
-fn joinOutput(out: []u8, o: *const roster.Output) usize {
-    var w = std.Io.Writer.fixed(out);
-    for (std.enums.values(roster.Resource)) |r| {
-        if (o.get(r) == null) continue;
-        if (w.buffered().len > 0) w.writeByte(' ') catch break;
-        w.writeAll(@tagName(r)) catch break;
-    }
-    return w.buffered().len;
+fn joinWord(w: *std.Io.Writer, word: []const u8) !void {
+    if (w.buffered().len > 0) try w.writeByte(' ');
+    try w.writeAll(word);
 }
 
 /// The row-facing `query` contract.
@@ -250,8 +266,8 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
             .kind = .verb, .index = ai, .id = rec.id, .name = rec.name, .state = state, .ready = q.standing == .ready,
             .order = @intCast(n), .energy = verb.consumes.energy, .hours = verb.consumes.hours, .rank = stateRank(state),
         };
-        buf[n].in_len = joinRequires(&buf[n].in_buf, &verb.consumes);
-        buf[n].out_len = joinOutput(&buf[n].out_buf, &verb.output);
+        buf[n].in_len = joinRequires(cat, shelf.act, &buf[n].in_buf, &verb.consumes);
+        buf[n].out_len = joinOutput(cat, shelf.act, &buf[n].out_buf, &verb.output);
         n += 1;
     }
     const holdings = ha.sim.rules.effects.holdingsOf(world, e) orelse return buf[0..n];
@@ -274,8 +290,8 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
                 buf[n].energy = verb.consumes.energy;
                 buf[n].hours = verb.consumes.hours;
                 buf[n].rank = stateRank(state);
-                buf[n].in_len = joinRequires(&buf[n].in_buf, &verb.consumes);
-                buf[n].out_len = joinOutput(&buf[n].out_buf, &verb.output);
+                buf[n].in_len = joinRequires(cat, shelf.act, &buf[n].in_buf, &verb.consumes);
+                buf[n].out_len = joinOutput(cat, shelf.act, &buf[n].out_buf, &verb.output);
             }
         };
         n += 1;
@@ -770,6 +786,37 @@ test "in: and out: match the verb's lines; state: its standing" {
     var none: [max_entries]Entry = undefined;
     const empty = held(&w, e, &cat, .temperate, act_one_test, &none);
     try testing.expectEqual(@as(usize, 0), filtered(&work, empty, "in:biomass state:ready", .all).len);
+}
+
+test "in: and out: find a good by its name and by the resource it counts toward" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var cat = try roster.load(testing.allocator, roster.shipped, null);
+    defer cat.deinit();
+    const e = actor(&w, &cat);
+    equipAll(&w, e, &cat);
+    var buf: [max_entries]Entry = undefined;
+    const list = held(&w, e, &cat, .temperate, act_one_test, &buf);
+    var work: [max_entries]Entry = undefined;
+
+    // Forage yields berries, which count as food; Split wood yields wood, which counts as
+    // materials, the word the player reads for biomass.
+    const finds = [_]struct { []const u8, []const u8 }{
+        .{ "out:berries", "forage" },   .{ "out:food", "forage" },     .{ "out:Berries", "forage" },
+        .{ "out:wood", "chop_wood" },   .{ "out:biomass", "chop_wood" }, .{ "out:materials", "chop_wood" },
+    };
+    for (finds) |f| {
+        const hits = filtered(&work, list, f[0], .all);
+        for (hits) |ent| {
+            if (std.mem.eql(u8, ent.id, f[1])) break;
+        } else return error.TestUnexpectedResult;
+    }
+    for (filtered(&work, list, "out:berries", .all)) |ent| try testing.expect(std.mem.find(u8, ent.outs(), "Berries") != null);
+
+    // A good spent reads the same way: making flour eats corn, which counts as food.
+    var line: [128]u8 = undefined;
+    const flour = &cat.actions[cat.actionIndex("make_flour").?];
+    try testing.expectEqualStrings("food Corn", line[0..joinRequires(&cat, 2, &line, &flour.input.consumes)]);
 }
 
 test "actions tiles keep their height and top inset by density" {
