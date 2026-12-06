@@ -96,17 +96,18 @@ button:disabled {
   background: var(--acc);
 }
 
+/* The game's scrollbar: a 6px track in the rule's ink under a line-2 thumb of the same width,
+   shown only while the region overflows. */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: var(--line);
 }
 
 ::-webkit-scrollbar-thumb {
-  border: 3px solid var(--bg);
   background: var(--line-2);
 }
 
@@ -644,12 +645,13 @@ button:disabled {
   gap: 4px;
 }
 
+/* The surface runs to the page's padding, as the game's does: it keeps no room for a scrollbar,
+   which takes its 6px from the surface only while the surface overflows. */
 .surface {
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 0 2px 14px 0;
-  scrollbar-gutter: stable;
+  padding: 0 0 14px 0;
 }
 
 .surface-nav {
@@ -1758,11 +1760,19 @@ button:disabled {
   overflow: hidden;
 }
 
+/* BUILD keeps its track's room and a 2px breath beside it whether or not the table overflows,
+   as the game's does, so the table never shifts when the track appears. */
+.act-one #view-build .build-table,
+.act-two #view-build .build-table {
+  width: auto;
+  margin-right: 2px;
+  scrollbar-gutter: stable;
+}
+
 .act-one #view-build .build-table {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 
 .act-one #view-build .milestone-goal {
@@ -1802,7 +1812,6 @@ button:disabled {
   overflow-x: hidden;
   overflow-y: auto;
   outline: 0;
-  scrollbar-gutter: stable;
 }
 
 .act-two .catalog-scroll:focus-visible {
