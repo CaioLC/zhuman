@@ -3,8 +3,9 @@
 //! meaning (the first slot is the price — unitless when it's energy, lettered otherwise:
 //! Eat's `-1f`), the curve icon is the risk profile (see `action_info.kind_icon` — `fixed`'s
 //! spike reads as "certain"), and the yield letter speaks the header resource bar's V/F/M
-//! language. Chrome mirrors `button` — the whole tile dims when unaffordable, accents on
-//! hover — so "which can I even afford" stays a one-glance scan across a grid. The
+//! language, while a verb that yields goods names the one it yields most (`+1–2 berries`,
+//! `action_info.yieldOf`). Chrome mirrors `button` — the whole tile dims when unaffordable,
+//! accents on hover — so "which can I even afford" stays a one-glance scan across a grid. The
 //! string-driven `tile` core draws the box; `action_tile` wraps it for the typed action
 //! components (Requires/Yields), while one-off actions that don't fit that shape
 //! (`eat_tile`) format their own strings and call `tile` directly.
@@ -440,21 +441,12 @@ pub fn action_tile(
     const state_txt: []const u8 = "";
 
     // Band scaled by the same two-level factor `begin` locks in (weak = ×0.7 below the
-    // WEARY threshold) — the promise is exactly what a click right now would pay.
-    var ybuf: [16]u8 = undefined;
-    var kind: ha.sim.kernel.dist.Kind = .fixed;
-    var yield_txt: []const u8 = "+0";
-    if (info.dominant(act, &verb.output)) |dom| {
-        kind = dom.kind;
-        const lo = @round(dom.band.p10 * q.quality);
-        const hi = @round(dom.band.p90 * q.quality);
-        yield_txt = if (lo == hi)
-            std.mem.print(&ybuf, "+{d:.0}{s}", .{ hi, dom.letter }) catch "?"
-        else
-            std.mem.print(&ybuf, "+{d:.0}\u{2013}{d:.0}{s}", .{ lo, hi, dom.letter }) catch "?";
-    }
+    // WEARY threshold) — the promise is exactly what a click right now would pay. A verb that
+    // yields goods names the one it yields most (`+1–2 berries`).
+    var ybuf: [48]u8 = undefined;
+    const yield = info.yieldOf(cat, act, &ybuf, &verb, q.quality);
 
-    return try tile(parent, id, rec.name, null, state_txt, cost_txt, duration_txt, kind, yield_txt, can, progress, density, hide);
+    return try tile(parent, id, rec.name, null, state_txt, cost_txt, duration_txt, yield.kind, yield.text, can, progress, density, hide);
 }
 
 test "running action retains existing focus without becoming a new tab stop" {
