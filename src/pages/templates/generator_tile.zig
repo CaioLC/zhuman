@@ -73,19 +73,18 @@ fn stateWord(q: comp.Quotes.Generator) []const u8 {
     };
 }
 
-/// Build the tile for held generator verb `ai` into `parent`, keyed by the verb's id. `act`
-/// picks the item letters of the cost and yield; `hide` the hide corner and the look. Returns
-/// the tile and its hide corner's click, which neither collects nor cycles the mode; the tile
-/// collects on its own, so `clicked` is false. Null when the agent does not hold a quoted
-/// generator `ai`.
+/// Build the tile for recipe `ai`, running on one of the agent's generators, into `parent`,
+/// keyed by the recipe's id. `act` picks the item letters of the cost and yield; `hide` the hide
+/// corner and the look. Returns the tile and its hide corner's click, which neither collects nor
+/// cycles the mode; the tile collects on its own, so `clicked` is false. Null when no generator
+/// of the agent's runs a quoted `ai`.
 pub fn generatorTile(parent: El, world: *const World, e: Entity, act: u8, ai: u16, density: action_tile.Density, hide: action_tile.Hide) !?action_tile.Tile {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
     const rec = &cat.actions[ai];
-    if (!rec.generator) return null;
     const quotes = world.get(e, comp.Quotes) orelse return null;
     const q = quotes.generators[ai] orelse return null;
-    const verb = actions.verbOf(world, e, cat, ai, ctx.res.game.sim.difficulty) orelse return null;
+    const verb = ha.sim.rules.capital.runningTerms(world, e, cat, ctx.res.game.sim.difficulty, ai) orelse return null;
 
     var cost_buf: [40]u8 = undefined;
     var duration_buf: [12]u8 = undefined;
@@ -240,7 +239,7 @@ const GenRig = struct {
         });
         const cat = &self.res.game.catalog;
         const ai: u16 = cat.actionIndex("tend_garden").?;
-        self.world.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
+        self.world.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
         self.world.get(e, comp.Generators).?.progress[ai] = 1e9;
         ha.sim.ecs.run(&self.world, &self.res.game, ha.sim.systems.quotes.quotes);
         return .{ .world = &self.world, .e = e, .ai = ai };

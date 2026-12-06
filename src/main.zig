@@ -175,7 +175,7 @@ const App = struct {
         const settings_store = openSettings(process.io, process.gpa, process.environ_map, pref_dir);
         const settings = settings_store.written;
         // Sized to the BUILD panel, the tallest screen: five shelves of tiles, wide enough
-        // from the manufactured tier's three-digit prices that they wrap two to a row.
+        // from Act II's three-digit prices that they wrap two to a row.
         // Resizable; the columns do not reflow (docs/roadmap.md, Act I). Created hidden, grown
         // to the UI scale the settings hold, then shown, so the first frame is already at it.
         // A saved fullscreen is entered after the first frame (`fullscreen_at_launch`).
@@ -616,7 +616,7 @@ test "a save request writes the slot's file, and a load request restores it and 
     defer tmp.cleanup();
     res.saves.dir = tmp.dir;
 
-    const e = ha.sim.systems.run.spawn_player(&world, &res.game.catalog);
+    const e = ha.sim.systems.run.spawn_player(&world);
     world.get(e, ha.sim.comp.Vigor).?.v = 6.5;
     res.game.states = .{ .current = .act_one };
     res.game.sim.elapsed = 45;
@@ -669,7 +669,7 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
     res.saves.dir = tmp.dir;
     var store: ha.settings_file.Store = .init(tmp.dir, res.settings);
 
-    _ = ha.sim.systems.run.spawn_player(&world, &res.game.catalog);
+    _ = ha.sim.systems.run.spawn_player(&world);
     res.game.states = .{ .current = .act_one };
     res.game.sim.difficulty = .harsh;
     res.saves.request = .{ .save = 0 };

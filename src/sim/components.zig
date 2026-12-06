@@ -36,8 +36,9 @@ pub const InventoryBiomass = struct {
 
 /// One good an agent holds: a stack, an entity of its own, of `amount` units of good `good` (a
 /// catalog index), held by `holder`. One stack per good per holder; it spawns from the good's
-/// record, its blueprint, with one component per resource the good counts toward and `Decay`
-/// when the good wears, and despawns at zero (`rules/stacks.zig`). Only holding carries an
+/// record, its blueprint, with one component per resource the good counts toward, `Decay` for a
+/// consumable that decays and `Wear` for a capital good that wears, and despawns at zero
+/// (`rules/stacks.zig`). Only holding carries an
 /// effect (a second pair of sandals is stock), so what the goods *do* is derived, never stored
 /// (`effects.zig`).
 pub const Stack = struct {
@@ -81,33 +82,22 @@ pub const Coin = struct {
     per_unit: f32,
 };
 
-/// How a stack wears: its good's `decay`. Nothing reads it yet.
+/// The rate a stack of a consumable decays at while held: its good's `decay`. Nothing reads it
+/// yet.
 pub const Decay = struct {
-    time: f32,
-    kind: roster.Decay.Kind,
+    rate: f32,
+};
+
+/// What one use wears off a stack of a capital good: its good's `wear`. Nothing reads it yet.
+pub const Wear = struct {
+    per_use: f32,
 };
 
 /// The buildings an agent has raised, as a count per catalog index of the authored roster; zero
-/// is none. A building that costs nothing stands without a count (`roster.Building.stands`).
+/// is none.
 /// What the buildings do is derived the same way the goods' is.
 pub const Buildings = struct {
     count: [roster.max_buildings]u32 = @splat(0),
-};
-
-/// The verbs an agent holds of its own, by catalog index of the authored roster: held whether
-/// or not any gate passes (`effects.held`). The player spawns with the
-/// starting verbs `systems/run.zig` names.
-pub const Verbs = struct {
-    held: [roster.max_actions]bool = @splat(false),
-
-    /// The verbs `ids` name, resolved against `cat`; an id the catalog lacks is skipped.
-    pub fn of(cat: *const roster.Catalog, ids: []const []const u8) Verbs {
-        var v = Verbs{};
-        for (ids) |id| {
-            if (cat.actionIndex(id)) |ai| v.held[ai] = true;
-        }
-        return v;
-    }
 };
 
 /// Passive progress and mode for the agent's generator verbs, keyed by catalog action index.
@@ -132,6 +122,11 @@ pub const Generators = struct {
         }
     };
 
+    /// The recipe the player attached to each generator, by building index: a verb index, or
+    /// null for its first (`capital.attachedOf`). Only the attached recipe runs.
+    attached: [roster.max_buildings]?u16 = @splat(null),
+    /// Each generator recipe's cycle and mode, by verb index: a recipe is run by one generator,
+    /// so its index names that generator's run of it.
     progress: [roster.max_actions]f32 = @splat(0),
     mode: [roster.max_actions]Mode = @splat(.on),
 };

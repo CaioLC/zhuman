@@ -52,10 +52,10 @@ pub const lots = [_]MerchantLot{
     .{ .id = 4, .lot = "Metal \u{00d7}3", .price = &.{.{ .item = "coin", .n = 12 }}, .receive = &.{.{ .item = "metal", .n = 3 }}, .stock = 2 },
     .{ .id = 5, .lot = "Food \u{00d7}10", .effect = "preserved, keeps well", .price = &.{.{ .item = "coin", .n = 8 }}, .receive = &.{.{ .item = "food", .n = 10 }}, .stock = 3 },
     .{ .id = 6, .lot = "Materials \u{00d7}15", .effect = "baled fibre", .price = &.{.{ .item = "coin", .n = 5 }}, .receive = &.{.{ .item = "biomass", .n = 15 }}, .stock = 4 },
-    .{ .id = 7, .lot = "Cut stone \u{00d7}4", .price = &.{.{ .item = "coin", .n = 9 }}, .receive = &.{.{ .item = "worked_stone", .n = 4 }}, .stock = 2 },
-    .{ .id = 8, .lot = "Glass pane \u{00d7}1", .price = &.{.{ .item = "coin", .n = 22 }}, .receive = &.{.{ .item = "glass_pane", .n = 1 }}, .stock = 1 },
-    .{ .id = 9, .lot = "Hand tools \u{00d7}1", .price = &.{.{ .item = "coin", .n = 26 }}, .receive = &.{.{ .item = "hand_tools", .n = 1 }}, .stock = 2 },
-    .{ .id = 10, .lot = "Fishing net \u{00d7}1", .price = &.{.{ .item = "coin", .n = 18 }}, .receive = &.{.{ .item = "fishing_net", .n = 1 }}, .stock = 1, .consequence = "Replaces Fishing rod: Fish yield rises." },
+    .{ .id = 7, .lot = "Brick \u{00d7}4", .price = &.{.{ .item = "coin", .n = 9 }}, .receive = &.{.{ .item = "brick", .n = 4 }}, .stock = 2 },
+    .{ .id = 8, .lot = "Glass \u{00d7}1", .price = &.{.{ .item = "coin", .n = 22 }}, .receive = &.{.{ .item = "glass", .n = 1 }}, .stock = 1 },
+    .{ .id = 9, .lot = "Pick axe \u{00d7}1", .price = &.{.{ .item = "coin", .n = 26 }}, .receive = &.{.{ .item = "pick_axe", .n = 1 }}, .stock = 2 },
+    .{ .id = 10, .lot = "Fishing net \u{00d7}1", .price = &.{.{ .item = "coin", .n = 18 }}, .receive = &.{.{ .item = "fish_net", .n = 1 }}, .stock = 1, .consequence = "Fishing costs less and catches more." },
     .{ .id = 11, .lot = "Carpenter bench \u{00d7}1", .price = &.{.{ .item = "coin", .n = 60 }}, .receive = &.{.{ .item = "carpenter_bench", .n = 1 }}, .stock = 1 },
     .{ .id = 101, .sell = true, .lot = "Materials \u{00d7}6", .price = &.{.{ .item = "biomass", .n = 6 }}, .receive = &.{.{ .item = "coin", .n = 5 }}, .stock = 4 },
     .{ .id = 102, .sell = true, .lot = "Food \u{00d7}8", .price = &.{.{ .item = "food", .n = 8 }}, .receive = &.{.{ .item = "coin", .n = 4 }}, .stock = 4 },
@@ -64,7 +64,7 @@ pub const lots = [_]MerchantLot{
     .{ .id = 105, .sell = true, .lot = "Metal \u{00d7}3", .price = &.{.{ .item = "metal", .n = 3 }}, .receive = &.{.{ .item = "coin", .n = 9 }}, .stock = 4 },
     .{ .id = 106, .sell = true, .lot = "Fiber \u{00d7}5", .effect = "spun this morning", .price = &.{.{ .item = "fiber", .n = 5 }}, .receive = &.{.{ .item = "coin", .n = 3 }}, .stock = 4 },
     .{ .id = 107, .sell = true, .lot = "Forge \u{00d7}1", .price = &.{.{ .item = "forge", .n = 1 }}, .receive = &.{.{ .item = "coin", .n = 30 }}, .stock = 1, .consequence = "A spare goes first; the forge you use keeps its verb." },
-    .{ .id = 108, .sell = true, .lot = "Lean-to \u{00d7}1", .price = &.{.{ .item = "lean_to", .n = 1 }}, .receive = &.{.{ .item = "coin", .n = 7 }}, .stock = 2 },
+    .{ .id = 108, .sell = true, .lot = "Firepit \u{00d7}1", .price = &.{.{ .item = "firepit", .n = 1 }}, .receive = &.{.{ .item = "coin", .n = 7 }}, .stock = 2 },
 };
 
 comptime {
@@ -103,12 +103,12 @@ pub fn amount(visit: *const market.MerchantVisit, i: usize, term: MerchantTerm) 
     return if (std.mem.eql(u8, term.item, "coin")) market.priced(term.n, levelOf(visit, i)) else term.n;
 }
 
-/// The effect text lot `i` shows: a BUY lot of a good reads the good's roster `effect`, any
+/// The effect text lot `i` shows: a BUY lot of a good reads the good's roster `copy`, any
 /// other lot its own note, which may be empty.
 pub fn effectOf(cat: *const roster.Catalog, i: usize) []const u8 {
     const lot = &lots[i];
     if (!lot.sell) if (ledger.item(cat, lot.receive[0].item)) |item| switch (item) {
-        .good => |gi| return cat.goods[gi].copy.effect,
+        .good => |gi| return cat.goods[gi].copy,
         .resource, .building => {},
     };
     return lot.effect;

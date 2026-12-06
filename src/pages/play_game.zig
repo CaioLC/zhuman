@@ -117,7 +117,7 @@ const Ware = market.Ware;
 
 /// The passerby's wares in the order the dialog lists their balances (the AFTER rows, the
 /// visit ledger): the two stocks, then the goods.
-const ware_order = [_]Ware{ .food, .biomass, .fish_hook, .whetstone, .fish_net, .hand_axe, .work_gloves, .cookpot };
+const ware_order = [_]Ware{ .food, .biomass, .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot };
 
 /// The player's word for a ware (`food`, `materials`, `fishing rod`, `hatchet`).
 fn wareKey(act: u8, w: Ware) []const u8 {
@@ -127,7 +127,6 @@ fn wareKey(act: u8, w: Ware) []const u8 {
         .fish_hook => "fishing rod",
         .whetstone => "hatchet",
         .fish_net => "fishing net",
-        .hand_axe => "hand axe",
         .work_gloves => "work gloves",
         .cookpot => "cookpot",
     };
@@ -157,8 +156,7 @@ fn buyCopy(ware: Ware) Copy {
         .biomass => .{ .lot = "Materials \u{00d7}2" },
         .fish_hook => .{ .lot = "Fishing rod \u{00d7}1", .consequence = "Fishing becomes available while you own it." },
         .whetstone => .{ .lot = "Hatchet \u{00d7}1", .consequence = "Split wood becomes available while you own it." },
-        .fish_net => .{ .lot = "Fishing net \u{00d7}1", .consequence = "Fishing costs less and catches more; it outranks the rod." },
-        .hand_axe => .{ .lot = "Hand axe \u{00d7}1", .consequence = "Splitting wood costs less and yields more; it outranks the hatchet." },
+        .fish_net => .{ .lot = "Fishing net \u{00d7}1", .consequence = "Fishing costs less and catches more." },
         .work_gloves => .{ .lot = "Work gloves \u{00d7}1", .consequence = "Splitting wood costs less while you own them." },
         .cookpot => .{ .lot = "Cookpot \u{00d7}1", .consequence = "Cooked food feeds you further while you own it." },
     };
@@ -166,7 +164,7 @@ fn buyCopy(ware: Ware) Copy {
 
 /// A BUY lot's effect: a good's roster `effect`, a stock's own note.
 fn buyEffect(cat: *const ha.sim.data.roster.Catalog, ware: Ware) []const u8 {
-    if (barter.goodOf(ware)) |id| if (cat.goodIndex(id)) |gi| return cat.goods[gi].copy.effect;
+    if (barter.goodOf(ware)) |id| if (cat.goodIndex(id)) |gi| if (cat.goods[gi].copy.len > 0) return cat.goods[gi].copy;
     return buyCopy(ware).effect;
 }
 
@@ -178,7 +176,6 @@ fn sellCopy(ware: Ware) Copy {
         .fish_hook => .{ .lot = "Fishing rod \u{00d7}1", .consequence = "A spare goes first; the rod you use keeps Fish open." },
         .whetstone => .{ .lot = "Hatchet \u{00d7}1", .consequence = "A spare goes first; the hatchet you use keeps granting Split wood." },
         .fish_net => .{ .lot = "Fishing net \u{00d7}1", .consequence = "A spare goes first; the net you use keeps fishing better." },
-        .hand_axe => .{ .lot = "Hand axe \u{00d7}1", .consequence = "A spare goes first; the axe you use keeps splitting better." },
         .work_gloves => .{ .lot = "Work gloves \u{00d7}1", .consequence = "A spare goes first; the pair you wear keeps splitting cheaper." },
         .cookpot => .{ .lot = "Cookpot \u{00d7}1", .consequence = "A spare goes first; the pot you cook in keeps food feeding further." },
     };
@@ -212,7 +209,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
 
     var backed: std.ArrayList(Backed) = .empty;
     for (ware_order) |ware| {
-        // A lot with a prerequisite (a rank-2 tool, the work gloves) is offered only to the
+        // A lot with a prerequisite (the fishing net, the work gloves) is offered only to the
         // holder of that tool: otherwise absent.
         if (!barter.offered(world, e, cat, ware)) continue;
         const q = market.buy_quote(enc, ware);

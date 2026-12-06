@@ -20,8 +20,9 @@
 //! per-encounter, not per-frame.
 //!
 //! **The spread.** The passerby values a food at `food_bid` materials when an agent gives food
-//! and at `food_ask` when an agent takes it, so a round trip loses a third. A rank-2 tool is offered only to a holder of the rank-1 tool of
-//! its family, and the work gloves only to a holder of the hatchet (`prerequisite`).
+//! and at `food_ask` when an agent takes it, so a round trip loses a third. The fishing net is
+//! offered only to a holder of the fishing rod, and the work gloves only to a holder of the
+//! hatchet (`prerequisite`).
 //!
 //! **Memory.** Within a visit every price is fixed and every lot finite, in both directions: the
 //! satchel bounds what the passerby hands over and `wanted` bounds the lots of a ware it takes.
@@ -102,11 +103,10 @@ pub fn reprice(level: i8, flow: Flow, rng: std.Random) i8 {
 pub const Phase = enum { absent, approaching, present, departed };
 
 /// The kinds of thing a passerby's satchel can hold in Act I: Food, generic Materials, and the
-/// six goods it carries — the fishing rod (`fish_hook`) and hatchet (`whetstone`), their
-/// rank-2 successors, the fishing net and hand axe, and the work gloves and cookpot. The amount
-/// per slot lives in `Encounter.stock`, indexed by `@backingInt`; a ware appended here reads as
-/// zero from a save written before it.
-pub const Ware = enum { food, biomass, fish_hook, whetstone, fish_net, hand_axe, work_gloves, cookpot };
+/// five goods it carries — the fishing rod (`fish_hook`) and hatchet (`whetstone`), the fishing
+/// net, the work gloves and the cookpot. The amount per slot lives in `Encounter.stock`,
+/// indexed by `@backingInt`; a ware appended here reads as zero from a save written before it.
+pub const Ware = enum { food, biomass, fish_hook, whetstone, fish_net, work_gloves, cookpot };
 pub const ware_count = @typeInfo(Ware).@"enum".field_names.len;
 
 /// The authoritative encounter. Held on `Sim`; ticked once per frame from the clock.
@@ -222,7 +222,6 @@ pub const Schedule = struct {
         s[@backingInt(Ware.fish_hook)] = 1;
         s[@backingInt(Ware.whetstone)] = 1;
         s[@backingInt(Ware.fish_net)] = 1;
-        s[@backingInt(Ware.hand_axe)] = 1;
         s[@backingInt(Ware.work_gloves)] = 1;
         s[@backingInt(Ware.cookpot)] = 1;
         break :blk s;
@@ -412,12 +411,11 @@ pub const Quote = struct {
 // scaled by its own level, and sells back for its materials alone at the same level.
 
 /// The tool a lot waits on: the passerby offers the fishing net only to a holder of the fishing
-/// rod, the hand axe and the work gloves only to a holder of the hatchet. Null for every other
-/// ware.
+/// rod, and the work gloves only to a holder of the hatchet. Null for every other ware.
 pub fn prerequisite(w: Ware) ?Ware {
     return switch (w) {
         .fish_net => .fish_hook,
-        .hand_axe, .work_gloves => .whetstone,
+        .work_gloves => .whetstone,
         else => null,
     };
 }
@@ -436,7 +434,6 @@ pub fn tool_price(ware: Ware) struct { food: f32, biomass: f32 } {
         .fish_hook => .{ .food = 6, .biomass = 20 },
         .whetstone => .{ .food = 8, .biomass = 24 },
         .fish_net => .{ .food = 14, .biomass = 56 },
-        .hand_axe => .{ .food = 12, .biomass = 48 },
         .work_gloves => .{ .food = 10, .biomass = 36 },
         .cookpot => .{ .food = 20, .biomass = 80 },
     };
@@ -874,15 +871,13 @@ test "the board's spread: a food costs food_ask materials and fetches food_bid, 
     try testing.expectApproxEqAbs(food_bid, sell_quote(&enc, .food).receive.qtyOf(.biomass), 1e-6);
     // The tools' prices.
     try testing.expectApproxEqAbs(tool_price(.fish_net).biomass, buy_quote(&enc, .fish_net).give.qtyOf(.biomass), 1e-6);
-    try testing.expectApproxEqAbs(tool_price(.hand_axe).food, buy_quote(&enc, .hand_axe).give.qtyOf(.food), 1e-6);
     try testing.expectApproxEqAbs(tool_price(.whetstone).food, buy_quote(&enc, .whetstone).give.qtyOf(.food), 1e-6);
     try testing.expectApproxEqAbs(tool_price(.work_gloves).biomass, buy_quote(&enc, .work_gloves).give.qtyOf(.biomass), 1e-6);
     try testing.expectApproxEqAbs(tool_price(.cookpot).biomass, buy_quote(&enc, .cookpot).give.qtyOf(.biomass), 1e-6);
-    // A rank-2 tool costs more than the rank-1 tool it follows.
+    // The net costs more than the rod it follows.
     try testing.expect(tool_price(.fish_net).biomass > tool_price(.fish_hook).biomass);
-    try testing.expect(tool_price(.hand_axe).biomass > tool_price(.whetstone).biomass);
     try testing.expectEqual(@as(u16, 1), buy_quote(&enc, .cookpot).stock);
-    try testing.expectEqual(@as(?Ware, .whetstone), prerequisite(.hand_axe));
+    try testing.expectEqual(@as(?Ware, .fish_hook), prerequisite(.fish_net));
     try testing.expectEqual(@as(?Ware, .whetstone), prerequisite(.work_gloves));
     try testing.expectEqual(@as(?Ware, null), prerequisite(.whetstone));
     try testing.expectEqual(@as(?Ware, null), prerequisite(.cookpot));

@@ -66,13 +66,24 @@ From goods.zon:
         .name = "Wood",
         .biomass = 1,
     },
-
-From buildings.zon:
-
     .{
+        .id = "fish_net",
+        .name = "Fishing net",
+        .effects = .{
+            .target = "fish",
+            .mod = .{
+                .{ .stat = .energy, .type = .scale, .value = 0.7 },
+                .{ .stat = .output, .type = .scale, .value = 2.0 },
+            },
+        },
+    },
+
+From buildings.zon, which lists the buildings and then the recipes:
+
+    .buildings = .{
+      .{
         .id = "root_cellar",
         .name = "Root cellar",
-        .tier = .crude,
         .input = .{
             .consumes = .{ .energy = 4.0, .hours = 12.0, .biomass = 10.0 },
             .requires = .{},
@@ -80,11 +91,19 @@ From buildings.zon:
         .effects = .{
             .{ .spoil_scale = 0.5 },
         },
-        .copy = .{
-            .effect = "food keeps twice as long",
-            .short = "food keeps 2×",
-            .built = "You dug a root cellar. Food keeps twice as long.",
+        .copy = "Food keeps twice as long.",
+      },
+    },
+    .recipes = .{
+      .{
+        .id = "tend_garden",
+        .name = "Tend garden",
+        .input = .{
+            .consumes = .{ .energy = 2.0, .hours = 168.0, .biomass = 1.0 },
+            .requires = .{},
         },
+        .output = .{ .food = .{ .uniform = 12.0 } },
+      },
     },
 
 From technologies.zon:
@@ -124,7 +143,8 @@ input     what an action or a building asks, in two parts:
                                      or have researched one of these
                                      technologies
               .all = .{ "a", "b" }   the same, for every one of them
-          An action with a gate is yours while its gates pass. A building
+          An action is yours while its gates pass, so one with no gates is
+          everyone's from the start. A building
           whose gates fail is not on the BUILD list.
 output    what an action yields: per resource, a kind and a number, as in
           .food = .{ .poisson = 4.5 }, .vigor = n restored directly, and
@@ -136,10 +156,16 @@ output    what an action yields: per resource, a kind and a number, as in
             exponential  usually little, sometimes a lot; the number is the
                          average (at least 0.5)
             uniform      evenly from a quarter of the number to 1.6 times it
-generator .generator = true: the action runs on its own; every "hours" it
-          is ready to collect, and collecting pays what it consumes and
-          draws its output.
-effects   what owning a good or a building does, a list of:
+effects   what owning a good does: one target and its modifiers,
+            .effects = .{ .target = "fish", .mod = .{
+                .{ .stat = .energy, .type = .scale, .value = 0.85 } } }
+              target is an action's id in quotes, or one of your own
+              numbers: .vigor_ceiling (the most vigor you can have) or
+              .decays (how fast your food spoils). On an action, stat is
+              .energy, .hours or .output (everything it yields); on
+              your own number, leave stat out. type is .scale (multiplies)
+              or .add (adds).
+          What owning a building does, a list of:
             .{ .scale = .{ .target = "fish", .stat = .energy, .by = 0.85 } }
             .{ .add = .{ .target = "fish", .stat = .hours, .by = -1.0 } }
               target is an action's id. stat is .energy, .hours,
@@ -151,24 +177,33 @@ effects   what owning a good or a building does, a list of:
                                        number of steps)
             .{ .spoil_scale = 0.5 }    multiplies how fast food spoils
 goods     an item you hold. .food = 3 (or .biomass, .fuel ...) says how much
-          of that resource one unit counts for. .decay and .tags are
-          written but nothing reads them yet. .family with a .name and a
-          .rank: you get only the best rank of a family you own. An action's
-          output makes a good; the passerby trades some. .copy.built is what
-          the log says when the first one arrives.
-buildings .tier = .crude for a building you raise; its input is the build.
-          A building with no input costs nothing and is everyone's from the
-          start: "by_hand", whose recipes make what you make bare-handed.
-          .recipes is a list of actions in the actions.zon format, yours
-          while you own the building; one with .generator = true runs on its
-          own. .unlock asks standing conditions to begin (vigor_abs, food in
-          the larder, buildings raised); .capacity and .milestone are the
-          shelter's, and building the act_one milestone ends Act I. .copy is
-          the text the BUILD list shows. What the passerby offers and asks is
-          set in the program, not in these files.
+          of that resource one unit counts for. .decay = n on something you
+          use up (how fast it rots), .wear = n on a tool (what one use wears
+          off it); nothing reads either yet, nor .tags. An action's output
+          makes a good; the passerby trades some. .copy = "..." is one
+          sentence: what the good does, and what the log says when the
+          first one arrives.
+buildings its input is the build; a building with no input costs nothing and
+          is everyone's from the start. .unlock asks standing conditions to begin
+          (vigor_abs, food in the larder, buildings raised); .capacity and
+          .milestone are the shelter's, and building the act_one milestone
+          ends Act I. .copy = "..." is one sentence: what the building does,
+          on its BUILD row and in the log when it completes. What the
+          passerby offers and asks is set in the program, not in these
+          files.
+recipes   actions in the actions.zon format, listed after the buildings. A
+          recipe names its building in .requires and is yours while you own
+          it; a recipe with no .requires is made by hand and is everyone's
+          from the start.
+generators a building with .recipes = .{ "id", ... } is a generator: once
+          built it runs one of those recipes on its own (the first, until
+          you attach another); every "hours" it is ready to collect, and
+          collecting pays what the recipe consumes and draws its output. A
+          recipe a generator lists is never done by hand.
 
-Amounts may not be negative; a yield's number, a scale, a vigor_ceiling and a
-spoil_scale must be above zero, and a generator needs hours above zero. A
+Amounts may not be negative; a yield's number, a scale, a vigor_ceiling, a
+spoil_scale, a decay and a wear must be above zero, and a generator's recipe
+needs hours above zero. A
 reference to anything that does not exist is a mistake. The numbers you write are the base: what the game shows also
 counts the goods you own and the chosen difficulty, rounded, and an action's
 hours stretch or shrink with your work pace.

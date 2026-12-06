@@ -1,22 +1,20 @@
-//! `effects` — the interpreter of the authored roster's gates and its `Effect` vocabulary.
+//! `effects` — the interpreter of the authored roster's gates, its goods' `GoodEffect`s and
+//! its buildings' `Effect` vocabulary.
 //!
 //! What an agent can do, and on what terms, is a pure function of the catalog and what the
-//! agent holds (`Holdings`): the verbs of its own (`comp.Verbs`), the goods it holds, the
-//! buildings it has raised and its research. `held` says whether a verb is the agent's: its
-//! own, or gated and every gate passing — `any` of a list, `all` of a list; a good passes while
+//! agent holds (`Holdings`): the goods it holds, the buildings it has raised and its research.
+//! `held` says whether a verb is the agent's: every gate passing, so a verb with no gate is
+//! everyone's — `any` of a list, `all` of a list; a good passes while
 //! one unit is held, a building while one stands (one that costs nothing always does), a verb
 //! while it is held, a technology once researched. `verb` returns a held verb's effective terms
-//! by folding every applying good's effects, then every standing building's, into the base
-//! record, in roster order, then scaling it by the run's difficulty (`Difficulty`: the energy
+//! by folding every held good's effect, then every standing building's, into the base record,
+//! in roster order, then scaling it by the run's difficulty (`Difficulty`: the energy
 //! and resources by its cost, the yields by its yield, the hours never). A building's cost is
 //! `price`, scaled by the same cost. Nothing is cached and there is no remove path — losing a
 //! good is just a different input to the same function, which is what keeps a trade → sell →
 //! trade cycle bit-exact. A building's own gates are read by the same `gatesMet`
-//! (`capital.quote`).
-//!
-//! **A family's best rank wins.** A good in a family applies only while it is the highest
-//! rank of that family the agent owns; the lower ranks are superseded, not stacked. Goods
-//! outside any family stack freely.
+//! (`capital.quote`). Goods on one verb stack, and a second unit of a good is stock: it carries
+//! no second effect.
 //!
 //! The body and the larder are the exception to "derive, never store": their components have
 //! other writers (the metabolism), so `apply` computes what the goods and the buildings
@@ -28,6 +26,7 @@ const comp = @import("../components.zig");
 const roster = @import("../data/roster.zig");
 const dist = @import("../kernel/dist.zig");
 const stacks = @import("./stacks.zig");
+const ledger = @import("./ledger.zig");
 const Difficulty = @import("../res.zig").Difficulty;
 
 const World = @import("../ecs.zig").World;
@@ -37,17 +36,18 @@ const Effect = roster.Effect;
 const Resource = roster.Resource;
 
 /// A verb's effective terms for one agent: the base record's costs and yields with every
-/// applying good's effects folded in, at the run's difficulty. The gates are the record's own.
+/// held good's effect folded in, at the run's difficulty. The gates are the record's own.
 pub const Verb = struct {
     consumes: roster.Consumes,
     output: roster.Output,
+    /// What the goods' modifiers make of every good the verb yields: `output.items` stays the
+    /// authored draws, and `ledger.draw` moves each by this.
+    items: ledger.ItemScale = .{},
 };
 
-/// What a gate reads of an agent: the verbs of its own (none when null), the goods it holds,
-/// the buildings it has raised (none when null) and its research board (nothing researched
-/// when null).
+/// What a gate reads of an agent: the goods it holds, the buildings it has raised (none when
+/// null) and its research board (nothing researched when null).
 pub const Holdings = struct {
-    verbs: ?*const comp.Verbs = null,
     goods: stacks.Held = .{},
     buildings: ?*const comp.Buildings = null,
     research: ?*const comp.Research = null,
@@ -65,30 +65,10 @@ pub const Holdings = struct {
 pub fn holdingsOf(w: *const World, e: Entity) ?Holdings {
     if (!w.has(e, comp.Granted)) return null;
     return .{
-        .verbs = w.get(e, comp.Verbs),
         .goods = stacks.of(w, e),
         .buildings = w.get(e, comp.Buildings),
         .research = w.get(e, comp.Research),
     };
-}
-
-/// The best rank of `family` the agent owns; 0 when it owns none of it.
-pub fn bestRank(cat: *const Catalog, goods: *const stacks.Held, family: []const u8) u8 {
-    var best: u8 = 0;
-    for (cat.goods, 0..) |g, gi| {
-        if (!goods.has(gi)) continue;
-        const f = g.family orelse continue;
-        if (std.mem.eql(u8, f.name, family) and f.rank > best) best = f.rank;
-    }
-    return best;
-}
-
-/// Whether the good at `gi` currently has its effect: owned, and if it is in a family, the
-/// best rank of that family owned.
-pub fn applies(cat: *const Catalog, goods: *const stacks.Held, gi: usize) bool {
-    if (!goods.has(gi)) return false;
-    const f = cat.goods[gi].family orelse return true;
-    return f.rank == bestRank(cat, goods, f.name);
 }
 
 /// Whether one gate entry passes: a good held or a building standing (one unit is all that
@@ -133,18 +113,18 @@ pub fn techMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) bo
     return cat.techIndex(id) == null;
 }
 
-/// Whether the agent holds verb `ai`: its own (`h.verbs`), or a verb with a gate whose every
-/// gate passes. A verb with no gate is held only as the agent's own. The validator refuses a
-/// gate that leads back to its own verb, so the recursion through verb gates ends.
+/// Whether the agent holds verb `ai`: every gate passing, so a verb with no gate is
+/// everyone's. A recipe a generator runs is never held: it is no labor, and runs only attached
+/// to its generator (`capital.generator_quote`). The validator refuses a gate that leads back to
+/// its own verb, so the recursion through verb gates ends.
 pub fn held(cat: *const Catalog, h: Holdings, ai: usize) bool {
-    if (h.verbs) |v| if (v.held[ai]) return true;
-    const req = &cat.actions[ai].input.requires;
-    return req.gated() and gatesMet(cat, h, req);
+    if (cat.runBy(ai) != null) return false;
+    return gatesMet(cat, h, &cat.actions[ai].input.requires);
 }
 
-/// Whether the agent holds a generator verb: what gives it generator state (`capital`).
+/// Whether the agent has raised a generator: what gives it generator state (`capital`).
 pub fn holdsGenerator(cat: *const Catalog, h: Holdings) bool {
-    for (cat.actions, 0..) |a, ai| if (a.generator and held(cat, h, ai)) return true;
+    for (cat.buildings, 0..) |b, bi| if (b.isGenerator() and h.hasBuilding(cat, bi)) return true;
     return false;
 }
 
@@ -155,15 +135,14 @@ pub fn verb(cat: *const Catalog, h: Holdings, ai: usize, d: Difficulty) ?Verb {
     return terms(cat, &h.goods, h.buildings, ai, d);
 }
 
-/// Verb `ai`'s terms with every applying good's effects, then every standing building's,
-/// folded in, then scaled by difficulty `d` (`harden`), without asking whether the agent holds
-/// it.
+/// Verb `ai`'s terms with every held good's effect, then every standing building's, folded
+/// in, then scaled by difficulty `d` (`harden`), without asking whether the agent holds it.
 pub fn terms(cat: *const Catalog, goods: *const stacks.Held, buildings: ?*const comp.Buildings, ai: usize, d: Difficulty) Verb {
     const rec = cat.actions[ai];
     var v = Verb{ .consumes = rec.input.consumes, .output = rec.output };
     for (cat.goods, 0..) |g, gi| {
-        if (!applies(cat, goods, gi)) continue;
-        foldInto(&v, rec.id, g.effects);
+        if (!goods.has(gi)) continue;
+        if (g.effects) |fx| foldGood(&v, rec.id, fx);
     }
     for (cat.buildings, 0..) |b, bi| {
         if (!standing(cat, buildings, bi)) continue;
@@ -180,7 +159,29 @@ pub fn terms(cat: *const Catalog, goods: *const stacks.Held, buildings: ?*const 
     return v;
 }
 
-/// The scale and add effects of `effects` that target verb `id`, folded into `v`.
+/// A good's effect folded into `v` when it targets verb `id`: each modifier moves its stat —
+/// the energy, the hours, or everything the verb yields: its resources, its vigor and its goods
+/// (`Verb.items`). A yield the verb does not have stays absent.
+fn foldGood(v: *Verb, id: []const u8, fx: roster.GoodEffect) void {
+    switch (fx.target) {
+        .verb => |target| if (!std.mem.eql(u8, target, id)) return,
+        else => return,
+    }
+    for (fx.mod) |m| switch (m.stat.?) {
+        .energy => v.consumes.energy = fold(v.consumes.energy, m.value, m.@"type"),
+        .hours => v.consumes.hours = fold(v.consumes.hours, m.value, m.@"type"),
+        .output => {
+            for (std.enums.values(Resource)) |r| if (v.output.ptr(r).*) |*d| {
+                const sc = d.scalePtr();
+                sc.* = fold(sc.*, m.value, m.@"type");
+            };
+            if (v.output.vigor > 0) v.output.vigor = fold(v.output.vigor, m.value, m.@"type");
+            v.items = v.items.fold(m.value, m.@"type");
+        },
+    };
+}
+
+/// The scale and add effects of a building's `effects` that target verb `id`, folded into `v`.
 fn foldInto(v: *Verb, id: []const u8, effects: []const Effect) void {
     for (effects) |e| switch (e) {
         .scale => |t| if (std.mem.eql(u8, t.target, id)) tweak(v, t, .scale),
@@ -217,7 +218,7 @@ fn harden(c: *roster.Consumes, d: Difficulty, step: Difficulty.Step) void {
     }
 }
 
-const Op = enum { scale, add };
+const Op = roster.Op;
 
 /// Apply one tweak. A scale on an output moves its draw's scale, preserving the distribution's
 /// shape; a scale on an absent output is nothing to scale. An `add` on an absent output inserts
@@ -259,12 +260,22 @@ pub const Contribution = struct {
 pub fn contribution(cat: *const Catalog, goods: *const stacks.Held, buildings: ?*const comp.Buildings) Contribution {
     var c = Contribution{};
     for (cat.goods, 0..) |g, gi| {
-        if (applies(cat, goods, gi)) addBody(&c, g.effects);
+        if (goods.has(gi)) if (g.effects) |fx| addGood(&c, fx);
     }
     for (cat.buildings, 0..) |b, bi| {
         if (standing(cat, buildings, bi)) addBody(&c, b.effects);
     }
     return c;
+}
+
+/// A good's effect on the holder's own quantities: the decay of its food, which is the
+/// larder's spoilage, and its vigor ceiling.
+fn addGood(c: *Contribution, fx: roster.GoodEffect) void {
+    for (fx.mod) |m| switch (fx.target) {
+        .verb => {},
+        .decays => c.spoil_scale = fold(c.spoil_scale, m.value, m.@"type"),
+        .vigor_ceiling => c.vigor_ceiling = fold(c.vigor_ceiling, m.value, m.@"type"),
+    };
 }
 
 fn addBody(c: *Contribution, effects: []const Effect) void {
@@ -309,8 +320,7 @@ pub fn apply(w: *World, e: Entity, cat: *const Catalog) void {
 }
 
 // ============================ Tests =====================================================
-// The interpreter over the shipped roster: base terms, stacks, family supersession, the body
-// and larder deltas, and the property everything rests on — owning then losing a good or a
+// The interpreter over the shipped roster: base terms, stacks, the body and larder deltas, and the property everything rests on — owning then losing a good or a
 // building leaves every verb, the vigor ceiling and the larder exactly where they were.
 
 const testing = std.testing;
@@ -319,9 +329,9 @@ fn fixture() !Catalog {
     return roster.load(testing.allocator, roster.shipped, null);
 }
 
-/// An agent holding the starting pair of its own, as the player spawns.
-fn spawnAgent(w: *World, cat: *const Catalog) Entity {
-    return w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Buildings{}, comp.Granted{}, comp.Verbs.of(cat, &.{ "forage", "scavenge" }) });
+/// An agent as the player spawns: rested, a thin larder, nothing held.
+fn spawnAgent(w: *World) Entity {
+    return w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Buildings{}, comp.Granted{} });
 }
 
 /// Move one of good or building `id` by `by` units.
@@ -400,19 +410,19 @@ fn expectSnapshot(a: Snapshot, b: Snapshot) !void {
     try testing.expectEqual(a.spoils, b.spoils);
 }
 
-test "with nothing owned, the agent's own verbs are the base records and nothing else is held" {
+test "with nothing owned, the ungated verbs are held at their base terms and nothing else is" {
     var cat = try fixture();
     defer cat.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = spawnAgent(&w, &cat);
+    const e = spawnAgent(&w);
     const h = holdingsOf(&w, e).?;
     const forage = cat.action("forage").?;
     const v = verbOf(&w, e, &cat, "forage").?;
     try expectTerms(&.{ .consumes = forage.input.consumes, .output = forage.output }, &v);
     try testing.expect(held(&cat, h, cat.actionIndex("scavenge").?));
     try testing.expect(!held(&cat, h, cat.actionIndex("fish").?));
-    try testing.expect(!held(&cat, .{ .goods = h.goods }, cat.actionIndex("forage").?)); // none of its own
+    try testing.expect(held(&cat, .{ .goods = h.goods }, cat.actionIndex("forage").?)); // no gate: everyone's
 }
 
 test "owning a good or a building and losing it again leaves every verb, the ceiling and the larder as they were" {
@@ -433,7 +443,7 @@ test "owning a good or a building and losing it again leaves every verb, the cei
 }
 
 fn checkReversible(w: *World, cat: *const Catalog, id: []const u8) !void {
-    const e = spawnAgent(w, cat);
+    const e = spawnAgent(w);
     w.get(e, comp.Vigor).?.v = 7; // under the ceiling, so a fill on the way in shows
     // A modifier on Split wood works only once the hatchet is owned.
     own(w, e, cat, "hatchet");
@@ -445,48 +455,40 @@ fn checkReversible(w: *World, cat: *const Catalog, id: []const u8) !void {
 
 /// What the roster's work gloves make of Split wood's energy.
 const gloves_energy: f32 = 0.85;
-/// What the roster's hand axe makes of Split wood's yield.
-const axe_yield: f32 = 2.0;
 
-test "goods on one verb stack; a spare carries no second effect" {
+test "a spare carries no second effect" {
     var cat = try fixture();
     defer cat.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = spawnAgent(&w, &cat);
-    own(&w, e, &cat, "hand_axe");
+    const e = spawnAgent(&w);
+    own(&w, e, &cat, "hatchet");
     own(&w, e, &cat, "work_gloves");
-    const both = verbOf(&w, e, &cat, "chop_wood").?.consumes.energy;
-    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7) * gloves_energy, both, 1e-5);
+    const with_gloves = verbOf(&w, e, &cat, "chop_wood").?.consumes.energy;
+    try testing.expectApproxEqAbs(@as(f32, 5.0) * gloves_energy, with_gloves, 1e-5);
     own(&w, e, &cat, "work_gloves"); // a second pair is stock
-    try testing.expectEqual(both, verbOf(&w, e, &cat, "chop_wood").?.consumes.energy);
+    try testing.expectEqual(with_gloves, verbOf(&w, e, &cat, "chop_wood").?.consumes.energy);
     lose(&w, e, &cat, "work_gloves"); // the spare goes first, the discount stays
-    try testing.expectEqual(both, verbOf(&w, e, &cat, "chop_wood").?.consumes.energy);
+    try testing.expectEqual(with_gloves, verbOf(&w, e, &cat, "chop_wood").?.consumes.energy);
     lose(&w, e, &cat, "work_gloves");
-    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7), verbOf(&w, e, &cat, "chop_wood").?.consumes.energy, 1e-5);
-    lose(&w, e, &cat, "hand_axe");
+    try testing.expectEqual(@as(f32, 5.0), verbOf(&w, e, &cat, "chop_wood").?.consumes.energy);
+    lose(&w, e, &cat, "hatchet"); // the verb leaves with its tool
     try testing.expect(verbOf(&w, e, &cat, "chop_wood") == null);
 }
 
-test "the chopping stack: hatchet, gloves, then the hand axe supersedes the hatchet" {
+test "a good's modifiers move its verb: the net cuts fishing's energy and doubles every catch" {
     var cat = try fixture();
     defer cat.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = spawnAgent(&w, &cat);
-    own(&w, e, &cat, "hatchet");
-    own(&w, e, &cat, "work_gloves");
-    const with_hatchet = verbOf(&w, e, &cat, "chop_wood").?;
-    try testing.expectApproxEqAbs(@as(f32, 5.0) * gloves_energy, with_hatchet.consumes.energy, 1e-5);
-    own(&w, e, &cat, "hand_axe");
-    const chop = verbOf(&w, e, &cat, "chop_wood").?;
-    try testing.expectApproxEqAbs(@as(f32, 5.0 * 0.7) * gloves_energy, chop.consumes.energy, 1e-5);
-    try testing.expectApproxEqAbs(@as(f32, 7.0) * axe_yield, chop.output.biomass.?.scale(), 1e-4);
-    lose(&w, e, &cat, "hand_axe"); // back to the hatchet's rank, modifiers kept
-    const again = verbOf(&w, e, &cat, "chop_wood").?;
-    try expectTerms(&with_hatchet, &again);
-    lose(&w, e, &cat, "hatchet"); // the verb leaves with the last tool
-    try testing.expect(verbOf(&w, e, &cat, "chop_wood") == null);
+    const e = spawnAgent(&w);
+    own(&w, e, &cat, "fish_net");
+    const base = cat.action("fish").?;
+    const v = verbOf(&w, e, &cat, "fish").?;
+    try testing.expectApproxEqAbs(base.input.consumes.energy * 0.7, v.consumes.energy, 1e-5);
+    try testing.expectEqual(base.input.consumes.hours, v.consumes.hours);
+    try testing.expectApproxEqAbs(base.output.food.?.scale() * 2.0, v.output.food.?.scale(), 1e-5);
+    try testing.expectEqual(base.output.food.?.kind(), v.output.food.?.kind()); // the shape is kept
 }
 
 test "fifty rod → net → sell → sell cycles leave the fishing terms bit-exact" {
@@ -494,7 +496,7 @@ test "fifty rod → net → sell → sell cycles leave the fishing terms bit-exa
     defer cat.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = spawnAgent(&w, &cat);
+    const e = spawnAgent(&w);
     own(&w, e, &cat, "fish_rod");
     const rod = verbOf(&w, e, &cat, "fish").?;
     own(&w, e, &cat, "fish_net");
@@ -519,7 +521,7 @@ test "the body and larder: ceilings fill on the way up and clamp on the way down
     defer cat.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = spawnAgent(&w, &cat);
+    const e = spawnAgent(&w);
     w.get(e, comp.Vigor).?.v = 8;
     own(&w, e, &cat, "leaf_bed"); // max 11, v 9
     own(&w, e, &cat, "rope_bag"); // max 12, v 10
@@ -532,13 +534,12 @@ test "the body and larder: ceilings fill on the way up and clamp on the way down
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.max);
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v);
 
+    // The cookpot slows decay, the root cellar halves spoilage: the two multiply.
     own(&w, e, &cat, "cookpot");
     own(&w, e, &cat, "root_cellar");
-    try testing.expectEqual(@as(u8, 2), w.get(e, comp.InventoryFood).?.quality);
-    try testing.expectApproxEqAbs(@as(f32, 0.05), w.get(e, comp.InventoryFood).?.spoils, 1e-7);
+    try testing.expectApproxEqAbs(@as(f32, 0.1 * 0.85 * 0.5), w.get(e, comp.InventoryFood).?.spoils, 1e-7);
     lose(&w, e, &cat, "root_cellar");
     lose(&w, e, &cat, "cookpot");
-    try testing.expectEqual(@as(u8, 1), w.get(e, comp.InventoryFood).?.quality);
     try testing.expectApproxEqAbs(@as(f32, 0.1), w.get(e, comp.InventoryFood).?.spoils, 1e-7);
 }
 
@@ -571,9 +572,9 @@ test "a gate passes on one unit of a good, a held verb or a researched technolog
         ,
         .goods =
         \\.{
-        \\    .{ .id = "rod", .name = "Rod", .tier = .crude },
-        \\    .{ .id = "net", .name = "Net", .tier = .crude },
-        \\    .{ .id = "rack", .name = "Rack", .tier = .crude },
+        \\    .{ .id = "rod", .name = "Rod" },
+        \\    .{ .id = "net", .name = "Net" },
+        \\    .{ .id = "rack", .name = "Rack" },
         \\}
         ,
         .technologies =
@@ -593,8 +594,8 @@ test "a gate passes on one unit of a good, a held verb or a researched technolog
     h.goods.amount[cat.goodIndex("net").?] = 0;
     try testing.expect(!held(&cat, h, smoke));
     try testing.expectEqualStrings("fish", firstUnmet(&cat, h, &cat.actions[smoke].input.requires).?);
-    // A verb with no gate is held only as an agent's own.
-    try testing.expect(!held(&cat, h, cat.actionIndex("idle").?));
+    // A verb with no gate is everyone's.
+    try testing.expect(held(&cat, h, cat.actionIndex("idle").?));
     // A technology passes once researched; it stands in the way before a good does.
     const cure = cat.actionIndex("cure").?;
     h.goods.amount[cat.goodIndex("rack").?] = 0;
@@ -641,17 +642,17 @@ test "difficulty scales a verb's energy and resources by its cost and its yields
 test "difficulty scales a build's price to whole units; never its hours" {
     var cat = try fixture();
     defer cat.deinit();
-    const spear = cat.buildingIndex("lean_to").?;
-    const rec = cat.buildings[spear];
-    try testing.expectEqual(@as(f32, 5), rec.input.consumes.energy);
+    const cellar = cat.buildingIndex("root_cellar").?;
+    const rec = cat.buildings[cellar];
+    try testing.expectEqual(@as(f32, 10), rec.input.consumes.energy);
     try testing.expectEqual(@as(f32, 10), rec.input.consumes.biomass);
     const Want = struct { d: Difficulty, energy: f32, biomass: f32 };
     for ([_]Want{
-        .{ .d = .abundant, .energy = 4, .biomass = 8 },
-        .{ .d = .harsh, .energy = 6, .biomass = 13 }, // 6.25 and 12.5, to the nearest whole
-        .{ .d = .barren, .energy = 8, .biomass = 15 }, // 7.5 rounds half away
+        .{ .d = .abundant, .energy = 8, .biomass = 8 },
+        .{ .d = .harsh, .energy = 13, .biomass = 13 }, // 12.5 rounds half away
+        .{ .d = .barren, .energy = 15, .biomass = 15 },
     }) |want| {
-        const p = price(&cat, spear, want.d);
+        const p = price(&cat, cellar, want.d);
         try testing.expectEqual(want.energy, p.energy);
         try testing.expectEqual(want.biomass, p.biomass);
         try testing.expectEqual(rec.input.consumes.hours, p.hours);
@@ -674,7 +675,7 @@ test "temperate is the authored terms bit for bit, for every verb, owned goods o
             // The scaling is the last step, after every good's tweak: temperate adds nothing.
             var unscaled = Verb{ .consumes = rec.input.consumes, .output = rec.output };
             for (cat.goods, 0..) |g, gi| {
-                if (applies(&cat, &goods, gi)) foldInto(&unscaled, rec.id, g.effects);
+                if (goods.has(gi)) if (g.effects) |fx| foldGood(&unscaled, rec.id, fx);
             }
             for (cat.buildings, 0..) |b, bi| {
                 if (standing(&cat, &buildings, bi)) foldInto(&unscaled, rec.id, b.effects);

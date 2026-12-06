@@ -66,7 +66,7 @@ test "build refuses without mutating and emits Refused" {
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const bed = res.catalog.buildingIndex("leaf_bed").?;
+    const bed = res.catalog.buildingIndex("wire_snares").?;
     const e = agent(&w, 1); // short of the build order
     _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .bi = bed });
     ecs.run(&w, &res, build);
@@ -82,7 +82,7 @@ test "build begins the work and emits WorkBegun; cancel salvages and emits Build
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const bed = res.catalog.buildingIndex("leaf_bed").?;
+    const bed = res.catalog.buildingIndex("wire_snares").?;
     const order = res.catalog.buildings[bed].input.consumes.biomass;
     const e = agent(&w, order);
     _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .bi = bed });

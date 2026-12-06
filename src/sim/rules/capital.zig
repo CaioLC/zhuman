@@ -154,8 +154,8 @@ pub fn unlockMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool 
     return buildingsOwned(w, e, cat) >= u.buildings;
 }
 
-/// How many building **kinds** the agent has raised — two leaf beds are one. A building that
-/// costs nothing is not raised and does not count.
+/// How many building **kinds** the agent has raised — two root cellars are one. A building that
+/// stands without a build is not one raised.
 pub fn buildingsOwned(w: *const World, e: Entity, cat: *const Catalog) u32 {
     const b = w.get(e, comp.Buildings) orelse return 0;
     var n: u32 = 0;
@@ -338,11 +338,13 @@ pub fn lowerName(name: []const u8, buf: *[48]u8) []const u8 {
 /// Where a held generator's cycle stands: the standing `comp.Quotes` carries per generator.
 pub const GeneratorStanding = comp.Quotes.GeneratorStanding;
 
-/// One held generator verb's authoritative state and collection gate.
+/// One running generator's authoritative state and collection gate: the recipe `ai` attached
+/// to generator `bi`.
 pub const GeneratorQuote = struct {
+    bi: u16,
     ai: u16,
     rec: *const roster.Action,
-    /// The verb's effective terms: the cycle's hours, the collection's energy and resources,
+    /// The recipe's effective terms: the cycle's hours, the collection's energy and resources,
     /// and the yield.
     verb: effects.Verb,
     standing: GeneratorStanding,
@@ -366,29 +368,35 @@ fn ensureGenerators(w: *World, e: Entity) *comp.Generators {
     return w.get(e, comp.Generators).?;
 }
 
-/// Give the agent its generator state once it holds a generator verb, so the cycle starts
-/// accumulating; an agent that holds none is left without one.
+/// Give the agent its generator state once it has a generator, so the cycle starts
+/// accumulating; an agent that has none is left without one.
 fn ensureIfGenerating(w: *World, e: Entity, cat: *const Catalog) void {
     if (w.has(e, comp.Generators)) return;
     const h = effects.holdingsOf(w, e) orelse return;
     if (effects.holdsGenerator(cat, h)) w.add(e, comp.Generators{});
 }
 
-/// The first generator verb whose gate names `id` — a building whose recipe it is, or a good —
-/// if one does: what its BUILD row calls a generator and a fixture's mode corner names.
+/// The recipe generator `bi` runs for the agent whose state is `state`: the one the player
+/// attached (`attach_recipe`), or else its first. Null for a building that is no generator.
+pub fn attachedOf(cat: *const Catalog, state: *const comp.Generators, bi: usize) ?u16 {
+    if (state.attached[bi]) |ai| return ai;
+    const b = &cat.buildings[bi];
+    if (!b.isGenerator()) return null;
+    return cat.actionIndex(b.recipes[0]);
+}
+
+/// The recipe building `id` runs as a generator — the one attached by default, its first — or
+/// null for a building that is no generator: what a fixture's mode corner names.
 pub fn generatorOf(cat: *const Catalog, id: []const u8) ?u16 {
-    return gatedBy(cat, id, true);
+    const b = cat.building(id) orelse return null;
+    if (!b.isGenerator()) return null;
+    return cat.actionIndex(b.recipes[0]);
 }
 
 /// The first verb whose gate names `id`, a good or a building, if one does: the verb owning it
 /// opens.
 pub fn opens(cat: *const Catalog, id: []const u8) ?u16 {
-    return gatedBy(cat, id, false);
-}
-
-fn gatedBy(cat: *const Catalog, id: []const u8, generator_only: bool) ?u16 {
     for (cat.actions, 0..) |a, i| {
-        if (generator_only and !a.generator) continue;
         for ([_][]const []const u8{ a.input.requires.any, a.input.requires.all }) |list| for (list) |gate| {
             if (std.mem.eql(u8, gate, id)) return @intCast(i);
         };
@@ -396,18 +404,29 @@ fn gatedBy(cat: *const Catalog, id: []const u8, generator_only: bool) ?u16 {
     return null;
 }
 
+/// Recipe `ai`'s effective terms as its generator runs it for agent `e`, or null when it is not
+/// running: no generator runs it, the agent has not raised that generator, the recipe is not the
+/// one attached, or one of the recipe's own gates fails.
+pub fn runningTerms(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, ai: u16) ?effects.Verb {
+    const bi = cat.runBy(ai) orelse return null;
+    const state = w.get(e, comp.Generators) orelse return null;
+    if (attachedOf(cat, state, bi) != ai) return null;
+    const h = effects.holdingsOf(w, e) orelse return null;
+    if (!h.hasBuilding(cat, bi) or !effects.gatesMet(cat, h, &cat.actions[ai].input.requires)) return null;
+    return effects.terms(cat, &h.goods, h.buildings, ai, d);
+}
+
 /// Quote collection without consulting `Busy`: generators mature beside body-occupying work.
-/// Null when `ai` is not a generator verb the agent holds, or the agent has no generator state
-/// or no body.
+/// Null when recipe `ai` is not running on one of the agent's generators (`runningTerms`), or
+/// the agent has no body.
 pub fn generator_quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, ai: u16) ?GeneratorQuote {
     const rec = &cat.actions[ai];
-    if (!rec.generator) return null;
-    const v = actions.verbOf(w, e, cat, ai, d) orelse return null;
-    const state = w.get(e, comp.Generators) orelse return null;
+    const v = runningTerms(w, e, cat, d, ai) orelse return null;
+    const state = w.get(e, comp.Generators).?;
     const vigor = w.get(e, comp.Vigor) orelse return null;
     const total = res_mod.hours_to_secs(v.consumes.hours, cfg.secs_per_day);
     const progress = @min(state.progress[ai], total);
-    var q = GeneratorQuote{ .ai = ai, .rec = rec, .verb = v, .standing = .ready, .progress = progress, .total = total };
+    var q = GeneratorQuote{ .bi = cat.runBy(ai).?, .ai = ai, .rec = rec, .verb = v, .standing = .ready, .progress = progress, .total = total };
     if (state.mode[ai] == .off) {
         q.standing = .off;
     } else if (progress < total) {
@@ -423,11 +442,11 @@ pub fn generator_quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res
     return q;
 }
 
-/// Accumulate every held generator verb that is not `off` toward readiness, then collect every
-/// `auto` generator whose quote is ready, through the same settlement a player's collection
+/// Accumulate every running generator recipe that is not `off` toward readiness, then collect
+/// every `auto` one whose quote is ready, through the same settlement a player's collection
 /// takes (`collect`). An `auto` generator the agent cannot pay for (`energy`, `short`) keeps its
-/// full cycle and is collected on the first frame it can be; one whose verb is no longer held
-/// keeps its progress and does not accumulate. `Busy` is deliberately ignored. The collections
+/// full cycle and is collected on the first frame it can be; a recipe that stops running (its
+/// generator gone, another attached) keeps its progress and does not accumulate. `Busy` is deliberately ignored. The collections
 /// run after the query, since a collection writes beyond the iterated storages.
 pub fn run_generators(w: *World, res: *Resources) void {
     const cat = &res.catalog;
@@ -439,9 +458,9 @@ pub fn run_generators(w: *World, res: *Resources) void {
         const e: Entity = entry[0];
         const state: *comp.Generators = entry[1];
         var auto_full = false;
-        for (cat.actions, 0..) |rec, i| {
-            if (!rec.generator or state.mode[i] == .off) continue;
-            const v = actions.verbOf(w, e, cat, @intCast(i), res.sim.difficulty) orelse continue;
+        for (0..cat.actions.len) |i| {
+            if (cat.runBy(i) == null or state.mode[i] == .off) continue;
+            const v = runningTerms(w, e, cat, res.sim.difficulty, @intCast(i)) orelse continue;
             const total = res_mod.hours_to_secs(v.consumes.hours, res.config.secs_per_day);
             state.progress[i] = @min(total, state.progress[i] + res.time.dt);
             if (state.mode[i] == .auto and state.progress[i] >= total) auto_full = true;
@@ -452,8 +471,8 @@ pub fn run_generators(w: *World, res: *Resources) void {
         }
     }
     for (due[0..n]) |e| {
-        for (cat.actions, 0..) |rec, i| {
-            if (!rec.generator) continue;
+        for (0..cat.actions.len) |i| {
+            if (cat.runBy(i) == null) continue;
             const ai: u16 = @intCast(i);
             const state = w.get(e, comp.Generators) orelse break;
             if (state.mode[ai] != .auto) continue;
@@ -463,20 +482,31 @@ pub fn run_generators(w: *World, res: *Resources) void {
     }
 }
 
-/// Move a generator to its next mode: on, auto, off, then on again (`Generators.Mode.next`).
-/// Every mode keeps the accumulated progress. Returns `unavailable`, changing nothing, for a
-/// verb that is not a generator the agent holds.
+/// Move a running generator recipe to its next mode: on, auto, off, then on again
+/// (`Generators.Mode.next`). Every mode keeps the accumulated progress. Returns `unavailable`,
+/// changing nothing, for a recipe that is not running on one of the agent's generators.
 pub fn toggle_generator(w: *World, e: Entity, cat: *const Catalog, ai: u16) ?Reason {
-    if (ai >= cat.actions.len or !cat.actions[ai].generator) return .unavailable;
-    if (!actions.holds(w, e, cat, ai)) return .unavailable;
+    if (ai >= cat.actions.len) return .unavailable;
+    _ = runningTerms(w, e, cat, .temperate, ai) orelse return .unavailable;
     const state = ensureGenerators(w, e);
     state.mode[ai] = state.mode[ai].next();
     return null;
 }
 
+/// Attach recipe `ai` to generator `bi`: the agent has raised it, it lists the recipe, and the
+/// recipe's own gates pass. The recipe attached before stops and keeps its progress. Returns
+/// `unavailable`, changing nothing, otherwise.
+pub fn attach_recipe(w: *World, e: Entity, cat: *const Catalog, bi: u16, ai: u16) ?Reason {
+    if (bi >= cat.buildings.len or ai >= cat.actions.len or cat.runBy(ai) != bi) return .unavailable;
+    const h = effects.holdingsOf(w, e) orelse return .unavailable;
+    if (!h.hasBuilding(cat, bi) or !effects.gatesMet(cat, h, &cat.actions[ai].input.requires)) return .unavailable;
+    ensureGenerators(w, e).attached[bi] = ai;
+    return null;
+}
+
 /// The player's collection: refuses unless the quote is ready, then settles the cycle
 /// (`collect`). This never creates or inspects `Busy`, so collecting does not interrupt other
-/// work. Returns why it refused (`unavailable` for a verb that is not a held generator, else
+/// work. Returns why it refused (`unavailable` for a recipe not running on a generator, else
 /// the quote's standing), changing nothing, or null.
 pub fn collect_generator(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     const cat = &res.catalog;
@@ -503,7 +533,7 @@ fn collect(w: *World, e: Entity, res: *Resources, q: GeneratorQuote) void {
     const vigor = w.get(e, comp.Vigor).?;
     vigor.v -= q.verb.consumes.energy;
     ledger.pay(w, e, cat, &q.verb.consumes, 1);
-    const receipt = ledger.draw(w, e, cat, &q.verb.output, res.random(), 1, 1);
+    const receipt = ledger.draw(w, e, cat, &q.verb.output, q.verb.items, res.random(), 1, 1);
     if (q.verb.consumes.items.len > 0 or ledger.hasGood(&receipt)) goodsMoved(w, e, res);
     const restored = @max(0, @min(q.verb.output.vigor, vigor.max - vigor.v));
     vigor.v += restored;
@@ -560,7 +590,7 @@ test "build pays upfront and starts the work; finish raises the garden bed and o
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const bed = cat.buildingIndex("garden_bed").?;
+    const bed = cat.buildingIndex("farm_bed").?;
     const price = cat.buildings[bed].input.consumes;
     const e = spawn_test_agent(&w, price.biomass); // exactly the order — spendable to 0
     try testing.expect(!heldVerb(&w, e, cat, "tend_garden")); // no bed, no recipe
@@ -568,7 +598,7 @@ test "build pays upfront and starts the work; finish raises the garden bed and o
     try testing.expect(begin(&w, e, &res, bed) == null);
 
     // Paid and busy — the bed doesn't exist until the work completes.
-    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "garden_bed"));
+    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "farm_bed"));
     try testing.expect(!heldVerb(&w, e, cat, "tend_garden"));
     try testing.expectEqual(10 - price.energy, w.get(e, comp.Vigor).?.v);
     try testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryBiomass).?.v); // spent to 0
@@ -578,11 +608,13 @@ test "build pays upfront and starts the work; finish raises the garden bed and o
 
     finish(&w, e, &res, bed);
     logged(&w, &res);
-    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "garden_bed"));
+    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "farm_bed"));
     try testing.expect(heldVerb(&w, e, cat, "tend_garden")); // the recipe it runs
     try testing.expect(w.has(e, comp.Generators)); // and the generator state it needs
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expectEqualStrings(cat.buildings[bed].copy.built, res.sim.log.get(0).text());
+    var want: [160]u8 = undefined;
+    const line = try std.mem.print(&want, "{s} built. {s}", .{ cat.buildings[bed].name, cat.buildings[bed].copy });
+    try testing.expectEqualStrings(line, res.sim.log.get(0).text());
 }
 
 test "begin refuses when unaffordable or busy; the quote says why" {
@@ -591,7 +623,7 @@ test "begin refuses when unaffordable or busy; the quote says why" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const rod = cat.buildingIndex("leaf_bed").?;
+    const rod = cat.buildingIndex("wire_snares").?;
     const order = cat.buildings[rod].input.consumes.biomass;
     const e = spawn_test_agent(&w, order - 1); // one material short
 
@@ -620,7 +652,7 @@ test "a repeat build is stock: the count rises, the effect does not" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const bed = cat.buildingIndex("leaf_bed").?;
+    const bed = cat.buildingIndex("wire_snares").?;
     const e = spawn_test_agent(&w, cat.buildings[bed].input.consumes.biomass * 3);
 
     _ = begin(&w, e, &res, bed);
@@ -649,7 +681,6 @@ test "a spare good keeps its effect; the last one takes it" {
     const sandals = cat.goodIndex("sandals").?;
     const forage = cat.actionIndex("forage").?;
     const e = spawn_test_agent(&w, 0);
-    w.add(e, comp.Verbs.of(cat, &.{"forage"}));
     const base = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy;
     acquire(&w, e, &res, sandals, 2);
     const once = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy;
@@ -678,11 +709,11 @@ test "the hatchet unlocks splitting wood; a building on it refuses until then" {
         \\.{ .{ .id = "hatchet", .name = "Hatchet" } }
         ,
         .buildings =
-        \\.{
-        \\    .{ .id = "work_gloves", .name = "Chopping block", .tier = .crude,
+        \\.{ .buildings = .{
+        \\    .{ .id = "work_gloves", .name = "Chopping block",
         \\       .input = .{ .consumes = .{ .energy = 1.0, .hours = 4.0, .biomass = 4.0 }, .requires = .{ .all = .{"chop_wood"} } },
         \\       .effects = .{ .{ .scale = .{ .target = "chop_wood", .stat = .energy, .by = 0.75 } } } },
-        \\}
+        \\} }
         ,
     });
     defer res.catalog.deinit();
@@ -724,7 +755,7 @@ test "a generator accumulates without moving resources and settles only when col
         comp.Generators{},
         comp.Granted{},
     });
-    w.get(e, comp.Buildings).?.count[res.catalog.buildingIndex("garden_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[res.catalog.buildingIndex("farm_bed").?] = 1;
 
     run_generators(&w, &res); // halfway through the cycle
     try testing.expectApproxEqAbs(@as(f32, 0.2), w.get(e, comp.InventoryBiomass).?.v, 1e-6);
@@ -750,7 +781,7 @@ fn spawn_gardener(w: *World, cat: *const Catalog, biomass: f32) Entity {
         comp.Generators{},
         comp.Granted{},
     });
-    w.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
     return e;
 }
 
@@ -804,7 +835,7 @@ test "a generator whose building is gone keeps its progress and does not accumul
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const garden = cat.actionIndex("tend_garden").?;
-    const bed = cat.buildingIndex("garden_bed").?;
+    const bed = cat.buildingIndex("farm_bed").?;
     const e = spawn_gardener(&w, cat, 1);
     const state = w.get(e, comp.Generators).?;
     state.progress[garden] = 3;
@@ -894,7 +925,7 @@ fn spawn_settler(w: *World, cat: *const Catalog) Entity {
     });
     stacks.set(w, cat, e, cat.goodIndex("rope_bag").?, 1);
     const blds = w.get(e, comp.Buildings).?;
-    for ([_][]const u8{ "leaf_bed", "root_cellar", "garden_bed", "wire_snares", "chicken_coop" }) |id| {
+    for ([_][]const u8{ "root_cellar", "farm_bed", "wire_snares", "coop" }) |id| {
         blds.count[cat.buildingIndex(id).?] = 1; // five buildings raised >= the unlock's 5
     }
     return e;
@@ -977,18 +1008,14 @@ test "each standing condition refuses the shelter on its own" {
     }
 }
 
-test "a building with no unlock has no standing conditions, and one that costs nothing has no quote" {
+test "a building with no unlock has no standing conditions" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const e = spawn_test_agent(&w, 0);
-    try testing.expect(unlockMet(&w, e, cat, cat.buildingIndex("chicken_coop").?));
-    const hand = cat.buildingIndex("by_hand").?;
-    try testing.expect(quote(&w, e, cat, .temperate, hand) == null);
-    try testing.expect(owns(&w, e, cat, "by_hand")); // it stands without a build
-    try testing.expectEqual(@as(u32, 0), buildingsOwned(&w, e, cat)); // and is not one raised
+    try testing.expect(unlockMet(&w, e, cat, cat.buildingIndex("coop").?));
 }
 
 test "cancel salvages half the build order, frees the body, and opens nothing" {
@@ -997,7 +1024,7 @@ test "cancel salvages half the build order, frees the body, and opens nothing" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const rod = cat.buildingIndex("garden_bed").?;
+    const rod = cat.buildingIndex("farm_bed").?;
     const order = cat.buildings[rod].input.consumes.biomass;
     const price = cat.buildings[rod].input.consumes;
     const e = spawn_test_agent(&w, order);
@@ -1008,7 +1035,7 @@ test "cancel salvages half the build order, frees the body, and opens nothing" {
     try testing.expect(cancel_build(&w, e, &res) == null);
     logged(&w, &res);
     try testing.expect(!w.has(e, comp.Busy)); // the body is free again
-    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "garden_bed")); // and owns nothing for the trouble
+    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "farm_bed")); // and owns nothing for the trouble
     try testing.expect(!heldVerb(&w, e, cat, "tend_garden"));
     try testing.expectApproxEqAbs(order * res.config.cancel_refund, w.get(e, comp.InventoryBiomass).?.v, 1e-5);
     try testing.expectEqualStrings("You gave up on the garden bed. Salvaged 10 materials.", res.sim.log.get(0).text());
@@ -1031,7 +1058,7 @@ test "cancel refuses on labor, and on an idle body" {
     try testing.expectEqual(@as(f32, 5), w.get(e, comp.InventoryBiomass).?.v);
 }
 
-test "a bought tool supersedes the built one; selling it restores the next-best rank" {
+test "a bought tool folds in; selling it restores the terms without it" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
@@ -1045,12 +1072,12 @@ test "a bought tool supersedes the built one; selling it restores the next-best 
     const base_energy = cat.actions[fish].input.consumes.energy;
     try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy);
 
-    acquire(&w, e, &res, net, 1); // rank 2: the stats replace the rod's, not stack
+    acquire(&w, e, &res, net, 1); // the net's cut folds in beside the rod, which has none
     try testing.expectApproxEqAbs(base_energy * 0.7, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy, 1e-6);
     try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "fish_rod")); // the rod is still owned (sellable)
 
     try testing.expectEqual(@as(u32, 1), release(&w, e, &res, net, 1)); // sell the net
-    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy); // the rod's rank
+    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy); // the rod's terms
     try testing.expectEqual(@as(u32, 1), release(&w, e, &res, rod, 1)); // sell the rod too
     try testing.expect(effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate) == null); // no fishing tool left ⇒ the verb goes
     try testing.expectEqual(@as(u32, 0), release(&w, e, &res, rod, 1)); // nothing left to release

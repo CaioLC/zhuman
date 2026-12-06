@@ -63,7 +63,7 @@ test "passerby emits Arrived when the encounter opens and Departed when it ends"
     res.events.update();
     const sched = market.Schedule{};
     const spd = res.config.secs_per_day;
-    camp(&w, spawn_player(&w, &res.catalog), &res.catalog, sched.camp_kinds);
+    camp(&w, spawn_player(&w), &res.catalog, sched.camp_kinds);
     res.time.dt = 0.001;
     ecs.run(&w, &res, passerby); // absent → approaching: no fact
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Arrived));
@@ -90,7 +90,7 @@ test "passerby waits for the player's camp, read from the buildings the player h
     ecs.run(&w, &res, passerby);
     try testing.expectEqual(market.Phase.absent, res.sim.encounter.phase);
     // A bare-handed player, then one building short of a camp: still no one, however long.
-    const e = spawn_player(&w, &res.catalog);
+    const e = spawn_player(&w);
     camp(&w, e, &res.catalog, sched.camp_kinds - 1);
     res.time.dt = 20 * res.config.secs_per_day;
     ecs.run(&w, &res, passerby);

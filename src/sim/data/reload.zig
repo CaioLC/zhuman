@@ -9,10 +9,10 @@
 //! one line; a load that succeeds says so in the event log.
 //!
 //! A load that succeeds is swapped in. Everything kept by catalog index is carried to the new
-//! indices by id: each agent's own verbs, goods, generator progress/modes and research, the
+//! indices by id: each agent's goods, buildings, generator progress/modes and research, the
 //! work in progress, the reach seen-set and the Act I offers.
-//! A record the new files no longer hold takes its count, its research state, its place among
-//! an agent's verbs and any work on it with it. Then every agent resettles its body and larder against the new records. The
+//! A record the new files no longer hold takes its count, its research state and any work on
+//! it with it. Then every agent resettles its body and larder against the new records. The
 //! swap runs between frames, before the systems and the page build, so nothing still reads the
 //! old records when they are freed: the text caches, the semantic snapshot and the event log
 //! copy their strings, and a node tree lives one frame.
@@ -136,22 +136,9 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
         }
     }
 
-    // An agent's own verbs: each follows its id.
-    {
-        var q: ecs.Query(.{comp.Verbs}) = .{ .world = w };
-        var it = q.iter();
-        while (it.next()) |entry| {
-            const verbs: *comp.Verbs = entry;
-            const was = verbs.*;
-            verbs.* = .{};
-            for (old.actions, 0..) |a, ai| {
-                if (!was.held[ai]) continue;
-                if (cat.actionIndex(a.id)) |ni| verbs.held[ni] = true;
-            }
-        }
-    }
-
-    // Generator progress and modes follow the verb's id, whether or not the verb is held.
+    // Generator progress and modes follow the recipe's id, whether or not it runs; an
+    // attachment follows its generator's id and its recipe's, while the new files still have the
+    // generator run that recipe.
     {
         var q: ecs.Query(.{comp.Generators}) = .{ .world = w };
         var it = q.iter();
@@ -164,6 +151,12 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
                     generators.progress[ni] = was.progress[ai];
                     generators.mode[ni] = was.mode[ai];
                 }
+            }
+            for (old.buildings, 0..) |b, bi| {
+                const ai = was.attached[bi] orelse continue;
+                const nbi = cat.buildingIndex(b.id) orelse continue;
+                const ni = cat.actionIndex(old.actions[ai].id) orelse continue;
+                if (cat.runBy(ni) == nbi) generators.attached[nbi] = ni;
             }
         }
     }
@@ -256,9 +249,9 @@ const actions_fish =
 ;
 const goods_a =
     \\.{
-    \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-    \\    .{ .id = "bed", .name = "Bed", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
-    \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "bed", .name = "Bed", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
+    \\    .{ .id = "hut", .name = "Hut", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
     \\}
 ;
 const techs_a =
@@ -278,10 +271,10 @@ const actions_b =
 ;
 const goods_b =
     \\.{
-    \\    .{ .id = "net", .name = "Net", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-    \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-    \\    .{ .id = "bed", .name = "Bed", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
-    \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "net", .name = "Net", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "hut", .name = "Hut", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "bed", .name = "Bed", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
+    \\    .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
     \\}
 ;
 const techs_b =
@@ -300,14 +293,13 @@ fn agent(w: *World) Entity {
     return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.Buildings{}, comp.Granted{} });
 }
 
-test "a swap carries verbs, goods, generator state, research, work, the reach seen-set and the Act I offers to the new indices by id" {
+test "a swap carries goods, generator state, research, work, the reach seen-set and the Act I offers to the new indices by id" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig(.{ .actions = actions_a, .goods = goods_a, .technologies = techs_a });
     defer res.catalog.deinit();
     const e = agent(&w);
     const a = &res.catalog;
-    w.add(e, comp.Verbs.of(a, &.{"forage"}));
     @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("rod").?, 2);
     @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
     capital.settle(&w, e, a);
@@ -329,10 +321,6 @@ test "a swap carries verbs, goods, generator state, research, work, the reach se
     try testing.expectEqual(@as(f32, 2), goods.amount[b.goodIndex("rod").?]);
     try testing.expectEqual(@as(f32, 1), goods.amount[b.goodIndex("bed").?]);
     try testing.expectEqual(@as(f32, 0), goods.amount[b.goodIndex("net").?]);
-    const verbs = w.get(e, comp.Verbs).?;
-    try testing.expect(verbs.held[b.actionIndex("forage").?]); // index 0 there, 2 here
-    try testing.expect(!verbs.held[b.actionIndex("hunt").?]);
-    try testing.expect(!verbs.held[b.actionIndex("fish").?]);
     try testing.expectEqual(@as(f32, 12), w.get(e, comp.Vigor).?.max); // the bed still counts once
     const r = w.get(e, comp.Research).?;
     try testing.expectEqual(roster.TechState.researched, r.state[b.techIndex("wells").?]);
@@ -359,18 +347,14 @@ test "a record the new files drop takes its count and its work with it" {
     @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
     capital.settle(&w, e, a);
     w.add(e, comp.Busy{ .doing = .{ .build = a.goodIndex("bed").? }, .total = 1, .remaining = 1, .quality = 1 });
-    w.add(e, comp.Verbs.of(a, &.{ "forage", "fish" }));
 
     // The bed is gone from the new goods, and Forage from the new verbs.
     swap(&res, &w, try roster.load(testing.allocator, .{ .actions = actions_fish, .goods =
-        \\.{ .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
+        \\.{ .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
     , .technologies = techs_a }, null));
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.max); // its ceiling went with it
     try testing.expect(!w.has(e, comp.Busy));
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    const verbs = w.get(e, comp.Verbs).?;
-    try testing.expect(verbs.held[res.catalog.actionIndex("fish").?]);
-    for (1..roster.max_actions) |i| try testing.expect(!verbs.held[i]);
 }
 
 test "a bad file keeps the catalog and logs why" {

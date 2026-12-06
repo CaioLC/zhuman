@@ -91,7 +91,7 @@ fn activeGroup(st: *const MarketState, n: usize) Group {
     };
 }
 
-/// The player's word for item `i` (`food`, `cut stone`).
+/// The player's word for item `i` (`food`, `brick`).
 fn word(ctx: *uic.UiCtx, i: usize) ![]const u8 {
     const cat = &ctx.res.game.catalog;
     if (ha.sim.data.roster.Catalog.resource(nb.items[i])) |r| return r.wordIn(2);
@@ -99,11 +99,10 @@ fn word(ctx: *uic.UiCtx, i: usize) ![]const u8 {
     return nb.items[i];
 }
 
-/// The catalog's short effect for item `i` (`nets fish`), or empty for a resource or a good
-/// without one.
+/// The catalog's copy for item `i`, or empty for a resource or a good without one.
 fn shortEffect(ctx: *uic.UiCtx, i: usize) []const u8 {
     const g = ctx.res.game.catalog.good(nb.items[i]) orelse return "";
-    return g.copy.short;
+    return g.copy;
 }
 
 /// The player's word for an Act I holding (`food`, `materials`, `wire snares`).
@@ -115,11 +114,11 @@ fn ownWord(ctx: *uic.UiCtx, h: nb.Holding) ![]const u8 {
     };
 }
 
-/// The catalog's short effect for an Act I holding, or empty for a stock.
+/// The catalog's copy for an Act I holding, or empty for a stock.
 fn ownShort(ctx: *uic.UiCtx, h: nb.Holding) []const u8 {
     return switch (h) {
         .food, .biomass => "",
-        .good => |gi| ctx.res.game.catalog.goods[gi].copy.short,
+        .good => |gi| ctx.res.game.catalog.goods[gi].copy,
     };
 }
 

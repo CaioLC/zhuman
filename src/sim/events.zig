@@ -39,10 +39,13 @@ pub const BeginLabor = struct { agent: Entity, ai: u16 };
 pub const BeginBuild = struct { agent: Entity, bi: u16 };
 /// Abandon the build in progress (`capital.cancel_build`).
 pub const CancelBuild = struct { agent: Entity };
-/// Move generator verb `ai` to its next mode: on, auto, off, on (`capital.toggle_generator`).
+/// Move the generator running recipe `ai` to its next mode: on, auto, off, on
+/// (`capital.toggle_generator`).
 pub const ToggleGenerator = struct { agent: Entity, ai: u16 };
-/// Collect generator verb `ai`'s cycle (`capital.collect_generator`).
+/// Collect the cycle of the generator running recipe `ai` (`capital.collect_generator`).
 pub const CollectGenerator = struct { agent: Entity, ai: u16 };
+/// Attach recipe `ai` to generator `bi` (`capital.attach_recipe`).
+pub const AttachRecipe = struct { agent: Entity, bi: u16, ai: u16 };
 /// Set the metabolism rate; the handler clamps it into the configured band.
 pub const SetRation = struct { agent: Entity, rate: f32 };
 /// Take `lots` of the passerby's offer `quote` (`barter.resolve`), every line scaled by `lots`.
@@ -86,6 +89,7 @@ pub const Refused = struct {
         cancel_build,
         toggle_generator,
         collect_generator,
+        attach_recipe,
         set_ration,
         barter,
         research,

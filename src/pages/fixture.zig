@@ -259,7 +259,7 @@ const act_one_market_balances = Balances{
         .{ .id = "sandals", .n = 2 },
         .{ .id = "hatchet", .n = 2 },
         .{ .id = "wire_snares", .n = 1 },
-        .{ .id = "garden_bed", .n = 1 },
+        .{ .id = "farm_bed", .n = 1 },
         .{ .id = "root_cellar", .n = 1 },
         .{ .id = "leaf_bed", .n = 1 },
     },
@@ -268,17 +268,16 @@ const act_one_market_balances = Balances{
 /// Act I's two generators: the snares on, the garden bed on auto.
 const act_one_generators = [_]Owned{
     .{ .id = "wire_snares", .n = 1 },
-    .{ .id = "garden_bed", .n = 1, .mode = .auto },
+    .{ .id = "farm_bed", .n = 1, .mode = .auto },
 };
 
-/// The settlement's body and goods: the two tools that open a verb and a lean-to.
+/// The settlement's body and buildings: the firepit and the forge, each opening a recipe.
 const settlement_balances = Balances{
     .vigor = .{ .v = 6, .max = 15 },
     .food = 22,
     .goods = &.{
         .{ .id = "firepit", .n = 1 },
         .{ .id = "forge", .n = 1 },
-        .{ .id = "lean_to", .n = 1 },
     },
 };
 
@@ -290,8 +289,7 @@ const market_stall_balances = Balances{
     .goods = &.{
         .{ .id = "firepit", .n = 1 },
         .{ .id = "forge", .n = 1 },
-        .{ .id = "lean_to", .n = 1 },
-        .{ .id = "fishing_net", .n = 2 },
+        .{ .id = "fish_net", .n = 2 },
         .{ .id = "work_clothes", .n = 3 },
     },
 };
@@ -306,7 +304,7 @@ const settlement_generator_balances = Balances{
         .{ .id = "forge", .n = 1 },
         .{ .id = "lean_to", .n = 1 },
         .{ .id = "wire_snares", .n = 1 },
-        .{ .id = "garden_bed", .n = 1, .mode = .auto },
+        .{ .id = "farm_bed", .n = 1, .mode = .auto },
         .{ .id = "garden_bed_two", .n = 1, .mode = .off },
     },
 };
@@ -509,7 +507,7 @@ pub const catalog = [_]Spec{
             .biomass = 31,
             .goods = &.{
                 .{ .id = "wire_snares", .n = 1 },
-                .{ .id = "garden_bed", .n = 1, .mode = .auto },
+                .{ .id = "farm_bed", .n = 1, .mode = .auto },
             },
         },
     },
@@ -1254,7 +1252,7 @@ pub fn prepare(ctx: *uic.UiCtx, world: *World, name: []const u8) void {
     if (first) {
         const living = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
         if (living.get() == null) {
-            _ = spawn_player(world, &ctx.res.game.catalog);
+            _ = spawn_player(world);
             ctx.res.game.sim.log.push(.dim, run_sys.opening_line);
         }
         ctx.res.game.states = .{ .current = stateOf(spec) };
@@ -1387,7 +1385,7 @@ fn seedRig(spec: Spec) !Rig {
     errdefer res.game.catalog.deinit();
 
     var world = try World.init(testing.allocator);
-    const player = spawn_player(&world, &res.game.catalog);
+    const player = spawn_player(&world);
     seed(&res, &world, player, spec);
     return .{ .res = res, .world = world, .player = player };
 }
@@ -1476,7 +1474,7 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
     const hatchet_gi = rig.res.game.catalog.goodIndex("hatchet").?;
     const root_cellar_gi = rig.res.game.catalog.buildingIndex("root_cellar").?;
-    const leaf_bed_gi = rig.res.game.catalog.buildingIndex("leaf_bed").?;
+    const leaf_bed_gi = rig.res.game.catalog.buildingIndex("wire_snares").?;
     try testing.expectEqual(@as(f32, 2), goods.amount[sandals_gi]);
     try testing.expectEqual(@as(f32, 2), goods.amount[hatchet_gi]);
     try testing.expectEqual(@as(u32, 1), buildings.count[root_cellar_gi]);

@@ -21,7 +21,7 @@ const roster = @import("../data/roster.zig");
 
 pub const items = [_][]const u8{
     "food",         "fiber",      "fuel",         "metal",      "minerals",   "biomass",
-    "worked_stone", "clay_crock", "glass_pane",   "work_clothes", "hand_tools", "fishing_net",
+    "brick",        "pottery",    "glass",        "work_clothes", "pick_axe",   "fish_net",
 };
 pub const item_count = items.len;
 /// The first crafted item; below it are resources.

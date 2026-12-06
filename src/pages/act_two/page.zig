@@ -46,7 +46,7 @@ const actions_shelf = t.ActionsShelf{
     // Twenty-odd verbs: the compact tile keeps the catalog scannable above the fold.
     .density = .compact,
 };
-/// Act II's BUILD content — the same pane as Act I's: the settlement's recipes of every tier.
+/// Act II's BUILD content — the same pane as Act I's: every one of the settlement's recipes.
 /// Its milestone, the Exchange, is composed by the page (`exchangeGoal`) because its
 /// conditions are research and population. Its orders run to three
 /// materials (`36me 24fu 20mi`), so its COST lane is wide and WHAT CHANGES gives the width up.

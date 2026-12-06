@@ -1,7 +1,7 @@
-//! Collectable generators: the handlers for `ToggleGenerator` (`capital.toggle_generator`) and
-//! `CollectGenerator` (`capital.collect_generator`), and the update system that matures every
-//! held generator not switched off and collects the `auto` ones that are ready
-//! (`capital.run_generators`). A refused intent changes nothing and is answered by `Refused`; a
+//! Collectable generators: the handlers for `ToggleGenerator` (`capital.toggle_generator`),
+//! `CollectGenerator` (`capital.collect_generator`) and `AttachRecipe` (`capital.attach_recipe`),
+//! and the update system that matures every running generator not switched off and collects the
+//! `auto` ones that are ready (`capital.run_generators`). A refused intent changes nothing and is answered by `Refused`; a
 //! collection, the player's or an `auto` one, emits `Collected` from the rule.
 
 const std = @import("std");
@@ -22,6 +22,19 @@ pub fn generators_toggle(
     while (intents.next()) |it| {
         if (capital.toggle_generator(w, it.agent, cat, it.ai)) |reason| {
             _ = refused.push(.{ .agent = it.agent, .intent = .toggle_generator, .reason = reason });
+        }
+    }
+}
+
+pub fn generators_attach(
+    w: *World,
+    cat: *const roster.Catalog,
+    intents: ecs.EventReader(events.AttachRecipe, .generators),
+    refused: ecs.EventWriter(events.Refused),
+) void {
+    while (intents.next()) |it| {
+        if (capital.attach_recipe(w, it.agent, cat, it.bi, it.ai)) |reason| {
+            _ = refused.push(.{ .agent = it.agent, .intent = .attach_recipe, .reason = reason });
         }
     }
 }
@@ -71,7 +84,7 @@ const Rig = struct {
             comp.Generators{},
             comp.Granted{},
         });
-        self.w.get(self.e, comp.Buildings).?.count[self.res.catalog.buildingIndex("garden_bed").?] = 1;
+        self.w.get(self.e, comp.Buildings).?.count[self.res.catalog.buildingIndex("farm_bed").?] = 1;
         self.w.get(self.e, comp.Generators).?.progress[self.ai] = 1e9;
     }
 

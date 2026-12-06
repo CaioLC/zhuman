@@ -297,9 +297,9 @@ pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha
             .tech = if (cat.gateTech(&rec.input.requires)) |t| t.name else "",
         };
         ent.in_len = joinResources(&ent.in_buf, &price);
-        // A build yields one of itself; `out:` reads its effect copy.
-        const n_copy = @min(rec.copy.effect.len, ent.out_buf.len);
-        @memcpy(ent.out_buf[0..n_copy], rec.copy.effect[0..n_copy]);
+        // A build yields one of itself; `out:` reads its copy.
+        const n_copy = @min(rec.copy.len, ent.out_buf.len);
+        @memcpy(ent.out_buf[0..n_copy], rec.copy[0..n_copy]);
         ent.out_len = n_copy;
         // The blank view is the complete shelf and a query only narrows it.
         if (kind == .building or blank or query.matches(&q, RecipeRow{ .e = &ent })) {
@@ -758,11 +758,11 @@ test "the authored total counts this shelf's recipes only" {
         \\.{ .{ .id = "net", .name = "Net" } }
         ,
         .buildings =
-        \\.{
-        \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-        \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .milestone = .act_one },
-        \\    .{ .id = "kiln", .name = "Kiln", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"hut"} } } },
-        \\}
+        \\.{ .buildings = .{
+        \\    .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+        \\    .{ .id = "hut", .name = "Hut", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .milestone = .act_one },
+        \\    .{ .id = "kiln", .name = "Kiln", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"hut"} } } },
+        \\} }
         ,
     }, null);
     defer cat.deinit();
@@ -771,7 +771,7 @@ test "the authored total counts this shelf's recipes only" {
 
 /// A fresh player holding `biomass` materials, its quotes written.
 fn actor(w: *World, cat: *const roster.Catalog, biomass: f32) Entity {
-    const e = ha.sim.systems.run.spawn_player(w, cat);
+    const e = ha.sim.systems.run.spawn_player(w);
     w.get(e, comp.InventoryBiomass).?.v = biomass;
     requote(w, e, cat);
     return e;
@@ -790,7 +790,7 @@ test "sortEntries: STATE groups by state (ready, reach, owned, blocked, locked) 
     const e = actor(&w, &cat, 14);
     // Own a leaf bed, and list the gated buildings too, so the shelf carries owned rows beside
     // ready, in-reach and gated ones: the STATE sort must group them, not interleave by reach.
-    w.get(e, comp.Buildings).?.count[cat.buildingIndex("leaf_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("wire_snares").?] = 1;
     requote(&w, e, &cat);
     const every = Shelf{ .act = 1, .subtitle = "" };
     var buf: [roster.max_buildings]Entry = undefined;
@@ -831,19 +831,18 @@ test "Act I: the shelf lists the recipes whose gates pass; a gated one appears w
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = ha.sim.systems.run.spawn_player(&w, &cat);
+    const e = ha.sim.systems.run.spawn_player(&w);
     requote(&w, e, &cat);
     var buf: [roster.max_buildings]Entry = undefined;
-    // A fresh body: the crude recipes without a gate; the chicken coop, which gates on the
-    // garden bed, is absent.
+    // A fresh body: the recipes without a gate; the chicken coop, which gates on the garden
+    // bed, is absent.
     const fresh = collect(&w, e, &cat, .temperate, act_one_test, "", &buf);
     try testing.expectEqual(shelfTotal(&w, e, &cat, act_one_test), fresh.len);
-    for (fresh) |ent| try testing.expectEqual(roster.Tier.crude, ent.rec.tier.?);
-    const coop = cat.buildingIndex("chicken_coop").?;
+    const coop = cat.buildingIndex("coop").?;
     try testing.expect(!onShelf(&w, e, &cat, act_one_test, coop));
 
     // Own a garden bed: the coop is listed (short, so dimmed), and the shelf grows by one.
-    w.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
     requote(&w, e, &cat);
     try testing.expect(onShelf(&w, e, &cat, act_one_test, coop));
     const after = collect(&w, e, &cat, .temperate, act_one_test, "", &buf);

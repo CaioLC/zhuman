@@ -68,7 +68,7 @@ test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer
     defer w.deinit();
 
     // Two hatchets, one spare; one pair of sandals, none spare.
-    const e = ha.sim.systems.run.spawn_player(&w, cat);
+    const e = ha.sim.systems.run.spawn_player(&w);
     @import("ha").sim.rules.stacks.set(&w, cat, e, cat.goodIndex("hatchet").?, 2);
     @import("ha").sim.rules.stacks.set(&w, cat, e, cat.goodIndex("sandals").?, 1);
     ha.sim.rules.capital.settle(&w, e, cat);

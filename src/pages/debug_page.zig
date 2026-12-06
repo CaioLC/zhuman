@@ -277,8 +277,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             // beyond the starting pair), then the two generators, the snares and the garden bed on
             // auto; the kind toggles count both, and the toolbar holds the summary and the sort
             // chips.
-            fixtureGoods(ctx, a[0], &.{ .{ "hatchet", 1 }, .{ "fish_rod", 1 }, .{ "wire_snares", 1 }, .{ "garden_bed", 1 } });
-            fixtureMode(ctx, a[0], "garden_bed", .auto);
+            fixtureGoods(ctx, a[0], &.{ .{ "hatchet", 1 }, .{ "fish_rod", 1 }, .{ "wire_snares", 1 }, .{ "farm_bed", 1 } });
+            fixtureMode(ctx, a[0], "farm_bed", .auto);
             const demo = try stage.box("actions_demo", .{ .w = .{ .fixed = 620 }, .h = .fit_children }, .{});
             _ = try t.actions_section(demo, world, a[0], "actions", @import("./templates/act_one_surface.zig").actions_shelf, null, null, null);
         } else {
@@ -399,7 +399,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         _ = try t.eating_policy(demo, "ep", 50, true);
     } else if (eq(name, "capital_row")) {
         if (player.get()) |a| {
-            const gi = ctx.res.game.catalog.buildingIndex("leaf_bed").?;
+            const gi = ctx.res.game.catalog.buildingIndex("wire_snares").?;
             if (if (world.get(a[0], comp.Quotes)) |quotes| quotes.builds[gi] else null) |q| {
                 // Act I's lanes; the demo owns the row's tracks, as the BUILD list does, and is
                 // the framed table's width (the lane less the scroll gutter), which the row spans.
@@ -565,10 +565,10 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         // the second bed off), under the kind toggles and the toolbar.
         if (player.get()) |a| {
             fixtureGoods(ctx, a[0], &.{
-                .{ "firepit", 1 },     .{ "forge", 1 },       .{ "lean_to", 1 },
-                .{ "wire_snares", 1 }, .{ "garden_bed", 1 },  .{ "garden_bed_two", 1 },
+                .{ "firepit", 1 },     .{ "forge", 1 },
+                .{ "wire_snares", 1 }, .{ "farm_bed", 1 },  .{ "garden_bed_two", 1 },
             });
-            fixtureMode(ctx, a[0], "garden_bed", .auto);
+            fixtureMode(ctx, a[0], "farm_bed", .auto);
             fixtureMode(ctx, a[0], "garden_bed_two", .off);
             const demo = try stage.box("a2a_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children }, .{});
             _ = try t.actions_section(demo, world, a[0], "a2_actions", .{ .act = 2, .subtitle = "Work available to you.", .density = .compact }, null, null, null);

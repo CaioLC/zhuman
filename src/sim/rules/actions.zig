@@ -2,8 +2,7 @@
 //!
 //! A verb is a record in `assets/roster/actions.zon`, or a building's recipe in
 //! `assets/roster/buildings.zon` (`roster.zig`). Whether an agent holds it, and on what terms, is
-//! derived from the verbs it holds of its own (`comp.Verbs`), the goods it holds, the buildings
-//! standing and its research (`effects.verb`, read from the world by `verbOf`); a verb's terms are
+//! derived from the goods it holds, the buildings standing and its research (`effects.verb`, read from the world by `verbOf`); a verb's terms are
 //! never stored on the agent.
 //! `quote` is the one gate calculation: the `quotes` system writes its answer onto `comp.Quotes`
 //! for the tile and a decider, and `begin` asks it again at apply time. Labor resolves in
@@ -66,9 +65,9 @@ pub const Quote = struct {
     }
 };
 
-/// Verb `ai`'s effective terms for agent `e`, or null when the agent does not hold it: its own
-/// (`comp.Verbs`), or every gate passing on its goods, buildings, verbs and research
-/// (`effects.held`). Its goods and buildings modify it the same way in every case, and the run's difficulty `d` scales it
+/// Verb `ai`'s effective terms for agent `e`, or null when the agent does not hold it: every
+/// gate passing on its goods, buildings, verbs and research, which a verb with no gate always
+/// does (`effects.held`). Its goods and buildings modify it the same way in every case, and the run's difficulty `d` scales it
 /// (`effects.terms`). An entity that is no agent (no `comp.Granted`) holds none.
 pub fn verbOf(w: *const World, e: Entity, cat: *const Catalog, ai: u16, d: Difficulty) ?effects.Verb {
     const h = effects.holdingsOf(w, e) orelse return null;
@@ -85,7 +84,7 @@ pub fn holds(w: *const World, e: Entity, cat: *const Catalog, ai: u16) bool {
 /// or no `Condition`), or the verb is a generator, which is collected rather than begun
 /// (`capital.generator_quote`).
 pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, ai: u16) ?Quote {
-    if (cat.actions[ai].generator) return null;
+    if (cat.runBy(ai) != null) return null;
     const v = verbOf(w, e, cat, ai, d) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
     const cond = w.get(e, comp.Condition) orelse return null;
@@ -177,7 +176,7 @@ pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32, paym
         const gi = cat.goodIndex(it.id) orelse continue;
         if (stacks.amount(w, e, gi) == 0) none[k] = gi;
     }
-    const receipt = ledger.draw(w, e, cat, &v.output, res.random(), quality, 1);
+    const receipt = ledger.draw(w, e, cat, &v.output, v.items, res.random(), quality, 1);
     if (ledger.hasGood(&receipt)) goodsMoved(w, e, res);
     var first_good: ?u16 = null;
     for (none) |maybe| if (maybe) |gi| if (stacks.amount(w, e, gi) > 0) {
@@ -286,10 +285,9 @@ fn logged(w: *World, res: *Resources) void {
     world.run(w, res, @import("../systems/log.zig").log);
 }
 
-/// An agent holding Forage of its own.
-fn spawn_agent(w: *World, cat: *const Catalog, vigor: f32, materials: f32) Entity {
+/// An agent with `vigor` and `materials`; Forage, which has no gate, is its.
+fn spawn_agent(w: *World, vigor: f32, materials: f32) Entity {
     const e = w.spawn(.{
-        comp.Verbs.of(cat, &.{"forage"}),
         comp.Vigor{ .v = vigor, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = materials },
@@ -313,7 +311,7 @@ test "begin pays upfront and starts the work silently; finish deposits and logs 
     var res = try test_res();
     defer res.catalog.deinit();
     // 0 materials on purpose: a zero-input action must act at stock 0.
-    const e = spawn_agent(&w, &res.catalog, 10, 0);
+    const e = spawn_agent(&w, 10, 0);
     const forage = res.catalog.actionIndex("forage").?;
 
     try testing.expect(begin(&w, e, &res, forage) == null);
@@ -348,7 +346,7 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const e = spawn_agent(&w, &res.catalog, 10, 0);
+    const e = spawn_agent(&w, 10, 0);
     const fish = cat.actionIndex("fish").?;
     stacks.set(&w, cat, e, cat.goodIndex("fish_rod").?, 1);
     const q = quote(&w, e, cat, res.config, .temperate, fish).?;
@@ -388,7 +386,7 @@ test "begin warns once when its own toll crosses into weakness, and locks pre-pa
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, &res.catalog, 4, 0); // 40% — paying 1.7 lands at 23%, across the WEARY line
+    const e = spawn_agent(&w, 4, 0); // 40% — paying 1.7 lands at 23%, across the WEARY line
     const forage = res.catalog.actionIndex("forage").?;
 
     _ = begin(&w, e, &res, forage);
@@ -405,7 +403,7 @@ test "begin refuses when energy would hit zero, leaving no trace" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, &res.catalog, 1.7, 0); // exactly the price — strict gate must refuse
+    const e = spawn_agent(&w, 1.7, 0); // exactly the price — strict gate must refuse
     const forage = res.catalog.actionIndex("forage").?;
 
     try testing.expectEqual(Reason.energy, begin(&w, e, &res, forage).?);
@@ -422,7 +420,7 @@ test "a resource amount is paid at begin and named in the line the finish writes
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, &res.catalog, 10, 3);
+    const e = spawn_agent(&w, 10, 3);
     stacks.set(&w, &res.catalog, e, res.catalog.goodIndex("fish_rod").?, 1);
     const fish = res.catalog.actionIndex("fish").?;
     _ = begin(&w, e, &res, fish);
@@ -441,7 +439,7 @@ test "a verb lost mid-task finishes as nothing" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, &res.catalog, 10, 0);
+    const e = spawn_agent(&w, 10, 0);
     const fish = res.catalog.actionIndex("fish").?;
     // Never held the rod: the busy marker is stale, and finishing it must not crash.
     finish(&w, e, &res, fish, 1, null);

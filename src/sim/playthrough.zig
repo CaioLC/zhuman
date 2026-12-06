@@ -6,8 +6,8 @@
 //!   materials, and trades with the passerby for nothing but tools;
 //! - the **fisher** buys the rod and then the net, fishes beyond what it eats and sells the
 //!   surplus for the materials it builds with;
-//! - the **woodcutter** buys the hatchet and then the hand axe, and with the axe splits wood
-//!   beyond what it builds with and buys its food.
+//! - the **woodcutter** buys the hatchet and then the work gloves, and with the gloves splits
+//!   wood beyond what it builds with and buys its food.
 //!
 //! All three build a camp bare-handed first (no passerby comes before it), save for their tools,
 //! raise the same goods in the same order, eat the ration their food's price supports, and
@@ -46,7 +46,6 @@ const Tool = struct { ware: market.Ware, good: []const u8 };
 const rod = Tool{ .ware = .fish_hook, .good = "fish_rod" };
 const net = Tool{ .ware = .fish_net, .good = "fish_net" };
 const hatchet = Tool{ .ware = .whetstone, .good = "hatchet" };
-const hand_axe = Tool{ .ware = .hand_axe, .good = "hand_axe" };
 const gloves = Tool{ .ware = .work_gloves, .good = "work_gloves" };
 
 /// The tools a path buys, in order.
@@ -54,7 +53,7 @@ fn toolsOf(path: Path) []const Tool {
     return switch (path) {
         .generalist => &.{ rod, hatchet },
         .fisher => &.{ rod, net },
-        .woodcutter => &.{ hatchet, hand_axe },
+        .woodcutter => &.{ hatchet, gloves },
     };
 }
 
@@ -72,9 +71,9 @@ const build_order = [_]Step{
     .{ .build = "root_cellar" },
     .{ .make = "sandals" },
     .{ .make = "rope_bag" },
-    .{ .build = "garden_bed" },
+    .{ .build = "farm_bed" },
     .{ .build = "wire_snares" },
-    .{ .build = "chicken_coop" },
+    .{ .build = "coop" },
 };
 
 /// The verb that makes good `id`: the first whose yield names it.
@@ -127,7 +126,6 @@ const Kit = struct {
     rod: bool,
     net: bool,
     hatchet: bool,
-    axe: bool,
     gloves: bool,
 
     fn of(goods: *const stacks.Held, cat: *const roster.Catalog) Kit {
@@ -135,7 +133,6 @@ const Kit = struct {
             .rod = owns(goods, cat, rod.good),
             .net = owns(goods, cat, net.good),
             .hatchet = owns(goods, cat, hatchet.good),
-            .axe = owns(goods, cat, hand_axe.good),
             .gloves = owns(goods, cat, gloves.good),
         };
     }
@@ -145,7 +142,7 @@ const Kit = struct {
     }
 
     fn chops(self: Kit) bool {
-        return self.hatchet or self.axe;
+        return self.hatchet;
     }
 };
 
@@ -165,7 +162,7 @@ fn perEnergy(cat: *const roster.Catalog, goods: *const stacks.Held, blds: ?*cons
 /// or for a woodcutter what its wood buys at the passerby's asking rate.
 fn foodPerEnergy(cat: *const roster.Catalog, goods: *const stacks.Held, blds: ?*const comp.Buildings, d: res_mod.Difficulty, path: Path, kit: Kit) f32 {
     const gathered = perEnergy(cat, goods, blds, d, if (kit.fishes()) "fish" else "forage", "food");
-    if (path != .woodcutter or !kit.axe) return gathered;
+    if (path != .woodcutter or !kit.gloves) return gathered;
     return @max(gathered, perEnergy(cat, goods, blds, d, "chop_wood", "biomass") / market.food_ask);
 }
 
@@ -205,9 +202,9 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
 
     // Eat what the food's price supports; with next to nothing in the larder, the meagerest
     // ration starves slowest.
-    // The woodcutter's larder is bought once the hand axe makes wood cheap enough to live on;
-    // it eats no more than the passerby carries.
-    const buying = path == .woodcutter and kit.axe;
+    // The woodcutter's larder is bought once the gloves make wood cheap enough to live on; it
+    // eats no more than the passerby carries.
+    const buying = path == .woodcutter and kit.gloves;
     const priced_ration = rationFor(&res.config, met.base_rate, foodPerEnergy(cat, goods, blds, res.sim.difficulty, path, kit));
     const ration = if (buying) @min(priced_ration, suppliedRation(&res.config, met.base_rate)) else priced_ration;
     const rate: f32 = if (food < 0.5) res.config.metabolism_rate_min else ration;

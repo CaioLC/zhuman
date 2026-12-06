@@ -73,12 +73,12 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
 
     // A rested, stocked body with five buildings raised, the leaf bed among them, holding the
     // rope bag and the order.
-    const e = ha.sim.systems.run.spawn_player(&w, cat);
+    const e = ha.sim.systems.run.spawn_player(&w);
     w.get(e, comp.Vigor).?.* = .{ .v = 15, .max = 15 };
     w.get(e, comp.InventoryFood).?.v = 16;
     w.get(e, comp.InventoryBiomass).?.v = cat.buildings[cat.buildingIndex("shelter").?].input.consumes.biomass + 10;
     @import("ha").sim.rules.stacks.set(&w, cat, e, cat.goodIndex("rope_bag").?, 1);
-    for ([_][]const u8{ "root_cellar", "leaf_bed", "garden_bed", "wire_snares", "chicken_coop" }) |id| w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?] = 1;
+    for ([_][]const u8{ "root_cellar", "farm_bed", "wire_snares", "coop" }) |id| w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?] = 1;
     capital.settle(&w, e, cat);
     const shelter = cat.buildingIndex("shelter").?;
 

@@ -67,8 +67,8 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
         var buf: [96]u8 = undefined;
         switch (f.with) {
             .passerby => sim.log.push(.good, switch (f.direction) {
-                // A tool bought is an acquisition: its own line, the good's `copy.built`.
-                .buy => if (f.acquired) |gi| (if (gi < cat.goods.len and cat.goods[gi].copy.built.len > 0) cat.goods[gi].copy.built else "You trade with the passerby.") else "You trade with the passerby.",
+                // A tool bought is an acquisition: its own line, the good's `copy`.
+                .buy => if (f.acquired) |gi| (if (gi < cat.goods.len and cat.goods[gi].copy.len > 0) cat.goods[gi].copy else "You trade with the passerby.") else "You trade with the passerby.",
                 .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, (if (p.item == .food) roster.Resource.food else roster.Resource.biomass).wordIn(f.act) }) catch "You sell." else "You sell to the passerby.",
             }),
             .merchant => {
@@ -133,7 +133,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
             var buf: [192]u8 = undefined;
             sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.workText(&buf, cat, f.payment, f.receipt, f.act));
             // The first unit of a good says what it is for, in the good's own words.
-            if (f.first_good) |gi| if (cat.goods[gi].copy.built.len > 0) sim.log.push(.good, cat.goods[gi].copy.built);
+            if (f.first_good) |gi| if (cat.goods[gi].copy.len > 0) sim.log.push(.good, cat.goods[gi].copy);
         },
         .build => |bi| {
             const rec = &cat.buildings[bi];
@@ -144,7 +144,12 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
                 var buf: [80]u8 = undefined;
                 sim.log.push(.good, std.mem.print(&buf, "Another {s}. You have {d}.", .{ capital.lowerName(rec.name, &nbuf), f.owned }) catch "You made another.");
             } else {
-                sim.log.push(.good, if (rec.copy.built.len > 0) rec.copy.built else "You built it.");
+                // The building by name, then what it does.
+                var buf: [@import("../log.zig").max_len]u8 = undefined;
+                sim.log.push(.good, if (rec.copy.len > 0)
+                    std.mem.print(&buf, "{s} built. {s}", .{ rec.name, rec.copy }) catch rec.copy
+                else
+                    std.mem.print(&buf, "{s} built.", .{rec.name}) catch "You built it.");
             }
         },
     };
@@ -319,7 +324,7 @@ test "WorkDone: labor's one line, a miss, a first build, a repeat build; WorkLos
     try testing.expectEqual(@as(usize, 5), rig.res.sim.log.count);
     try expectLine(&rig, 4, .normal, "You spent 1.7e 1ma and gathered 3 food and 2 materials.");
     try expectLine(&rig, 3, .dim, "You spent 1.7e and gathered nothing.");
-    try expectLine(&rig, 2, .good, cat.goods[spear].copy.built);
+    try expectLine(&rig, 2, .good, cat.goods[spear].copy);
     try expectLine(&rig, 1, .good, "Another sandals. You have 2.");
     try expectLine(&rig, 0, .dim, "The work came to nothing.");
 }
@@ -333,8 +338,8 @@ test "a cancelled build names its salvage; a collected cycle lists its yield and
     refund.add(.{ .resource = .biomass }, 5);
     var crop = ledger.Receipt{};
     crop.add(.{ .resource = .food }, 2);
-    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("leaf_bed").?, .refund = refund, .act = 1 });
-    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("leaf_bed").? });
+    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").?, .refund = refund, .act = 1 });
+    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").? });
     rig.emit(events.Collected{ .agent = 0, .ai = cat.actionIndex("tend_garden").?, .receipt = crop, .vigor = 0.5 });
     rig.emit(events.Collected{ .agent = 0, .ai = cat.actionIndex("tend_garden").? });
     try rig.run();
@@ -362,12 +367,12 @@ test "Traded with the passerby: a buy, and a sell naming the materials paid in t
     defer rig.deinit();
     rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .biomass_moved = 4 });
     rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .sell, .biomass_moved = 5, .paid = .{ .item = .biomass, .qty = 5 }, .act = 1 });
-    const hatchet = rig.res.catalog.goodIndex("hatchet").?;
-    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .acquired = hatchet });
+    const cookpot = rig.res.catalog.goodIndex("cookpot").?;
+    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .acquired = cookpot });
     try rig.run();
     try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
     try expectLine(&rig, 2, .good, "You trade with the passerby.");
-    try expectLine(&rig, 0, .good, rig.res.catalog.goods[hatchet].copy.built);
+    try expectLine(&rig, 0, .good, rig.res.catalog.goods[cookpot].copy);
     try expectLine(&rig, 1, .good, "You sell to the passerby for 5.0 materials.");
 }
 
@@ -376,7 +381,7 @@ test "a broken good, a building in reach; GoodsChanged says nothing" {
     defer rig.deinit();
     const cat = &rig.res.catalog;
     rig.emit(events.GoodBroke{ .agent = 0, .gi = cat.goodIndex("sandals").? });
-    rig.emit(events.RecipeInReach{ .agent = 0, .bi = cat.buildingIndex("chicken_coop").? });
+    rig.emit(events.RecipeInReach{ .agent = 0, .bi = cat.buildingIndex("coop").? });
     rig.emit(events.GoodsChanged{ .agent = 0 });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);

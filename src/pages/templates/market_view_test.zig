@@ -170,12 +170,10 @@ test "market: Act I's INVENTORY steps a spare good's offer up, holds the rest, a
     try testing.expectEqual(@as(u8, @intCast(hatchet.key())), fx.st.pick);
 }
 
-test "every building one raises carries the compact copy the market lists beside it" {
+test "every building carries its copy" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    for (cat.buildings) |b| {
-        if (!b.stands()) try testing.expect(b.copy.short.len > 0);
-    }
-    try testing.expectEqualStrings("forage costs less", cat.good("sandals").?.copy.short);
-    try testing.expectEqualStrings("food keeps 2\u{00d7}", cat.building("root_cellar").?.copy.short);
+    for (cat.buildings) |b| try testing.expect(b.copy.len > 0);
+    try testing.expectEqualStrings("Cooked food feeds you further.", cat.good("cookpot").?.copy);
+    try testing.expectEqualStrings("Food keeps twice as long.", cat.building("root_cellar").?.copy);
 }

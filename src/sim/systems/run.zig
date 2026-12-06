@@ -21,11 +21,7 @@ const LivingPlayer = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player)
 /// The opening line every run begins with; the log words `RunBegun` as it.
 pub const opening_line = "You wake alone. Cold. Hungry.";
 
-/// The verbs the player holds of its own from the first breath, by roster id; every other verb
-/// is held through its gates (`effects.held`).
-pub const starting_verbs = [_][]const u8{ "forage", "scavenge" };
-
-fn spawn_agent(world: *World, cat: *const roster.Catalog) Entity {
+fn spawn_agent(world: *World) Entity {
     // Spawn from the components' authoritative default baselines (see `baselines.zig`)
     // rather than repeating literals — `Vigor{}` is rested at the ceiling, `InventoryFood{}` is
     // the thin perishable larder, `Metabolism{}` eats continuously at the meagerest ration — so the
@@ -35,7 +31,6 @@ fn spawn_agent(world: *World, cat: *const roster.Catalog) Entity {
         comp.InventoryFood{}, // a thin, perishable larder (4 units, quality 1, a tenth rots a day)
         comp.InventoryBiomass{ .v = 0 }, // nothing stockpiled yet
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
-        comp.Verbs.of(cat, &starting_verbs), // the starting verbs; an id the catalog lacks is skipped
         comp.Buildings{}, // has raised nothing yet and holds no goods; what else it can do is derived from these and the roster
         comp.Generators{}, // collectable capital accumulates independently of the body's work
         comp.Granted{}, // and the goods and buildings contribute nothing to the body or larder yet
@@ -45,11 +40,12 @@ fn spawn_agent(world: *World, cat: *const roster.Catalog) Entity {
     });
 }
 
-/// Spawn an agent at the spawn baselines, holding the starting verbs `cat` resolves, and tag it
-/// `Player`. `begin_run` calls it; a fixture or a test that needs the player without a run
-/// calls it directly.
-pub fn spawn_player(world: *World, cat: *const roster.Catalog) Entity {
-    const e = spawn_agent(world, cat);
+/// Spawn an agent at the spawn baselines and tag it `Player`; a verb with no gate is its from
+/// the first breath (`effects.held`).
+/// `begin_run` calls it; a fixture or a test that needs the player without a run calls it
+/// directly.
+pub fn spawn_player(world: *World) Entity {
+    const e = spawn_agent(world);
     world.add(e, tag.Player{});
     return e;
 }
@@ -64,9 +60,9 @@ pub fn new_run(intents: ecs.EventReader(events.NewRun, .run), states: *States) v
 /// at a restart, so spawning over them would leave two), spawn the new one, reset `Sim` (the
 /// clock, the log, the encounters; the prng carries over), make the difficulty the player has
 /// chosen the run's from its first breath, and emit `RunBegun`.
-pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, cat: *const roster.Catalog, living: LivingPlayer, begun: ecs.EventWriter(events.RunBegun)) void {
+pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, living: LivingPlayer, begun: ecs.EventWriter(events.RunBegun)) void {
     if (living.get()) |entry| @import("../rules/stacks.zig").despawnWith(w, entry[0]);
-    _ = spawn_player(w, cat);
+    _ = spawn_player(w);
     sim.reset();
     sim.difficulty = requested.difficulty;
     _ = begun.push(.{});
@@ -81,6 +77,7 @@ pub fn detect_death(states: *States, living: LivingPlayer) void {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
+const effects = @import("../rules/effects.zig");
 
 test "new_run requests Act I once for several intents, and nothing without one" {
     var w = try World.init(std.testing.allocator);
@@ -101,7 +98,7 @@ test "begin_run retires the living player, spawns one, resets Sim and emits RunB
     defer w.deinit();
     var res = res_mod.Resources{};
     res.events.update();
-    const old = spawn_player(&w, &res.catalog);
+    const old = spawn_player(&w);
     res.sim.elapsed = 99;
     const prng_before = res.sim.prng;
     ecs.run(&w, &res, begin_run);
@@ -118,7 +115,7 @@ test "detect_death requests game over only when no player remains" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{ .states = .{ .current = .act_one } };
-    const e = spawn_player(&w, &res.catalog);
+    const e = spawn_player(&w);
     ecs.run(&w, &res, detect_death);
     try testing.expectEqual(@as(?@TypeOf(res.states.current), null), res.states.next);
     w.despawn(e);
@@ -126,37 +123,22 @@ test "detect_death requests game over only when no player remains" {
     try testing.expectEqual(@as(?@TypeOf(res.states.current), .game_over), res.states.next);
 }
 
-test "the player spawns holding the starting verbs its catalog has, and no others" {
+test "the player holds every verb with no gate from the first breath, and no gated one" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    // No scavenge in this roster: its id is skipped.
     var cat = try roster.load(testing.allocator, .{
         .actions =
         \\.{
-        \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+        \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"rod"} } } },
         \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
         \\}
         ,
-        .goods = ".{}",
+        .goods =
+        \\.{ .{ .id = "rod", .name = "Rod" } }
+        ,
     }, null);
     defer cat.deinit();
-    const e = spawn_player(&w, &cat);
-    const verbs = w.get(e, comp.Verbs).?;
-    try testing.expect(verbs.held[cat.actionIndex("forage").?]);
-    try testing.expect(!verbs.held[cat.actionIndex("fish").?]);
-    for (cat.actions.len..roster.max_actions) |i| try testing.expect(!verbs.held[i]);
-}
-
-test "every Act I verb of the shipped roster is a starting verb or carries a gate" {
-    var cat = try roster.load(testing.allocator, roster.shipped, null);
-    defer cat.deinit();
-    for (cat.actions, 0..) |a, ai| {
-        if (cat.actionAct(ai) != 1) continue;
-        var own = false;
-        for (starting_verbs) |id| own = own or std.mem.eql(u8, id, a.id);
-        if (!own and !a.input.requires.gated()) {
-            std.debug.print("{s} is neither a starting verb nor gated\n", .{a.id});
-            return error.TestUnexpectedResult;
-        }
-    }
+    const e = spawn_player(&w);
+    try testing.expect(effects.held(&cat, effects.holdingsOf(&w, e).?, cat.actionIndex("forage").?));
+    try testing.expect(!effects.held(&cat, effects.holdingsOf(&w, e).?, cat.actionIndex("fish").?));
 }

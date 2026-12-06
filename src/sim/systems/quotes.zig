@@ -92,12 +92,12 @@ test "quotes answers what the rules answer, slot by slot" {
         comp.Condition{},
         comp.Quotes{},
     });
-    const bed = cat.buildingIndex("leaf_bed").?;
+    const bed = cat.buildingIndex("wire_snares").?;
     const garden = cat.actionIndex("tend_garden").?;
     const fish = cat.actionIndex("fish").?;
     @import("../rules/stacks.zig").set(&w, cat, e, cat.goodIndex("spear").?, 1);
     @import("../rules/stacks.zig").set(&w, cat, e, cat.goodIndex("fish_rod").?, 1); // the rod opens Fish, whose bait is short
-    w.get(e, comp.Buildings).?.count[cat.buildingIndex("garden_bed").?] = 1;
+    w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
 
     ecs.run(&w, &res, quotes);
     const got = w.get(e, comp.Quotes).?;

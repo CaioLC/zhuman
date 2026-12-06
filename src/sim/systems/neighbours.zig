@@ -157,7 +157,7 @@ test "post_offer stands an Act I offer at most at the spare, and takes it down w
     var res = try rig();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const e = @import("./run.zig").spawn_player(&w, cat);
+    const e = @import("./run.zig").spawn_player(&w);
     const hatchet = cat.goodIndex("hatchet").?;
     const sandals = cat.goodIndex("sandals").?;
     stacks.set(&w, cat, e, hatchet, 2);

@@ -42,15 +42,14 @@ pub fn reasonOf(r: market.Refusal) ?Reason {
 
 /// The roster id a tradeable tool `Ware` maps to, or null for the bulk resources (food /
 /// materials, which move on inventory rather than as a good). The passerby's good slots carry
-/// the manufactured Act I unlockers, the fishing rod and hatchet, their rank-2 successors, the
-/// fishing net and hand axe, and the work gloves and cookpot.
+/// the manufactured Act I unlockers, the fishing rod and hatchet, the fishing net, and the work
+/// gloves and cookpot.
 pub fn goodOf(w: Ware) ?[]const u8 {
     return switch (w) {
         .food, .biomass => null,
         .fish_hook => "fish_rod",
         .whetstone => "hatchet",
         .fish_net => "fish_net",
-        .hand_axe => "hand_axe",
         .work_gloves => "work_gloves",
         .cookpot => "cookpot",
     };
@@ -96,7 +95,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
     // The passerby takes only so many lots of a ware in one visit.
     if (q.direction == .sell and q.give.len > 0 and enc.wantsLeft(q.give.lines[0].item) < lots) return .sold_out;
     if (!owns_give(w, e, res, q)) return .not_owned; // player lacks the good to give
-    // A rank-2 tool is the holder's of the rank-1 tool only.
+    // A lot with a prerequisite is the holder's of that tool only.
     for (q.receive.slice()) |line| if (!offered(w, e, cat, line.item)) return .not_owned;
     // `Quote.refusal` has confirmed the satchel holds everything the passerby hands over.
 
@@ -114,7 +113,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
                 stock.v -= line.qty;
                 biomass_moved += line.qty;
             },
-            .fish_hook, .whetstone, .fish_net, .hand_axe, .work_gloves, .cookpot => {
+            .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot => {
                 // Selling a good: its effect leaves with the last unit, spares first.
                 const gi = cat.goodIndex(goodOf(line.item).?).?;
                 const units: u32 = @intFromFloat(@ceil(line.qty));
@@ -132,7 +131,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
                 stock.v += line.qty;
                 biomass_moved += line.qty;
             },
-            .fish_hook, .whetstone, .fish_net, .hand_axe, .work_gloves, .cookpot => {
+            .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot => {
                 // Buying a good: own it and its effect lands once (a repeat is stock, not a second
                 // effect — the same rule a build follows).
                 const gi = cat.goodIndex(goodOf(line.item).?).?;
@@ -236,7 +235,7 @@ test "a sell releases the good, credits materials, and passes it to the passerby
     var res = try test_res();
     defer res.catalog.deinit();
     const e = spawn_trader(&w);
-    // Own a hand axe to sell; its verb comes with it.
+    // Own a hatchet to sell; its verb comes with it.
     capital.acquire(&w, e, &res, res.catalog.goodIndex("hatchet").?, 1);
     try testing.expect(held(&w, e, &res, "chop_wood"));
 
@@ -244,7 +243,7 @@ test "a sell releases the good, credits materials, and passes it to the passerby
         .id = 1,
         .rev = 1,
         .direction = .sell,
-        .give = market.Bundle.one(.whetstone, 1), // the hand-axe family
+        .give = market.Bundle.one(.whetstone, 1), // the hatchet
         .receive = market.Bundle.one(.biomass, 5),
     };
 
@@ -255,7 +254,7 @@ test "a sell releases the good, credits materials, and passes it to the passerby
     try testing.expectEqual(market.Direction.sell, traded.direction);
     try testing.expectApproxEqAbs(@as(f32, 5), traded.biomass_moved, 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 17), w.get(e, comp.InventoryBiomass).?.v, 1e-5); // 12+5
-    // The good left and its verb with it (no lower rank owned, so the verb goes).
+    // The good left and its verb with it.
     try testing.expect(!capital.owns(&w, e, &res.catalog, "hatchet"));
     try testing.expect(!held(&w, e, &res, "chop_wood"));
     // The passerby now carries a whetstone, and the sale is the only fact.
@@ -308,7 +307,7 @@ test "selling a good you do not own is refused, not a panic" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w); // owns no hand axe
+    const e = spawn_trader(&w); // owns no hatchet
 
     var q = Quote{
         .id = 1,
@@ -423,7 +422,7 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     try testing.expectEqual(@as(u16, 1), enc.bought[@backingInt(Ware.fish_hook)]);
 }
 
-test "a rank-2 tool is the rank-1 holder's: the net is refused to a player without the rod" {
+test "a tool with a prerequisite is its holder's: the net is refused to a player without the rod" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();

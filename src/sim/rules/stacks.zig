@@ -2,9 +2,9 @@
 //!
 //! A stack is one entity per good per holder: `comp.Stack { good, holder, amount }`, plus one
 //! component per resource the good's record counts toward (`comp.Food`, `comp.Fuel` …, each
-//! the record's `per_unit`) and `comp.Decay` when the good wears. The record is the blueprint:
-//! `put` spawns the stack from it the first time a holder gets the good, and a stack that comes
-//! to zero despawns. Amounts are fractional. A holder's goods are a query over the stacks;
+//! the record's `per_unit`), `comp.Decay` when the good decays and `comp.Wear` when it wears.
+//! The record is the blueprint: `put` spawns the stack from it the first time a holder gets the
+//! good, and a stack that comes to zero despawns. Amounts are fractional. A holder's goods are a query over the stacks;
 //! `Held` is that query folded into an amount per good, which a gate and an effect read. A
 //! holder's stacks despawn with it (`despawnWith`), so no stack outlives the entity it names.
 
@@ -77,7 +77,8 @@ fn spawn(w: *World, cat: *const Catalog, holder: Entity, gi: u16, n: f32) void {
         const per = g.get(r);
         if (per > 0) w.add(e, ComponentOf(r){ .per_unit = per });
     }
-    if (g.decay) |d| w.add(e, comp.Decay{ .time = d.time, .kind = d.@"type" });
+    if (g.decay) |rate| w.add(e, comp.Decay{ .rate = rate });
+    if (g.wear) |per_use| w.add(e, comp.Wear{ .per_use = per_use });
 }
 
 /// Move `delta` of good `gi` to `holder` (negative to take, never below zero): the stack grows,
@@ -151,7 +152,7 @@ test "a holder's stacks are its own, and go with it" {
     set(&w, &cat, a, egg, 2);
     set(&w, &cat, b, egg, 5);
     try testing.expectEqual(@as(f32, 2), amount(&w, a, egg));
-    try testing.expect(w.has(find(&w, a, egg).?, comp.Decay)); // eggs wear
+    try testing.expect(w.has(find(&w, a, egg).?, comp.Decay)); // eggs decay
     despawnWith(&w, b);
     try testing.expect(find(&w, b, egg) == null);
     try testing.expectEqual(@as(f32, 2), amount(&w, a, egg));

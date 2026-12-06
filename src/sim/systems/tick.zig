@@ -234,7 +234,6 @@ test "resolve_busy ticks the work and resolves it exactly once, at completion" {
     res.time.dt = res_mod.hours_to_secs(2, res.config.secs_per_day); // 2h per tick
     const forage = res.catalog.actionIndex("forage").?; // 4h of work
     const e = w.spawn(.{
-        comp.Verbs.of(&res.catalog, &.{"forage"}),
         comp.Vigor{ .v = 10, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 0 },
@@ -422,7 +421,7 @@ test "track_reach logs a recipe once it is listed and affordable, not on repeats
     var res = test_res(0);
     res.catalog = try roster.load(std.testing.allocator, roster.shipped, null);
     defer res.catalog.deinit();
-    const garden = res.catalog.buildingIndex("garden_bed").?;
+    const garden = res.catalog.buildingIndex("farm_bed").?;
     // Nothing stockpiled: every recipe is short, so nothing is in reach.
     const e = w.spawn(.{ comp.Vigor{}, comp.InventoryBiomass{ .v = 0 }, comp.Buildings{}, comp.Granted{}, tag.Player{} });
     ecs.run(&w, &res, track_reach);
@@ -483,10 +482,10 @@ test "track_reach announces this act's recipes only" {
         ,
         .goods =
         \\.{
-        \\    .{ .id = "rod", .name = "Rod", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0, .biomass = 1.0 } } },
-        \\    .{ .id = "hook", .name = "Hook", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"fish"} } } },
-        \\    .{ .id = "hut", .name = "Hut", .tier = .crude, .milestone = .act_one },
-        \\    .{ .id = "weir", .name = "Weir", .tier = .crude, .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{ "fish", "hut" } } } },
+        \\    .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0, .biomass = 1.0 } } },
+        \\    .{ .id = "hook", .name = "Hook", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"fish"} } } },
+        \\    .{ .id = "hut", .name = "Hut", .milestone = .act_one },
+        \\    .{ .id = "weir", .name = "Weir", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{ "fish", "hut" } } } },
         \\}
         ,
     }, null);

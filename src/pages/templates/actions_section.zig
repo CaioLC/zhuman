@@ -17,8 +17,8 @@
 //! answers `type:` with `verb` or `generator`, `in:`/`out:` from a verb's lines (a generator's
 //! are per cycle), `state:` from the standing (a verb: ready, busy, short; a
 //! generator: ready, accumulating, off, short) and free text from the name. The standing is the
-//! agent's `comp.Quotes`; a verb's lines are its terms (`actions.verbOf`). A generator is a verb
-//! the roster marks `generator`, listed while the agent holds it.
+//! agent's `comp.Quotes`; a verb's lines are its terms (`actions.verbOf`). A generator is the
+//! recipe one of the agent's generators runs (`capital.runningTerms`), listed while it runs.
 //!
 //! **Kind toggles.** The eyebrow `{n} VERBS · {m} GENERATORS` is two toggles: pressing one shows
 //! that kind alone, pressing it again shows every kind. The kind lives in the catalog state's
@@ -74,15 +74,15 @@ pub const Shelf = struct {
     /// The tiles' type scale: Act II's long catalog lists its tiles compact.
     density: action_tile_mod.Density = .regular,
 
-    /// Whether verb `ai` is one of this shelf's labor verbs: not a generator, of this act.
+    /// Whether verb `ai` is one of this shelf's labor verbs: no generator runs it, of this act.
     pub fn holds(self: Shelf, cat: *const roster.Catalog, ai: usize) bool {
-        return !cat.actions[ai].generator and cat.actionAct(ai) == self.act;
+        return cat.runBy(ai) == null and cat.actionAct(ai) == self.act;
     }
 
-    /// Whether verb `ai` is one of this shelf's generators: a generator of this act or an
-    /// earlier one (the settlement keeps what the household built).
+    /// Whether verb `ai` is one of this shelf's generators: a recipe a generator runs, of this
+    /// act or an earlier one (the settlement keeps what the household built).
     pub fn holdsGenerator(self: Shelf, cat: *const roster.Catalog, ai: usize) bool {
-        return cat.actions[ai].generator and cat.actionAct(ai) <= self.act;
+        return cat.runBy(ai) != null and cat.actionAct(ai) <= self.act;
     }
 };
 
@@ -250,7 +250,7 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
         if (n == buf.len) break;
         const ai: u16 = @intCast(i);
         const q = quotes.generators[ai] orelse continue;
-        const verb = actions.verbOf(world, e, cat, ai, d) orelse continue;
+        const verb = ha.sim.rules.capital.runningTerms(world, e, cat, d, ai) orelse continue;
         const state = generatorState(q);
         buf[n] = .{
             .kind = .generator, .index = ai, .id = rec.id, .name = rec.name, .state = state, .ready = q.ready(),
@@ -536,7 +536,7 @@ pub fn rowHeight(list: []const Entry, pos: usize, lanes: usize, density: action_
 const testing = std.testing;
 const act_one_test = Shelf{ .act = 1, .subtitle = "" };
 
-/// A lone actor with a stocked larder and materials, holding the starting verbs and no goods.
+/// A lone actor with a stocked larder and materials, holding the verbs with no gate and no goods.
 fn actor(w: *World, cat: *const roster.Catalog) Entity {
     const e = w.spawn(.{
         comp.Vigor{ .v = 15, .max = 15 },
@@ -547,7 +547,6 @@ fn actor(w: *World, cat: *const roster.Catalog) Entity {
         comp.Granted{},
         comp.Condition{},
         comp.Quotes{},
-        comp.Verbs.of(cat, &ha.sim.systems.run.starting_verbs),
     });
     requote(w, e, cat);
     return e;
@@ -569,7 +568,7 @@ fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
 fn ownGenerators(w: *World, e: Entity, cat: *const roster.Catalog) void {
     const blds = w.get(e, comp.Buildings).?;
     const gens = w.get(e, comp.Generators).?;
-    for ([_][]const u8{ "wire_snares", "garden_bed", "chicken_coop" }) |id| blds.count[cat.buildingIndex(id).?] = 1;
+    for ([_][]const u8{ "wire_snares", "farm_bed", "coop" }) |id| blds.count[cat.buildingIndex(id).?] = 1;
     gens.progress[cat.actionIndex("tend_garden").?] = 1e9;
     gens.mode[cat.actionIndex("collect_eggs").?] = .off;
     requote(w, e, cat);

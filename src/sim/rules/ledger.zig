@@ -209,7 +209,30 @@ pub fn refund(w: *World, e: Entity, cat: *const Catalog, req: *const roster.Cons
 /// Draw every yield of `out` at `quality` and `scale` and deposit what comes up: the
 /// resources, then the goods. Returns what landed, in that order, so the caller can write the
 /// receipt. `out.vigor` is the caller's.
-pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output, rng: std.Random, quality: f32, scale: f32) Receipt {
+/// What a verb's effects make of each good it yields: a draw's scale becomes
+/// `scale * by + plus`, never below zero, its shape kept. The identity is the authored draw.
+pub const ItemScale = struct {
+    by: f32 = 1,
+    plus: f32 = 0,
+
+    /// This with one more modifier folded in after the ones it holds.
+    pub fn fold(self: ItemScale, value: f32, op: roster.Op) ItemScale {
+        return switch (op) {
+            .scale => .{ .by = self.by * value, .plus = self.plus * value },
+            .add => .{ .by = self.by, .plus = self.plus + value },
+        };
+    }
+
+    /// `d` with its scale moved.
+    pub fn of(self: ItemScale, d: roster.Draw) roster.Draw {
+        var out = d;
+        const s = out.scalePtr();
+        s.* = @max(0, s.* * self.by + self.plus);
+        return out;
+    }
+};
+
+pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output, items: ItemScale, rng: std.Random, quality: f32, scale: f32) Receipt {
     var r = Receipt{};
     for (std.enums.values(Resource)) |res| {
         const d = out.get(res) orelse continue;
@@ -219,7 +242,7 @@ pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output
     }
     for (out.items) |it| {
         const gi = cat.goodIndex(it.id) orelse continue;
-        const n = quality * dist.sample(it.draw.asDist(), rng) * scale;
+        const n = quality * dist.sample(items.of(it.draw).asDist(), rng) * scale;
         moveGood(w, cat, e, gi, n);
         r.add(.{ .good = gi }, n);
     }
@@ -292,7 +315,7 @@ test "draw samples each yield at quality and scale and reports what landed" {
     var prng = std.Random.DefaultPrng.init(5);
     const e = w.spawn(.{ comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 0 } });
     const out = roster.Output{ .food = .{ .fixed = 4 }, .biomass = .{ .uniform = 2 } };
-    const r = draw(&w, e, &Catalog.empty, &out, prng.random(), 0.5, 1);
+    const r = draw(&w, e, &Catalog.empty, &out, .{}, prng.random(), 0.5, 1);
     try testing.expectEqual(@as(usize, 2), r.slice().len);
     try testing.expectEqual(@as(f32, 2), r.slice()[0].qty); // 4 × 0.5 quality
     try testing.expectEqual(@as(f32, 2), balance(&w, e, .food));
@@ -312,7 +335,7 @@ test "a cost's goods are short, paid and refunded, and a yield deposits them" {
     try testing.expectEqual(plank, shortGood(&w, e, &cat, &cost, 1).?);
     try testing.expect(!affords(&w, e, &cat, &cost, 1));
     const out = roster.Output{ .items = &.{.{ .id = "plank", .draw = .{ .fixed = 3 } }} };
-    const landed = draw(&w, e, &cat, &out, prng.random(), 1, 1);
+    const landed = draw(&w, e, &cat, &out, .{}, prng.random(), 1, 1);
     try testing.expect(hasGood(&landed));
     try testing.expectEqual(Item{ .good = plank }, landed.slice()[0].item);
     try testing.expect(affords(&w, e, &cat, &cost, 1));
