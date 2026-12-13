@@ -6,9 +6,9 @@
 //! a record in `assets/roster/goods.zon`, held as a stack (`rules/stacks.zig`): a verb's yield
 //! makes it, a trade moves it. Every change of ownership *settles* the body and larder
 //! (`effects.apply`). What a good or a building does to a **verb** is never stored —
-//! `effects.verb` derives it. `quote` is the one gate calculation: the `quotes` system writes its
-//! answer onto `comp.Quotes` for the BUILD row and a decider, and `begin` asks it again at
-//! apply time.
+//! `effects.verb` derives it. `quote` is the one gate calculation: the quotes view reads its
+//! answer for the BUILD row and a decider (`views.Quotes`), and `begin` asks it again at apply
+//! time.
 //!
 //! Gates beside the price. A building's `input.requires` lists goods, buildings, verbs and
 //! technologies in `any`/`all` (`effects.gatesMet`, the verbs' own gate reading). `unlock` —
@@ -23,16 +23,15 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const effects = @import("./effects.zig");
 const ledger = @import("./ledger.zig");
 const actions = @import("./actions.zig");
-const migration = @import("../data/migration.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
-const condition = @import("./condition.zig");
+const views = @import("../views.zig");
 const stacks = @import("./stacks.zig");
 
 const World = world.World;
@@ -44,11 +43,11 @@ const Reason = events.Refused.Reason;
 
 // --- the quote ---------------------------------------------------------------------------
 
-/// Why a build cannot begin right now, or `ready`: the standing `comp.Quotes` carries per
+/// Why a build cannot begin right now, or `ready`: the standing `views.Quotes` carries per
 /// building. The order is the precedence: a technology not yet researched says "tech" before
 /// anything else, then an `any`/`all` gate that does not pass "needs", standing conditions
 /// before the body.
-pub const Standing = comp.Quotes.BuildStanding;
+pub const Standing = views.Quotes.BuildStanding;
 
 pub const Quote = struct {
     bi: u16,
@@ -207,17 +206,17 @@ pub fn begin(w: *World, e: Entity, res: *Resources, bi: u16) ?Reason {
     };
     const price = &q.price;
     const vigor = w.get(e, comp.Vigor).?;
+    const was = views.Condition.ofVigor(&res.config, vigor);
     vigor.v -= price.energy;
-    // The band the toll moves is the build's, not the metabolism's (`rules/condition`).
-    const crossing = if (w.get(e, comp.Condition)) |c| condition.refresh(&res.config, vigor, c) else null;
+    // The band the toll moves is the build's, not the metabolism's (`views.Condition`).
+    const crossing = views.Condition.crossing(was, views.Condition.ofVigor(&res.config, vigor));
     ledger.pay(w, e, cat, price, 1);
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
         .doing = .{ .build = bi },
-        .weary = condition.wearied(crossing),
+        .weary = views.Condition.wearied(crossing),
         .energy = price.energy,
         .paid = ledger.receiptOf(cat, price, 1),
-        .act = migration.actOf(w, e),
     });
     const total = res_mod.hours_to_secs(price.hours, res.config.secs_per_day);
     // quality is a labor concept — a build either completes or it doesn't, so lock 1.
@@ -251,7 +250,6 @@ pub fn finish(w: *World, e: Entity, res: *Resources, bi: u16) void {
         .doing = .{ .build = bi },
         .receipt = receipt,
         .owned = owned,
-        .act = migration.actOf(w, e),
     });
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
@@ -313,7 +311,7 @@ pub fn cancel_build(w: *World, e: Entity, res: *Resources) ?Reason {
     const refund = ledger.refund(w, e, cat, &price, res.config.cancel_refund);
     w.remove(e, comp.Busy);
     if (ledger.hasGood(&refund)) goodsMoved(w, e, res);
-    _ = res.events.writer(events.BuildCancelled).push(.{ .agent = e, .bi = bi, .refund = refund, .act = migration.actOf(w, e) });
+    _ = res.events.writer(events.BuildCancelled).push(.{ .agent = e, .bi = bi, .refund = refund });
     return null;
 }
 
@@ -335,8 +333,8 @@ pub fn lowerName(name: []const u8, buf: *[48]u8) []const u8 {
 
 // --- generators ---------------------------------------------------------------------------
 
-/// Where a held generator's cycle stands: the standing `comp.Quotes` carries per generator.
-pub const GeneratorStanding = comp.Quotes.GeneratorStanding;
+/// Where a held generator's cycle stands: the standing `views.Quotes` carries per generator.
+pub const GeneratorStanding = views.Quotes.GeneratorStanding;
 
 /// One running generator's authoritative state and collection gate: the recipe `ai` attached
 /// to generator `bi`.
@@ -530,8 +528,8 @@ pub fn collect_generator(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason
 }
 
 /// Settle one ready cycle, the one path for both a player's and an `auto` collection: pay the
-/// verb's energy from vigor and its resources, draw its yield, restore its vigor, refresh the
-/// condition band, restart accumulation and emit `Collected`. `q` must be ready.
+/// verb's energy from vigor and its resources, draw its yield, restore its vigor, restart
+/// accumulation and emit `Collected`. A band it moves is the collection's and reported nowhere. `q` must be ready.
 fn collect(w: *World, e: Entity, res: *Resources, q: GeneratorQuote) void {
     std.debug.assert(q.ready());
     const ai = q.ai;
@@ -543,11 +541,8 @@ fn collect(w: *World, e: Entity, res: *Resources, q: GeneratorQuote) void {
     if (q.verb.consumes.items.len > 0 or ledger.hasGood(&receipt)) goodsMoved(w, e, res);
     const restored = @max(0, @min(q.verb.output.vigor, vigor.max - vigor.v));
     vigor.v += restored;
-    // A collection's net toll is the collection's, not hunger: the band takes it silently
-    // (`rules/condition`).
-    if (w.get(e, comp.Condition)) |c| _ = condition.refresh(&res.config, vigor, c);
     ensureGenerators(w, e).progress[ai] = 0;
-    _ = res.events.writer(events.Collected).push(.{ .agent = e, .ai = ai, .receipt = receipt, .vigor = restored, .act = migration.actOf(w, e) });
+    _ = res.events.writer(events.Collected).push(.{ .agent = e, .ai = ai, .receipt = receipt, .vigor = restored });
 }
 
 // ============================ Tests ==========================================

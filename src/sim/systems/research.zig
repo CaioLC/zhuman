@@ -9,7 +9,7 @@ const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const board_rule = @import("../rules/research.zig");
 const ledger = @import("../rules/ledger.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 
 const World = ecs.World;
 const Reason = events.Refused.Reason;

@@ -17,7 +17,7 @@
 //! offered (`Holding`), since `items` holds no Act I good.
 
 const std = @import("std");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 
 pub const items = [_][]const u8{
     "food",         "fiber",      "fuel",         "metal",      "minerals",   "biomass",

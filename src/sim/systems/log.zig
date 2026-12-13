@@ -11,7 +11,7 @@ const events = @import("../events.zig");
 const actions = @import("../rules/actions.zig");
 const capital = @import("../rules/capital.zig");
 const res_mod = @import("../res.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const merchant = @import("./merchant.zig");
 const run_sys = @import("./run.zig");
 
@@ -36,7 +36,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
         sim.log.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
             capital.lowerName(cat.buildings[f.bi].name, &nbuf),
             f.refund.total(),
-            if (lines.len > 0) actions.itemWordOf(cat, lines[0].item, f.act) else "units",
+            if (lines.len > 0) actions.itemWordOf(cat, lines[0].item) else "units",
         }) catch "You gave up on the build.");
     }
 
@@ -50,7 +50,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
             var wrote = false;
             for (f.receipt.slice()) |d| {
                 if (wrote) wr.writeAll(", ") catch {};
-                wr.print("{d:.1} {s}", .{ d.qty, actions.itemWordOf(cat, d.item, f.act) }) catch {};
+                wr.print("{d:.1} {s}", .{ d.qty, actions.itemWordOf(cat, d.item) }) catch {};
                 wrote = true;
             }
             if (f.vigor > 0) {
@@ -69,7 +69,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
             .passerby => sim.log.push(.good, switch (f.direction) {
                 // A tool bought is an acquisition: its own line, the good's `copy`.
                 .buy => if (f.acquired) |gi| (if (gi < cat.goods.len and cat.goods[gi].copy.len > 0) cat.goods[gi].copy else "You trade with the passerby.") else "You trade with the passerby.",
-                .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, (if (p.item == .food) roster.Resource.food else roster.Resource.biomass).wordIn(f.act) }) catch "You sell." else "You sell to the passerby.",
+                .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, (if (p.item == .food) roster.Resource.food else roster.Resource.biomass).word() }) catch "You sell." else "You sell to the passerby.",
             }),
             .merchant => {
                 // `You trade for Fiber ×6.`, `You sell Food ×8, 3 lots.`
@@ -131,7 +131,7 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
     while (done.next()) |f| switch (f.doing) {
         .labor => {
             var buf: [192]u8 = undefined;
-            sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.workText(&buf, cat, f.payment, f.receipt, f.act));
+            sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.workText(&buf, cat, f.payment, f.receipt));
             // The first unit of a good says what it is for, in the good's own words.
             if (f.first_good) |gi| if (cat.goods[gi].copy.len > 0) sim.log.push(.good, cat.goods[gi].copy);
         },
@@ -208,7 +208,7 @@ fn costText(wr: *std.Io.Writer, tech: *const roster.Technology) void {
         if (n <= 0) continue;
         if (!first) wr.writeAll(" \u{00b7} ") catch {};
         first = false;
-        wr.print("{} {s}", .{ @as(u32, @intFromFloat(@round(n))), r.wordIn(2) }) catch {};
+        wr.print("{} {s}", .{ @as(u32, @intFromFloat(@round(n))), r.word() }) catch {};
     }
 }
 
@@ -251,8 +251,8 @@ test "WorkBegun: labor's weariness warning and no other line; nothing for a buil
     const forage = rig.res.catalog.actionIndex("forage").?;
     var paid = @import("../rules/ledger.zig").Receipt{};
     paid.add(.{ .resource = .biomass }, 1);
-    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .weary = true, .energy = 4, .paid = paid, .act = 1 });
-    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .energy = 4, .paid = paid, .act = 1 });
+    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .weary = true, .energy = 4, .paid = paid });
+    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .energy = 4, .paid = paid });
     rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .build = 0 }, .weary = true, .energy = 2 });
     try rig.run();
     try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
@@ -273,8 +273,8 @@ test "WorkDone with no payment recorded, labor begun in an older save, names onl
     const forage = rig.res.catalog.actionIndex("forage").?;
     var r = @import("../rules/ledger.zig").Receipt{};
     r.add(.{ .resource = .food }, 3);
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r, .act = 1 });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .act = 1 });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage } });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
     try expectLine(&rig, 1, .normal, "You gathered 3 food.");
@@ -315,8 +315,8 @@ test "WorkDone: labor's one line, a miss, a first build, a repeat build; WorkLos
     one.add(.{ .good = spear }, 1);
     var pair = ledger.Receipt{};
     pair.add(.{ .good = sandals }, 1);
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r, .payment = .{ .energy = 1.7, .paid = bait }, .act = 1 });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .payment = .{ .energy = 1.7 }, .act = 1 });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r, .payment = .{ .energy = 1.7, .paid = bait } });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .payment = .{ .energy = 1.7 } });
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = spear }, .receipt = one, .owned = 1 });
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = sandals }, .receipt = pair, .owned = 2 });
     rig.emit(events.WorkLost{ .agent = 0, .doing = .{ .labor = forage } });
@@ -338,7 +338,7 @@ test "a cancelled build names its salvage; a collected cycle lists its yield and
     refund.add(.{ .resource = .biomass }, 5);
     var crop = ledger.Receipt{};
     crop.add(.{ .resource = .food }, 2);
-    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").?, .refund = refund, .act = 1 });
+    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").?, .refund = refund });
     rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").? });
     rig.emit(events.Collected{ .agent = 0, .ai = cat.actionIndex("tend_garden").?, .receipt = crop, .vigor = 0.5 });
     rig.emit(events.Collected{ .agent = 0, .ai = cat.actionIndex("tend_garden").? });
@@ -362,11 +362,11 @@ test "the passerby's arrival and departure; Refused says nothing" {
     try expectLine(&rig, 0, .dim, "The passerby shoulders the satchel and moves on.");
 }
 
-test "Traded with the passerby: a buy, and a sell naming the materials paid in the act's word" {
+test "Traded with the passerby: a buy, and a sell naming the materials paid" {
     var rig = try Rig.init();
     defer rig.deinit();
     rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .biomass_moved = 4 });
-    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .sell, .biomass_moved = 5, .paid = .{ .item = .biomass, .qty = 5 }, .act = 1 });
+    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .sell, .biomass_moved = 5, .paid = .{ .item = .biomass, .qty = 5 } });
     const cookpot = rig.res.catalog.goodIndex("cookpot").?;
     rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .acquired = cookpot });
     try rig.run();

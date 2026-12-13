@@ -22,9 +22,10 @@
 const std = @import("std");
 const ecs = @import("./ecs.zig");
 const comp = @import("./components.zig");
+const views = @import("./views.zig");
 const tag = @import("./tags.zig");
 const events = @import("./events.zig");
-const roster = @import("./data/roster.zig");
+const roster = @import("./kernel/roster.zig");
 const schedule = @import("./schedule.zig");
 const capital = @import("./rules/capital.zig");
 const stacks = @import("./rules/stacks.zig");
@@ -188,7 +189,8 @@ fn suppliedRation(cfg: *const res_mod.Config, base_rate: f32) f32 {
 /// One decision, between two ticks, as the page would make it from what it reads.
 fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const cat = &res.catalog;
-    const quotes = w.get(e, comp.Quotes).?;
+    const read = views.quotes(w, res, e).?;
+    const quotes = &read;
     const vigor = w.get(e, comp.Vigor).?;
     const larder = w.get(e, comp.InventoryFood).?;
     const food = larder.v;
@@ -196,7 +198,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const held = stacks.of(w, e);
     const goods = &held;
     const blds = w.get(e, comp.Buildings);
-    const band = w.get(e, comp.Condition).?.band;
+    const band = views.condition(w, res, e).?.band;
     const met = w.get(e, comp.Metabolism).?;
     const kit = Kit.of(goods, cat);
 
@@ -328,7 +330,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
 
 /// Begin verb `ai` when it is ready and the body is rested enough to lock a full yield (or the
 /// larder is empty, when foraging cannot wait).
-fn begin(w: *const World, res: *Resources, e: Entity, quotes: *const comp.Quotes, ai: u16) void {
+fn begin(w: *const World, res: *Resources, e: Entity, quotes: *const views.Quotes, ai: u16) void {
     const v = quotes.verbs[ai] orelse return;
     if (!v.ready()) return;
     const vigor = w.get(e, comp.Vigor).?;

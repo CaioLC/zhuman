@@ -94,7 +94,7 @@ fn activeGroup(st: *const MarketState, n: usize) Group {
 /// The player's word for item `i` (`food`, `brick`).
 fn word(ctx: *uic.UiCtx, i: usize) ![]const u8 {
     const cat = &ctx.res.game.catalog;
-    if (ha.sim.data.roster.Catalog.resource(nb.items[i])) |r| return r.wordIn(2);
+    if (ha.sim.kernel.roster.Catalog.resource(nb.items[i])) |r| return r.word();
     if (cat.good(nb.items[i])) |g| return std.ascii.allocLowerString(ctx.arena, g.name);
     return nb.items[i];
 }
@@ -108,8 +108,8 @@ fn shortEffect(ctx: *uic.UiCtx, i: usize) []const u8 {
 /// The player's word for an Act I holding (`food`, `materials`, `wire snares`).
 fn ownWord(ctx: *uic.UiCtx, h: nb.Holding) ![]const u8 {
     return switch (h) {
-        .food => ha.sim.data.roster.Resource.food.wordIn(1),
-        .biomass => ha.sim.data.roster.Resource.biomass.wordIn(1),
+        .food => ha.sim.kernel.roster.Resource.food.word(),
+        .biomass => ha.sim.kernel.roster.Resource.biomass.word(),
         .good => |gi| std.ascii.allocLowerString(ctx.arena, ctx.res.game.catalog.goods[gi].name),
     };
 }

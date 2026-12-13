@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const dist = ha.sim.kernel.dist;
 const Verb = ha.sim.rules.effects.Verb;
 
@@ -20,13 +20,13 @@ pub const Dominant = struct {
 
 /// The dominant yield of a verb's effective terms, by mean — the one a compact presentation
 /// shows. Null when the verb draws nothing at completion.
-pub fn dominant(act: u8, output: *const roster.Output) ?Dominant {
+pub fn dominant(output: *const roster.Output) ?Dominant {
     var best: ?Dominant = null;
     for (std.enums.values(roster.Resource)) |r| {
         const d = output.get(r) orelse continue;
         const band = ha.sim.kernel.dist.stats(d.asDist());
         if (best == null or band.mean > best.?.band.mean) {
-            best = .{ .band = band, .kind = d.kind(), .letter = r.letterIn(act), .word = r.wordIn(act) };
+            best = .{ .band = band, .kind = d.kind(), .letter = r.letter(), .word = r.word() };
         }
     }
     return best;
@@ -62,8 +62,8 @@ pub const Yield = struct {
 /// generator's collection): the dominant resource's p10–p90 band with its letter (`+1–2fo`);
 /// else the good it yields the most of, by name (`+1 sandals`, `+3–7 flour`); else the vigor it
 /// restores (`+1.5v`); else `+0`.
-pub fn yieldOf(cat: *const roster.Catalog, act: u8, buf: []u8, verb: *const Verb, quality: f32) Yield {
-    if (dominant(act, &verb.output)) |dom| return .{ .kind = dom.kind, .text = bandText(buf, dom.band, quality, dom.letter, "") };
+pub fn yieldOf(cat: *const roster.Catalog, buf: []u8, verb: *const Verb, quality: f32) Yield {
+    if (dominant(&verb.output)) |dom| return .{ .kind = dom.kind, .text = bandText(buf, dom.band, quality, dom.letter, "") };
     if (dominantGood(verb)) |g| {
         var wbuf: [48]u8 = undefined;
         return .{ .kind = g.kind, .text = bandText(buf, g.band, quality, "", goodWord(cat, g.id, &wbuf)) };
@@ -82,11 +82,6 @@ fn bandText(buf: []u8, b: dist.Stats, quality: f32, letter: []const u8, word: []
         std.mem.print(buf, "+{d:.0}{s}{s}{s}", .{ hi, letter, sep, word }) catch "+?"
     else
         std.mem.print(buf, "+{d:.0}\u{2013}{d:.0}{s}{s}{s}", .{ lo, hi, letter, sep, word }) catch "+?";
-}
-
-/// The letter an amount of resource `r` is written with.
-pub fn letterOf(act: u8, r: roster.Resource) []const u8 {
-    return r.letterIn(act);
 }
 
 /// The tiny curve icon for a distribution shape — a tile's one-glance risk profile.
@@ -109,12 +104,12 @@ test "a tile writes a verb's goods by name, a resource by its letter, at the qua
 
     // Making sandals yields one pair, a fixed draw.
     const sandals = ha.sim.rules.effects.terms(&cat, &goods, null, cat.actionIndex("make_sandals").?, .temperate);
-    const made = yieldOf(&cat, 1, &buf, &sandals, 1);
+    const made = yieldOf(&cat, &buf, &sandals, 1);
     try testing.expectEqualStrings("+1 sandals", made.text);
     try testing.expectEqual(dist.Kind.fixed, made.kind);
 
     // A resource keeps its letter, and quality scales the band.
     const traps = ha.sim.rules.effects.terms(&cat, &goods, null, cat.actionIndex("check_traps").?, .temperate);
-    try testing.expectEqualStrings("+0\u{2013}3fo", yieldOf(&cat, 1, &buf, &traps, 1).text);
-    try testing.expectEqualStrings("+0\u{2013}2fo", yieldOf(&cat, 1, &buf, &traps, 0.5).text);
+    try testing.expectEqualStrings("+0\u{2013}3fo", yieldOf(&cat, &buf, &traps, 1).text);
+    try testing.expectEqualStrings("+0\u{2013}2fo", yieldOf(&cat, &buf, &traps, 0.5).text);
 }

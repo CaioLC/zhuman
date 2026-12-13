@@ -7,7 +7,19 @@ const ecs = @import("ecs");
 
 /// Where the run is. `title` is before a run has begun; it is the first tag, so a fresh
 /// `sim.Resources{}` begins there. `game_over` is terminal: no player, one way out (`NewRun`).
-pub const GameState = enum { title, act_one, act_two, act_three, game_over };
+pub const GameState = enum {
+    title,
+    act_one,
+    act_two,
+    act_three,
+    game_over,
+
+    /// Whether the run has crossed the Act I curtain: Act II's stocks, board and shelf are open,
+    /// and stay open in Act III.
+    pub fn pastCurtain(self: GameState) bool {
+        return self == .act_two or self == .act_three;
+    }
+};
 
 /// The current state and the transition requested for the next tick.
 pub const States = ecs.States(GameState);

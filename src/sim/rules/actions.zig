@@ -1,28 +1,14 @@
 //! Actions: per-agent labor over the authored roster.
-//!
-//! A verb is a record in `assets/roster/actions.zon`, or a building's recipe in
-//! `assets/roster/buildings.zon` (`roster.zig`). Whether an agent holds it, and on what terms, is
-//! derived from the goods it holds, the buildings standing and its research (`effects.verb`, read from the world by `verbOf`); a verb's terms are
-//! never stored on the agent.
-//! `quote` is the one gate calculation: the `quotes` system writes its answer onto `comp.Quotes`
-//! for the tile and a decider, and `begin` asks it again at apply time. Labor resolves in
-//! two halves because it takes time:
-//! `begin` gates, pays and starts the work; `finish` draws the yield at the quality locked at
-//! begin and deposits it, dispatched by `systems.resolve_busy` when the timer runs out.
-//!
-//! The affordability gates are asymmetric on purpose: **energy is strict** (vigor may never
-//! reach zero, so labor alone cannot kill), an item may be spent to exactly zero.
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const effects = @import("./effects.zig");
 const ledger = @import("./ledger.zig");
-const migration = @import("../data/migration.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
-const condition = @import("./condition.zig");
+const views = @import("../views.zig");
 const stacks = @import("./stacks.zig");
 
 const Resources = res_mod.Resources;
@@ -40,14 +26,14 @@ const Reason = events.Refused.Reason;
 // A linear slide was tried and rejected: constant band churn.
 
 /// The current yield multiplier for an agent's condition — 1.0 while `.alive`, else
-/// `Config.weary_yield`. It reads the derived `comp.Condition`, the same band the condition
+/// `Config.weary_yield`. It reads the band (`views.Condition`), the same the condition
 /// word and the vigor chip read, so the three cannot drift apart.
-pub fn yield_factor(cond: *const comp.Condition, cfg: res_mod.Config) f32 {
+pub fn yield_factor(cond: *const views.Condition, cfg: res_mod.Config) f32 {
     return cfg.yield_of(cond.band);
 }
 
-/// Why a verb cannot begin right now, or `ready`: the standing `comp.Quotes` carries per verb.
-pub const Standing = comp.Quotes.VerbStanding;
+/// Why a verb cannot begin right now, or `ready`: the standing `views.Quotes` carries per verb.
+pub const Standing = views.Quotes.VerbStanding;
 
 /// What one click would do: the verb's effective terms for this agent, the quality it would
 /// lock, and whether it can begin now. One calculation for the tile, the gate and a decider.
@@ -80,15 +66,15 @@ pub fn holds(w: *const World, e: Entity, cat: *const Catalog, ai: u16) bool {
     return effects.held(cat, h, ai);
 }
 
-/// The quote for verb `ai`, or null when the agent does not hold it, has no body (no `Vigor`
-/// or no `Condition`), or the verb is a generator, which is collected rather than begun
+/// The quote for verb `ai`, or null when the agent does not hold it, has no body (no `Vigor`),
+/// or the verb is a generator, which is collected rather than begun
 /// (`capital.generator_quote`).
 pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, ai: u16) ?Quote {
     if (cat.runBy(ai) != null) return null;
     const v = verbOf(w, e, cat, ai, d) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    const cond = w.get(e, comp.Condition) orelse return null;
-    var q = Quote{ .verb = v, .standing = .ready, .quality = yield_factor(cond, cfg) };
+    const cond = views.Condition.ofVigor(&cfg, vigor);
+    var q = Quote{ .verb = v, .standing = .ready, .quality = yield_factor(&cond, cfg) };
     if (w.has(e, comp.Busy)) {
         q.standing = .busy; // one body, one act
     } else if (v.consumes.energy >= vigor.v) {
@@ -116,9 +102,10 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
 
     // Pay the price upfront. The strict energy gate keeps vigor > 0, so labor alone can't
     // kill — running the body to death takes starving it of the refill. The band the toll
-    // moves is labor's, carried on `WorkBegun.weary`, not the metabolism's (`rules/condition`).
+    // moves is labor's, carried on `WorkBegun.weary`, not the metabolism's (`views.Condition`).
+    const was = views.Condition.ofVigor(&res.config, vigor);
     vigor.v -= q.verb.consumes.energy;
-    const crossing = condition.refresh(&res.config, vigor, w.get(e, comp.Condition).?);
+    const crossing = views.Condition.crossing(was, views.Condition.ofVigor(&res.config, vigor));
     ledger.pay(w, e, cat, &q.verb.consumes, 1);
     if (q.verb.consumes.items.len > 0) goodsMoved(w, e, res);
 
@@ -126,10 +113,9 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
         .doing = .{ .labor = ai },
-        .weary = condition.wearied(crossing),
+        .weary = views.Condition.wearied(crossing),
         .energy = payment.energy,
         .paid = payment.paid,
-        .act = migration.actOf(w, e),
     });
 
     const total = res_mod.hours_to_secs(q.verb.consumes.hours, res.config.secs_per_day);
@@ -192,7 +178,6 @@ pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32, paym
         .receipt = receipt,
         .payment = payment,
         .first_good = first_good,
-        .act = migration.actOf(w, e),
     });
 }
 
@@ -214,9 +199,9 @@ pub fn is_build(d: comp.Busy.Doing) bool {
 
 /// The display word for an item in a sentence: a resource's word, a good's or a building's
 /// name.
-pub fn itemWordOf(cat: *const Catalog, it: ledger.Item, act: u8) []const u8 {
+pub fn itemWordOf(cat: *const Catalog, it: ledger.Item) []const u8 {
     return switch (it) {
-        .resource => |r| r.wordIn(act),
+        .resource => |r| r.word(),
         .good => |gi| cat.goods[gi].name,
         .building => |bi| cat.buildings[bi].name,
     };
@@ -229,16 +214,16 @@ pub fn itemWordOf(cat: *const Catalog, it: ledger.Item, act: u8) []const u8 {
 /// like ("and gathered nothing.").
 /// With no `payment` recorded (labor begun in an older save) the line names only what landed:
 /// "You gathered 3 food."
-pub fn workText(buf: []u8, cat: *const Catalog, payment: ?comp.Busy.Payment, r: ledger.Receipt, act: u8) []const u8 {
+pub fn workText(buf: []u8, cat: *const Catalog, payment: ?comp.Busy.Payment, r: ledger.Receipt) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
     if (payment) |p| {
         wr.print("You spent {d:.1}e", .{p.energy}) catch {};
         for (p.paid.slice()) |l| switch (l.item) {
             .resource => |res| if (l.qty == @round(l.qty))
-                wr.print(" {d:.0}{s}", .{ l.qty, res.letterIn(act) }) catch {}
+                wr.print(" {d:.0}{s}", .{ l.qty, res.letter() }) catch {}
             else
-                wr.print(" {d:.1}{s}", .{ l.qty, res.letterIn(act) }) catch {},
-            .good, .building => wr.print(" {d:.0} {s}", .{ l.qty, itemWordOf(cat, l.item, act) }) catch {},
+                wr.print(" {d:.1}{s}", .{ l.qty, res.letter() }) catch {},
+            .good, .building => wr.print(" {d:.0} {s}", .{ l.qty, itemWordOf(cat, l.item) }) catch {},
         };
         wr.writeAll(" and gathered ") catch {};
     } else wr.writeAll("You gathered ") catch {};
@@ -250,7 +235,7 @@ pub fn workText(buf: []u8, cat: *const Catalog, payment: ?comp.Busy.Payment, r: 
         const amt = @round(d.qty);
         if (amt <= 0) continue;
         if (i > 0) wr.writeAll(if (i + 1 == n) " and " else ", ") catch {};
-        wr.print("{d:.0} {s}", .{ amt, itemWordOf(cat, d.item, act) }) catch {};
+        wr.print("{d:.0} {s}", .{ amt, itemWordOf(cat, d.item) }) catch {};
         i += 1;
     }
     wr.writeAll(".") catch {};
@@ -293,16 +278,8 @@ fn spawn_agent(w: *World, vigor: f32, materials: f32) Entity {
         comp.InventoryBiomass{ .v = materials },
         comp.Buildings{},
         comp.Granted{},
-        comp.Condition{},
     });
-    settle_condition(w, e);
     return e;
-}
-
-/// Bring the agent's band up to date with a vigor a test set by hand, as the `condition`
-/// system does each frame.
-fn settle_condition(w: *World, e: Entity) void {
-    _ = condition.refresh(&res_mod.Config{}, w.get(e, comp.Vigor).?, w.get(e, comp.Condition).?);
 }
 
 test "begin pays upfront and starts the work silently; finish deposits and logs the one line" {
@@ -359,7 +336,6 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     w.get(e, comp.Vigor).?.v = 3.0; // exactly the price — strict gate refuses
     try testing.expectEqual(Standing.energy, quote(&w, e, cat, res.config, .temperate, fish).?.standing);
     w.get(e, comp.Vigor).?.v = 3.4; // 34%: weary, so the quality drops a step
-    settle_condition(&w, e);
     try testing.expectEqual(res.config.weary_yield, quote(&w, e, cat, res.config, .temperate, fish).?.quality);
     w.add(e, comp.Busy{ .doing = .{ .labor = fish }, .total = 1, .remaining = 1, .quality = 1 });
     try testing.expectEqual(Standing.busy, quote(&w, e, cat, res.config, .temperate, fish).?.standing);
@@ -368,17 +344,13 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
 test "yield_factor: two stable levels split at the WEARY threshold" {
     const cfg = res_mod.Config{};
     var v = comp.Vigor{ .v = 10, .max = 10 };
-    var c = comp.Condition{};
-    _ = condition.refresh(&cfg, &v, &c);
-    try testing.expectEqual(@as(f32, 1.0), yield_factor(&c, cfg));
+    try testing.expectEqual(@as(f32, 1.0), yield_factor(&views.Condition.ofVigor(&cfg, &v), cfg));
     v.v = 3.5; // exactly the threshold — not yet weak (strictly below crosses)
-    _ = condition.refresh(&cfg, &v, &c);
-    try testing.expectEqual(@as(f32, 1.0), yield_factor(&c, cfg));
+    try testing.expectEqual(@as(f32, 1.0), yield_factor(&views.Condition.ofVigor(&cfg, &v), cfg));
     v.v = 3.4;
-    _ = condition.refresh(&cfg, &v, &c);
-    try testing.expectEqual(cfg.weary_yield, yield_factor(&c, cfg));
-    c.band = .spent;
-    try testing.expectEqual(cfg.weary_yield, yield_factor(&c, cfg));
+    try testing.expectEqual(cfg.weary_yield, yield_factor(&views.Condition.ofVigor(&cfg, &v), cfg));
+    const spent = views.Condition{ .band = .spent };
+    try testing.expectEqual(cfg.weary_yield, yield_factor(&spent, cfg));
 }
 
 test "begin warns once when its own toll crosses into weakness, and locks pre-pay quality" {
@@ -458,23 +430,22 @@ test "the labor line names what was paid, then what landed, in line order" {
     var r = ledger.Receipt{};
     r.add(.{ .resource = .food }, 2.6);
     r.add(.{ .resource = .biomass }, 0.2); // rounds to nothing
-    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food.", workText(&buf, &cat, spent, r, 1));
+    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food.", workText(&buf, &cat, spent, r));
     r.lines[1].qty = 1.5;
-    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food and 2 materials.", workText(&buf, &cat, spent, r, 1));
-    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food and 2 materials.", workText(&buf, &cat, spent, r, 2));
+    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food and 2 materials.", workText(&buf, &cat, spent, r));
     try testing.expectEqual(@as(usize, 2), landed(r));
     r.add(.{ .resource = .fiber }, 4);
-    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food, 2 materials and 4 fiber.", workText(&buf, &cat, spent, r, 2));
+    try testing.expectEqualStrings("You spent 1.7e 1ma and gathered 3 food, 2 materials and 4 fiber.", workText(&buf, &cat, spent, r));
 
     // A good paid reads by its name; energy alone reads as energy alone.
     var tool = ledger.Receipt{};
     tool.add(.{ .good = cat.goodIndex("spear").? }, 1);
     var want: [96]u8 = undefined;
     const with_good = try std.fmt.bufPrint(&want, "You spent 4.0e 1 {s} and gathered 3 food, 2 materials and 4 fiber.", .{cat.goods[cat.goodIndex("spear").?].name});
-    try testing.expectEqualStrings(with_good, workText(&buf, &cat, .{ .energy = 4, .paid = tool }, r, 2));
+    try testing.expectEqualStrings(with_good, workText(&buf, &cat, .{ .energy = 4, .paid = tool }, r));
 
     r.len = 0;
-    try testing.expectEqualStrings("You spent 1.7e and gathered nothing.", workText(&buf, &cat, .{ .energy = 1.7 }, r, 1));
+    try testing.expectEqualStrings("You spent 1.7e and gathered nothing.", workText(&buf, &cat, .{ .energy = 1.7 }, r));
     try testing.expectEqual(@as(usize, 0), landed(r));
 }
 
@@ -484,7 +455,7 @@ test "with no payment recorded, the labor line names only what landed" {
     var buf: [192]u8 = undefined;
     var r = ledger.Receipt{};
     r.add(.{ .resource = .food }, 2.6);
-    try testing.expectEqualStrings("You gathered 3 food.", workText(&buf, &cat, null, r, 1));
+    try testing.expectEqualStrings("You gathered 3 food.", workText(&buf, &cat, null, r));
     r.len = 0;
-    try testing.expectEqualStrings("You gathered nothing.", workText(&buf, &cat, null, r, 1));
+    try testing.expectEqualStrings("You gathered nothing.", workText(&buf, &cat, null, r));
 }

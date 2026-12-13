@@ -11,7 +11,7 @@ const el = uic.elements;
 const style = uic.style;
 const comp = ha.sim.comp;
 const capital = ha.sim.rules.capital;
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const build_list = @import("./build_list.zig");
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
@@ -47,11 +47,6 @@ const ShelterFixture = struct {
 fn controlNamed(res: *const ha.res.Resources, name: []const u8) ?uic.SemanticNode {
     for (res.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
     return null;
-}
-
-/// Write the agent's quotes, as the `quotes` system does each frame.
-fn requote(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    ha.sim.systems.quotes.fill(w, e, cat, .{}, .temperate, w.get(e, comp.Quotes).?);
 }
 
 fn click(r: *uic.Replay, x: f32, y: f32) !void {
@@ -93,14 +88,14 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     // The hands on a lean-to: everything is on hand, so the card waits on them, not on inputs.
     const spear = cat.buildingIndex("lean_to").?;
     w.add(e, comp.Busy{ .doing = .{ .build = spear }, .total = 10, .remaining = 5, .quality = 1 });
-    requote(&w, e, cat);
-    try testing.expectEqual(comp.Quotes.BuildStanding.busy, w.get(e, comp.Quotes).?.builds[shelter].?.standing);
+    res.game.cache.clear();
+    try testing.expectEqual(ha.sim.views.Quotes.BuildStanding.busy, ha.sim.views.quotes(&w, &res.game, e).?.builds[shelter].?.standing);
     try r.idle(2);
     try testing.expect((controlNamed(&res, "HANDS BUSY") orelse return error.NoSuchControl).state.disabled);
 
     // Free hands: ready to build.
     w.remove(e, comp.Busy);
-    requote(&w, e, cat);
+    res.game.cache.clear();
     try r.idle(1);
     const build = controlNamed(&res, "BUILD SHELTER \u{2192}") orelse return error.NoSuchControl;
     try testing.expect(!build.state.disabled);
@@ -114,7 +109,7 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     // the Shelter's standing condition, which the build does not read again), and the hands
     // are on it.
     try testing.expectEqual(@as(?ha.sim.events.Refused.Reason, null), capital.begin(&w, e, &res.game, shelter));
-    requote(&w, e, cat);
+    res.game.cache.clear();
     try r.idle(1);
     try testing.expect(controlNamed(&res, "BUILD SHELTER \u{2192}") == null);
     const building = controlNamed(&res, "\u{25A0} BUILDING") orelse return error.NoSuchControl;

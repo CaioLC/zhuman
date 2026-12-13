@@ -113,9 +113,9 @@ pub fn day(ctx: *UiCtx) u64 {
     return 1 + @as(u64, @intFromFloat(ctx.res.game.sim.elapsed / ctx.res.game.config.secs_per_day));
 }
 
-/// The Vigor stock token, toned by the body's condition band (`comp.Condition`) — the same
-/// reading every act shows. An agent without the component reads as rested.
-pub fn vigorStock(abbrev: []const u8, vigor: *const comp.Vigor, cond: ?*const comp.Condition) stock_mod.Stock {
+/// The Vigor stock token, toned by the body's condition band (`views.Condition`) — the same
+/// reading every act shows. An agent with no band reads as rested.
+pub fn vigorStock(abbrev: []const u8, vigor: *const comp.Vigor, cond: ?ha.sim.views.Condition) stock_mod.Stock {
     return .{
         .abbrev = abbrev,
         .full = "Vigor",

@@ -152,9 +152,9 @@ const App = struct {
     layout_dump: ui_client.layout_dump.Trigger = .{},
     /// Set once the renderer refuses the brightness lift's blend mode, so the warning logs once.
     brightness_refused: bool = false,
-    /// The `assets/roster/` files' modification times; a change reloads the roster between
-    /// frames.
-    roster_watch: ha.sim.data.reload.Watch = .{},
+    /// The `assets/roster/` files' modification times; a change is reported to the simulation
+    /// as `RosterChanged`, and the roster reloads in the next tick.
+    roster_watch: ha.sim.kernel.reload.Watch(&ha.sim.kernel.roster.file_paths) = .{},
     /// The per-user preference folder (`SDL_GetPrefPath`), which holds the saves and the
     /// settings file; null when there is none.
     pref_dir: ?std.Io.Dir = null,
@@ -428,11 +428,13 @@ pub fn main(process: std.process.Init) !void {
         // The difficulty the settings hold is the run's request: a new run starts at it, and a
         // run under way takes it at the next day boundary (`advance_clock`).
         app.resources.game.requested.difficulty = app.resources.settings.difficulty;
-        // 2. a changed `assets/roster/` file reloads the roster here, between frames: before the
-        // systems read it and before the page build, so nothing holds the records being replaced.
-        if (app.roster_watch.poll(app.io, real_dt)) ha.sim.data.reload.reload(app.io, &app.resources.game, &app.world);
-        // A save or a load the menu or the title asked for, here for the same reason: a load
-        // replaces the world before the tick refills its derived components and the build reads it.
+        // 2. a changed `assets/roster/` file is reported as `RosterChanged`, and the tick's first
+        // system reloads the roster (`sim/systems/reload.zig`). The startup load read the files,
+        // so the watch's first look only records them.
+        if (app.roster_watch.poll(app.io, real_dt)) _ = app.resources.game.events.writer(ha.sim.events.RosterChanged).push(.{});
+        // A save or a load the menu or the title asked for, here, before the tick and the build:
+        // a load replaces the world before the tick refills its derived components and the build
+        // reads it.
         applySaveRequest(&app.resources, &app.world, app.io, app.gpa);
         // An address a link asked for opens in the system's browser.
         applyOpenUrl(&app.resources);
@@ -477,14 +479,14 @@ fn applyOpenUrl(res: *Resources) void {
 // ---- Saves ------------------------------------------------------------------------------
 
 /// Apply the save or load `saves.request` holds, between frames and before the tick
-/// (`sim/data/save.zig`). A save is refused unless the run is in an act with no transition
+/// (`sim/systems/save.zig`). A save is refused unless the run is in an act with no transition
 /// pending and the curtain is closed; it leaves its outcome as the menu's flash and rereads the
 /// slots. A load replaces the world, `Sim` and the state, sets the difficulty setting to the
 /// save's, routes to the game with the menu and
 /// the curtain closed and the simulation paused, forgets the log lines already announced (the
 /// log's count came back from the file), and logs that it loaded.
 fn applySaveRequest(res: *Resources, world: *ha.sim.ecs.World, io: std.Io, gpa: std.mem.Allocator) void {
-    const save = ha.sim.data.save;
+    const save = ha.sim.systems.save;
     const request = res.saves.request orelse return;
     res.saves.request = null;
     var buf: [64]u8 = undefined;
@@ -608,7 +610,7 @@ test {
 test "a save request writes the slot's file, and a load request restores it and routes to the game paused" {
     const testing = std.testing;
     var res = ui_client.replay.headlessResources();
-    res.game.catalog = try ha.sim.data.roster.load(testing.allocator, ha.sim.data.roster.shipped, null);
+    res.game.catalog = try ha.sim.kernel.roster.load(testing.allocator, ha.sim.kernel.roster.shipped, null);
     defer res.game.catalog.deinit();
     var world = try ha.sim.ecs.World.init(testing.allocator);
     defer world.deinit();
@@ -660,7 +662,7 @@ test "a save request writes the slot's file, and a load request restores it and 
 test "a load sets the difficulty setting to the save's, and the settings file keeps it" {
     const testing = std.testing;
     var res = ui_client.replay.headlessResources();
-    res.game.catalog = try ha.sim.data.roster.load(testing.allocator, ha.sim.data.roster.shipped, null);
+    res.game.catalog = try ha.sim.kernel.roster.load(testing.allocator, ha.sim.kernel.roster.shipped, null);
     defer res.game.catalog.deinit();
     var world = try ha.sim.ecs.World.init(testing.allocator);
     defer world.deinit();

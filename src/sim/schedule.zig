@@ -12,14 +12,14 @@
 //! `detect_exchange` late in the acts' `update` sets. Act III runs Act II's sets without the
 //! merchant's clock and the Exchange detector.
 //!
-//! `debug.poke`, the template audit harness's door, runs in every act's `handle` set after the
-//! handlers and `new_run` and before the derived writers, so they see a poke in the same tick.
+//! `reload` opens every state's `handle` set: a roster the host's watch saw change
+//! (`RosterChanged`) is re-read and swapped in before any other system reads the catalog.
 //!
-//! The derived components' writers close both of an act's sets just before `log`: `condition`,
-//! then `outlook` and `quotes`, so an intent a handler applies while the run is paused, or a build
-//! that finished this tick, shows in the band, the PLAYER lines and the tiles the next frame reads,
-//! and the metabolism's crossing is a fact in the tick it happens. Nothing between `metabolize`
-//! and the writers reads the band, so one run per set is enough.
+//! `debug.poke`, the template audit harness's door, runs in every act's `handle` set after the
+//! handlers and `new_run`.
+//!
+//! `tick` ends by emptying the view cache (`views.Cache`), so a view read after it, by the page
+//! build or the playthrough, is worked out from the world the tick left.
 
 const std = @import("std");
 const engine = @import("ecs");
@@ -39,41 +39,41 @@ const merchant = @import("./systems/merchant.zig");
 const research = @import("./systems/research.zig");
 const exchange = @import("./systems/exchange.zig");
 const neighbours = @import("./systems/neighbours.zig");
+const reload = @import("./systems/reload.zig");
 const run = @import("./systems/run.zig");
 const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
-const condition = @import("./systems/condition.zig");
-const outlook = @import("./systems/outlook.zig");
-const quotes = @import("./systems/quotes.zig");
 const debug = @import("./systems/debug.zig");
 
-const act_two_handle = .{ labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, research.research, exchange.raise_exchange, neighbours.neighbour_deal, run.new_run, debug.poke, condition.condition, outlook.outlook, quotes.quotes, log.log };
+const act_two_handle = .{ reload.reload, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, research.research, exchange.raise_exchange, neighbours.neighbour_deal, run.new_run, debug.poke, log.log };
 
 /// The systems per state, in the order they run.
 pub const schedule = engine.Schedule(GameState, .{
-    .title = .{ .handle = .{run.new_run} },
+    .title = .{ .handle = .{ reload.reload, run.new_run } },
     .act_one = .{
         .on_enter = .{run.begin_run},
-        .handle = .{ labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, neighbours.post_offer, run.new_run, debug.poke, condition.condition, outlook.outlook, quotes.quotes, log.log },
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, tick_sys.track_reach, passerby.passerby, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, condition.condition, outlook.outlook, quotes.quotes, log.log },
+        .handle = .{ reload.reload, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, neighbours.post_offer, run.new_run, debug.poke, log.log },
+        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, tick_sys.track_reach, passerby.passerby, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
     },
     .act_two = .{
         .on_enter = .{curtain.cross_curtain},
         .handle = act_two_handle,
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, merchant.merchant, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_exchange, condition.condition, outlook.outlook, quotes.quotes, log.log },
+        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, merchant.merchant, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_exchange, log.log },
     },
     .act_three = .{
         .handle = act_two_handle,
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, condition.condition, outlook.outlook, quotes.quotes, log.log },
+        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
     },
-    .game_over = .{ .handle = .{run.new_run} },
+    .game_over = .{ .handle = .{ reload.reload, run.new_run } },
 });
 
 /// One frame of the simulation: open the frame's events, apply a pending transition, run the
-/// current state's `handle` set, and its `update` set while time passes.
+/// current state's `handle` set, and its `update` set while time passes; then empty the view
+/// cache.
 pub fn tick(w: *ecs.World, res: *Resources) void {
     res.events.update();
     schedule.tick(w, res, &res.states, res.time.dt > 0);
+    res.cache.clear();
 }
 
 // ============================ Tests ==========================================
@@ -82,7 +82,7 @@ const testing = std.testing;
 const comp = @import("./components.zig");
 const tag = @import("./tags.zig");
 const events = @import("./events.zig");
-const roster = @import("./data/roster.zig");
+const roster = @import("./kernel/roster.zig");
 const states_list = @typeInfo(GameState).@"enum".field_names;
 
 /// Whether system `f` reads an intent or fact through a scheduled reader: a handler.
@@ -111,11 +111,16 @@ test "log is last in every act's handle set" {
     }
 }
 
-test "debug.poke precedes condition in every act's handle set" {
+test "debug.poke follows new_run in every act's handle set" {
     inline for ([_]GameState{ .act_one, .act_two, .act_three }) |s| {
         const at = comptime schedule.indexOf(s, .handle, debug.poke).?;
-        try testing.expect(at < comptime schedule.indexOf(s, .handle, condition.condition).?);
         try testing.expect(at > comptime schedule.indexOf(s, .handle, run.new_run).?);
+    }
+}
+
+test "reload opens every state's handle set" {
+    inline for (states_list) |name| {
+        try testing.expectEqual(@as(?usize, 0), comptime schedule.indexOf(@field(GameState, name), .handle, reload.reload));
     }
 }
 
@@ -133,44 +138,8 @@ test "no handler is in an update set" {
     try testing.expect(comptime readsEvents(labor.labor)); // the test can tell a handler
 }
 
-test "condition runs once per set, after metabolize in every update set that runs it" {
-    inline for (states_list) |name| {
-        const s = @field(GameState, name);
-        inline for (.{ .update, .handle }) |kind| {
-            const set = comptime schedule.setOf(s, kind);
-            comptime var runs: usize = 0;
-            inline for (set) |sys| {
-                if (comptime engine.sameSystem(sys, condition.condition)) runs += 1;
-            }
-            try testing.expect(comptime runs <= 1);
-        }
-        if (comptime schedule.indexOf(s, .update, tick_sys.metabolize)) |m| {
-            try testing.expect(comptime schedule.indexOf(s, .update, condition.condition).? > m);
-        }
-    }
-}
-
-test "outlook and quotes are the last two before log in every update set and every act's handle set" {
-    inline for ([_]GameState{ .act_one, .act_two, .act_three }) |s| {
-        inline for (.{ .update, .handle }) |kind| {
-            const set = comptime schedule.setOf(s, kind);
-            try testing.expect(comptime set.len >= 3);
-            try testing.expect(comptime engine.sameSystem(set[set.len - 3], outlook.outlook));
-            try testing.expect(comptime engine.sameSystem(set[set.len - 2], quotes.quotes));
-            try testing.expect(comptime engine.sameSystem(set[set.len - 1], log.log));
-        }
-    }
-    // Every update set with anything in it is an act's.
+test "only an act has an update set" {
     inline for ([_]GameState{ .title, .game_over }) |s| try testing.expectEqual(@as(usize, 0), comptime schedule.setOf(s, .update).len);
-}
-
-test "the band is current before the frame's last readers in every act's sets" {
-    inline for ([_]GameState{ .act_one, .act_two, .act_three }) |s| {
-        inline for (.{ .update, .handle }) |kind| {
-            const set = comptime schedule.setOf(s, kind);
-            try testing.expect(comptime engine.sameSystem(set[set.len - 4], condition.condition));
-        }
-    }
 }
 
 test "death is detected after the dead are despawned" {

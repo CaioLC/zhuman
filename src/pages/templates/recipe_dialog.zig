@@ -15,7 +15,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const capital = ha.sim.rules.capital;
 const effects = ha.sim.rules.effects;
 const World = ha.sim.ecs.World;
@@ -85,7 +85,7 @@ fn headRow(parent: El, set: *uic.TrackSet) !void {
 
 /// What the player holds of what recipe `ai` makes, and that good's own line:
 /// `you hold 0 · Raises your vigor ceiling by one.`
-fn subLine(a: std.mem.Allocator, world: *const World, e: Entity, cat: *const roster.Catalog, act: u8, ai: u16) ![]const u8 {
+fn subLine(a: std.mem.Allocator, world: *const World, e: Entity, cat: *const roster.Catalog, ai: u16) ![]const u8 {
     const out = &cat.actions[ai].output;
     var nbuf: [8]u8 = undefined;
     if (out.items.len > 0) {
@@ -94,9 +94,9 @@ fn subLine(a: std.mem.Allocator, world: *const World, e: Entity, cat: *const ros
         const copy = cat.goods[gi].copy;
         return if (copy.len > 0) try a.print("you hold {s} \u{00B7} {s}", .{ have, copy }) else try a.print("you hold {s}", .{have});
     }
-    const dom = info.dominant(act, out) orelse return "";
+    const dom = info.dominant(out) orelse return "";
     for (std.enums.values(roster.Resource)) |r| {
-        if (out.get(r) == null or !std.mem.eql(u8, r.wordIn(act), dom.word)) continue;
+        if (out.get(r) == null or !std.mem.eql(u8, r.word(), dom.word)) continue;
         return try a.print("you hold {s} {s}", .{ fmt.fmt_amount(&nbuf, ha.sim.rules.ledger.balance(world, e, r)), dom.word });
     }
     return "";
@@ -115,7 +115,6 @@ fn recipeRow(parent: El, world: *const World, e: Entity, set: *uic.TrackSet, ai:
     const ctx = parent.ctx;
     const a = ctx.arena;
     const cat = &ctx.res.game.catalog;
-    const act = ha.sim.data.migration.actOf(world, e);
     const rec = &cat.actions[ai];
     const h = effects.holdingsOf(world, e).?;
     const open = effects.gatesMet(cat, h, &rec.input.requires);
@@ -136,14 +135,14 @@ fn recipeRow(parent: El, world: *const World, e: Entity, set: *uic.TrackSet, ai:
         .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start }, .gap = 1,
     }, .{});
     try item.label_fit("name", rec.name, .{ .cell_fill = .ellipsis }, .{if (open) name_ink else Style{ .font = 13, .ink = .dim }});
-    try item.label_fit("sub", try subLine(a, world, e, cat, act, ai), .{ .cell_fill = .ellipsis }, .{style.caption_faint});
+    try item.label_fit("sub", try subLine(a, world, e, cat, ai), .{ .cell_fill = .ellipsis }, .{style.caption_faint});
 
     var cost_buf: [64]u8 = undefined;
-    const cost = generator_tile.cycleCost(cat, act, &cost_buf, &verb);
+    const cost = generator_tile.cycleCost(cat, &cost_buf, &verb);
     try row.label_fit("cycle", try a.print("{s} \u{00B7} {d:.0}h", .{ cost, verb.consumes.hours }), .{ .cell_fill = .clip }, .{Style{ .font = 12, .ink = if (open) .fg else .dim }});
 
     var yield_buf: [48]u8 = undefined;
-    const yield = info.yieldOf(cat, act, &yield_buf, &verb, 1);
+    const yield = info.yieldOf(cat, &yield_buf, &verb, 1);
     const cell = try row.box("yield", .{ .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row, .cross = .center }, .gap = 6 }, .{});
     (try cell.svg("kind", info.kind_icon(yield.kind), icon_px)).set(.{}, .{Style{ .tint_ink = .dim }});
     try cell.label("t", yield.text, .{Style{ .font = 12, .ink = if (open) .fg else .dim }});

@@ -58,15 +58,14 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
     }){ .world = world };
     if (q.get()) |a| {
         const e, const vigor, const food, const biomass = a;
-        const act = ha.sim.data.migration.actOf(world, e);
         // The stockline is a row of StockTokens whose order/membership is this act's
         // descriptor. Act I lists Vigor/Food/Materials; each token shows a two-letter abbrev
         // (full label on hover/focus), tints danger on a low/zero value, and owns compact versus
         // detailed number formatting.
         header_stocks = .{
-            t.vigorStock("VI", vigor, world.get(e, comp.Condition)),
-            .{ .abbrev = ha.sim.data.roster.Resource.food.abbrevIn(act), .full = ha.sim.data.roster.Resource.food.labelIn(act), .value = food.v, .verdict = uic.style.verdict.when(food.v <= 0, .low) },
-            .{ .abbrev = ha.sim.data.roster.Resource.biomass.abbrevIn(act), .full = ha.sim.data.roster.Resource.biomass.labelIn(act), .value = biomass.v },
+            t.vigorStock("VI", vigor, ha.sim.views.condition(world, &ctx.res.game, e)),
+            .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = food.v, .verdict = uic.style.verdict.when(food.v <= 0, .low) },
+            .{ .abbrev = ha.sim.kernel.roster.Resource.biomass.abbrev(), .full = ha.sim.kernel.roster.Resource.biomass.name(), .value = biomass.v },
         };
         header_stock_count = header_stocks.len;
 
@@ -83,7 +82,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
                 .initial_sort = opts.initial_sort,
                 .milestone_open = opts.milestone_open,
                 .market_state = opts.market,
-                .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (world.get(e, comp.Outlook)) |o| o.pace else 1),
+                .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1),
             },
         });
 
@@ -133,10 +132,10 @@ const Ware = market.Ware;
 const ware_order = [_]Ware{ .food, .biomass, .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot };
 
 /// The player's word for a ware (`food`, `materials`, `fishing rod`, `hatchet`).
-fn wareKey(act: u8, w: Ware) []const u8 {
+fn wareKey(w: Ware) []const u8 {
     return switch (w) {
-        .food => ha.sim.data.roster.Resource.food.wordIn(act),
-        .biomass => ha.sim.data.roster.Resource.biomass.wordIn(act),
+        .food => ha.sim.kernel.roster.Resource.food.word(),
+        .biomass => ha.sim.kernel.roster.Resource.biomass.word(),
         .fish_hook => "fishing rod",
         .whetstone => "hatchet",
         .fish_net => "fishing net",
@@ -146,10 +145,10 @@ fn wareKey(act: u8, w: Ware) []const u8 {
 }
 
 /// A bundle as the dialog's terms.
-fn termsOf(arena: std.mem.Allocator, act: u8, b: *const market.Bundle) ![]t.TradeTerm {
+fn termsOf(arena: std.mem.Allocator, b: *const market.Bundle) ![]t.TradeTerm {
     const out = try arena.alloc(t.TradeTerm, b.len);
     for (b.slice(), out) |line, *term| term.* = .{
-        .key = wareKey(act, line.item),
+        .key = wareKey(line.item),
         .n = line.qty,
         .stock = barter.goodOf(line.item) == null,
     };
@@ -176,7 +175,7 @@ fn buyCopy(ware: Ware) Copy {
 }
 
 /// A BUY lot's effect: a good's roster `effect`, a stock's own note.
-fn buyEffect(cat: *const ha.sim.data.roster.Catalog, ware: Ware) []const u8 {
+fn buyEffect(cat: *const ha.sim.kernel.roster.Catalog, ware: Ware) []const u8 {
     if (barter.goodOf(ware)) |id| if (cat.goodIndex(id)) |gi| if (cat.goods[gi].copy.len > 0) return cat.goods[gi].copy;
     return buyCopy(ware).effect;
 }
@@ -202,7 +201,6 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
     const ts = ts_opt orelse return null;
     if (!ts.open) return null;
     const a = ctx.arena;
-    const act = ha.sim.data.migration.actOf(world, e);
     const enc = &ctx.res.game.sim.encounter;
     const cat = &ctx.res.game.catalog;
 
@@ -217,7 +215,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
                 break :blk ha.sim.rules.stacks.amount(world, e, gi);
             },
         };
-        b.* = .{ .key = wareKey(act, ware), .held = held };
+        b.* = .{ .key = wareKey(ware), .held = held };
     }
 
     var backed: std.ArrayList(Backed) = .empty;
@@ -232,8 +230,8 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
             .mode = .buy,
             .lot = c.lot,
             .effect = buyEffect(cat, ware),
-            .price = try termsOf(a, act, &q.give),
-            .receive = try termsOf(a, act, &q.receive),
+            .price = try termsOf(a, &q.give),
+            .receive = try termsOf(a, &q.receive),
             .stock = q.stock,
             .consequence = c.consequence,
         } });
@@ -248,8 +246,8 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
             .mode = .sell,
             .lot = c.lot,
             .effect = c.effect,
-            .price = try termsOf(a, act, &q.give),
-            .receive = try termsOf(a, act, &q.receive),
+            .price = try termsOf(a, &q.give),
+            .receive = try termsOf(a, &q.receive),
             .stock = q.stock,
             .consequence = c.consequence,
         } });
@@ -261,14 +259,14 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
         .lots = lots,
         .balances = &balances,
         .notation = .{ .abbrev = &.{
-            .{ .key = ha.sim.data.roster.Resource.food.wordIn(act), .letter = ha.sim.data.roster.Resource.food.letterIn(act) },
-            .{ .key = ha.sim.data.roster.Resource.biomass.wordIn(act), .letter = ha.sim.data.roster.Resource.biomass.letterIn(act) },
+            .{ .key = ha.sim.kernel.roster.Resource.food.word(), .letter = ha.sim.kernel.roster.Resource.food.letter() },
+            .{ .key = ha.sim.kernel.roster.Resource.biomass.word(), .letter = ha.sim.kernel.roster.Resource.biomass.letter() },
         } },
     };
 
     // What this visit has moved, from the encounter's own tally.
     var visit: [ware_order.len]t.TradeDelta = undefined;
-    for (ware_order, &visit) |ware, *d| d.* = .{ .key = wareKey(act, ware), .n = enc.visit[@backingInt(ware)] };
+    for (ware_order, &visit) |ware, *d| d.* = .{ .key = wareKey(ware), .n = enc.visit[@backingInt(ware)] };
 
     const days_left = enc.remaining / ctx.res.game.config.secs_per_day;
     const meta = try a.print("{d:.1} DAYS LEFT", .{days_left});

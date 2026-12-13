@@ -13,7 +13,7 @@ When two references disagree, use this order:
 1. `prototypes/menu.html`, `prototypes/title.html`, `prototypes/market.html` and `prototypes/trade.html` (the most recent decisions; they win over anything older that contradicts them), then `prototypes/act-i.html` and `prototypes/act-ii.html`, as the rendered-product and interaction truth, including their current embedded scripts. The act pages frame `trade.html` (behind `TRADE →`) and `market.html` (Act II's MARKET tab) rather than carrying copies.
 2. `prototypes/prototype.css` for exact visual tokens, density, state styling, breakpoints, clipping, and transition timing.
 3. `prototypes/UNIFIED_UI_SPEC.md` for cross-act component identity, vocabulary, and normalization decisions.
-4. `src/README.md` ("The research board") and `assets/roster/technologies.zon` for the Act II board topology, coordinates, technology roster and board invariants; the migration rules are `src/sim/data/migration.zig`'s.
+4. `src/README.md` ("The research board") and `assets/roster/technologies.zon` for the Act II board topology, coordinates, technology roster and board invariants; the curtain's rules are `src/sim/systems/curtain.zig`'s.
 5. Screenshots in `prototypes/` as visual regression fixtures. Screenshots with older merchant wording or the obsolete direct-barter Act II exchange do not override current HTML.
 6. `docs/design.md` and `docs/ui_design.md` for game rules outside the rendered prototype. An unresolved economic rule remains a blocker or fixture-backed interface; UI code must not silently invent it.
 
@@ -96,5 +96,5 @@ Act I/II implementation is complete only when no non-deferred item here or in [`
 2. Every shared instrument is one reusable Zig component with act-specific data/vocabulary, not parallel copies.
 3. All changing values and atomic operations are backed by authoritative simulation/catalog/quote state; fixtures exist only in the development harness.
 4. Pointer, keyboard, focus, modal capture, scrolling, slider, catalog, and board-camera interactions pass automated journeys and visual review.
-5. Act I transitions safely into Act II with the exact resource/research migration invariants; Act II can raise Exchange and switch to Act III identity exactly once.
+5. Act I transitions safely into Act II with the exact resource and research invariants of the curtain; Act II can raise Exchange and switch to Act III identity exactly once.
 6. `zig build`, `zig build test`, `zig build test-ui`, `zig build test-sim`, each engine package's own `zig build test` and `sh tools/boundary_check.sh` are green; required screenshot matrices and leak/performance checks are recorded; no escaped code `TODO` remains.

@@ -1,4 +1,4 @@
-//! `kernel/hex` — the **pure** pointy-top axial hex topology of the Act II STRUCTURE board:
+//! `kernel/hex` — pointy-top axial hex topology
 //! axial and cube coordinates, rings and distance, neighbours, ring enumeration, the six
 //! wedges and their directions, and the pure/hybrid classification.
 //!

@@ -35,7 +35,7 @@ pub fn build(b: *std.Build) void {
     const dist_dir: std.Build.InstallDir = .{ .custom = "dist" };
     // What travels beside the executables, at the same path in the folder and in each archive:
     // the license, and the roster with its guide, so a player can mod the game (the game reads
-    // `assets/roster/` from its working directory, `src/sim/data/roster.zig`).
+    // `assets/roster/` from its working directory, `src/sim/kernel/roster.zig`).
     const beside = [_]Beside{
         .{ .name = "JetBrainsMono-OFL.txt", .path = "assets/fonts/JetBrainsMono-OFL.txt" },
         .{ .name = "MODDING.txt", .path = "assets/MODDING.txt" },
@@ -171,7 +171,7 @@ const DistArchive = struct { file: []const u8, format: []const u8, targets: []co
 /// A file under `assets/` compiled into a module: `name` is what `@embedFile` asks for.
 const Embedded = struct { name: []const u8, path: []const u8 };
 
-/// The authored roster (`src/sim/data/roster.zig`): the game carries its content, and the
+/// The authored roster (`src/sim/kernel/roster.zig`): the game carries its content, and the
 /// parser runs over the same bytes a dev build reads from `assets/roster/`.
 const roster_files = [_]Embedded{
     .{ .name = "actions.zon", .path = "assets/roster/actions.zon" },

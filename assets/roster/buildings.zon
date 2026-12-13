@@ -83,7 +83,7 @@
             .copy = "Makes metal tools.",
         },
         .{
-            .id = "quiln",
+            .id = "kiln",
             .name = "Kiln",
             .input = .{
                 .consumes = .{ .energy = 5.0, .hours = 24.0, .biomass = 6.0, .minerals = 20.0 },
@@ -508,7 +508,7 @@
             .name = "Make brick",
             .input = .{
                 .consumes = .{ .energy = 4.0, .hours = 11.0, .minerals = 12.0 },
-                .requires = .{ .all = .{"quiln"} },
+                .requires = .{ .all = .{"kiln"} },
             },
             .output = .{ .items = .{.{ .id = "brick", .draw = .{ .fixed = 1.0 } }} },
         },

@@ -12,7 +12,7 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const ledger = ha.sim.rules.ledger;
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const uic = ha.ui_client;
 const el = uic.elements;
 const style = uic.style;
@@ -318,13 +318,13 @@ fn techName(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 
 
 /// `24fu 36me 20mi` — the resources the build spends, in `Resource` order, the COST cell's
 /// lead. "" when the recipe spends none.
-fn orderText(act: u8, buf: []u8, price: *const roster.Consumes) []const u8 {
+fn orderText(buf: []u8, price: *const roster.Consumes) []const u8 {
     var cw = std.Io.Writer.fixed(buf);
     var first = true;
     for (std.enums.values(roster.Resource)) |r| {
         const n = price.get(r);
         if (n <= 0) continue;
-        cw.print("{s}{d:.0}{s}", .{ if (first) "" else " ", n, info.letterOf(act, r) }) catch {};
+        cw.print("{s}{d:.0}{s}", .{ if (first) "" else " ", n, r.letter() }) catch {};
         first = false;
     }
     return cw.buffered();
@@ -337,18 +337,18 @@ fn energyText(buf: []u8, price: *const roster.Consumes) []const u8 {
 
 /// The authored build cost's length in characters — what an act's COST width must hold
 /// (`Widths.costFits`).
-pub fn orderChars(act: u8, rec: *const roster.Building) usize {
+pub fn orderChars(rec: *const roster.Building) usize {
     var buf: [64]u8 = undefined;
-    return orderText(act, &buf, &rec.input.consumes).len;
+    return orderText(&buf, &rec.input.consumes).len;
 }
 
 /// The COST cell: the order then its energy on one line (`12m 4e`, the prototype's
 /// `.recipe-cost`), elided at the lane width when a long Act II order outruns it.
-fn cost_cell(parent: El, id: []const u8, act: u8, price: *const roster.Consumes, ink: Style) !El {
+fn cost_cell(parent: El, id: []const u8, price: *const roster.Consumes, ink: Style) !El {
     var obuf: [48]u8 = undefined;
     var ebuf: [12]u8 = undefined;
     var lbuf: [64]u8 = undefined;
-    const order = orderText(act, &obuf, price);
+    const order = orderText(&obuf, price);
     const energy = energyText(&ebuf, price);
     const line = if (order.len > 0)
         std.mem.print(&lbuf, "{s} {s}", .{ order, energy }) catch order
@@ -376,7 +376,7 @@ pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Building) []con
 }
 
 /// One row over a recipe's record, its price at the run's difficulty (`effects.price`) and its
-/// standing in the agent's `comp.Quotes`. `kind`
+/// standing in the agent's `views.Quotes`. `kind`
 /// decides the colors and what the last two columns say; the caller has already decided the
 /// row belongs on screen at all (see `build_list`). The row spans `parent` (the scroll view's
 /// content column) and lays out by `set`.
@@ -387,13 +387,12 @@ pub fn capital_row(
     set: *uic.TrackSet,
     rec: *const roster.Building,
     price: *const roster.Consumes,
-    q: comp.Quotes.Build,
+    q: ha.sim.views.Quotes.Build,
     kind: Kind,
 ) !Row {
     const ctx = parent.ctx;
     const th = ctx.res.view.theme;
     const cat = &ctx.res.game.catalog;
-    const act = ha.sim.data.migration.actOf(world, e);
 
     // Keyed by the recipe's id: the row's identity across re-sorts, filters and a reloaded
     // roster that moves it to another index.
@@ -419,11 +418,11 @@ pub fn capital_row(
     // Name + the recipe's kind under it (`generator`, `tool`…), the row's type sub-label.
     place(try name_cell(row, "nm", rec.name, recipeType(cat, rec), look.name), .recipe, 1);
 
-    place(try cost_cell(row, "co", act, price, look.ink), .cost, 1);
+    place(try cost_cell(row, "co", price, look.ink), .cost, 1);
 
     if (col(.time).visible(ctx)) {
         var dbuf: [16]u8 = undefined;
-        const days_txt = std.mem.print(&dbuf, "{d:.1}d", .{rec.input.consumes.hours / 24.0 / (if (world.get(e, comp.Outlook)) |o| o.pace else 1)}) catch "?";
+        const days_txt = std.mem.print(&dbuf, "{d:.1}d", .{rec.input.consumes.hours / 24.0 / (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1)}) catch "?";
         place(try cell(row, "dy", days_txt, look.ink, false), .time, 1);
     }
 
@@ -461,7 +460,7 @@ pub fn capital_row(
         .building => {
             const busy = world.get(e, comp.Busy).?;
             var bbuf: [20]u8 = undefined;
-            const left = busy.remaining / ctx.res.game.config.secs_per_day / (if (world.get(e, comp.Outlook)) |o| o.pace else 1);
+            const left = busy.remaining / ctx.res.game.config.secs_per_day / (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
             const txt = std.mem.print(&bbuf, "{d:.1}d left", .{left}) catch "?";
             try meter(state_in, "meter", 1.0 - busy.remaining / busy.total, th.acc);
             try state_in.label("time", txt, .{ row_type, style.ink(.fg) });
@@ -473,7 +472,7 @@ pub fn capital_row(
             for (std.enums.values(roster.Resource)) |r| {
                 const n = price.get(r);
                 if (n <= 0) continue;
-                txt = std.mem.print(&rbuf, "{d:.0}/{d:.0}{s}", .{ ledger.balance(world, e, r), n, info.letterOf(act, r) }) catch "?";
+                txt = std.mem.print(&rbuf, "{d:.0}/{d:.0}{s}", .{ ledger.balance(world, e, r), n, r.letter() }) catch "?";
                 break;
             }
             try reach_meter(state_in, "meter", q.reach, th.line2);
@@ -727,7 +726,7 @@ test "the cost cell is the order, then the energy" {
     var cat = try roster.load(std.testing.allocator, roster.shipped, null);
     defer cat.deinit();
     var buf: [40]u8 = undefined;
-    try std.testing.expectEqualStrings("10ma", orderText(1, &buf, &cat.building("root_cellar").?.input.consumes));
+    try std.testing.expectEqualStrings("10ma", orderText(&buf, &cat.building("root_cellar").?.input.consumes));
     try std.testing.expectEqualStrings("10e", energyText(&buf, &cat.building("root_cellar").?.input.consumes));
     try std.testing.expectEqualStrings("Shovel", needsName(&cat, cat.building("root_cellar").?));
     try std.testing.expectEqualStrings("Firepit", needsName(&cat, cat.building("shelter").?));

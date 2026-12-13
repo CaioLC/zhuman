@@ -171,10 +171,10 @@ pub const Spec = struct {
 pub const LogLine = struct { day: u32 = 1, hour: f32 = 0, tone: ha.sim.log.Tone = .normal, text: []const u8 };
 
 /// One resource amount for a fixture's stocks.
-pub const Amount = struct { item: ha.sim.data.roster.Resource, n: f32 };
+pub const Amount = struct { item: ha.sim.kernel.roster.Resource, n: f32 };
 
-/// An Act II settlement: the actor carried across the curtain (`migration.migrate_to_act_two`),
-/// the technologies researched beyond the curtain's two, the exact stocks it holds, and the
+/// An Act II settlement: the research board the curtain opens (`curtain.cross_curtain`), the
+/// technologies researched beyond the curtain's two, the exact stocks it holds, and the
 /// recipe it is building, if any. Owned goods and the body come from `Balances` as in Act I.
 pub const Settlement = struct {
     researched: []const []const u8 = &.{},
@@ -1225,18 +1225,8 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
         const price = ha.sim.rules.effects.price(cat, bi, res.game.sim.difficulty);
         if (ha.sim.rules.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.rules.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
     }
-    derive(res, world);
-}
-
-/// Bring every derived component up to date with a world a fixture set by hand, so the frame
-/// renders current data: `seed` runs after the schedule's writers (`pages.prepare`). A seeded
-/// state is set, not reached: the band is written through the condition rule without the
-/// `BandCrossed` its writer would emit, so the log does not word a fixture's vigor as hunger.
-pub fn derive(res: *Resources, world: *World) void {
-    var it = (ecs.Query(.{ comp.Vigor, comp.Condition }){ .world = world }).iter();
-    while (it.next()) |entry| _ = ha.sim.rules.condition.refresh(&res.game.config, entry[0], entry[1]);
-    ecs.run(world, &res.game, ha.sim.systems.outlook.outlook);
-    ecs.run(world, &res.game, ha.sim.systems.quotes.quotes);
+    // The views worked out before the seed read a world it has since set (`views.Cache`).
+    res.game.cache.clear();
 }
 
 /// An action `id` in progress, two thirds done (the running tile's underbar).
@@ -1257,14 +1247,14 @@ fn seedBuild(res: *Resources, world: *World, player: Entity, id: []const u8) voi
     world.add(player, comp.Busy{ .doing = .{ .build = bi }, .total = total, .remaining = total / 2, .quality = 1 });
 }
 
-/// Carry the actor across the curtain and lay down a settlement: the board at its entry state
+/// Lay down a settlement: the board at its entry state
 /// plus the named tiles (promoting their outward neighbours), the exact stocks, and a build in
 /// progress half done. Idempotent like the rest of `seed`, which runs every frame.
 fn seedSettlement(res: *Resources, world: *World, player: Entity, st: Settlement) void {
     const cat = &res.game.catalog;
     if (cat.technologies.len == 0) return;
-    _ = ha.sim.data.migration.migrate_to_act_two(world, player, cat);
-    const research = world.get(player, comp.Research) orelse return;
+    if (!world.has(player, comp.Research)) world.add(player, comp.Research.entry(cat));
+    const research = world.get(player, comp.Research).?;
     research.* = comp.Research.entry(cat);
     for (st.researched) |id| {
         if (cat.techIndex(id)) |ti| research.state[ti] = .researched;
@@ -1281,7 +1271,7 @@ fn seedSettlement(res: *Resources, world: *World, player: Entity, st: Settlement
 /// exactly what the build renders. On the first build the fixture begins a run by hand, the way
 /// `begin_run` does, and puts the run in the state its screen shows, so the schedule ticks what
 /// that state runs; the curtain opens (and pauses) as `ActEnded` would open it. Every frame it
-/// then seeds the player, which `derive`s the derived components.
+/// then seeds the player, and empties the view cache so the build reads the seeded world.
 pub fn prepare(ctx: *uic.UiCtx, world: *World, name: []const u8) void {
     const spec = find(name) orelse catalog[0];
     // The driver counts the frame in `beginFrame`, after this: the build about to run is
@@ -1385,7 +1375,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
 
 /// The first frame's catalog state: `sort` with the ACTIONS pane's kind, hidden set and hidden
 /// view folded in. Null when the spec seeds none of them, so the view keeps its own.
-fn catalogOf(spec: Spec, cat: *const ha.sim.data.roster.Catalog) ?uic.UiState.CatalogState {
+fn catalogOf(spec: Spec, cat: *const ha.sim.kernel.roster.Catalog) ?uic.UiState.CatalogState {
     if (spec.sort == null and spec.kind == .all and spec.hidden.len == 0 and !spec.show_hidden) return null;
     var cs = spec.sort orelse uic.UiState.CatalogState{};
     cs.kind = @intFromEnum(spec.kind);
@@ -1419,8 +1409,8 @@ const Rig = struct { res: Resources, world: World, player: Entity };
 fn seedRig(spec: Spec) !Rig {
     var res: Resources = .{ .platform = undefined };
     // Load catalog for tests
-    var diag: ha.sim.data.roster.Diagnostics = .{};
-    res.game.catalog = try ha.sim.data.roster.load(testing.allocator, ha.sim.data.roster.shipped, &diag);
+    var diag: ha.sim.kernel.roster.Diagnostics = .{};
+    res.game.catalog = try ha.sim.kernel.roster.load(testing.allocator, ha.sim.kernel.roster.shipped, &diag);
     errdefer res.game.catalog.deinit();
 
     var world = try World.init(testing.allocator);

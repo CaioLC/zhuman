@@ -8,7 +8,7 @@ const actions = @import("../rules/actions.zig");
 const capital = @import("../rules/capital.zig");
 const ledger = @import("../rules/ledger.zig");
 const effects = @import("../rules/effects.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const events = @import("../events.zig");
 const Resources = res_mod.Resources;
 const World = world.World;
@@ -16,7 +16,7 @@ const Entity = world.Entity;
 const Query = ecs.Query;
 const With = ecs.With;
 const EventWriter = ecs.EventWriter;
-const condition = @import("./condition.zig").condition;
+const views = @import("../views.zig");
 
 /// Advance the run clock while the actor lives. Driven by the player's presence — with no
 /// player (dead) the clock freezes, so the game-over screen shows the day you died. With one
@@ -65,14 +65,15 @@ pub fn update_food(
 /// on a feast starves faster than one kept on scraps. This is the drain that makes `mark_dead`
 /// fire, and the clock pressure that makes every action intentional: ration and stay weak,
 /// feast and burn the stock.
-/// The larder emptying is a fact once, on the frame it happens: `FoodRanOut`. The band the
-/// vigor now falls in is the `condition` system's, which runs right after this one and reports
-/// the crossing. Runs after `update_food` (spoilage claims its share first) and before
+/// The larder emptying is a fact once, on the frame it happens: `FoodRanOut`; so is a change of
+/// condition band, `BandCrossed`, the band before the tick's change against the band after
+/// (`views.Condition`). Runs after `update_food` (spoilage claims its share first) and before
 /// `mark_dead` (starving to 0 dies the same frame).
 pub fn metabolize(
     time: *const res_mod.Time,
     cfg: *const res_mod.Config,
     ran_out: EventWriter(events.FoodRanOut),
+    crossed: EventWriter(events.BandCrossed),
     q: Query(.{ Entity, comp.Vigor, comp.InventoryFood, comp.Metabolism }),
 ) void {
     const dt_days = time.dt / cfg.secs_per_day;
@@ -80,6 +81,7 @@ pub fn metabolize(
     while (it.next()) |entry| {
         const e: Entity, const vigor: *comp.Vigor, const food: *comp.InventoryFood, const met: *comp.Metabolism = entry;
         const food_before = food.v;
+        const was = views.Condition.ofVigor(cfg, vigor);
 
         if (food.v > 0) {
             const want = met.base_rate * cfg.clampMetabolism(met.rate) * dt_days;
@@ -96,6 +98,7 @@ pub fn metabolize(
 
         // Edge-triggered — once, on the frame the larder empties.
         if (food_before > 0 and food.v <= 0) _ = ran_out.push(.{ .agent = e });
+        if (views.Condition.crossing(was, views.Condition.ofVigor(cfg, vigor))) |c| _ = crossed.push(.{ .agent = e, .from = c.from, .to = c.to });
     }
 }
 
@@ -345,7 +348,7 @@ test "metabolize at feast burns the larder dry and logs the crossing" {
     try std.testing.expectEqual(@as(usize, 1), res.sim.log.count); // "Your food has run out."
 }
 
-test "metabolize starves vigor down on an empty larder; the condition writer logs the thresholds" {
+test "metabolize starves vigor down on an empty larder, and its crossings log the thresholds" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
@@ -354,17 +357,14 @@ test "metabolize starves vigor down on an empty larder; the condition writer log
         comp.Vigor{ .v = 5, .max = 10 },
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.Metabolism{ .rate = 1.0 },
-        comp.Condition{},
     });
 
     ecs.run(&w, &res, metabolize); // 5 → 1 (starve 4/day at the normal ration): crosses weak (3.5) and starving (1.2)
-    ecs.run(&w, &res, condition);
     logged(&w, &res);
     try std.testing.expectEqual(@as(f32, 1), w.get(e, comp.Vigor).?.v);
     try std.testing.expectEqual(@as(usize, 2), res.sim.log.count);
 
     ecs.run(&w, &res, metabolize); // 1 → 0 (clamped), no re-logging — mark_dead's turn
-    ecs.run(&w, &res, condition);
     logged(&w, &res);
     try std.testing.expectEqual(@as(f32, 0), w.get(e, comp.Vigor).?.v);
     try std.testing.expectEqual(@as(usize, 2), res.sim.log.count);

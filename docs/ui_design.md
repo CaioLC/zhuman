@@ -48,7 +48,7 @@ rendering them as one grey is the single largest failure the interface can make.
 that hides a thing entirely is worse than a grey one — grey at least says the thing exists.
 
 **Derive, never restate.** A number shown beside a number the sim owns will drift from it.
-PLAYER reads its food days, recovery and pace from the `outlook` system, which runs the
+PLAYER reads its food days, recovery and pace from the outlook view (`views.Outlook`), which runs the
 metabolism loop's own arithmetic, rather than repeating its constants. Where a baseline isn't reachable,
 show the current value and say so, rather than copying a constant.
 

@@ -40,7 +40,7 @@ pub fn cancel(
 
 const testing = std.testing;
 const comp = @import("../components.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 
 fn rig() !Resources {
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };

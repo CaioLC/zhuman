@@ -9,7 +9,7 @@ const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
 const res_mod = @import("../res.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const States = @import("../state.zig").States;
 
 const World = ecs.World;
@@ -30,13 +30,15 @@ fn spawn_agent(world: *World) Entity {
         comp.Vigor{}, // rested at the ceiling (10/10)
         comp.InventoryFood{}, // a thin, perishable larder (4 units, quality 1, a tenth rots a day)
         comp.InventoryBiomass{ .v = 0 }, // nothing stockpiled yet
+        comp.InventoryFiber{}, // and every other stock, empty; Act I shows none of them
+        comp.InventoryFuel{},
+        comp.InventoryMetal{},
+        comp.InventoryMinerals{},
+        comp.InventoryCoin{},
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
         comp.Buildings{}, // has raised nothing yet and holds no goods; what else it can do is derived from these and the roster
         comp.Generators{}, // collectable capital accumulates independently of the body's work
         comp.Granted{}, // and the goods and buildings contribute nothing to the body or larder yet
-        comp.Condition{}, // rested; the `condition` system keeps the band
-        comp.Outlook{}, // the body's projection, written by the `outlook` system
-        comp.Quotes{}, // what each verb, recipe and generator answers, written by `quotes`
     });
 }
 

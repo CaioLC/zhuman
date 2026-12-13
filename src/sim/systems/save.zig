@@ -9,9 +9,8 @@
 //! naming an id the roster no longer has is dropped and counted (`Report.dropped`). Labor's
 //! `Busy.payment` is saved with it, each amount keyed by the resource's or the good's id; a
 //! record written without it loads with none, and the finish line then names only what landed.
-//! `Quotes` is derived, so a save says only that the agent carries it; the `quotes` writer in
-//! every act's `handle` set refills it on the load frame's tick, before the build. `Label` is
-//! not saved.
+//! A view (`views.zig`) is no component and is not saved: it is worked out from what is.
+//! `Label` is not saved.
 //!
 //! A component this module does not name is a compile error (the `comptime` block below), and
 //! so is a field of `Sim` it does not name, so neither can be forgotten silently. Every tag is
@@ -34,7 +33,7 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const tags = @import("../tags.zig");
-const roster = @import("./roster.zig");
+const roster = @import("../kernel/roster.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const logmod = @import("../log.zig");
@@ -87,18 +86,13 @@ const plain = .{
     .{ "minerals", comp.InventoryMinerals },
     .{ "coin", comp.InventoryCoin },
     .{ "granted", comp.Granted },
-    .{ "migrated", comp.Migrated },
     .{ "metabolism", comp.Metabolism },
-    .{ "condition", comp.Condition },
-    .{ "outlook", comp.Outlook },
 };
 /// Kept by catalog index, saved as records keyed by id.
 const keyed = .{ comp.Buildings, comp.Generators, comp.Research, comp.Busy };
 /// A good's stack and what its blueprint gives it: saved under its holder, as the holder's
 /// `goods`, and spawned again from the roster on load.
 const held = .{ comp.Stack, comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay, comp.Wear };
-/// Derived: saved as presence only.
-const presence = .{comp.Quotes};
 /// Not saved.
 const excluded = .{comp.Label};
 
@@ -107,13 +101,13 @@ const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "
 
 fn named(comptime T: type) bool {
     inline for (plain) |p| if (p[1] == T) return true;
-    inline for (keyed ++ held ++ presence ++ excluded) |K| if (K == T) return true;
+    inline for (keyed ++ held ++ excluded) |K| if (K == T) return true;
     return false;
 }
 
 comptime {
     for (@typeInfo(comp).@"struct".decl_names) |name| {
-        if (!named(@field(comp, name))) @compileError("save.zig does not name the component " ++ name ++ ": add it to plain, keyed, presence or excluded");
+        if (!named(@field(comp, name))) @compileError("save.zig does not name the component " ++ name ++ ": add it to plain, keyed, held or excluded");
     }
     for (plain) |p| {
         if (@FieldType(AgentSave, p[0]) != ?p[1]) @compileError("AgentSave." ++ p[0] ++ " is not ?" ++ @typeName(p[1]));
@@ -162,10 +156,7 @@ pub const AgentSave = struct {
     minerals: ?comp.InventoryMinerals = null,
     coin: ?comp.InventoryCoin = null,
     granted: ?comp.Granted = null,
-    migrated: ?comp.Migrated = null,
     metabolism: ?comp.Metabolism = null,
-    condition: ?comp.Condition = null,
-    outlook: ?comp.Outlook = null,
     /// An older file's list of the verbs the agent held of its own, which agents no longer
     /// have: a load passes over it, and a capture never writes it.
     verbs: ?[]const []const u8 = null,
@@ -181,7 +172,6 @@ pub const AgentSave = struct {
     /// Every technology of the roster the save was made with.
     research: ?[]const ResearchSave = null,
     busy: ?BusySave = null,
-    quotes: bool = false,
 };
 
 pub const LineSave = struct { text: []const u8, tone: logmod.Tone = .normal, at: f32 = 0, refused: bool = false };
@@ -324,7 +314,6 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
             .payment = if (b.payment) |p| try capturePayment(arena, cat, p) else null,
         };
     }
-    a.quotes = w.has(e, comp.Quotes);
     return a;
 }
 
@@ -574,7 +563,6 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, file_v
             });
         } else report.dropped += 1;
     }
-    if (a.quotes) w.add(e, comp.Quotes{});
     // The body and the larder against the goods as this roster reads them: delta-based against
     // the saved `Granted`, so an unchanged roster changes nothing.
     effects.apply(w, e, cat);
@@ -684,7 +672,7 @@ fn shipped() !roster.Catalog {
 }
 
 /// An Act I run with a little of everything: goods, a generator part-way, a build in progress,
-/// a second entity with tags, and a `Sim` with lines, reach, a passerby and an offer standing.
+/// a second entity with a tag, and a `Sim` with lines, reach, a passerby and an offer standing.
 fn settle(res: *Resources, w: *World) Entity {
     const cat = &res.catalog;
     const e = run.spawn_player(w);
@@ -698,9 +686,8 @@ fn settle(res: *Resources, w: *World) Entity {
     gens.mode[cat.actionIndex("tend_garden").?] = .auto;
     w.add(e, comp.Busy{ .doing = .{ .build = cat.goodIndex("hatchet").? }, .total = 5, .remaining = 2.125, .quality = 0.7 });
     w.get(e, comp.Vigor).?.v = 7.3;
-    w.get(e, comp.Outlook).?.recovery = .{ .partial = .{ .days = 2.5, .restored = 1.25 } };
 
-    _ = w.spawn(.{ comp.Vigor{ .v = 1, .max = 3 }, tags.Generator{}, tags.Dead{} });
+    _ = w.spawn(.{ comp.Vigor{ .v = 1, .max = 3 }, tags.Dead{} });
 
     const sim = &res.sim;
     sim.elapsed = 1234.5;
@@ -731,9 +718,7 @@ fn expectWorldsEqual(a: *const World, b: *const World) !void {
             const T = @field(comp, name);
             if (T == comp.Label) continue;
             try testing.expectEqual(a.has(e, T), b.has(e, T));
-            if (T != comp.Quotes) {
-                if (a.get(e, T)) |va| try testing.expect(std.meta.eql(va.*, b.get(e, T).?.*));
-            }
+            if (a.get(e, T)) |va| try testing.expect(std.meta.eql(va.*, b.get(e, T).?.*));
         }
         inline for (@typeInfo(tags).@"struct".decl_names) |name| {
             try testing.expectEqual(a.has(e, @field(tags, name)), b.has(e, @field(tags, name)));

@@ -1,7 +1,7 @@
 const std = @import("std");
 const sdl = @import("sdl3");
-const rostermod = @import("./sim/data/roster.zig");
-const savemod = @import("./sim/data/save.zig");
+const rostermod = @import("./sim/kernel/roster.zig");
+const savemod = @import("./sim/systems/save.zig");
 const simres = @import("./sim/res.zig");
 const thememod = @import("./ui_client/theme.zig");
 const fontmod = @import("./font.zig");
@@ -320,7 +320,7 @@ pub const Settings = struct {
 /// The save slots: three files in the saves folder, what each holds as the slot list shows it,
 /// and the save or load the menu or the title asked for. The host opens the folder at startup
 /// (`dir`; null means saving is unavailable) and applies `request` between frames, before the
-/// tick (`main.zig`); the file format is `sim/data/save.zig`.
+/// tick (`main.zig`); the file format is `sim/systems/save.zig`.
 pub const SaveSlots = struct {
     pub const count = 3;
     pub const Slot = struct {
@@ -504,7 +504,7 @@ pub const Resources = struct {
         io.random(std.mem.asBytes(&seed));
         return .{
             .platform = .{ .font = f, .renderer = r, .window = w, .icons = icons },
-            .game = .{ .sim = .{ .prng = std.Random.DefaultPrng.init(seed) }, .catalog = catalog },
+            .game = .{ .sim = .{ .prng = std.Random.DefaultPrng.init(seed) }, .catalog = catalog, .io = io },
             .environ = environ,
         };
     }

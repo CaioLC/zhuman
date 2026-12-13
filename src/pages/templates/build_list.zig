@@ -33,7 +33,7 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const capital = ha.sim.rules.capital;
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const ledger = ha.sim.rules.ledger;
 const query = @import("../query.zig");
 const uic = ha.ui_client;
@@ -61,8 +61,8 @@ pub const MilestoneCopy = struct {
     which: roster.Milestone,
     kicker: []const u8,
     copy: []const u8,
-    /// The explanation after the order it holds: the card leads with the record's price in the
-    /// act's words (`Hold 240 materials`, `holdSentence`) and follows it with this.
+    /// The explanation after the order it holds: the card leads with the record's price in
+    /// words (`Hold 240 materials`, `holdSentence`) and follows it with this.
     explanation: []const u8,
     /// The explanation's lead while the build is under way (`The Shelter is going up.`); the
     /// card follows it with the price's resources, paid (`Materials are paid.`).
@@ -140,7 +140,7 @@ pub fn shelfTotal(world: *const World, e: Entity, cat: *const roster.Catalog, sh
 /// null when every one fits — what each act's own test holds its `widths` to.
 pub fn costOverflow(cat: *const roster.Catalog, shelf: Shelf) ?*const roster.Building {
     for (cat.buildings, 0..) |*g, gi| {
-        if (shelf.holds(cat, gi) and !shelf.widths.costFits(row_mod.orderChars(shelf.act, g))) return g;
+        if (shelf.holds(cat, gi) and !shelf.widths.costFits(row_mod.orderChars(g))) return g;
     }
     return null;
 }
@@ -174,7 +174,7 @@ fn naturalDir(s: Sort) Direction {
 }
 
 /// One classified recipe for this frame: its catalog index and record, its standing from the
-/// agent's `comp.Quotes`, its display `kind`, the inputs/hours it sorts by, and the words it
+/// agent's `views.Quotes`, its display `kind`, the inputs/hours it sorts by, and the words it
 /// answers `query` fields with. Everything is a record string or a live number — no allocation.
 pub const Entry = struct {
     gi: u16,
@@ -182,7 +182,7 @@ pub const Entry = struct {
     /// The build cost at the run's difficulty (`effects.price`): what the row prints and COST
     /// sorts by.
     price: roster.Consumes,
-    q: comp.Quotes.Build,
+    q: ha.sim.views.Quotes.Build,
     kind: Kind,
     inputs: f32,
     hours: f32,
@@ -253,7 +253,7 @@ fn orderTotal(price: *const roster.Consumes) f32 {
     return n;
 }
 
-fn kindOf(q: comp.Quotes.Build, building: bool) Kind {
+fn kindOf(q: ha.sim.views.Quotes.Build, building: bool) Kind {
     if (building) return .building;
     if (q.count > 0) return .owned;
     return switch (q.standing) {
@@ -268,13 +268,13 @@ fn kindOf(q: comp.Quotes.Build, building: bool) Kind {
 }
 
 /// Classify the shelf for agent `e` and keep the rows `query_text` admits, into `buf`, each
-/// priced at difficulty `d` (the run's, `Sim.difficulty`). Pure over world + catalog, so it is
-/// unit-testable. A build in progress is never filtered away.
-pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, shelf: Shelf, query_text: []const u8, buf: []Entry) []Entry {
+/// priced at difficulty `d` (the run's, `Sim.difficulty`) and standing as `quotes`, the agent's,
+/// answers. Pure over world, catalog and quotes, so it is unit-testable. A build in progress is
+/// never filtered away.
+pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, quotes: *const ha.sim.views.Quotes, shelf: Shelf, query_text: []const u8, buf: []Entry) []Entry {
     const q = query.parse(query_text);
     const blank = query_text.len == 0;
     const busy = world.get(e, comp.Busy);
-    const quotes = world.get(e, comp.Quotes) orelse return buf[0..0];
     var n: usize = 0;
     for (cat.buildings, 0..) |*rec, i| {
         if (!onShelf(world, e, cat, shelf, i)) continue;
@@ -370,7 +370,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     const blank = controls.query_text.len == 0;
 
     var buf: [roster.max_buildings]Entry = undefined;
-    const entries = collect(world, e, cat, ctx.res.game.sim.difficulty, shelf, controls.query_text, &buf);
+    const entries = if (ha.sim.views.quotes(world, &ctx.res.game, e)) |q| collect(world, e, cat, ctx.res.game.sim.difficulty, &q, shelf, controls.query_text, &buf) else buf[0..0];
 
     // --- summary + aligned, sortable table header ------------------------------------------
     // Built before sorting so a header click re-sorts this same frame.
@@ -416,7 +416,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     const rows = sv.content;
 
     if (entries.len == 0) {
-        const msg = if (blank) try ctx.arena.print("Nothing is within reach yet. Gather {s}.", .{roster.Resource.biomass.wordIn(ha.sim.data.migration.actOf(world, e))}) else "No recipe matches your search.";
+        const msg = if (blank) try ctx.arena.print("Nothing is within reach yet. Gather {s}.", .{roster.Resource.biomass.word()}) else "No recipe matches your search.";
         try rows.label("empty", msg, .{ style.body, style.faint });
     }
 
@@ -453,13 +453,12 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
         if (g.milestone == words.which) found = @intCast(i);
     }
     const gi = found orelse return;
-    const quotes = world.get(e, comp.Quotes) orelse return;
+    const quotes = ha.sim.views.quotes(world, &ctx.res.game, e) orelse return;
     const quote = quotes.builds[gi] orelse return;
     const rec = &cat.buildings[gi];
     const priced = ha.sim.rules.effects.price(cat, gi, ctx.res.game.sim.difficulty);
     const price = &priced;
     const u = rec.unlock orelse return;
-    const act = ha.sim.data.migration.actOf(world, e);
     const vigor = world.get(e, comp.Vigor).?;
     const food = ledger.balance(world, e, .food);
     const kinds = capital.buildingsOwned(world, e, cat);
@@ -476,9 +475,9 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const settled = state == .building;
 
     // The pace the body works at: the days a build takes and has left are its hours at it.
-    const pace: f32 = (if (world.get(e, comp.Outlook)) |o| o.pace else 1);
+    const pace: f32 = (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
     var cbuf: [48]u8 = undefined;
-    const cost_txt = costText(&cbuf, price, act, pace);
+    const cost_txt = costText(&cbuf, price, pace);
 
     // The compact bar and expanded requirement row read the same authoritative checks. Values
     // are separate strings so the shared card can color each met/unmet output. A held amount
@@ -521,7 +520,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
         const n = price.get(r);
         if (n <= 0) continue;
         const have = ledger.balance(world, e, r);
-        const word = r.wordIn(act);
+        const word = r.word();
         const label = std.ascii.upperString(&order_labels[li], word[0..@min(word.len, order_labels[li].len)]);
         const value = if (settled)
             std.mem.print(&order_bufs[li], "{d:.0} paid", .{n}) catch "?"
@@ -563,8 +562,8 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     var explain_buf: [160]u8 = undefined;
     const explanation = switch (state) {
         .busy => words.waiting,
-        .building => paidSentence(&explain_buf, words.building, price, act),
-        else => holdSentence(&explain_buf, price, act, words.explanation),
+        .building => paidSentence(&explain_buf, words.building, price),
+        else => holdSentence(&explain_buf, price, words.explanation),
     };
 
     const m = try milestone_mod.milestone_goal(parent, id, .{
@@ -592,7 +591,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
 /// at begin and does not again, so a body that dips mid-build does not lock the card. Past the
 /// locked standings, a `busy` standing (checked before energy and the order) is `busy` with
 /// everything on hand and `unfunded` with something short.
-pub fn milestoneLifecycle(standing: comp.Quotes.BuildStanding, raising: bool, on_hand: bool) milestone_mod.Lifecycle {
+pub fn milestoneLifecycle(standing: ha.sim.views.Quotes.BuildStanding, raising: bool, on_hand: bool) milestone_mod.Lifecycle {
     if (raising) return .building;
     return switch (standing) {
         .tech, .needs, .unlock => .locked,
@@ -602,22 +601,22 @@ pub fn milestoneLifecycle(standing: comp.Quotes.BuildStanding, raising: bool, on
     };
 }
 
-/// The milestone's cost line, `240ma 8e · 6.0d`: the order of `price` in act `act`'s codes, the
+/// The milestone's cost line, `240ma 8e · 6.0d`: the order of `price` in its letters, the
 /// energy, and the days its hours take at `pace`.
-pub fn costText(buf: []u8, price: *const roster.Consumes, act: u8, pace: f32) []const u8 {
+pub fn costText(buf: []u8, price: *const roster.Consumes, pace: f32) []const u8 {
     var cw = std.Io.Writer.fixed(buf);
     for (std.enums.values(roster.Resource)) |r| {
         const n = price.get(r);
-        if (n > 0) cw.print("{d:.0}{s} ", .{ n, @import("./action_info.zig").letterOf(act, r) }) catch {};
+        if (n > 0) cw.print("{d:.0}{s} ", .{ n, r.letter() }) catch {};
     }
     cw.print("{d:.0}e \u{00B7} {d:.1}d", .{ price.energy, price.hours / 24.0 / pace }) catch {};
     return cw.buffered();
 }
 
-/// `Hold 240 materials with a settled body…` — the order of `price` in act `act`'s words, each
-/// with its amount, joined, then `rest`; the numbers are the record's, so the sentence cannot
-/// drift from the price.
-pub fn holdSentence(buf: []u8, price: *const roster.Consumes, act: u8, rest: []const u8) []const u8 {
+/// `Hold 240 materials with a settled body…` — the order of `price` in words, each with its
+/// amount, joined, then `rest`; the numbers are the record's, so the sentence cannot drift from
+/// the price.
+pub fn holdSentence(buf: []u8, price: *const roster.Consumes, rest: []const u8) []const u8 {
     var n: usize = 0;
     for (std.enums.values(roster.Resource)) |r| n += @intFromBool(price.get(r) > 0);
     var w = std.Io.Writer.fixed(buf);
@@ -627,21 +626,21 @@ pub fn holdSentence(buf: []u8, price: *const roster.Consumes, act: u8, rest: []c
         const amount = price.get(r);
         if (amount <= 0) continue;
         const sep = if (i == 0) " " else if (i + 1 == n) " and " else ", ";
-        w.print("{s}{d:.0} {s}", .{ sep, amount, r.wordIn(act) }) catch return rest;
+        w.print("{s}{d:.0} {s}", .{ sep, amount, r.word() }) catch return rest;
         i += 1;
     }
     if (rest.len > 0) w.print(" {s}", .{rest}) catch return rest;
     return w.buffered();
 }
 
-/// `The Shelter is going up. Materials are paid.` — `lead`, then the resources of `price` in
-/// act `act`'s words, joined and capitalised, paid.
-fn paidSentence(buf: []u8, lead: []const u8, price: *const roster.Consumes, act: u8) []const u8 {
+/// `The Shelter is going up. Materials are paid.` — `lead`, then the resources of `price`,
+/// joined and capitalised, paid.
+fn paidSentence(buf: []u8, lead: []const u8, price: *const roster.Consumes) []const u8 {
     var words: [@typeInfo(roster.Resource).@"enum".field_names.len][]const u8 = undefined;
     var n: usize = 0;
     for (std.enums.values(roster.Resource)) |r| {
         if (price.get(r) <= 0) continue;
-        words[n] = r.wordIn(act);
+        words[n] = r.word();
         n += 1;
     }
     if (n == 0) return lead;
@@ -695,7 +694,7 @@ test "the milestone card names the good its gate still needs" {
 }
 
 test "the milestone lifecycle maps every standing, the raise under way and what is on hand" {
-    const S = comp.Quotes.BuildStanding;
+    const S = ha.sim.views.Quotes.BuildStanding;
     const L = milestone_mod.Lifecycle;
     const Row = struct { S, L, L };
     // standing, then the card with the inputs on hand and with something short, hands not on
@@ -719,21 +718,21 @@ test "the milestone lifecycle maps every standing, the raise under way and what 
     }
 }
 
-test "a raise under way names the price's resources paid, in the act's words" {
+test "a raise under way names the price's resources paid" {
     var buf: [160]u8 = undefined;
     const shelter: roster.Consumes = .{ .energy = 8, .hours = 144, .biomass = 120 };
-    try testing.expectEqualStrings("The Shelter is going up. Materials are paid.", paidSentence(&buf, "The Shelter is going up.", &shelter, 1));
+    try testing.expectEqualStrings("The Shelter is going up. Materials are paid.", paidSentence(&buf, "The Shelter is going up.", &shelter));
     const two: roster.Consumes = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
-    try testing.expectEqualStrings("The Cellar is going up. Food and materials are paid.", paidSentence(&buf, "The Cellar is going up.", &two, 1));
+    try testing.expectEqualStrings("The Cellar is going up. Food and materials are paid.", paidSentence(&buf, "The Cellar is going up.", &two));
 }
 
-test "the explanation holds the price's order, in the act's words, then the authored rest" {
+test "the explanation holds the price's order, then the authored rest" {
     var buf: [160]u8 = undefined;
     const shelter: roster.Consumes = .{ .energy = 8, .hours = 144, .biomass = 240 };
-    try testing.expectEqualStrings("Hold 240 materials with a settled body.", holdSentence(&buf, &shelter, 1, "with a settled body."));
+    try testing.expectEqualStrings("Hold 240 materials with a settled body.", holdSentence(&buf, &shelter, "with a settled body."));
     const two: roster.Consumes = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
-    try testing.expectEqualStrings("Hold 2 food and 80 materials now.", holdSentence(&buf, &two, 1, "now."));
-    try testing.expectEqualStrings("240ma 8e \u{00B7} 6.0d", costText(&buf, &shelter, 1, 1));
+    try testing.expectEqualStrings("Hold 2 food and 80 materials now.", holdSentence(&buf, &two, "now."));
+    try testing.expectEqualStrings("240ma 8e \u{00B7} 6.0d", costText(&buf, &shelter, 1));
 }
 
 test "the shipped Shelter's explanation reads its record's order" {
@@ -744,7 +743,7 @@ test "the shipped Shelter's explanation reads its record's order" {
     var want: [32]u8 = undefined;
     const lead = try std.fmt.bufPrint(&want, "Hold {d:.0} materials ", .{rec.input.consumes.biomass});
     const rest = @import("./act_one_surface.zig").build_shelf.milestone.?.explanation;
-    const got = holdSentence(&buf, &rec.input.consumes, 1, rest);
+    const got = holdSentence(&buf, &rec.input.consumes, rest);
     try testing.expect(std.mem.startsWith(u8, got, lead));
     try testing.expect(std.mem.endsWith(u8, got, rest));
 }
@@ -769,17 +768,18 @@ test "the authored total counts this shelf's recipes only" {
     try testing.expectEqual(@as(usize, 1), authoredTotal(&cat, act_one_test));
 }
 
-/// A fresh player holding `biomass` materials, its quotes written.
-fn actor(w: *World, cat: *const roster.Catalog, biomass: f32) Entity {
+/// A fresh player holding `biomass` materials.
+fn actor(w: *World, biomass: f32) Entity {
     const e = ha.sim.systems.run.spawn_player(w);
     w.get(e, comp.InventoryBiomass).?.v = biomass;
-    requote(w, e, cat);
     return e;
 }
 
-/// Write the agent's quotes, as the `quotes` system does each frame.
-fn requote(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    ha.sim.systems.quotes.fill(w, e, cat, .{}, .temperate, w.get(e, comp.Quotes).?);
+/// Agent `e`'s quotes at difficulty `d`, as the view works them out.
+fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty) ha.sim.views.Quotes {
+    var q: ha.sim.views.Quotes = undefined;
+    ha.sim.views.Quotes.fill(w, e, cat, .{}, d, &q);
+    return q;
 }
 
 test "sortEntries: STATE groups by state (ready, reach, owned, blocked, locked) in either direction" {
@@ -787,14 +787,13 @@ test "sortEntries: STATE groups by state (ready, reach, owned, blocked, locked) 
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w, &cat, 14);
+    const e = actor(&w, 14);
     // Own a leaf bed, and list the gated buildings too, so the shelf carries owned rows beside
     // ready, in-reach and gated ones: the STATE sort must group them, not interleave by reach.
     w.get(e, comp.Buildings).?.count[cat.buildingIndex("wire_snares").?] = 1;
-    requote(&w, e, &cat);
     const every = Shelf{ .act = 1, .subtitle = "" };
     var buf: [roster.max_buildings]Entry = undefined;
-    const list = collect(&w, e, &cat, .temperate, every, "", &buf);
+    const list = collect(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), every, "", &buf);
 
     var seen: [6]bool = @splat(false);
     for (list) |ent| seen[stateRank(ent.kind)] = true;
@@ -819,9 +818,9 @@ test "sortEntries: name ascending is A–Z" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w, &cat, 10);
+    const e = actor(&w, 10);
     var buf: [roster.max_buildings]Entry = undefined;
-    const list = collect(&w, e, &cat, .temperate, Shelf{ .act = 1, .subtitle = "" }, "", &buf);
+    const list = collect(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), Shelf{ .act = 1, .subtitle = "" }, "", &buf);
     sortEntries(list, .name, .ascending);
     for (list[1..], 0..) |ent, i| try testing.expect(std.ascii.lessThanIgnoreCase(list[i].name, ent.name) or std.ascii.eqlIgnoreCase(list[i].name, ent.name));
 }
@@ -832,20 +831,18 @@ test "Act I: the shelf lists the recipes whose gates pass; a gated one appears w
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
     const e = ha.sim.systems.run.spawn_player(&w);
-    requote(&w, e, &cat);
     var buf: [roster.max_buildings]Entry = undefined;
     // A fresh body: the recipes without a gate; the chicken coop, which gates on the garden
     // bed, is absent.
-    const fresh = collect(&w, e, &cat, .temperate, act_one_test, "", &buf);
+    const fresh = collect(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, "", &buf);
     try testing.expectEqual(shelfTotal(&w, e, &cat, act_one_test), fresh.len);
     const coop = cat.buildingIndex("coop").?;
     try testing.expect(!onShelf(&w, e, &cat, act_one_test, coop));
 
     // Own a garden bed: the coop is listed (short, so dimmed), and the shelf grows by one.
     w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
-    requote(&w, e, &cat);
     try testing.expect(onShelf(&w, e, &cat, act_one_test, coop));
-    const after = collect(&w, e, &cat, .temperate, act_one_test, "", &buf);
+    const after = collect(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, "", &buf);
     try testing.expectEqual(fresh.len + 1, after.len);
     var kind: ?Kind = null;
     for (after) |ent| if (ent.gi == coop) {

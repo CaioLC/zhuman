@@ -1,7 +1,7 @@
 //! `rules/research` — the progression logic for the Act II STRUCTURE board: the adjacency rule
 //! and atomic research resolution, operating over the **authored roster** (`roster.zig`)
 //! and an agent's live `comp.Research` state array. The canonical entry state is seeded by
-//! `comp.Research.entry(cat)` at the curtain (`migration.zig`); this module promotes and
+//! `comp.Research.entry(cat)` at the curtain (`systems/curtain.zig`); this module promotes and
 //! establishes tiles from there.
 //!
 //! The board is the catalog's technology table (rings 1..4) keyed by catalog index — the same
@@ -19,7 +19,7 @@
 
 const std = @import("std");
 const hex = @import("../kernel/hex.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const comp = @import("../components.zig");
 
 const Axial = hex.Axial;

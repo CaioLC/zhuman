@@ -1,9 +1,11 @@
 //! The `sim` namespace: the simulation, re-exported by the library as `ha.sim`. A caller spells
-//! the folder (`sim.rules.actions.begin`, `sim.kernel.hex`, `sim.data.roster`), so the call says
-//! what it reaches. `state` holds the run's states and `schedule` the systems each runs, in
+//! the folder (`sim.rules.actions.begin`, `sim.kernel.hex`, `sim.kernel.roster`), so the call
+//! says what it reaches. `state` holds the run's states and `schedule` the systems each runs, in
 //! order, with `tick`. The folders are namespaces declared here as nested structs: `systems` (what
-//! the schedule runs), `rules` (the operations the systems and the UI call), `kernel` (pure math
-//! over `std`) and `data` (the authored roster, its reload, the act migration and the save).
+//! the schedule runs, and the save), `rules` (the operations the systems and the UI call) and
+//! `kernel` (the shared utilities, each file self-contained: it imports `std`, other kernel files
+//! and at most the component and tag types, never the world, the resources, the events, a rule
+//! or a system).
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
 //! That module is given only `ecs` and the three roster files, so a sim file that imports
@@ -23,6 +25,7 @@ pub const Band = res.Band;
 pub const hours_to_secs = res.hours_to_secs;
 pub const ecs = @import("./ecs.zig");
 pub const events = @import("./events.zig");
+pub const views = @import("./views.zig");
 pub const log = @import("./log.zig");
 pub const baselines = @import("./baselines.zig");
 pub const state = @import("./state.zig");
@@ -32,9 +35,6 @@ pub const schedule = @import("./schedule.zig");
 
 pub const systems = struct {
     pub const tick = @import("./systems/tick.zig");
-    pub const condition = @import("./systems/condition.zig");
-    pub const outlook = @import("./systems/outlook.zig");
-    pub const quotes = @import("./systems/quotes.zig");
     pub const labor = @import("./systems/labor.zig");
     pub const build = @import("./systems/build.zig");
     pub const generators = @import("./systems/generators.zig");
@@ -45,6 +45,8 @@ pub const systems = struct {
     pub const research = @import("./systems/research.zig");
     pub const exchange = @import("./systems/exchange.zig");
     pub const neighbours = @import("./systems/neighbours.zig");
+    pub const reload = @import("./systems/reload.zig");
+    pub const save = @import("./systems/save.zig");
     pub const run = @import("./systems/run.zig");
     pub const curtain = @import("./systems/curtain.zig");
     pub const debug = @import("./systems/debug.zig");
@@ -53,7 +55,6 @@ pub const systems = struct {
 
 pub const rules = struct {
     pub const actions = @import("./rules/actions.zig");
-    pub const condition = @import("./rules/condition.zig");
     pub const capital = @import("./rules/capital.zig");
     pub const effects = @import("./rules/effects.zig");
     pub const ledger = @import("./rules/ledger.zig");
@@ -67,13 +68,8 @@ pub const rules = struct {
 pub const kernel = struct {
     pub const dist = @import("./kernel/dist.zig");
     pub const hex = @import("./kernel/hex.zig");
-};
-
-pub const data = struct {
-    pub const roster = @import("./data/roster.zig");
-    pub const reload = @import("./data/reload.zig");
-    pub const migration = @import("./data/migration.zig");
-    pub const save = @import("./data/save.zig");
+    pub const roster = @import("./kernel/roster.zig");
+    pub const reload = @import("./kernel/reload.zig");
 };
 
 test {
@@ -82,6 +78,7 @@ test {
     _ = res;
     _ = ecs;
     _ = events;
+    _ = views;
     _ = log;
     _ = baselines;
     _ = state;
@@ -89,6 +86,5 @@ test {
     std.testing.refAllDecls(systems);
     std.testing.refAllDecls(rules);
     std.testing.refAllDecls(kernel);
-    std.testing.refAllDecls(data);
     _ = @import("./playthrough.zig");
 }

@@ -383,7 +383,7 @@ pub fn hideControl(corner: El, name: []const u8, hide: Hide) bool {
 }
 
 /// A tile for one verb of the roster: formats price/band from the verb's terms
-/// (`actions.verbOf`) and its standing and quality from the agent's `comp.Quotes`, and reports
+/// (`actions.verbOf`) and its standing and quality from the agent's `views.Quotes`, and reports
 /// the affordability-gated click. Returns the tile and its activation (null if the agent
 /// doesn't hold the verb); the caller places it and calls the simulation — a template never
 /// takes a domain operation as a parameter.
@@ -398,8 +398,7 @@ pub fn action_tile(
 ) !?Tile {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
-    const act = ha.sim.data.migration.actOf(world, e);
-    const quotes = world.get(e, comp.Quotes) orelse return null;
+    const quotes = ha.sim.views.quotes(world, &ctx.res.game, e) orelse return null;
     const q = quotes.verbs[ai] orelse return null;
     const verb = ha.sim.rules.actions.verbOf(world, e, cat, ai, ctx.res.game.sim.difficulty) orelse return null;
     const rec = cat.actions[ai];
@@ -422,16 +421,16 @@ pub fn action_tile(
         var ebuf: [8]u8 = undefined;
         cw.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.consumes.energy)}) catch {};
     }
-    for (std.enums.values(ha.sim.data.roster.Resource)) |r| {
+    for (std.enums.values(ha.sim.kernel.roster.Resource)) |r| {
         const n = verb.consumes.get(r);
         if (n <= 0) continue;
         var nbuf: [8]u8 = undefined;
-        cw.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), info.letterOf(act, r) }) catch {};
+        cw.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), r.letter() }) catch {};
     }
     const cost_txt = cw.buffered();
     var dbuf: [12]u8 = undefined;
     // The hours it takes now: the authored hours at the pace the body's ration keeps.
-    const pace: f32 = (if (world.get(e, comp.Outlook)) |o| o.pace else 1);
+    const pace: f32 = (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
     const duration_txt = std.mem.print(&dbuf, "{d:.0}h", .{verb.consumes.hours / pace}) catch "?";
 
     // The tile keeps one two-line anatomy: name, then metrics. Running state shows in the
@@ -444,7 +443,7 @@ pub fn action_tile(
     // WEARY threshold) — the promise is exactly what a click right now would pay. A verb that
     // yields goods names the one it yields most (`+1–2 berries`).
     var ybuf: [48]u8 = undefined;
-    const yield = info.yieldOf(cat, act, &ybuf, &verb, q.quality);
+    const yield = info.yieldOf(cat, &ybuf, &verb, q.quality);
 
     return try tile(parent, id, rec.name, null, state_txt, cost_txt, duration_txt, yield.kind, yield.text, can, progress, density, hide);
 }

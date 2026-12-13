@@ -16,7 +16,7 @@ const ledger = @import("../rules/ledger.zig");
 const capital = @import("../rules/capital.zig");
 const stacks = @import("../rules/stacks.zig");
 const res_mod = @import("../res.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
@@ -38,7 +38,7 @@ pub const reserve = blk: {
 };
 
 /// How much of item `i` (`nb.items`) the agent holds.
-pub fn heldItem(w: *const World, e: Entity, cat: *const @import("../data/roster.zig").Catalog, i: usize) f32 {
+pub fn heldItem(w: *const World, e: Entity, cat: *const @import("../kernel/roster.zig").Catalog, i: usize) f32 {
     const item = ledger.item(cat, nb.items[i]) orelse return 0;
     return switch (item) {
         .resource => |r| ledger.balance(w, e, r),

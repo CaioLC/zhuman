@@ -8,7 +8,7 @@ const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const capital = @import("../rules/capital.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const Resources = @import("../res.zig").Resources;
 
 const World = ecs.World;

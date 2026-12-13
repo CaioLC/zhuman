@@ -46,7 +46,7 @@ A script that fails mid-frame paints one error root for that page and says why, 
 
 A script file holds one or more file-scope declarations: `page`, `template`, `style`, `look`.
 The shipped scripts are embedded at build time; an `assets/pages/` directory in the working directory,
-beside `assets/roster/`, overrides them file by file and is watched the way `assets/roster/` is (`src/sim/data/reload.zig`),
+beside `assets/roster/`, overrides them file by file and is watched the way `assets/roster/` is (`src/sim/kernel/reload.zig`),
 so a saved file reloads within half a second.
 
 All script files form one namespace. A file-scope name is visible from every file; two
@@ -332,7 +332,7 @@ library-wide:
 
 ```zig
 // src/script_api.zig
-pub const pure = .{ ledger.balance, roster.Resource.wordIn, market.sell_quote, query.filter, … };
+pub const pure = .{ ledger.balance, roster.Resource.word, market.sell_quote, query.filter, … };
 pub const mutating = .{ barter.resolve, capital.begin, capital.cancel_build, capital.collect_generator, actions.begin, … };
 ```
 
@@ -470,7 +470,6 @@ record's id.
 ```
 page act_one {
     let e = world.first(.Player) orelse { roots none }
-    let act = ha.migration.actOf(e)
     let vigor = world.get(e, .Vigor) orelse { roots none }
     let food = world.get(e, .InventoryFood) orelse { roots none }
 
@@ -492,7 +491,7 @@ page act_one {
         if ts.open { overlay = dialog.root }
     }
 
-    roots page.finish(stocks=[vigor_stock("VI", vigor), stock(.food, food.v, act)], act_label="Act I", overlay=overlay)
+    roots page.finish(stocks=[vigor_stock("VI", vigor), stock(.food, food.v)], act_label="Act I", overlay=overlay)
 }
 ```
 

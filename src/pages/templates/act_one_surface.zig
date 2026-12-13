@@ -152,7 +152,7 @@ fn market(s: surface_mod.Result, world: *const World, e: Entity, initial: ?uic.U
 }
 
 test "Act I's BUILD widths fill the lane and hold every Act I build order unelided" {
-    var cat = try ha.sim.data.roster.load(std.testing.allocator, ha.sim.data.roster.shipped, null);
+    var cat = try ha.sim.kernel.roster.load(std.testing.allocator, ha.sim.kernel.roster.shipped, null);
     defer cat.deinit();
     try std.testing.expectEqual(@import("./capital_row.zig").lane_width, build_shelf.widths.laneTotal());
     try std.testing.expect(@import("./build_list.zig").costOverflow(&cat, build_shelf) == null);

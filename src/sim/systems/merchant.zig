@@ -14,8 +14,7 @@ const events = @import("../events.zig");
 const market = @import("../rules/market.zig");
 const ledger = @import("../rules/ledger.zig");
 const capital = @import("../rules/capital.zig");
-const migration = @import("../data/migration.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const res_mod = @import("../res.zig");
 
 const World = ecs.World;
@@ -183,7 +182,6 @@ pub fn merchant_deal(
                 .direction = if (lots[it.lot].sell) .sell else .buy,
                 .lot = it.lot,
                 .lots = it.lots,
-                .act = migration.actOf(w, it.agent),
             });
         }
     }

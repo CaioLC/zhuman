@@ -5,7 +5,7 @@
 //! from them, not from here. The stand-ins are listed in `docs/roadmap.md`.
 const std = @import("std");
 const ha = @import("ha");
-const Resource = ha.sim.data.roster.Resource;
+const Resource = ha.sim.kernel.roster.Resource;
 
 // —— Coin Merchant ————————————————————————————————————————————————————————————
 // The merchant's lots and its visits are the simulation's (`sim.systems.merchant`); what the
@@ -42,7 +42,7 @@ pub const FlowRecord = struct {
 };
 
 fn stock(r: Resource, produced: f32, demanded: f32) FlowRecord {
-    return .{ .key = @tagName(r), .label = r.labelIn(2), .resource = r, .produced = produced, .demanded = demanded };
+    return .{ .key = @tagName(r), .label = r.name(), .resource = r, .produced = produced, .demanded = demanded };
 }
 
 pub const flows = [_]FlowRecord{

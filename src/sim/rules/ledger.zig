@@ -10,7 +10,7 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const dist = @import("../kernel/dist.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const stacks = @import("./stacks.zig");
 
 const World = @import("../ecs.zig").World;

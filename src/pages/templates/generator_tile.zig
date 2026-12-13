@@ -10,7 +10,7 @@
 //! `ToggleGenerator` and never collects. A click on the `[recipe]` slot of a generator with
 //! several recipes, or anywhere on an empty one, asks for the recipe dialog (`Generated.pick`);
 //! a generator with one recipe names it and offers no choice. Readiness and progress come from
-//! the agent's `comp.Quotes`, cost and output from the recipe's running terms
+//! the agent's `views.Quotes`, cost and output from the recipe's running terms
 //! (`capital.runningTerms`). The tile stands at verb height (`action_tile.height`). At the
 //! compact density a state word (accumulating, off, ready — collect, needs vigor, needs input;
 //! choose a recipe for an empty one) rides the name row after the slot; a regular tile has no
@@ -22,7 +22,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const capital = ha.sim.rules.capital;
 const Verb = ha.sim.rules.effects.Verb;
 const World = ha.sim.ecs.World;
@@ -39,7 +39,7 @@ const fmt = @import("../fmt.zig");
 
 /// What a collection pays: the energy, then every resource the recipe consumes, then every good
 /// (`−2e −0.3fo`, `−2e −2 corn`).
-pub fn cycleCost(cat: *const roster.Catalog, act: u8, buf: []u8, verb: *const Verb) []const u8 {
+pub fn cycleCost(cat: *const roster.Catalog, buf: []u8, verb: *const Verb) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
     var ebuf: [8]u8 = undefined;
     wr.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.consumes.energy)}) catch {};
@@ -47,7 +47,7 @@ pub fn cycleCost(cat: *const roster.Catalog, act: u8, buf: []u8, verb: *const Ve
         const n = verb.consumes.get(r);
         if (n <= 0) continue;
         var nbuf: [8]u8 = undefined;
-        wr.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), info.letterOf(act, r) }) catch {};
+        wr.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), r.letter() }) catch {};
     }
     for (verb.consumes.items) |it| {
         var nbuf: [8]u8 = undefined;
@@ -57,7 +57,7 @@ pub fn cycleCost(cat: *const roster.Catalog, act: u8, buf: []u8, verb: *const Ve
     return wr.buffered();
 }
 
-fn stateWord(q: comp.Quotes.Generator) []const u8 {
+fn stateWord(q: ha.sim.views.Quotes.Generator) []const u8 {
     return switch (q.standing) {
         .charging => "accumulating",
         .off => "off",
@@ -73,7 +73,7 @@ pub const Generated = struct { tile: action_tile.Tile, pick: bool };
 
 /// What generator `bi` could make, for an empty one's metrics line: its recipes' count, then
 /// the good or resource each yields (`5 recipes · sandals, rope bag, leaf bed, spear, firepit`).
-fn reachLine(cat: *const roster.Catalog, act: u8, bi: usize, buf: []u8) []const u8 {
+fn reachLine(cat: *const roster.Catalog, bi: usize, buf: []u8) []const u8 {
     const b = &cat.buildings[bi];
     var wr = std.Io.Writer.fixed(buf);
     wr.print("{d} recipes", .{b.recipes.len}) catch {};
@@ -82,18 +82,18 @@ fn reachLine(cat: *const roster.Catalog, act: u8, bi: usize, buf: []u8) []const 
         const ai = cat.actionIndex(id) orelse continue;
         const out = &cat.actions[ai].output;
         var wbuf: [48]u8 = undefined;
-        const word = if (out.items.len > 0) info.goodWord(cat, out.items[0].id, &wbuf) else if (info.dominant(act, out)) |dom| dom.word else continue;
+        const word = if (out.items.len > 0) info.goodWord(cat, out.items[0].id, &wbuf) else if (info.dominant(out)) |dom| dom.word else continue;
         wr.print("{s}{s}", .{ if (named == 0) " \u{00B7} " else ", ", word }) catch {};
         named += 1;
     }
     return wr.buffered();
 }
 
-/// Build the tile for generator `bi` the agent holds into `parent`, keyed by the building's id.
-/// `act` picks the item letters of the cost and yield; `hide` the hide corner and the look.
+/// Build the tile for generator `bi` the agent holds into `parent`, keyed by the building's id;
+/// `hide` picks the hide corner and the look.
 /// Returns the tile (whose own `clicked` is false: the tile collects on its own) and whether it
 /// asked for the recipe dialog. Null when `bi` is no generator or the agent does not hold it.
-pub fn generatorTile(parent: El, world: *const World, e: Entity, act: u8, bi: u16, density: action_tile.Density, hide: action_tile.Hide) !?Generated {
+pub fn generatorTile(parent: El, world: *const World, e: Entity, bi: u16, density: action_tile.Density, hide: action_tile.Hide) !?Generated {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
     const b = &cat.buildings[bi];
@@ -106,9 +106,9 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, act: u8, bi: u1
 
     // The recipe it runs, quoted on its running terms; an empty generator (or one whose recipe
     // cannot run) asks for a recipe instead.
-    const running: ?struct { ai: u16, q: comp.Quotes.Generator, verb: Verb } = blk: {
+    const running: ?struct { ai: u16, q: ha.sim.views.Quotes.Generator, verb: Verb } = blk: {
         const ai = capital.attachedOf(cat, state, bi) orelse break :blk null;
-        const quotes = world.get(e, comp.Quotes) orelse break :blk null;
+        const quotes = ha.sim.views.quotes(world, &ctx.res.game, e) orelse break :blk null;
         const q = quotes.generators[ai] orelse break :blk null;
         const verb = capital.runningTerms(world, e, cat, ctx.res.game.sim.difficulty, ai) orelse break :blk null;
         break :blk .{ .ai = ai, .q = q, .verb = verb };
@@ -116,7 +116,7 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, act: u8, bi: u1
 
     const r = running orelse {
         var note_buf: [160]u8 = undefined;
-        const tile = try action_tile.tile(parent, b.id, b.name, .{ .label = "EMPTY", .empty = true }, "choose a recipe", reachLine(cat, act, bi, &note_buf), "", null, "", true, null, density, hide);
+        const tile = try action_tile.tile(parent, b.id, b.name, .{ .label = "EMPTY", .empty = true }, "choose a recipe", reachLine(cat, bi, &note_buf), "", null, "", true, null, density, hide);
         action_tile.place(tile, density);
         return .{ .tile = .{ .el = tile.el, .inner = tile.inner, .clicked = false, .hide_clicked = tile.hide_clicked }, .pick = tile.clicked };
     };
@@ -126,7 +126,7 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, act: u8, bi: u1
     var duration_buf: [12]u8 = undefined;
     var yield_buf: [48]u8 = undefined;
     const duration = std.mem.print(&duration_buf, "{d:.0}h", .{r.verb.consumes.hours}) catch "?";
-    const yield = info.yieldOf(cat, act, &yield_buf, &r.verb, 1);
+    const yield = info.yieldOf(cat, &yield_buf, &r.verb, 1);
     const progress: ?f32 = if (r.q.standing == .charging) r.q.fraction() else null;
     const tile = try action_tile.tile(
         parent,
@@ -138,7 +138,7 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, act: u8, bi: u1
             .fixed = !choosable,
         },
         stateWord(r.q),
-        cycleCost(cat, act, &cost_buf, &r.verb),
+        cycleCost(cat, &cost_buf, &r.verb),
         duration,
         yield.kind,
         yield.text,
@@ -264,15 +264,13 @@ const GenRig = struct {
             comp.Buildings{},
             comp.Generators{},
             comp.Granted{},
-            comp.Condition{},
-            comp.Quotes{},
         });
         const cat = &self.res.game.catalog;
         const ai: u16 = cat.actionIndex("tend_garden").?;
         self.world.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
         self.world.get(e, comp.Generators).?.progress[ai] = 1e9;
         self.world.get(e, comp.Generators).?.mode[ai] = .on;
-        ha.sim.ecs.run(&self.world, &self.res.game, ha.sim.systems.quotes.quotes);
+        self.res.game.cache.clear();
         return .{ .world = &self.world, .e = e, .ai = ai };
     }
 };
@@ -307,7 +305,7 @@ const GenFixture = struct {
     pub fn build(self: *GenFixture, ctx: *UiCtx) anyerror!uic.Trees {
         const root = try el.root(ctx, "root");
         const tile = try place(root, "tile", 0, 0, 300, 75);
-        const ready = self.world.get(self.e, comp.Quotes).?.generators[self.ai].?.ready();
+        const ready = ha.sim.views.quotes(self.world, &ctx.res.game, self.e).?.generators[self.ai].?.ready();
         self.tile_lifecycle_click = tile.control(.{ .enabled = ready, .name = "Garden bed", .role = .tile }).clicked;
         if (self.with_hide) {
             const corner = try place(tile, "hide", 240, 0, 60, 20);
@@ -324,7 +322,7 @@ const GenFixture = struct {
         ctx.res.game.events.update();
         ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.generators.generators_toggle);
         ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.generators.generators_collect);
-        ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.quotes.quotes);
+        ctx.res.game.cache.clear();
         const out = try ctx.arena.alloc(*Node, 1);
         out[0] = root.get();
         return out;

@@ -21,7 +21,7 @@ const style = uic.style;
 const Style = style.Style;
 const El = uic.elements.El;
 const Color = uic.Color;
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const hex = ha.sim.kernel.hex;
 const hex_pixel = @import("../hex_pixel.zig");
 const ResearchState = uic.UiState.ResearchState;
@@ -274,7 +274,7 @@ fn costText(a: std.mem.Allocator, t: *const roster.Technology) ![]const u8 {
         const n = t.cost.get(r);
         if (n <= 0) continue;
         if (out.items.len > 0) try out.appendSlice(a, " \u{00b7} ");
-        try out.appendSlice(a, try a.print("{} {s}", .{ @as(u32, @intFromFloat(@round(n))), try std.ascii.allocUpperString(a, r.labelIn(2)) }));
+        try out.appendSlice(a, try a.print("{} {s}", .{ @as(u32, @intFromFloat(@round(n))), try std.ascii.allocUpperString(a, r.name()) }));
     }
     return out.items;
 }
@@ -287,7 +287,7 @@ fn deficitText(a: std.mem.Allocator, b: Board, t: *const roster.Technology) !?[]
         const have = @floor(heldOf(b, r));
         if (have >= need) continue;
         if (out.items.len > 0) try out.appendSlice(a, " \u{00b7} ");
-        try out.appendSlice(a, try a.print("{} {s}", .{ @as(u32, @intFromFloat(need - have)), try std.ascii.allocUpperString(a, r.labelIn(2)) }));
+        try out.appendSlice(a, try a.print("{} {s}", .{ @as(u32, @intFromFloat(need - have)), try std.ascii.allocUpperString(a, r.name()) }));
     }
     return if (out.items.len == 0) null else out.items;
 }
@@ -296,7 +296,7 @@ fn domainText(a: std.mem.Allocator, k: Kind, sep: []const u8, lower: bool) ![]co
     var out: std.ArrayList(u8) = .empty;
     for (k.res[0..k.len], 0..) |w, i| {
         if (i > 0) try out.appendSlice(a, sep);
-        const name = wedge_res[w].labelIn(2);
+        const name = wedge_res[w].name();
         try out.appendSlice(a, if (lower) try std.ascii.allocLowerString(a, name) else name);
     }
     return out.items;
@@ -613,7 +613,7 @@ pub fn research_board(parent: El, id: []const u8, b: Board, st: *ResearchState, 
             const ang = @as(f32, @floatFromInt(w)) * 60 * std.math.pi / 180.0;
             const bx = center + @cos(ang) * sector_radius;
             const by = center + @sin(ang) * sector_radius;
-            try centred(labels, "s", w, try std.ascii.allocUpperString(a, wedge_res[w].labelIn(2)), cam.x(bx), cam.y(by), sector_font, sector_ink, 0.075);
+            try centred(labels, "s", w, try std.ascii.allocUpperString(a, wedge_res[w].name()), cam.x(bx), cam.y(by), sector_font, sector_ink, 0.075);
         }
 
         const side = box_units * cam.unit();
@@ -833,8 +833,8 @@ pub fn research_board(parent: El, id: []const u8, b: Board, st: *ResearchState, 
         var tag_n: usize = 0;
         const tag_texts = [_][]const u8{
             if (k.hybrid) "HYBRID" else "PURE",
-            try std.ascii.allocUpperString(a, wedge_res[k.res[0]].labelIn(2)),
-            if (k.hybrid) try std.ascii.allocUpperString(a, wedge_res[k.res[1]].labelIn(2)) else "",
+            try std.ascii.allocUpperString(a, wedge_res[k.res[0]].name()),
+            if (k.hybrid) try std.ascii.allocUpperString(a, wedge_res[k.res[1]].name()) else "",
             try std.ascii.allocUpperString(a, @tagName(s)),
         };
         for (tag_texts) |tt| {
@@ -868,7 +868,7 @@ pub fn research_board(parent: El, id: []const u8, b: Board, st: *ResearchState, 
         for (std.enums.values(roster.Resource)) |r| {
             const n = t.cost.get(r);
             if (n <= 0) continue;
-            try detailRow(costs, li, try a.print("{} {s}", .{ @as(u32, @intFromFloat(@round(n))), r.labelIn(2) }), try a.print("{} held", .{@as(i64, @intFromFloat(@floor(heldOf(b, r))))}));
+            try detailRow(costs, li, try a.print("{} {s}", .{ @as(u32, @intFromFloat(@round(n))), r.name() }), try a.print("{} held", .{@as(i64, @intFromFloat(@floor(heldOf(b, r))))}));
             li += 1;
         }
 
@@ -922,7 +922,7 @@ pub fn research_board(parent: El, id: []const u8, b: Board, st: *ResearchState, 
         try entry.leaf("dot", .{
             .w = .{ .fixed = 7 }, .h = .{ .fixed = 7 }, .opacity = 0.8,
         }, .{Style{ .fill = wedgeColor(ctx, @intCast(w)) }});
-        try entry.label("t", try std.ascii.allocUpperString(a, r.labelIn(2)), .{Style{ .font = 8.5, .ink = .dim }});
+        try entry.label("t", try std.ascii.allocUpperString(a, r.name()), .{Style{ .font = 8.5, .ink = .dim }});
     }
     const hints = try foot.box("hints", .{
         .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row, .cross = .center }, .gap = 10,

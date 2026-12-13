@@ -17,7 +17,6 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const migration = @import("../data/migration.zig");
 const market = @import("./market.zig");
 const capital = @import("./capital.zig");
 const res_mod = @import("../res.zig");
@@ -159,7 +158,6 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
         .biomass_moved = biomass_moved,
         .acquired = acquired,
         .paid = if (q.direction == .sell and q.receive.len > 0) q.receive.lines[0] else null,
-        .act = migration.actOf(w, e),
     });
     return null;
 }
@@ -167,7 +165,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const effects = @import("./effects.zig");
 
 fn test_res() !Resources {

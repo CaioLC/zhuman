@@ -1,23 +1,7 @@
-//! `roster` — the **authored roster**: the labor verbs, the goods, the buildings and the
-//! technologies as data, loaded from `assets/roster/actions.zon`, `assets/roster/goods.zon`,
-//! `assets/roster/buildings.zon` and `assets/roster/technologies.zon` into one `Catalog`.
-//!
-//! The record grammar is the contract content is written against (the prose is in
-//! `src/README.md`, "The authored roster"): one flat id space shared by the verbs, goods,
-//! buildings and technologies, beside the `Resource` enum; every amount keyed by resource name
-//! (`Requires`, `Output`, `Stock`); a record's gates naming technologies, goods, buildings and
-//! verbs; a good's behavior one `GoodEffect`, a building's a list of `Effect`s from a fixed
-//! vocabulary. Loading parses with `std.zon.parse` and then validates
-//! every cross-reference and shape rule before the catalog is handed out, so a bad file is
-//! refused whole — with a line and column, or a rule and the offending id — never half-applied.
-//!
-//! The sim runs on the catalog (`actions.zig`, `capital.zig`, `effects.zig`), and so do the
-//! pages.
+//! `roster` — this maps actions, goods, buildings, technologies into game data. All files are on `assets/roster/*.zon`
 
 const std = @import("std");
-// A relative import, not `ha`: `sim/res.zig` carries the catalog, and `test-ui` and `test-sim`
-// compile it without the `ha` module.
-const dist = @import("../kernel/dist.zig");
+const dist = @import("./dist.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -36,12 +20,11 @@ pub const Resource = enum {
     minerals,
     coin,
 
-    // The shown names. They are the same in every act — the player reads `biomass` as
-    // "materials" throughout — and take the act so a call site states which act it shows.
+    // The shown names, the same in every act: the player reads `biomass` as "materials"
+    // throughout.
 
     /// The two-letter unit after an amount in a cost or yield (`12ma`, `+1–3fo`).
-    pub fn letterIn(self: Resource, shown_act: u8) []const u8 {
-        _ = shown_act;
+    pub fn letter(self: Resource) []const u8 {
         return switch (self) {
             .food => "fo",
             .biomass => "ma",
@@ -54,15 +37,13 @@ pub const Resource = enum {
     }
 
     /// The lowercase word in running text.
-    pub fn wordIn(self: Resource, shown_act: u8) []const u8 {
-        _ = shown_act;
+    pub fn word(self: Resource) []const u8 {
         if (self == .biomass) return "materials";
         return @tagName(self);
     }
 
     /// The capitalised name on a heading or label.
-    pub fn labelIn(self: Resource, shown_act: u8) []const u8 {
-        _ = shown_act;
+    pub fn name(self: Resource) []const u8 {
         return switch (self) {
             .food => "Food",
             .biomass => "Materials",
@@ -75,8 +56,7 @@ pub const Resource = enum {
     }
 
     /// The stock-line code.
-    pub fn abbrevIn(self: Resource, shown_act: u8) []const u8 {
-        _ = shown_act;
+    pub fn abbrev(self: Resource) []const u8 {
         return switch (self) {
             .food => "FO",
             .biomass => "MA",
@@ -89,21 +69,15 @@ pub const Resource = enum {
     }
 };
 
-test "biomass is shown as materials in every act, and every resource has a two-letter unit" {
-    try std.testing.expectEqualStrings("ma", Resource.biomass.letterIn(1));
-    try std.testing.expectEqualStrings("materials", Resource.biomass.wordIn(1));
-    try std.testing.expectEqualStrings("Materials", Resource.biomass.labelIn(1));
-    try std.testing.expectEqualStrings("MA", Resource.biomass.abbrevIn(1));
-    try std.testing.expectEqualStrings("fo", Resource.food.letterIn(1));
-    try std.testing.expectEqualStrings("co", Resource.coin.letterIn(2));
+test "biomass is shown as materials, and every resource has a two-letter unit" {
+    try std.testing.expectEqualStrings("ma", Resource.biomass.letter());
+    try std.testing.expectEqualStrings("materials", Resource.biomass.word());
+    try std.testing.expectEqualStrings("Materials", Resource.biomass.name());
+    try std.testing.expectEqualStrings("MA", Resource.biomass.abbrev());
+    try std.testing.expectEqualStrings("fo", Resource.food.letter());
+    try std.testing.expectEqualStrings("co", Resource.coin.letter());
 
-    inline for (comptime std.enums.values(Resource)) |r| {
-        try std.testing.expectEqual(@as(usize, 2), r.letterIn(1).len);
-        try std.testing.expectEqualStrings(r.letterIn(1), r.letterIn(2));
-        try std.testing.expectEqualStrings(r.wordIn(1), r.wordIn(2));
-        try std.testing.expectEqualStrings(r.labelIn(1), r.labelIn(2));
-        try std.testing.expectEqualStrings(r.abbrevIn(1), r.abbrevIn(2));
-    }
+    inline for (comptime std.enums.values(Resource)) |r| try std.testing.expectEqual(@as(usize, 2), r.letter().len);
 }
 
 test "materials is not a catalog resource id" {
@@ -112,7 +86,7 @@ test "materials is not a catalog resource id" {
 }
 
 /// The caps the sim's bounded per-agent containers rely on (`stacks.Held`, `comp.Buildings`,
-/// `comp.Research`, `comp.Quotes`); the validator holds the files to them. The verbs count the
+/// `comp.Research`, `views.Quotes`); the validator holds the files to them. The verbs count the
 /// buildings' recipes.
 pub const max_actions = 64;
 pub const max_goods = 128;
@@ -373,7 +347,7 @@ pub const GoodEffect = struct {
 pub const Mod = struct {
     /// What it moves on a verb target; null on a quantity target.
     stat: ?ModStat = null,
-    @"type": Op,
+    type: Op,
     value: f32,
 };
 
@@ -417,8 +391,6 @@ pub const board_act: u8 = 2;
 pub const Action = struct {
     id: []const u8,
     name: []const u8,
-    /// Resource domains the verb works in; the specialization model's key.
-    sectors: []const []const u8 = &.{},
     input: Input = .{},
     output: Output = .{},
 };
@@ -442,9 +414,6 @@ pub const Good = struct {
     /// What one use wears off a capital good; null for one that does not wear. Nothing reads
     /// it yet.
     wear: ?f32 = null,
-    /// Words a surface shows beside the good (`Capital Good`).
-    tags: []const []const u8 = &.{},
-    sectors: []const []const u8 = &.{},
     effects: ?GoodEffect = null,
     /// What holding it does, in the player's words: its row, the market's line, and the log
     /// line when the first unit arrives. Empty for none.
@@ -458,7 +427,7 @@ pub const Good = struct {
     }
 
     comptime {
-        std.debug.assert(keyedByResource(Good, &.{ "id", "name", "decay", "wear", "tags", "sectors", "effects", "copy" }));
+        std.debug.assert(keyedByResource(Good, &.{ "id", "name", "decay", "wear", "effects", "copy" }));
     }
 
     /// `Good` as the parser reads it: the same fields, with the effect's target left a node
@@ -482,7 +451,6 @@ pub const Good = struct {
 pub const Building = struct {
     id: []const u8,
     name: []const u8,
-    sectors: []const []const u8 = &.{},
     input: Input = .{},
     effects: []const Effect = &.{},
     unlock: ?Unlock = null,
@@ -680,6 +648,14 @@ pub const File = enum {
     }
 };
 
+/// Every file's path, in `File` order: what the host's watch looks at (`kernel/reload.zig`).
+pub const file_paths = paths: {
+    const names = @typeInfo(File).@"enum".field_names;
+    var out: [names.len][]const u8 = undefined;
+    for (names, &out) |name, *p| p.* = @field(File, name).path();
+    break :paths out;
+};
+
 /// The files' bytes. `shipped` is the copy compiled into the binary. `buildings` and
 /// `technologies` default to no records, so a rig over the actions and goods alone needs
 /// nothing more.
@@ -753,8 +729,6 @@ pub const Rule = enum {
     unknown_item,
     /// A building's `recipes` name no verb, or a verb two generators both run.
     unknown_recipe,
-    /// A sector is not a resource name.
-    unknown_sector,
     /// A verb's gates lead back to itself through other verbs' gates.
     gate_cycle,
     /// Two buildings claim the same milestone.
@@ -1100,7 +1074,6 @@ const Validator = struct {
             if (it.draw.scale() <= 0) return self.fail(file, .bad_number, a.id, it.id);
         }
         if (a.output.vigor < 0) return self.fail(file, .bad_number, a.id, "a negative vigor");
-        for (a.sectors) |s| if (Catalog.resource(s) == null) return self.fail(file, .unknown_sector, a.id, s);
     }
 
     fn checkGood(self: *Validator, g: Good) Error!void {
@@ -1109,7 +1082,6 @@ const Validator = struct {
         }
         if (g.decay) |d| if (d <= 0) return self.fail(.goods, .bad_number, g.id, "decay must be positive");
         if (g.wear) |d| if (d <= 0) return self.fail(.goods, .bad_number, g.id, "wear must be positive");
-        for (g.sectors) |s| if (Catalog.resource(s) == null) return self.fail(.goods, .unknown_sector, g.id, s);
         const fx = g.effects orelse return;
         if (fx.mod.len == 0) return self.fail(.goods, .bad_modifier, g.id, "no modifier");
         const on_verb = switch (fx.target) {
@@ -1121,7 +1093,7 @@ const Validator = struct {
         };
         for (fx.mod) |m| {
             if ((m.stat != null) != on_verb) return self.fail(.goods, .bad_modifier, g.id, if (on_verb) "a verb's modifier names its stat" else "a quantity's modifier names no stat");
-            if (m.@"type" == .scale and m.value <= 0) return self.fail(.goods, .bad_number, g.id, "a scale must be positive");
+            if (m.type == .scale and m.value <= 0) return self.fail(.goods, .bad_number, g.id, "a scale must be positive");
         }
     }
 
@@ -1135,7 +1107,6 @@ const Validator = struct {
             };
             if (rec.input.consumes.hours <= 0) return self.fail(.buildings, .bad_number, b.id, "a generator's recipe with no cycle");
         }
-        for (b.sectors) |s| if (Catalog.resource(s) == null) return self.fail(.buildings, .unknown_sector, b.id, s);
         for (b.effects) |e| try self.checkEffect(.buildings, b.id, e);
         if (b.milestone) |m| {
             const i = @backingInt(m);

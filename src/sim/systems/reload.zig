@@ -1,29 +1,27 @@
-//! `reload` — the authored roster, reloaded while the game runs.
-//!
-//! An `assets/roster/` directory in the working directory — under `assets/`, where the game
-//! finds its other files — overrides the shipped files one by one: at startup
-//! (`Resources.init` reads it through `roster.loadData`) and whenever one of its files
-//! changes. `Watch` looks at their modification times at most twice a second, and `reload`
-//! re-parses. A load that fails — a parse error, a broken reference, an unreadable file —
-//! keeps the catalog in place and logs why, to the console in full and to the event log in
-//! one line; a load that succeeds says so in the event log.
+//! The roster reload: the listener of `RosterChanged`, which the host writes when its watch
+//! (`kernel/reload.zig`) sees an `assets/roster/` file appear, change or go away. It re-reads the
+//! directory, each file it holds overriding the shipped copy (`roster.loadData`). A load that
+//! fails — a parse error, a broken reference, an unreadable file — keeps the catalog in place and
+//! logs why, to the console in full and to the event log in one line; a load that succeeds says
+//! so in the event log.
 //!
 //! A load that succeeds is swapped in. Everything kept by catalog index is carried to the new
 //! indices by id: each agent's goods, buildings, generator progress/modes and research, the
 //! work in progress, the reach seen-set and the Act I offers.
 //! A record the new files no longer hold takes its count, its research state and any work on
 //! it with it. Then every agent resettles its body and larder against the new records. The
-//! swap runs between frames, before the systems and the page build, so nothing still reads the
-//! old records when they are freed: the text caches, the semantic snapshot and the event log
-//! copy their strings, and a node tree lives one frame.
+//! reload opens every state's `handle` set, before any other system reads the catalog and before
+//! the page build, so nothing still reads the old records when they are freed: the text caches,
+//! the semantic snapshot and the event log copy their strings, and a node tree lives one frame.
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("./roster.zig");
+const roster = @import("../kernel/roster.zig");
 const capital = @import("../rules/capital.zig");
 const nb = @import("../rules/neighbours.zig");
 const ecs = @import("../ecs.zig");
 const world = @import("../ecs.zig");
+const events = @import("../events.zig");
 const res_mod = @import("../res.zig");
 
 const World = world.World;
@@ -31,48 +29,14 @@ const Entity = world.Entity;
 const Resources = res_mod.Resources;
 const Catalog = roster.Catalog;
 
-const file_names = @typeInfo(roster.File).@"enum".field_names;
-
-/// The modification times of the roster files, looked at on a timer.
-pub const Watch = struct {
-    stamps: [file_names.len]i128 = @splat(0),
-    primed: bool = false,
-    wait: f32 = 0,
-
-    /// How often, in seconds, the files are looked at.
-    pub const period: f32 = 0.5;
-
-    /// Whether a roster file appeared, changed or went away since the last look. Looks at most
-    /// every `period` seconds of `dt`; the first look only records what is there, since the
-    /// startup load already read it.
-    pub fn poll(self: *Watch, io: std.Io, dt: f32) bool {
-        self.wait -= dt;
-        if (self.wait > 0) return false;
-        self.wait = period;
-        var dir = std.Io.Dir.cwd().openDir(io, roster.roster_dir, .{}) catch return self.look(io, null);
-        defer dir.close(io);
-        return self.look(io, dir);
-    }
-
-    /// Record the files' times in `dir` (none when null); true when they differ from the last.
-    pub fn look(self: *Watch, io: std.Io, dir: ?std.Io.Dir) bool {
-        var now: [file_names.len]i128 = @splat(0);
-        if (dir) |d| {
-            inline for (file_names, 0..) |name, i| {
-                const file: roster.File = @field(roster.File, name);
-                if (d.statFile(io, std.fs.path.basename(file.path()), .{})) |st| now[i] = st.mtime.nanoseconds else |_| {}
-            }
-        }
-        const differs = self.primed and !std.mem.eql(i128, &now, &self.stamps);
-        self.stamps = now;
-        self.primed = true;
-        return differs;
-    }
-};
-
-/// Re-read `assets/roster/` (the shipped files where it has none) and swap the result in, or
-/// keep the catalog and log why.
-pub fn reload(io: std.Io, res: *Resources, w: *World) void {
+/// Once a `RosterChanged` arrived, however many did: re-read `assets/roster/` (the shipped
+/// files where it has none) and swap the result in, or keep the catalog and log why. Nothing
+/// reloads without the host's I/O (`Resources.io`).
+pub fn reload(w: *World, res: *Resources, changed: ecs.EventReader(events.RosterChanged, .reload)) void {
+    var any = false;
+    while (changed.next()) |_| any = true;
+    if (!any) return;
+    const io = res.io orelse return;
     var diag = roster.Diagnostics{};
     const next = roster.loadData(res.catalog.arena.child_allocator, io, &diag) catch |err| return refuse(res, err, &diag);
     swap(res, w, next);
@@ -390,21 +354,19 @@ test "a directory overrides the files it holds and falls back for the rest" {
     try testing.expect(res.catalog.technologies.len > 0);
 }
 
-test "the watch reports a change only after its first look, and only when a time moves" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = ".{}" });
-    var watch = Watch{};
-    try testing.expect(!watch.look(testing.io, tmp.dir)); // the first look records
-    try testing.expect(!watch.look(testing.io, tmp.dir)); // nothing moved
-    var f = try tmp.dir.openFile(testing.io, "goods.zon", .{ .mode = .read_write });
-    try f.setTimestamps(testing.io, .{
-        .access_timestamp = .{ .new = .fromNanoseconds(0) },
-        .modify_timestamp = .{ .new = .fromNanoseconds(std.time.ns_per_s * 1_000_000_000) },
-    });
-    f.close(testing.io);
-    try testing.expect(watch.look(testing.io, tmp.dir));
-    try testing.expect(!watch.look(testing.io, tmp.dir));
-    try tmp.dir.deleteFile(testing.io, "goods.zon");
-    try testing.expect(watch.look(testing.io, tmp.dir)); // a file going away is a change too
+test "RosterChanged reloads the roster once however many arrived, and without one nothing reloads" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null), .io = testing.io };
+    defer res.catalog.deinit();
+    res.events.update();
+    ecs.run(&w, &res, reload);
+    try testing.expectEqual(@as(usize, 0), res.sim.log.count); // no change, no reload
+    _ = res.events.writer(events.RosterChanged).push(.{});
+    _ = res.events.writer(events.RosterChanged).push(.{});
+    ecs.run(&w, &res, reload);
+    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
+    try testing.expectEqualStrings("The roster reloaded from assets/roster/.", res.sim.log.get(0).text());
+    ecs.run(&w, &res, reload); // each change is read once
+    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
 }

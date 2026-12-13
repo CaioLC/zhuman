@@ -11,7 +11,7 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const ledger = ha.sim.rules.ledger;
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const merchant = ha.sim.systems.merchant;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
@@ -32,7 +32,7 @@ const Resolved = struct { item: ledger.Item, key: []const u8 };
 fn resolve(arena: std.mem.Allocator, cat: *const roster.Catalog, id: []const u8) !?Resolved {
     const item = ledger.item(cat, id) orelse return null;
     return switch (item) {
-        .resource => |r| .{ .item = item, .key = r.wordIn(2) },
+        .resource => |r| .{ .item = item, .key = r.word() },
         .good => |gi| .{ .item = item, .key = try std.ascii.allocLowerString(arena, cat.goods[gi].name) },
         .building => |bi| .{ .item = item, .key = try std.ascii.allocLowerString(arena, cat.buildings[bi].name) },
     };
@@ -56,7 +56,7 @@ fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const h
 /// the records, so the visit's tally indexes them whether or not the dialog is open.
 fn balanceKeys(arena: std.mem.Allocator, cat: *const roster.Catalog) ![]const Resolved {
     var keys: std.ArrayList(Resolved) = .empty;
-    for (stocks) |r| try keys.append(arena, .{ .item = .{ .resource = r }, .key = r.wordIn(2) });
+    for (stocks) |r| try keys.append(arena, .{ .item = .{ .resource = r }, .key = r.word() });
     for (merchant.lots) |lot| for ([_][]const merchant.MerchantTerm{ lot.price, lot.receive }) |side| for (side) |term| {
         const r = (try resolve(arena, cat, term.item)) orelse continue;
         if (r.item != .good) continue;

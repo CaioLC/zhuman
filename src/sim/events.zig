@@ -12,21 +12,26 @@
 //! The run's lifecycle is events too: `NewRun` asks for a fresh run, `RunBegun` says one began,
 //! and `ActEnded` says the player's act ended and the next is requested (`systems/run.zig`,
 //! `systems/curtain.zig`).
+//!
+//! The host writes one: `RosterChanged`, when its watch sees an `assets/roster/` file change
+//! (`kernel/reload.zig`); `systems/reload.zig` reloads the roster.
 
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
+const views = @import("./views.zig");
 const ledger = @import("./rules/ledger.zig");
 const market = @import("./rules/market.zig");
 const neighbours = @import("./rules/neighbours.zig");
-const Band = comp.Condition.Band;
+const Band = views.Condition.Band;
 const GameState = @import("./state.zig").GameState;
 
 const Entity = ecs.Entity;
 const Receipt = ledger.Receipt;
 
 /// Every scheduled reader, one stored cursor each per event type. A handler reads its intent
-/// family under its own id; `run` reads `NewRun`; `debug` reads `DebugPoke`; `log` reads every fact.
-pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, research, exchange, neighbours, run, debug, log };
+/// family under its own id; `run` reads `NewRun`; `debug` reads `DebugPoke`; `reload` reads
+/// `RosterChanged`; `log` reads every fact.
+pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, research, exchange, neighbours, run, debug, reload, log };
 
 /// Who comes and goes on the sim clock.
 pub const Who = enum { passerby, merchant };
@@ -74,6 +79,9 @@ pub const DebugPoke = struct {
     agent: Entity,
     what: What,
 };
+/// A file under `assets/roster/` appeared, changed or went away: the host's watch saw it, and
+/// `systems/reload.zig` re-reads the roster. Never refused.
+pub const RosterChanged = struct {};
 
 // —— facts ————————————————————————————————————————————————————————————————————————
 
@@ -144,14 +152,13 @@ pub const Refused = struct {
 };
 
 /// `agent` began `doing`, paying `energy` and the `paid` lines. `weary` when that payment took
-/// it out of the alive band. `act` is the act the agent's words are in.
+/// it out of the alive band.
 pub const WorkBegun = struct {
     agent: Entity,
     doing: comp.Busy.Doing,
     weary: bool = false,
     energy: f32 = 0,
     paid: Receipt = .{},
-    act: u8 = 1,
 };
 
 /// `agent` finished `doing` and `receipt` landed. For labor, `payment` is what it paid to begin
@@ -165,20 +172,19 @@ pub const WorkDone = struct {
     payment: ?comp.Busy.Payment = null,
     owned: u32 = 0,
     first_good: ?u16 = null,
-    act: u8 = 1,
 };
 
 /// `agent`'s work finished as nothing: the verb was lost mid-task.
 pub const WorkLost = struct { agent: Entity, doing: comp.Busy.Doing };
 
 /// `agent` abandoned raising building `bi` and `refund` came back.
-pub const BuildCancelled = struct { agent: Entity, bi: u16, refund: Receipt = .{}, act: u8 = 1 };
+pub const BuildCancelled = struct { agent: Entity, bi: u16, refund: Receipt = .{} };
 
 /// One unit of `agent`'s good `gi` broke.
 pub const GoodBroke = struct { agent: Entity, gi: u16 };
 
 /// `agent` collected generator verb `ai`: `receipt` landed and `vigor` was restored.
-pub const Collected = struct { agent: Entity, ai: u16, receipt: Receipt = .{}, vigor: f32 = 0, act: u8 = 1 };
+pub const Collected = struct { agent: Entity, ai: u16, receipt: Receipt = .{}, vigor: f32 = 0 };
 
 /// `agent`'s condition band changed.
 pub const BandCrossed = struct { agent: Entity, from: Band, to: Band };
@@ -199,7 +205,7 @@ pub const RecipeInReach = struct { agent: Entity, bi: u16 };
 /// the passerby, what it paid). A merchant trade names the lot by index in the merchant's
 /// records (`systems/merchant.zig`) and how many lots it took. `acquired` is the good a buy from
 /// the passerby brought in, by catalog index, when it was one; `paid` is what the passerby paid
-/// for a sell. `act` is the act the agent's words are in.
+/// for a sell.
 pub const Traded = struct {
     agent: Entity,
     with: Who,
@@ -209,7 +215,6 @@ pub const Traded = struct {
     paid: ?market.Line = null,
     lot: u32 = 0,
     lots: u32 = 0,
-    act: u8 = 1,
 };
 
 /// `agent` established technology `ti`; `newly` has a bit set, by catalog index, for each

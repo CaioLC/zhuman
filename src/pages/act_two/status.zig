@@ -61,5 +61,5 @@ fn settlement(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusSettleme
 
 /// Project agent `e` and its settlement into the rail's content for this frame.
 pub fn content(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusContent {
-    return .{ .settlement = try settlement(ctx, world, e), .player = try player.project(ctx.arena, world, e) };
+    return .{ .settlement = try settlement(ctx, world, e), .player = try player.project(ctx.arena, ha.sim.views.outlook(world, &ctx.res.game, e)) };
 }

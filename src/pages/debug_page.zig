@@ -161,7 +161,6 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
 fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *uic.UiState.TradeState) !?*Node {
     const ctx = stage.ctx;
     const th = ctx.res.view.theme;
-    const act: u8 = 1;
     const player = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
 
     if (eq(name, "button")) {
@@ -173,12 +172,12 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "figure")) {
         try t.figure(stage, "dead", t.fig_dead, th.danger);
     } else if (eq(name, "stock_token")) {
-        try t.stock_token(stage, "tok", .{ .abbrev = ha.sim.data.roster.Resource.food.abbrevIn(act), .full = ha.sim.data.roster.Resource.food.labelIn(act), .value = 3.6, .tone = .warn });
+        try t.stock_token(stage, "tok", .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = 3.6, .tone = .warn });
     } else if (eq(name, "stockline")) {
         const stocks = [_]t.Stock{
             .{ .abbrev = "VI", .full = "Vigor", .value = 10, .max = 10 },
-            .{ .abbrev = ha.sim.data.roster.Resource.food.abbrevIn(act), .full = ha.sim.data.roster.Resource.food.labelIn(act), .value = 3.6, .tone = .danger },
-            .{ .abbrev = ha.sim.data.roster.Resource.biomass.abbrevIn(act), .full = ha.sim.data.roster.Resource.biomass.labelIn(act), .value = 24 },
+            .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = 3.6, .tone = .danger },
+            .{ .abbrev = ha.sim.kernel.roster.Resource.biomass.abbrev(), .full = ha.sim.kernel.roster.Resource.biomass.name(), .value = 24 },
         };
         _ = try t.stockline(stage, "sl", &stocks, false);
     } else if (eq(name, "runline")) {
@@ -190,8 +189,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const demo = try stage.box("header_demo", .{ .w = .{ .fixed = 620 }, .h = .fit_children }, .{});
         const stocks = [_]t.Stock{
             .{ .abbrev = "VI", .full = "Vigor", .value = 10, .max = 10 },
-            .{ .abbrev = ha.sim.data.roster.Resource.food.abbrevIn(act), .full = ha.sim.data.roster.Resource.food.labelIn(act), .value = 3.6, .tone = .danger },
-            .{ .abbrev = ha.sim.data.roster.Resource.biomass.abbrevIn(act), .full = ha.sim.data.roster.Resource.biomass.labelIn(act), .value = 24 },
+            .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = 3.6, .tone = .danger },
+            .{ .abbrev = ha.sim.kernel.roster.Resource.biomass.abbrev(), .full = ha.sim.kernel.roster.Resource.biomass.name(), .value = 24 },
         };
         _ = try t.header(demo, "hud", .{
             .stocks = &stocks,
@@ -267,7 +266,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             // The tile is keyed by the building's id, so each density gets a lane of its own.
             inline for (.{ .{ "gt", t.ActionDensity.regular }, .{ "gtc", t.ActionDensity.compact } }) |d| {
                 const lane = try col.box(d[0], .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children }, .{});
-                _ = try t.generatorTile(lane, world, a[0], act, bi, d[1], .none);
+                _ = try t.generatorTile(lane, world, a[0], bi, d[1], .none);
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});
@@ -360,8 +359,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             });
             const stocks = [_]t.Stock{
                 .{ .abbrev = "VI", .full = "Vigor", .value = 14, .max = 15 },
-                .{ .abbrev = ha.sim.data.roster.Resource.food.abbrevIn(act), .full = ha.sim.data.roster.Resource.food.labelIn(act), .value = 11.6 },
-                .{ .abbrev = ha.sim.data.roster.Resource.biomass.abbrevIn(act), .full = ha.sim.data.roster.Resource.biomass.labelIn(act), .value = 31 },
+                .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = 11.6 },
+                .{ .abbrev = ha.sim.kernel.roster.Resource.biomass.abbrev(), .full = ha.sim.kernel.roster.Resource.biomass.name(), .value = 31 },
             };
             _ = try t.header(regions.header, "hud", .{
                 .stocks = &stocks,
@@ -381,7 +380,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             };
 
             var feed: ha.sim.log.Log = .{};
-            feed.push(.normal, try ctx.arena.print("You return with 4 {s}.", .{ha.sim.data.roster.Resource.biomass.wordIn(act)}));
+            feed.push(.normal, try ctx.arena.print("You return with 4 {s}.", .{ha.sim.kernel.roster.Resource.biomass.word()}));
             feed.push(.good, "The Root cellar slows what the larder loses.");
             feed.push(.normal, "You finish a second Hatchet. One is effect; one is stock.");
             feed.push(.normal, "Someone is walking the shoreline. Their pack carries made goods.");
@@ -401,7 +400,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "capital_row")) {
         if (player.get()) |a| {
             const gi = ctx.res.game.catalog.buildingIndex("wire_snares").?;
-            if (if (world.get(a[0], comp.Quotes)) |quotes| quotes.builds[gi] else null) |q| {
+            if (if (ha.sim.views.quotes(world, &ctx.res.game, a[0])) |quotes| quotes.builds[gi] else null) |q| {
                 // Act I's lanes; the demo owns the row's tracks, as the BUILD list does, and is
                 // the framed table's width (the lane less the scroll gutter), which the row spans.
                 const set = try t.build_table_tracks(ctx, .{});
@@ -436,12 +435,12 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const words = @import("./templates/act_one_surface.zig").build_shelf.milestone.?;
         const bl = @import("./templates/build_list.zig");
         const held_whole = @import("./fmt.zig").held_whole;
-        const word = ha.sim.data.roster.Resource.biomass.wordIn(act);
+        const word = ha.sim.kernel.roster.Resource.biomass.word();
         const order = rec.input.consumes.biomass;
         var resource_label_buf: [16]u8 = undefined;
-        const resource_label = std.ascii.upperString(&resource_label_buf, ha.sim.data.roster.Resource.biomass.labelIn(act));
+        const resource_label = std.ascii.upperString(&resource_label_buf, ha.sim.kernel.roster.Resource.biomass.name());
         var cost_buf: [48]u8 = undefined;
-        const cost = bl.costText(&cost_buf, &rec.input.consumes, act, 1);
+        const cost = bl.costText(&cost_buf, &rec.input.consumes, 1);
         const a = ctx.arena;
         // `have/need` as the live card prints it: the held side floored to a whole.
         const Count = struct {
@@ -467,7 +466,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             .cost = cost,
             .copy = words.copy,
             .requirements = &requirements,
-            .explanation = bl.holdSentence(&hold_buf, &rec.input.consumes, act, words.explanation),
+            .explanation = bl.holdSentence(&hold_buf, &rec.input.consumes, words.explanation),
             .action = "LOCKED",
         });
         // Building: the order paid and the energy spent, every requirement read met.

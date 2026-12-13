@@ -9,7 +9,7 @@ const ha = @import("ha");
 const uic = ha.ui_client;
 const style = uic.style;
 const comp = ha.sim.comp;
-const roster = ha.sim.data.roster;
+const roster = ha.sim.kernel.roster;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 const recipe_overlay = @import("./recipe_dialog.zig").recipe_overlay;
@@ -29,7 +29,7 @@ const RecipeFixture = struct {
         // The next frame's handler stage, as the host runs it between builds.
         ctx.res.game.events.update();
         ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.generators.generators_attach);
-        ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.quotes.quotes);
+        ctx.res.game.cache.clear();
         const out = try ctx.arena.alloc(*uic.Node, if (root != null) 1 else 0);
         if (root) |r| out[0] = r;
         return out;
@@ -68,11 +68,9 @@ const RecipeRig = struct {
             comp.Buildings{},
             comp.Generators{},
             comp.Granted{},
-            comp.Condition{},
-            comp.Quotes{},
         });
         self.world.get(e, comp.Generators).?.attached[cat.buildingIndex("shack").?] = cat.actionIndex("make_rope_bag").?;
-        ha.sim.ecs.run(&self.world, &self.res.game, ha.sim.systems.quotes.quotes);
+        self.res.game.cache.clear();
         self.fx = .{ .world = &self.world, .e = e };
     }
 

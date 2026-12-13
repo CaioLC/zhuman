@@ -2,7 +2,7 @@
 //!
 //! A stack is one entity per good per holder: `comp.Stack { good, holder, amount }`, plus one
 //! component per resource the good's record counts toward (`comp.Food`, `comp.Fuel` …, each
-//! the record's `per_unit`), `comp.Decay` when the good decays and `comp.Wear` when it wears.
+//! the record's amount, as `v`), `comp.Decay` when the good decays and `comp.Wear` when it wears.
 //! The record is the blueprint: `put` spawns the stack from it the first time a holder gets the
 //! good, and a stack that comes to zero despawns. Amounts are fractional. A holder's goods are a query over the stacks;
 //! `Held` is that query folded into an amount per good, which a gate and an effect read. A
@@ -10,7 +10,7 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("../data/roster.zig");
+const roster = @import("../kernel/roster.zig");
 const ecs = @import("../ecs.zig");
 
 const World = ecs.World;
@@ -31,7 +31,7 @@ pub const Held = struct {
 /// Everything `holder` holds.
 pub fn of(w: *const World, holder: Entity) Held {
     var h = Held{};
-    var q: ecs.ConstQuery(.{comp.Stack}) = .{ .world = w };
+    var q: ecs.ConstQuery(.{comp.Owner}) = .{ .world = w };
     var it = q.iter();
     while (it.next()) |s| {
         if (s.holder == holder) h.amount[s.good] += s.amount;
@@ -41,10 +41,10 @@ pub fn of(w: *const World, holder: Entity) Held {
 
 /// The stack of good `gi` `holder` holds, or null.
 pub fn find(w: *const World, holder: Entity, gi: u16) ?Entity {
-    var q: ecs.ConstQuery(.{ Entity, comp.Stack }) = .{ .world = w };
+    var q: ecs.ConstQuery(.{ Entity, comp.Owner }) = .{ .world = w };
     var it = q.iter();
     while (it.next()) |entry| {
-        const e: Entity, const s: *const comp.Stack = entry;
+        const e: Entity, const s: *const comp.Owner = entry;
         if (s.holder == holder and s.good == gi) return e;
     }
     return null;
@@ -53,7 +53,7 @@ pub fn find(w: *const World, holder: Entity, gi: u16) ?Entity {
 /// How much of good `gi` `holder` holds.
 pub fn amount(w: *const World, holder: Entity, gi: u16) f32 {
     const e = find(w, holder, gi) orelse return 0;
-    return w.get(e, comp.Stack).?.amount;
+    return w.get(e, comp.Owner).?.amount;
 }
 
 /// The component that carries how much of `r` one unit counts for.
@@ -72,10 +72,10 @@ pub fn ComponentOf(comptime r: Resource) type {
 /// A stack of `n` of good `gi` for `holder`, spawned from the good's record.
 fn spawn(w: *World, cat: *const Catalog, holder: Entity, gi: u16, n: f32) void {
     const g = &cat.goods[gi];
-    const e = w.spawn(.{comp.Stack{ .good = gi, .holder = holder, .amount = n }});
+    const e = w.spawn(.{comp.Owner{ .good = gi, .holder = holder, .amount = n }});
     inline for (comptime std.enums.values(Resource)) |r| {
         const per = g.get(r);
-        if (per > 0) w.add(e, ComponentOf(r){ .per_unit = per });
+        if (per > 0) w.add(e, ComponentOf(r){ .v = per });
     }
     if (g.decay) |rate| w.add(e, comp.Decay{ .rate = rate });
     if (g.wear) |per_use| w.add(e, comp.Wear{ .per_use = per_use });
@@ -85,7 +85,7 @@ fn spawn(w: *World, cat: *const Catalog, holder: Entity, gi: u16, n: f32) void {
 /// is spawned from the record, or despawns at zero.
 pub fn put(w: *World, cat: *const Catalog, holder: Entity, gi: u16, delta: f32) void {
     if (find(w, holder, gi)) |e| {
-        const s = w.get(e, comp.Stack).?;
+        const s = w.get(e, comp.Owner).?;
         s.amount = @max(0, s.amount + delta);
         if (s.amount <= 0) w.despawn(e);
     } else if (delta > 0) spawn(w, cat, holder, gi, delta);
@@ -100,10 +100,10 @@ pub fn set(w: *World, cat: *const Catalog, holder: Entity, gi: u16, n: f32) void
 pub fn despawnHeld(w: *World, holder: Entity) void {
     var gone: [ecs.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
-    var q: ecs.Query(.{ Entity, comp.Stack }) = .{ .world = w };
+    var q: ecs.Query(.{ Entity, comp.Owner }) = .{ .world = w };
     var it = q.iter();
     while (it.next()) |entry| {
-        const e: Entity, const s: *comp.Stack = entry;
+        const e: Entity, const s: *comp.Owner = entry;
         if (s.holder == holder) {
             gone[n] = e;
             n += 1;
@@ -131,7 +131,7 @@ test "a stack spawns from its good's record, grows, and despawns at zero" {
     const wood = cat.goodIndex("wood").?;
     put(&w, &cat, agent, wood, 2.5);
     const e = find(&w, agent, wood).?;
-    try testing.expectEqual(@as(f32, 1), w.get(e, comp.Biomass).?.per_unit); // wood counts as materials
+    try testing.expectEqual(@as(f32, 1), w.get(e, comp.Biomass).?.v); // wood counts as materials
     try testing.expect(!w.has(e, comp.Food));
     put(&w, &cat, agent, wood, 1);
     try testing.expectEqual(@as(f32, 3.5), amount(&w, agent, wood));

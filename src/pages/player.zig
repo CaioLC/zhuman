@@ -14,11 +14,11 @@ const Entity = ha.sim.ecs.Entity;
 const t = @import("./templates/root.zig");
 const Line = t.StatusLine;
 
-/// Agent `e`'s PLAYER panel. The lines are the `outlook` system's projection at the eating
-/// policy's rate; the policy reads its own word on the line under them, so these name only
-/// what it moves. An agent with no `Outlook` shows a note in their place.
-pub fn project(a: std.mem.Allocator, world: *const World, e: Entity) !t.StatusPlayer {
-    const outlook = world.get(e, comp.Outlook) orelse return .{ .note = "no projection" };
+/// The PLAYER panel from an agent's outlook, the body's projection at the eating policy's rate
+/// (`views.Outlook`); the policy reads its own word on the line under them, so these name only
+/// what it moves. With no outlook, a note stands in their place.
+pub fn project(a: std.mem.Allocator, view: ?ha.sim.views.Outlook) !t.StatusPlayer {
+    const outlook = view orelse return .{ .note = "no projection" };
     const lines = try a.alloc(Line, 3);
     lines[0] = .{
         .key = "coverage",
@@ -33,7 +33,7 @@ pub fn project(a: std.mem.Allocator, world: *const World, e: Entity) !t.StatusPl
 }
 
 /// Whether vigor is recovering, full, starving, or stalled on food that does not restore.
-fn recovery(a: std.mem.Allocator, r: comp.Outlook.Recovery) !Line {
+fn recovery(a: std.mem.Allocator, r: ha.sim.views.Outlook.Recovery) !Line {
     return switch (r) {
         .at_ceiling => .{ .key = "recovery", .label = "Vigor", .value = "full", .tone = .good },
         .no_food => .{ .key = "recovery", .label = "Recovery", .value = "starving", .tone = .danger },
@@ -53,11 +53,9 @@ test "PLAYER ends on the work pace: 100% at the normal ration, the slowest pace'
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    const e = w.spawn(.{comp.Outlook{ .food_days = 5.2, .recovery = .{ .recovering = .{ .days = 0.4 } }, .pace = 1 }});
+    var view = ha.sim.views.Outlook{ .food_days = 5.2, .recovery = .{ .recovering = .{ .days = 0.4 } }, .pace = 1 };
 
-    var b = try project(a, &w, e);
+    var b = try project(a, view);
     try std.testing.expectEqual(@as(usize, 3), b.lines.len);
     try std.testing.expectEqualStrings("coverage", b.lines[0].key);
     try std.testing.expectEqualStrings("Food lasts", b.lines[0].label);
@@ -72,8 +70,8 @@ test "PLAYER ends on the work pace: 100% at the normal ration, the slowest pace'
     try std.testing.expect(last.tone == .fg and last.verdict == null);
 
     const cfg = ha.sim.res.Config{};
-    w.get(e, comp.Outlook).?.pace = cfg.pace(1.0, 1, false);
-    b = try project(a, &w, e);
+    view.pace = cfg.pace(1.0, 1, false);
+    b = try project(a, view);
     const slowest = try std.fmt.allocPrint(a, "{d}%", .{@as(i32, @intFromFloat(@round(cfg.pace(cfg.metabolism_rate_min, 1, true) * 100)))});
     try std.testing.expectEqualStrings(slowest, b.lines[2].value);
     try std.testing.expectEqualStrings("69%", b.lines[2].value);

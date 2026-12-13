@@ -70,7 +70,7 @@ const rail_ids = [_][]const u8{ "a2_rail_actions", "a2_rail_build", "a2_rail_mar
 
 /// The stocks the stockline reads from the ledger, in its order after Vigor. Biomass follows
 /// food, so it holds the slot Act I's materials hold.
-const ledger_stocks = [_]ha.sim.data.roster.Resource{
+const ledger_stocks = [_]ha.sim.kernel.roster.Resource{
     .food,
     .biomass,
     .fiber,
@@ -119,13 +119,13 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
     var n: usize = 0;
     if (agent) |e| {
         const vigor = world.get(e, comp.Vigor).?;
-        stocks[n] = t.vigorStock("VI", vigor, world.get(e, comp.Condition));
+        stocks[n] = t.vigorStock("VI", vigor, ha.sim.views.condition(world, &ctx.res.game, e));
         n += 1;
         for (ledger_stocks) |resource| {
             const amount = ledger.balance(world, e, resource);
             stocks[n] = .{
-                .abbrev = resource.abbrevIn(2),
-                .full = resource.labelIn(2),
+                .abbrev = resource.abbrev(),
+                .full = resource.name(),
                 .value = amount,
                 .verdict = uic.style.verdict.when(amount <= 0, .low),
             };
@@ -133,8 +133,8 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
         }
     }
     stocks[n] = .{
-        .abbrev = ha.sim.data.roster.Resource.coin.abbrevIn(2),
-        .full = ha.sim.data.roster.Resource.coin.labelIn(2),
+        .abbrev = ha.sim.kernel.roster.Resource.coin.abbrev(),
+        .full = ha.sim.kernel.roster.Resource.coin.name(),
         .value = if (agent) |e| ledger.balance(world, e, .coin) else 0,
         .tone = .accent,
     };
@@ -152,7 +152,7 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
         .market = if (ctx.res.game.sim.exchange.standing) .exchange else .merchant,
         .market_available = ctx.res.game.sim.exchange.standing or ctx.res.game.sim.merchant.dealable(),
         .activity = blk: {
-            const pace: f32 = if (agent) |e| (if (world.get(e, comp.Outlook)) |o| o.pace else 1) else 1;
+            const pace: f32 = if (agent) |e| (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1) else 1;
             var act = try t.activityOf(ctx, if (agent) |e| world.get(e, comp.Busy) else null, pace);
             // In Act III the idle settlement reports its standing Exchange (`setActivity('idle',
             // 'Exchange standing', 'Act III open')`).
@@ -264,7 +264,7 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
     try reqs.append(a, .{ .label = "POPULATION", .value = try a.print("{}/501", .{@as(u32, @intFromFloat(people))}), .met = people_met or standing });
     for (exchange.cost) |c| {
         const have = ledger.balance(world, e, c[0]);
-        const word = c[0].wordIn(2);
+        const word = c[0].word();
         if (have < c[1]) {
             short_kinds += 1;
             if (short.items.len > 0) try short.appendSlice(a, " \u{00b7} ");
@@ -325,7 +325,7 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
 /// as the Shelter card prints its own, then the days.
 fn costLine(a: std.mem.Allocator) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
-    for (exchange.cost) |c| try out.appendSlice(a, try a.print("{}{s} ", .{ @as(u32, @intFromFloat(c[1])), c[0].letterIn(2) }));
+    for (exchange.cost) |c| try out.appendSlice(a, try a.print("{}{s} ", .{ @as(u32, @intFromFloat(c[1])), c[0].letter() }));
     try out.appendSlice(a, "\u{00b7} 18d");
     return out.items;
 }
@@ -339,7 +339,7 @@ fn researchView(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, se
         _ = try t.empty_state(s.view, "a2_research", "No research board", "The settlement has not crossed the curtain.");
         return;
     };
-    const wedges = [6]ha.sim.data.roster.Resource{ .food, .fiber, .fuel, .metal, .minerals, .biomass };
+    const wedges = [6]ha.sim.kernel.roster.Resource{ .food, .fiber, .fuel, .metal, .minerals, .biomass };
     var held: [6]f32 = undefined;
     for (wedges, 0..) |r, i| held[i] = ledger.balance(world, e, r);
     const st = s.owner.state(uic.UiState.ResearchState);

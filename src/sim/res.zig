@@ -1,15 +1,16 @@
 //! `sim.Resources`: the resources a system may reach, and nothing else. The run (`Sim`), the
 //! tuning (`Config`), this frame's timesteps (`Time`), what the player has asked of it
-//! (`Requested`), the authored roster (`catalog`), the event store (`events`) and the run's
-//! state (`states`). The host's `Resources` embeds it as
+//! (`Requested`), the authored roster (`catalog`), the event store (`events`), the run's state
+//! (`states`) and the views worked out since the world last changed (`cache`). The host's `Resources` embeds it as
 //! the field `game`; a system, a rule and a sim test take `*sim.Resources`, and every field has
 //! a default, so `sim.Resources{}` is a complete value, on the title with an empty world.
 
 const std = @import("std");
 const comp = @import("./components.zig");
+const views = @import("./views.zig");
 const logmod = @import("./log.zig");
 const marketmod = @import("./rules/market.zig");
-const rostermod = @import("./data/roster.zig");
+const rostermod = @import("./kernel/roster.zig");
 const Events = @import("./ecs.zig").Events;
 const States = @import("./state.zig").States;
 
@@ -93,11 +94,10 @@ pub const Requested = struct {
     difficulty: Difficulty = .temperate,
 };
 
-/// How tired an agent is, in bands: the `comp.Condition` component's enum. One vocabulary for
-/// the condition word, the vigor chip's color, the "you feel weak" log lines and labor's yield
-/// penalty; the band is applied from the two thresholds in one place (`rules/condition.zig`),
-/// and every reader reads the component.
-pub const Band = comp.Condition.Band;
+/// How tired an agent is, in bands: the `views.Condition` enum. One vocabulary for the condition
+/// word, the vigor chip's color, the "you feel weak" log lines and labor's yield penalty; the
+/// band is read from the two thresholds in one place (`views.Condition.ofVigor`).
+pub const Band = views.Condition.Band;
 
 /// Tuning knobs. Never written at runtime, and deliberately not part of `Sim`, so starting a
 /// fresh run does not discard a setting the player chose. They are runtime fields rather than
@@ -147,8 +147,7 @@ pub const Config = struct {
     cancel_refund: f32 = 0.5,
 
     /// Which band a vigor fraction falls in. The single definition of the two
-    /// thresholds; `rules/condition.refresh` is its one caller, and a crossing is a change in
-    /// the `comp.Condition` it writes.
+    /// thresholds; `views.Condition.ofVigor` is its one caller.
     pub fn condition(self: Config, frac: f32) Band {
         if (frac <= self.spent_frac) return .spent;
         if (frac < self.weary_frac) return .weary;
@@ -184,7 +183,7 @@ pub const Config = struct {
     }
 
     /// Clamp a metabolism rate into the authoritative `[min, max]` band: the one place a rate
-    /// is made legal, used on migration/reset and by any UI that sets the rate.
+    /// is made legal, used on reset and by any UI that sets the rate.
     pub fn clampMetabolism(self: Config, rate: f32) f32 {
         return std.math.clamp(rate, self.metabolism_rate_min, self.metabolism_rate_max);
     }
@@ -256,16 +255,17 @@ pub const Sim = struct {
 /// What a system may reach. `run` binds a system's group params (`*Sim`, `*const Config`,
 /// `*const Time`, `*const Requested`, `*const roster.Catalog`, `*States`) and its event params
 /// from these fields. One writer each: `time` and `requested` by the host loop, `sim` by
-/// systems, `config` by nobody, `catalog` by `reload.swap`, between frames, `states` by the
-/// transition systems and the schedule.
+/// systems, `config` by nobody, `catalog` by the `reload` system, `states` by the transition
+/// systems and the schedule, `io` by the host at init, `cache` by the view readers
+/// (`views.zig`), emptied by `schedule.tick`.
 pub const Resources = struct {
     sim: Sim = .{},
     config: Config = .{},
     time: Time = .{},
     requested: Requested = .{},
     /// The authored roster (`roster.zig`): loaded at init from `assets/roster/` where it has a file,
-    /// the shipped copy for the rest, and replaced only by `reload.swap`, between frames. A
-    /// system reads it as `*const roster.Catalog`. Defaults to no records, so a rig that never
+    /// the shipped copy for the rest, and replaced only by the `reload` system, first in the
+    /// tick (`systems/reload.zig`). A system reads it as `*const roster.Catalog`. Defaults to no records, so a rig that never
     /// reads the roster needs nothing.
     catalog: rostermod.Catalog = rostermod.Catalog.empty,
     /// The intents and facts (`events.zig`). Written through `events.writer(T)` or an
@@ -275,6 +275,11 @@ pub const Resources = struct {
     /// The run's state (`state.zig`): requested by the transition systems through `set`,
     /// applied by `schedule.tick`, read by the UI. Begins on the title.
     states: States = .{},
+    /// The host's I/O, through which the `reload` system re-reads the roster's files; null in a
+    /// rig built by hand, where nothing reloads.
+    io: ?std.Io = null,
+    /// The views worked out since the world last changed (`views.Cache`).
+    cache: views.Cache = .{},
 
     /// A `std.Random` over `sim.prng`: call `.float(f32)`, `.boolean()`, etc. on it.
     pub fn random(self: *Resources) std.Random {

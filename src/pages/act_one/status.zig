@@ -15,7 +15,7 @@ const player = @import("../player.zig");
 
 /// Project agent `e` into the rail's content for this frame.
 pub fn content(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusContent {
-    return .{ .player = try player.project(ctx.arena, world, e) };
+    return .{ .player = try player.project(ctx.arena, ha.sim.views.outlook(world, &ctx.res.game, e)) };
 }
 
 test "Act I has no settlement: the column is PLAYER alone" {
@@ -26,7 +26,7 @@ test "Act I has no settlement: the column is PLAYER alone" {
     defer ctx.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    const e = w.spawn(.{ comp.Outlook{}, comp.InventoryFood{}, comp.Vigor{}, comp.Granted{}, comp.Buildings{} });
+    const e = w.spawn(.{ comp.InventoryFood{}, comp.Vigor{}, comp.Metabolism{}, comp.Granted{}, comp.Buildings{} });
     const c = try content(&ctx, &w, e);
     try std.testing.expect(c.settlement == null);
     try std.testing.expectEqual(@as(usize, 3), c.player.lines.len);
