@@ -12,6 +12,9 @@ pub const Dead = struct {};
 pub const Good = struct {};
 pub const Building = struct {};
 
+// What a definition's `.attr` marks an owned good as (`assets/roster/goods.zon`).
+pub const Consumable = struct {};
+
 // The goods: one tag per record in `assets/roster/goods.zon`, named for its `.name`, in the
 // file's order.
 
@@ -90,8 +93,8 @@ pub const LeafBed = struct {};
 pub const WorkClothes = struct {};
 pub const RailCart = struct {};
 
-// The buildings: one tag per building in `assets/roster/buildings.zon` (not its recipes), named
-// for its `.name`, in the file's order.
+// The buildings: one tag per building in `assets/roster/goods.zon`, named for its `.name`, in
+// the file's order.
 pub const Shack = struct {};
 pub const RootCellar = struct {};
 pub const FarmBed = struct {};

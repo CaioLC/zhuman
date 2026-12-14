@@ -75,6 +75,19 @@ pub const Wear = struct {
     per_use: f32,
 };
 
+/// The act an owned building's completion ended: its definition's `milestone`. The shelter
+/// carries Act I's.
+pub const Milestone = struct {
+    ends: roster.Milestone,
+};
+
+pub const WaterC = struct { v: i32 };
+
+/// The recipes an owned building runs on its own, by id: its definition's `generator`.
+pub const Generator = struct {
+    recipes: []const []const u8,
+};
+
 /// Passive progress and mode for the agent's generator recipes, keyed by catalog action index.
 /// `mode` defaults to `off`: a recipe accumulates only once the player switches it on. `off`
 /// preserves `progress` and consumes nothing, and so does a recipe that is not running.

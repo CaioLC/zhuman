@@ -1,0 +1,510 @@
+// The recipes: verbs in the `actions.zon` grammar. A building whose `.attr` sets `.generator`
+// (`assets/roster/goods.zon`) is a generator: it runs the one attached of those recipes on its
+// own (its only one, when it lists one; with several it stands empty until the player attaches
+// one), and a recipe a generator lists is never labor. Any other recipe is labor, at a building
+// it names among its gates, or by hand when it has none. The recipe that yields a building
+// raises it (`make_root_cellar`) and holds its cost and its gates. The grammar is described in
+// `src/README.md` ("The authored roster").
+.{
+    // shack recipes
+    .{
+        .id = "make_spear",
+        .name = "Make spear",
+        .cost = .{ .energy = 5.0, .hours = 6.0, .biomass = 10.0 },
+        .output = .{ .items = .{.{ .name = "Spear", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_sandals",
+        .name = "Make sandals",
+        .cost = .{ .energy = 1.0, .hours = 6.0, .biomass = 3.0 },
+        .output = .{ .items = .{.{ .name = "Sandals", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_rope_bag",
+        .name = "Make rope bag",
+        .cost = .{ .energy = 3.0, .hours = 8.0, .biomass = 15.0 },
+        .output = .{ .items = .{.{ .name = "RopeBag", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_leaf_bed",
+        .name = "Make leaf bed",
+        .cost = .{ .energy = 4.0, .hours = 10.0, .biomass = 14.0 },
+        .output = .{ .items = .{.{ .name = "LeafBed", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_firepit",
+        .name = "Make firepit",
+        .cost = .{ .energy = 4.0, .hours = 8.0, .biomass = 8.0 },
+        .output = .{ .items = .{.{ .name = "Firepit", .draw = .{ .fixed = 1.0 } }} },
+    },
+
+    // labor
+    .{
+        .id = "make_brick",
+        .name = "Make brick",
+        .cost = .{ .energy = 4.0, .hours = 11.0, .minerals = 12.0 },
+        .gates = .{ .all = .{"Kiln"} },
+        .output = .{ .items = .{.{ .name = "Brick", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_pick_axe",
+        .name = "Make pick axe",
+        .cost = .{ .energy = 2.0, .hours = 14.0, .biomass = 8.0, .metal = 10.0 },
+        .gates = .{ .all = .{"ToolShop"} },
+        .output = .{ .items = .{.{ .name = "PickAxe", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_shovel",
+        .name = "Make shovel",
+        .cost = .{ .energy = 2.0, .hours = 14.0, .biomass = 8.0, .metal = 10.0 },
+        .gates = .{ .all = .{"ToolShop"} },
+        .output = .{ .items = .{.{ .name = "Shovel", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_pan",
+        .name = "Make pan",
+        .cost = .{ .energy = 2.0, .hours = 14.0, .biomass = 8.0, .metal = 10.0 },
+        .gates = .{ .all = .{"ToolShop"} },
+        .output = .{ .items = .{.{ .name = "GoldPan", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_fishing_net",
+        .name = "Make fishing net",
+        .cost = .{ .energy = 2.0, .hours = 12.0, .biomass = 12.0 },
+        .gates = .{ .all = .{ "net_fishery", "ToolShop" } },
+        .output = .{ .items = .{.{ .name = "FishingNet", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_glass",
+        .name = "Make glass",
+        .cost = .{ .energy = 6.0, .hours = 36.0, .fuel = 16.0, .minerals = 30.0 },
+        .gates = .{ .all = .{"glassblowing"} },
+        .output = .{ .items = .{.{ .name = "Glass", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_work_clothes",
+        .name = "Make work clothes",
+        .cost = .{ .energy = 3.0, .hours = 17.0, .biomass = 24.0 },
+        .gates = .{ .all = .{"loom_ropewalk"} },
+        .output = .{ .items = .{.{ .name = "WorkClothes", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_pottery",
+        .name = "Make pottery",
+        .cost = .{ .energy = 2.0, .hours = 10.0, .fuel = 4.0, .minerals = 14.0 },
+        .gates = .{ .all = .{"pottery_works"} },
+        .output = .{ .items = .{.{ .name = "Pottery", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_rail_cart",
+        .name = "Make rail cart",
+        .cost = .{ .energy = 9.0, .hours = 54.0, .biomass = 22.0, .metal = 38.0 },
+        .gates = .{ .all = .{"railways"} },
+        .output = .{ .items = .{.{ .name = "RailCart", .draw = .{ .fixed = 1.0 } }} },
+    },
+    // farm recipes
+    .{
+        .id = "tend_garden",
+        .name = "Tend garden",
+        .cost = .{ .energy = 2.0, .hours = 168.0, .biomass = 1.0 },
+        .output = .{ .food = .{ .uniform = 12.0 } },
+    },
+    // coop recipes
+    .{
+        .id = "collect_eggs",
+        .name = "Collect eggs",
+        .cost = .{ .energy = 0.5, .hours = 24.0, .biomass = 0.3 },
+        .output = .{ .food = .{ .poisson = 2.5 } },
+    },
+    // barn recipes
+
+    // grain mill recipes
+    .{
+        .id = "make_flour",
+        .name = "Make flour",
+        .cost = .{ .energy = 2.0, .hours = 5.0, .items = .{.{ .name = "Corn", .n = 2 }} },
+        .output = .{ .items = .{.{ .name = "Flour", .draw = .{ .normal = 5.0 } }} },
+    },
+
+    // bakery oven recipes
+    .{
+        .id = "make_bread",
+        .name = "Bake bread",
+        .cost = .{ .energy = 1.8, .hours = 4.0, .fuel = 1.0, .items = .{.{ .name = "Flour", .n = 5 }} },
+        .output = .{ .items = .{.{ .name = "Bread", .draw = .{ .uniform = 5.0 } }} },
+    },
+
+    // foundry recipes
+    .{
+        .id = "smelt_iron",
+        .name = "Smelt iron",
+        .cost = .{ .energy = 3.0, .hours = 6.0, .fuel = 2.0, .items = .{.{ .name = "IronOre", .n = 2 }} },
+        .output = .{ .items = .{.{ .name = "Iron", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "smelt_copper",
+        .name = "Smelt copper",
+        .cost = .{ .energy = 3.0, .hours = 6.0, .fuel = 2.0, .items = .{.{ .name = "CopperOre", .n = 2 }} },
+        .output = .{ .items = .{.{ .name = "Copper", .draw = .{ .fixed = 1.0 } }} },
+    },
+
+    // Wire snares
+    .{
+        .id = "check_traps",
+        .name = "Check traps",
+        .cost = .{ .energy = 2.0, .hours = 24.0, .food = 0.3 },
+        .output = .{ .food = .{ .exponential = 1.5 } },
+    },
+
+    // Firepit
+    .{
+        .id = "burn_charcoal",
+        .name = "Burn charcoal",
+        .cost = .{ .energy = 1.3, .hours = 7.0, .biomass = 3.0 },
+        .gates = .{ .all = .{"Firepit"} },
+        .output = .{ .fuel = .{ .uniform = 4.0 } },
+    },
+
+    // Forge
+    .{
+        .id = "forge_parts",
+        .name = "Forge parts",
+        .cost = .{ .energy = 3.0, .hours = 7.0, .fuel = 2.0, .metal = 2.0 },
+        .gates = .{ .all = .{"Forge"} },
+        .output = .{ .metal = .{ .uniform = 3.0 } },
+    },
+
+    // buildings
+    .{
+        .id = "make_root_cellar",
+        .name = "Build root cellar",
+        .cost = .{ .energy = 10.0, .hours = 12.0, .biomass = 10.0 },
+        .gates = .{ .all = .{"Shovel"} },
+        .output = .{ .items = .{.{ .name = "RootCellar", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_farm_bed",
+        .name = "Build farm bed",
+        .cost = .{ .energy = 8.0, .hours = 16.0, .biomass = 20.0 },
+        .output = .{ .items = .{.{ .name = "FarmBed", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_coop",
+        .name = "Build coop",
+        .cost = .{ .energy = 3.0, .hours = 200.0, .biomass = 144.0 },
+        .gates = .{ .all = .{"animal_husbandry"} },
+        .output = .{ .items = .{.{ .name = "Coop", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_barn",
+        .name = "Build barn",
+        .cost = .{ .energy = 3.0, .hours = 200.0, .biomass = 144.0 },
+        .gates = .{ .all = .{"animal_husbandry"} },
+        .output = .{ .items = .{.{ .name = "Barn", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_wire_snares",
+        .name = "Build wire snares",
+        .cost = .{ .energy = 4.0, .hours = 16.0, .biomass = 8.0 },
+        .output = .{ .items = .{.{ .name = "WireSnares", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_shelter",
+        .name = "Build shelter",
+        .cost = .{ .energy = 8.0, .hours = 144.0, .biomass = 120.0 },
+        .gates = .{ .all = .{ "Firepit", "RopeBag", "LeafBed" } },
+        .output = .{ .items = .{.{ .name = "Shelter", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_tool_shop",
+        .name = "Build tool shop",
+        .cost = .{ .energy = 4.0, .hours = 24.0, .biomass = 20.0, .metal = 6.0 },
+        .gates = .{ .all = .{"smithy"} },
+        .output = .{ .items = .{.{ .name = "ToolShop", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_kiln",
+        .name = "Build kiln",
+        .cost = .{ .energy = 5.0, .hours = 24.0, .biomass = 6.0, .minerals = 20.0 },
+        .gates = .{ .all = .{"brickworks"} },
+        .output = .{ .items = .{.{ .name = "Kiln", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_carpenter_bench",
+        .name = "Build carpenter bench",
+        .cost = .{ .energy = 3.0, .hours = 24.0, .biomass = 24.0, .metal = 2.0 },
+        .gates = .{ .all = .{"carpentry"} },
+        .output = .{ .items = .{.{ .name = "CarpenterBench", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_forge",
+        .name = "Build forge",
+        .cost = .{
+            .energy = 4.0,
+            .hours = 23.0,
+            .biomass = 8.0,
+            .metal = 4.0,
+            .minerals = 10.0,
+        },
+        .gates = .{ .all = .{"smithy"} },
+        .output = .{ .items = .{.{ .name = "Forge", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_charcoal_kiln",
+        .name = "Build charcoal kiln",
+        .cost = .{ .energy = 3.0, .hours = 18.0, .biomass = 18.0, .minerals = 4.0 },
+        .gates = .{ .all = .{ "burn_charcoal", "charcoal_works" } },
+        .output = .{ .items = .{.{ .name = "CharcoalKiln", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_water_cistern",
+        .name = "Build water cistern",
+        .cost = .{ .energy = 4.0, .hours = 20.0, .metal = 6.0, .minerals = 24.0 },
+        .gates = .{ .all = .{"well_cistern"} },
+        .output = .{ .items = .{.{ .name = "WaterCistern", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_ropewalk",
+        .name = "Build ropewalk",
+        .cost = .{ .energy = 3.0, .hours = 8.0, .biomass = 14.0 },
+        .gates = .{ .all = .{"loom_ropewalk"} },
+        .output = .{ .items = .{.{ .name = "Ropewalk", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_granary",
+        .name = "Build granary",
+        .cost = .{ .energy = 5.0, .hours = 28.0, .biomass = 20.0, .minerals = 16.0 },
+        .gates = .{ .all = .{"bulk_storage"} },
+        .output = .{ .items = .{.{ .name = "Granary", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_irrigation_pump",
+        .name = "Build irrigation pump",
+        .cost = .{ .energy = 6.0, .hours = 34.0, .biomass = 16.0, .metal = 28.0 },
+        .gates = .{ .all = .{"pumping_station"} },
+        .output = .{ .items = .{.{ .name = "IrrigationPump", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_grain_mill",
+        .name = "Build grain mill",
+        .cost = .{
+            .energy = 7.0,
+            .hours = 35.0,
+            .biomass = 20.0,
+            .metal = 16.0,
+            .minerals = 12.0,
+        },
+        .gates = .{ .all = .{ "water_wheel", "food_processing" } },
+        .output = .{ .items = .{.{ .name = "GrainMill", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_steam_engine",
+        .name = "Build steam engine",
+        .cost = .{
+            .energy = 8.0,
+            .hours = 52.0,
+            .fiber = 10.0,
+            .fuel = 18.0,
+            .metal = 28.0,
+        },
+        .gates = .{ .all = .{"steam_power"} },
+        .output = .{ .items = .{.{ .name = "SteamEngine", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_brick_press",
+        .name = "Build brick press",
+        .cost = .{ .energy = 5.0, .hours = 31.0, .fuel = 10.0, .minerals = 32.0 },
+        .gates = .{ .all = .{"brickworks"} },
+        .output = .{ .items = .{.{ .name = "BrickPress", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_bathhouse",
+        .name = "Build bathhouse",
+        .cost = .{
+            .energy = 8.0,
+            .hours = 40.0,
+            .fiber = 14.0,
+            .fuel = 10.0,
+            .minerals = 28.0,
+        },
+        .gates = .{ .all = .{"sanitation"} },
+        .output = .{ .items = .{.{ .name = "Bathhouse", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_smokehouse",
+        .name = "Build smokehouse",
+        .cost = .{ .energy = 4.0, .hours = 21.0, .biomass = 20.0, .fuel = 8.0 },
+        .gates = .{ .all = .{"salting_smoking"} },
+        .output = .{ .items = .{.{ .name = "Smokehouse", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_saw_pit",
+        .name = "Build saw pit",
+        .cost = .{ .energy = 4.0, .hours = 20.0, .biomass = 20.0, .metal = 6.0 },
+        .gates = .{ .all = .{"carpentry"} },
+        .output = .{ .items = .{.{ .name = "SawPit", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_timber_wall",
+        .name = "Build timber wall",
+        .cost = .{ .energy = 5.0, .hours = 27.0, .biomass = 34.0 },
+        .gates = .{ .all = .{"carpentry"} },
+        .output = .{ .items = .{.{ .name = "TimberWall", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_lime_kiln",
+        .name = "Build lime kiln",
+        .cost = .{ .energy = 5.0, .hours = 30.0, .fuel = 12.0, .minerals = 26.0 },
+        .gates = .{ .all = .{"lime_kiln"} },
+        .output = .{ .items = .{.{ .name = "LimeKiln", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_weaver_frame",
+        .name = "Build weaver frame",
+        .cost = .{ .energy = 3.0, .hours = 22.0, .biomass = 22.0, .metal = 4.0 },
+        .gates = .{ .all = .{"loom_ropewalk"} },
+        .output = .{ .items = .{.{ .name = "WeaverFrame", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_bakery_oven",
+        .name = "Build bakery oven",
+        .cost = .{ .energy = 5.0, .hours = 28.0, .fuel = 10.0, .minerals = 24.0 },
+        .gates = .{ .all = .{ "bulk_storage", "food_processing" } },
+        .output = .{ .items = .{.{ .name = "BakeryOven", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_apiary",
+        .name = "Build apiary",
+        .cost = .{ .energy = 4.0, .hours = 24.0, .biomass = 26.0 },
+        .gates = .{ .all = .{"field_cultivation"} },
+        .output = .{ .items = .{.{ .name = "Apiary", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_tannery",
+        .name = "Build tannery",
+        .cost = .{ .energy = 6.0, .hours = 33.0, .biomass = 24.0, .fiber = 18.0 },
+        .gates = .{ .all = .{"animal_husbandry"} },
+        .output = .{ .items = .{.{ .name = "Tannery", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_sail_loft",
+        .name = "Build sail loft",
+        .cost = .{ .energy = 6.0, .hours = 32.0, .biomass = 36.0 },
+        .gates = .{ .all = .{"fishing_boats"} },
+        .output = .{ .items = .{.{ .name = "SailLoft", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_waterwheel",
+        .name = "Build waterwheel",
+        .cost = .{ .energy = 7.0, .hours = 41.0, .biomass = 42.0, .metal = 12.0 },
+        .gates = .{ .all = .{"water_wheel"} },
+        .output = .{ .items = .{.{ .name = "Waterwheel", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_canal_lock",
+        .name = "Build canal lock",
+        .cost = .{
+            .energy = 9.0,
+            .hours = 60.0,
+            .biomass = 28.0,
+            .metal = 14.0,
+            .minerals = 48.0,
+        },
+        .gates = .{ .all = .{"aqueduct"} },
+        .output = .{ .items = .{.{ .name = "CanalLock", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_warehouse",
+        .name = "Build warehouse",
+        .cost = .{ .energy = 8.0, .hours = 50.0, .biomass = 44.0, .minerals = 32.0 },
+        .gates = .{ .all = .{"stoneworks"} },
+        .output = .{ .items = .{.{ .name = "Warehouse", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_printing_press",
+        .name = "Build printing press",
+        .cost = .{ .energy = 8.0, .hours = 46.0, .biomass = 24.0, .metal = 30.0 },
+        .gates = .{ .all = .{"papermaking"} },
+        .output = .{ .items = .{.{ .name = "PrintingPress", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_street_lamp",
+        .name = "Build street lamp",
+        .cost = .{ .energy = 5.0, .hours = 27.0, .fuel = 14.0, .metal = 18.0 },
+        .gates = .{ .all = .{"glassblowing"} },
+        .output = .{ .items = .{.{ .name = "StreetLamp", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_brewery",
+        .name = "Build brewery",
+        .cost = .{
+            .energy = 7.0,
+            .hours = 40.0,
+            .food = 22.0,
+            .fiber = 18.0,
+            .fuel = 12.0,
+        },
+        .gates = .{ .all = .{"pottery_works"} },
+        .output = .{ .items = .{.{ .name = "Brewery", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_foundry",
+        .name = "Build foundry",
+        .cost = .{
+            .energy = 10.0,
+            .hours = 62.0,
+            .fuel = 20.0,
+            .metal = 24.0,
+            .minerals = 40.0,
+        },
+        .gates = .{ .all = .{"smelting_hearth"} },
+        .output = .{ .items = .{.{ .name = "Foundry", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_machine_shop",
+        .name = "Build machine shop",
+        .cost = .{ .energy = 11.0, .hours = 65.0, .fuel = 18.0, .metal = 46.0 },
+        .gates = .{ .all = .{ "forge_parts", "precision_machining" } },
+        .output = .{ .items = .{.{ .name = "MachineShop", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_telegraph_station",
+        .name = "Build telegraph station",
+        .cost = .{ .energy = 9.0, .hours = 50.0, .biomass = 20.0, .metal = 34.0 },
+        .gates = .{ .all = .{"railways"} },
+        .output = .{ .items = .{.{ .name = "TelegraphStation", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_pump_house",
+        .name = "Build pump house",
+        .cost = .{
+            .energy = 9.0,
+            .hours = 51.0,
+            .fuel = 20.0,
+            .metal = 32.0,
+            .minerals = 18.0,
+        },
+        .gates = .{ .all = .{"pumping_station"} },
+        .output = .{ .items = .{.{ .name = "PumpHouse", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_cold_store",
+        .name = "Build cold store",
+        .cost = .{
+            .energy = 10.0,
+            .hours = 58.0,
+            .fuel = 24.0,
+            .metal = 36.0,
+            .minerals = 20.0,
+        },
+        .gates = .{ .all = .{"ice_houses"} },
+        .output = .{ .items = .{.{ .name = "ColdStore", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
+        .id = "make_assembly_hall",
+        .name = "Build assembly hall",
+        .cost = .{ .energy = 10.0, .hours = 60.0, .biomass = 52.0, .minerals = 38.0 },
+        .gates = .{ .all = .{"carpentry"} },
+        .output = .{ .items = .{.{ .name = "AssemblyHall", .draw = .{ .fixed = 1.0 } }} },
+    },
+}

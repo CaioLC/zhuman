@@ -154,7 +154,7 @@ const App = struct {
     brightness_refused: bool = false,
     /// The `assets/roster/` files' modification times; a change is reported to the simulation
     /// as `RosterChanged`, and the roster reloads in the next tick.
-    roster_watch: ha.sim.kernel.reload.Watch(&ha.sim.kernel.roster.file_paths) = .{},
+    roster_watch: ha.sim.kernel.reload.Watch(&ha.sim.kernel.roster_files.file_paths) = .{},
     /// The per-user preference folder (`SDL_GetPrefPath`), which holds the saves and the
     /// settings file; null when there is none.
     pref_dir: ?std.Io.Dir = null,
@@ -610,7 +610,7 @@ test {
 test "a save request writes the slot's file, and a load request restores it and routes to the game paused" {
     const testing = std.testing;
     var res = ui_client.replay.headlessResources();
-    res.game.catalog = try ha.sim.kernel.roster.load(testing.allocator, ha.sim.kernel.roster.shipped, null);
+    res.game.catalog = try ha.sim.kernel.roster_files.load(testing.allocator, ha.sim.kernel.roster_files.shipped, null);
     defer res.game.catalog.deinit();
     var world = try ha.sim.ecs.World.init(testing.allocator);
     defer world.deinit();
@@ -662,7 +662,7 @@ test "a save request writes the slot's file, and a load request restores it and 
 test "a load sets the difficulty setting to the save's, and the settings file keeps it" {
     const testing = std.testing;
     var res = ui_client.replay.headlessResources();
-    res.game.catalog = try ha.sim.kernel.roster.load(testing.allocator, ha.sim.kernel.roster.shipped, null);
+    res.game.catalog = try ha.sim.kernel.roster_files.load(testing.allocator, ha.sim.kernel.roster_files.shipped, null);
     defer res.game.catalog.deinit();
     var world = try ha.sim.ecs.World.init(testing.allocator);
     defer world.deinit();

@@ -1,6 +1,6 @@
 const std = @import("std");
 const sdl = @import("sdl3");
-const rostermod = @import("./sim/kernel/roster.zig");
+const roster_files = @import("./sim/kernel/roster_files.zig");
 const savemod = @import("./sim/systems/save.zig");
 const simres = @import("./sim/res.zig");
 const thememod = @import("./ui_client/theme.zig");
@@ -492,11 +492,11 @@ pub const Resources = struct {
     pub fn init(gpa: std.mem.Allocator, io: std.Io, environ: *const std.process.Environ.Map, f: *fontmod.Fonts, r: *const sdl.render.Renderer, w: sdl.video.Window) !Resources {
         // A broken `assets/roster/` file does not stop the game: it starts on the shipped copy
         // and says why.
-        var diag = rostermod.Diagnostics{};
-        var catalog = rostermod.loadData(gpa, io, &diag) catch |err| blk: {
+        var diag = roster_files.Diagnostics{};
+        var catalog = roster_files.loadData(gpa, io, &diag) catch |err| blk: {
             if (err == error.OutOfMemory) return err;
-            std.log.err("assets/roster/ did not load, starting on the shipped roster: {s}", .{diag.message()});
-            break :blk try rostermod.load(gpa, rostermod.shipped, null);
+            std.log.err("{s} did not load, starting on the shipped roster: {s}", .{ diag.file.path(), diag.message() });
+            break :blk try roster_files.load(gpa, roster_files.shipped, null);
         };
         errdefer catalog.deinit();
         const icons = try assets.texture(r.*, assets.icons);

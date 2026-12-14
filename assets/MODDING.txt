@@ -7,8 +7,9 @@ game:
 
   assets/roster/actions.zon       the actions: Forage, Fish, Hunt ...
   assets/roster/goods.zon         the things you hold: food, wood, tools ...
-  assets/roster/buildings.zon     the things you build, and the recipes
-                                  each one runs
+                                  and the things you build
+  assets/roster/recipes.zon       the recipes: what makes a tool, what
+                                  builds a building, what a building runs
   assets/roster/technologies.zon  the research board of Act II, which this
                                   demo does not reach
 
@@ -33,10 +34,10 @@ gone: you lose it, and work on it stops.
 
 If a file has a mistake, nothing changes. The log says
 "The roster did not load (<file>); the old roster stays." and the game keeps
-the numbers it had. Fix the file and save it again. The exact reason (line
-and column, or the rule broken and the name involved) is printed to the
-console; the Windows build has no console, but on Linux you see it when you
-start the game from a terminal.
+the numbers it had. Fix the file and save it again. The exact reason (the
+file, with the line and column or the name the game does not know) is
+printed to the console; the Windows build has no console, but on Linux you
+see it when you start the game from a terminal.
 
 If a file has a mistake when the game starts, the game starts on its
 built-in copies of all four files instead, and says why only on the console.
@@ -52,58 +53,60 @@ From actions.zon:
     .{
         .id = "forage",
         .name = "Forage",
-        .input = .{
-            .consumes = .{ .energy = 1.7, .hours = 4.0 },
-            .requires = .{},
-        },
-        .output = .{ .food = .{ .normal = 1.8 } },
+        .cost = .{ .energy = 1.7, .hours = 4.0 },
+        .output = .{ .items = .{.{ .name = "Berries", .draw = .{ .normal = 1.8 } }} },
     },
 
 From goods.zon:
 
     .{
-        .id = "wood",
         .name = "Wood",
-        .biomass = 1,
+        .attr = .{
+            .biomass = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "fish_net",
-        .name = "Fishing net",
-        .effects = .{
-            .target = "fish",
-            .mod = .{
-                .{ .stat = .energy, .type = .scale, .value = 0.7 },
-                .{ .stat = .output, .type = .scale, .value = 2.0 },
-            },
+        .name = "FishingRod",
+        .attr = .{
+            .wear = 0.02,
+            .good = true,
         },
+        .effects = null,
+        .copy = null,
     },
-
-From buildings.zon, which lists the buildings and then the recipes:
-
-    .buildings = .{
-      .{
-        .id = "root_cellar",
-        .name = "Root cellar",
-        .input = .{
-            .consumes = .{ .energy = 4.0, .hours = 12.0, .biomass = 10.0 },
-            .requires = .{},
+    .{
+        .name = "RootCellar",
+        .attr = .{
+            .good = true,
+            .building = true,
         },
         .effects = .{
-            .{ .spoil_scale = 0.5 },
+            .on_first = "AddRootCellarEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveRootCellarEffect",
         },
         .copy = "Food keeps twice as long.",
-      },
     },
-    .recipes = .{
-      .{
+
+From recipes.zon:
+
+    .{
+        .id = "make_root_cellar",
+        .name = "Build root cellar",
+        .cost = .{ .energy = 10.0, .hours = 12.0, .biomass = 10.0 },
+        .gates = .{ .all = .{"Shovel"} },
+        .output = .{ .items = .{.{ .name = "RootCellar", .draw = .{ .fixed = 1.0 } }} },
+    },
+    .{
         .id = "tend_garden",
         .name = "Tend garden",
-        .input = .{
-            .consumes = .{ .energy = 2.0, .hours = 168.0, .biomass = 1.0 },
-            .requires = .{},
-        },
+        .cost = .{ .energy = 2.0, .hours = 168.0, .biomass = 1.0 },
         .output = .{ .food = .{ .uniform = 12.0 } },
-      },
     },
 
 From technologies.zon:
@@ -119,36 +122,38 @@ From technologies.zon:
 
 THE WORDS THE FILES USE
 -----------------------
-id        lowercase letters, digits and _, starting with a letter. Actions
-          (a building's recipes among them), goods, buildings and
-          technologies share one set of ids, and none may be a resource's
-          name.
-act       not written: a record belongs to the act its gates open in. One
-          gated on a technology is act 2's; one gated on the shelter opens
-          when act 1 ends; one with no gates is act 1's. A good belongs to the
-          act of the earliest action that makes it. This demo shows act 1
-          only.
+name      what a good or a building is called: one word, with a capital
+          where each word of it begins, as in "FishingRod" or "RootCellar".
+          The game knows every good and building by this name, so you can
+          change what one costs, counts for or does, and you cannot rename
+          one or add a new one: a name the game does not know stops the
+          file from loading.
+id        what an action, a recipe or a technology is called in the files:
+          lowercase letters, digits and _, starting with a letter, as in
+          "forage" or "make_spear". Its .name is the text you see.
 resources food, biomass (shown as "materials"), fiber, fuel, metal,
-          minerals, coin. Only food and biomass exist in act 1.
+          minerals. Only food and biomass exist in act 1.
 
-input     what an action or a building asks, in two parts:
-            .consumes = .{ ... }   what it spends: energy (you need more
-                                   vigor than this to start), hours, an
-                                   amount of any resource, and goods:
-              .items = .{ .{ .id = "flour", .n = 5 } }
-                                   whole units of each named good
-            .requires = .{ ... }   what you must have and keep, its gates:
-              .any = .{ "a", "b" }   you own one of these goods or
-                                     buildings, hold one of these actions
-                                     or have researched one of these
-                                     technologies
-              .all = .{ "a", "b" }   the same, for every one of them
-          An action is yours while its gates pass, so one with no gates is
-          everyone's from the start. A building
-          whose gates fail is not on the BUILD list.
+cost      what an action or a recipe spends:
+            .cost = .{ ... }   energy (you need more vigor than this to
+                               start), hours, an amount of any resource,
+                               and goods:
+              .items = .{ .{ .name = "Flour", .n = 5 } }
+                               that many of each named good
+gates     what you must have and keep:
+            .gates = .{ .any = .{ "a", "b" } }
+                               you own one of these goods or buildings,
+                               hold one of these actions or have researched
+                               one of these technologies
+            .gates = .{ .all = .{ "a", "b" } }
+                               the same, for every one of them
+          A good or a building is written by its name, an action or a
+          technology by its id. An action is yours while its gates pass, so
+          one with no gates is everyone's from the start. A building whose
+          recipe's gates fail is not on the BUILD list.
 output    what an action yields: per resource, a kind and a number, as in
-          .food = .{ .poisson = 4.5 }, .vigor = n restored directly, and
-          goods: .items = .{ .{ .id = "flour", .draw = .{ .normal = 5.0 } } },
+          .food = .{ .poisson = 4.5 }, and goods:
+          .items = .{ .{ .name = "Flour", .draw = .{ .normal = 5.0 } } },
           in whole units.
             fixed        exactly the number
             normal       around the number
@@ -156,67 +161,62 @@ output    what an action yields: per resource, a kind and a number, as in
             exponential  usually little, sometimes a lot; the number is the
                          average (at least 0.5)
             uniform      evenly from a quarter of the number to 1.6 times it
-effects   what owning a good does: one target and its modifiers,
-            .effects = .{ .target = "fish", .mod = .{
-                .{ .stat = .energy, .type = .scale, .value = 0.85 } } }
-              target is an action's id in quotes, or one of your own
-              numbers: .vigor_ceiling (the most vigor you can have) or
-              .decays (how fast your food spoils). On an action, stat is
-              .energy, .hours or .output (everything it yields); on
-              your own number, leave stat out. type is .scale (multiplies)
-              or .add (adds).
-          What owning a building does, a list of:
-            .{ .scale = .{ .target = "fish", .stat = .energy, .by = 0.85 } }
-            .{ .add = .{ .target = "fish", .stat = .hours, .by = -1.0 } }
-              target is an action's id. stat is .energy, .hours,
-              .{ .input = .biomass } (a resource it costs) or
-              .{ .output = .food } (a resource it yields). scale multiplies,
-              add adds; adding to a yield the action lacks gives it a fixed one.
-            .{ .vigor_ceiling = 2.0 }  raises the most vigor you can have
-            .{ .food_quality = 1 }     raises the larder's quality (a whole
-                                       number of steps)
-            .{ .spoil_scale = 0.5 }    multiplies how fast food spoils
-goods     an item you hold. .food = 3 (or .biomass, .fuel ...) says how much
-          of that resource one unit counts for. .decay = n on something you
-          use up (how fast it rots), .wear = n on a tool (what one use wears
-          off it); nothing reads either yet, nor .tags. An action's output
-          makes a good; the passerby trades some. .copy = "..." is one
-          sentence: what the good does, and what the log says when the
-          first one arrives.
-buildings its input is the build; a building with no input costs nothing and
-          is everyone's from the start. .unlock asks standing conditions to begin
-          (vigor_abs, food in the larder, buildings raised); .capacity and
-          .milestone are the shelter's, and building the act_one milestone
-          ends Act I. .copy = "..." is one sentence: what the building does,
-          on its BUILD row and in the log when it completes. What the
-          passerby offers and asks is set in the program, not in these
-          files.
-recipes   actions in the actions.zon format, listed after the buildings. A
-          recipe names its building in .requires and is yours while you own
-          it; a recipe with no .requires is made by hand and is everyone's
-          from the start.
-generators a building with .recipes = .{ "id", ... } is a generator: once
-          built it runs one of those recipes on its own. With one recipe it
+effects   what owning a good or a building does, or null for nothing. It
+          names an event for each moment, each a name or null:
+            .on_first    the first one you own
+            .on_new      each one you get
+            .on_destroy  each one you lose
+            .on_last     the last one gone
+          The game reads the entry and does not act on it yet.
+goods     an item you hold. Every good writes the same four fields, .name,
+          .attr, .effects and .copy, with null for an effect or a sentence
+          it does not have. .attr = .{ ... } is what one unit carries, and
+          always has .good = true:
+          .food = 3 (or .biomass, .fuel ...) says how much of that resource
+          it counts for; .decay = n on something you use up (how fast it
+          rots) and .wear = n on a tool (what one use wears off it), which
+          nothing reads yet; .consumable = true marks something you use up.
+          An action's output makes a good; the passerby trades some. .copy = "..." is one sentence:
+          what the good does, and what the log says when the first one
+          arrives.
+buildings a building is a good in goods.zon whose .attr also has
+          .building = true. What it costs
+          and needs is in the recipe that builds it: the recipe whose
+          .output is one of it, as make_root_cellar is for RootCellar. No
+          recipe builds the Shack: you have it from the start.
+          .milestone = .act_one in .attr marks the building that
+          ends Act I when it is built. .copy = "..." is one sentence:
+          what the building does, on its BUILD row and in the log when it
+          completes. What the passerby offers and asks is set in the
+          program, not in these files.
+recipes   actions in the actions.zon format, in recipes.zon. A
+          recipe names its building in .gates and is yours while you own
+          it; a recipe with no .gates is made by hand and is everyone's
+          from the start. A recipe whose .output is a building builds it.
+generators a building whose .attr has .generator = .{ "id", ... } is a
+          generator: once built it runs one of those recipes on its own.
+          Each id must be a recipe of recipes.zon. With one recipe it
           runs that one; with several it stands empty until you choose one.
-          It starts switched off: once on, every "hours" it is ready to
-          collect, and collecting pays what the recipe consumes and draws
-          its output. A recipe a generator lists is never done by hand.
+          It starts switched off: once on, every "hours" of the recipe's
+          cost it is ready to collect, and collecting pays the recipe's
+          cost and draws its output. A recipe a generator lists is never
+          done by hand.
 
-Amounts may not be negative; a yield's number, a scale, a vigor_ceiling, a
-spoil_scale, a decay and a wear must be above zero, and a generator's recipe
-needs hours above zero. A
-reference to anything that does not exist is a mistake. The numbers you write are the base: what the game shows also
+A field the game does not know stops the file from loading. A gate or an
+item that names something that does not exist is not reported: the gate
+never passes. The numbers you write are the base: what the game shows also
 counts the goods you own and the chosen difficulty, rounded, and an action's
 hours stretch or shrink with your work pace.
 
 SAVES
 -----
-A save names your goods, actions and research by their ids; what they cost
-and yield is not in it, so a loaded game plays by the files there now.
-If you load a save while an id it names is missing from the files (you
-renamed or removed something, or went back to the original files after
-adding your own), that part of the save is dropped, and the log says how
-many records "are gone from the roster". The rest loads.
+A save names your goods and buildings by their names and your actions and
+research by their ids; what they cost and yield is not in it, so a loaded
+game plays by the files there now. If you load a save while something it
+names is missing from the files (you removed it, or went back to the
+original files after changing your own), that part of the save is dropped,
+and the log says how many records "are gone from the roster". The rest
+loads.
 
 UNDOING IT
 ----------

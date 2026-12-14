@@ -1,6 +1,6 @@
 //! The roster reload: the listener of `RosterChanged`, which the host writes when its watch
 //! (`kernel/reload.zig`) sees an `assets/roster/` file appear, change or go away. It re-reads the
-//! directory, each file it holds overriding the shipped copy (`roster.loadData`). A load that
+//! directory, each file it holds overriding the shipped copy (`roster_files.loadData`). A load that
 //! fails — a parse error, a broken reference, an unreadable file — keeps the catalog in place and
 //! logs why, to the console in full and to the event log in one line; a load that succeeds says
 //! so in the event log.
@@ -17,6 +17,7 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../kernel/roster.zig");
+const roster_files = @import("../kernel/roster_files.zig");
 const capital = @import("../rules/capital.zig");
 const nb = @import("../rules/neighbours.zig");
 const ecs = @import("../ecs.zig");
@@ -37,24 +38,24 @@ pub fn reload(w: *World, res: *Resources, changed: ecs.EventReader(events.Roster
     while (changed.next()) |_| any = true;
     if (!any) return;
     const io = res.io orelse return;
-    var diag = roster.Diagnostics{};
-    const next = roster.loadData(res.catalog.arena.child_allocator, io, &diag) catch |err| return refuse(res, err, &diag);
+    var diag = roster_files.Diagnostics{};
+    const next = roster_files.loadData(res.catalog.arena.child_allocator, io, &diag) catch |err| return refuse(res, err, &diag);
     swap(res, w, next);
     res.sim.log.push(.dim, "The roster reloaded from assets/roster/.");
 }
 
 /// `reload` from a given directory.
 pub fn reloadDir(io: std.Io, res: *Resources, w: *World, dir: std.Io.Dir) void {
-    var diag = roster.Diagnostics{};
-    const next = roster.loadDir(res.catalog.arena.child_allocator, io, dir, &diag) catch |err| return refuse(res, err, &diag);
+    var diag = roster_files.Diagnostics{};
+    const next = roster_files.loadDir(res.catalog.arena.child_allocator, io, dir, &diag) catch |err| return refuse(res, err, &diag);
     swap(res, w, next);
     res.sim.log.push(.dim, "The roster reloaded from assets/roster/.");
 }
 
-fn refuse(res: *Resources, err: roster.Error, diag: *const roster.Diagnostics) void {
+fn refuse(res: *Resources, err: roster_files.Error, diag: *const roster_files.Diagnostics) void {
     switch (err) {
         error.OutOfMemory => std.log.warn("roster reload: out of memory", .{}),
-        error.Invalid => std.log.warn("roster reload: {s}", .{diag.message()}),
+        error.Invalid => std.log.warn("roster reload: {s}: {s}", .{ diag.file.path(), diag.message() }),
     }
     var buf: [96]u8 = undefined;
     const msg = std.mem.print(&buf, "The roster did not load ({s}); the old roster stays.", .{diag.file.path()}) catch
@@ -249,8 +250,8 @@ const techs_b =
     \\}
 ;
 
-fn rig(src: roster.Sources) !Resources {
-    return .{ .catalog = try roster.load(testing.allocator, src, null) };
+fn rig(src: roster_files.Sources) !Resources {
+    return .{ .catalog = try roster_files.load(testing.allocator, src, null) };
 }
 
 fn agent(w: *World) Entity {
@@ -279,7 +280,7 @@ test "a swap carries goods, generator state, research, work, the reach seen-set 
     res.sim.reach_seen[a.goodIndex("hut").?] = true;
     _ = res.sim.neighbours.act_one.post(.{ .good = a.goodIndex("rod").? }, 1, 1);
 
-    swap(&res, &w, try roster.load(testing.allocator, .{ .actions = actions_b, .goods = goods_b, .technologies = techs_b }, null));
+    swap(&res, &w, try roster_files.load(testing.allocator, .{ .actions = actions_b, .goods = goods_b, .technologies = techs_b }, null));
     const b = &res.catalog;
     const goods = @import("../rules/stacks.zig").of(&w, e);
     try testing.expectEqual(@as(f32, 2), goods.amount[b.goodIndex("rod").?]);
@@ -313,7 +314,7 @@ test "a record the new files drop takes its count and its work with it" {
     w.add(e, comp.Busy{ .doing = .{ .build = a.goodIndex("bed").? }, .total = 1, .remaining = 1, .quality = 1 });
 
     // The bed is gone from the new goods, and Forage from the new verbs.
-    swap(&res, &w, try roster.load(testing.allocator, .{ .actions = actions_fish, .goods =
+    swap(&res, &w, try roster_files.load(testing.allocator, .{ .actions = actions_fish, .goods =
         \\.{ .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
     , .technologies = techs_a }, null));
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.max); // its ceiling went with it
@@ -345,7 +346,7 @@ test "a directory overrides the files it holds and falls back for the rest" {
     defer tmp.cleanup();
     // Only the goods file is overridden: the shipped goods with the spear renamed, since the
     // shipped verbs' gates name the shipped goods. The verbs and tiles are the shipped ones.
-    const goods = try std.mem.replaceOwned(u8, testing.allocator, roster.shipped.goods, "\"Spear\"", "\"Long spear\"");
+    const goods = try std.mem.replaceOwned(u8, testing.allocator, roster_files.shipped.goods, "\"Spear\"", "\"Long spear\"");
     defer testing.allocator.free(goods);
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = goods });
     reloadDir(testing.io, &res, &w, tmp.dir);
@@ -357,7 +358,7 @@ test "a directory overrides the files it holds and falls back for the rest" {
 test "RosterChanged reloads the roster once however many arrived, and without one nothing reloads" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null), .io = testing.io };
+    var res = Resources{ .catalog = try roster_files.load(testing.allocator, roster_files.shipped, null), .io = testing.io };
     defer res.catalog.deinit();
     res.events.update();
     ecs.run(&w, &res, reload);

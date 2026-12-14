@@ -4,11 +4,11 @@
 //! order, with `tick`. The folders are namespaces declared here as nested structs: `systems` (what
 //! the schedule runs, and the save), `rules` (the operations the systems and the UI call) and
 //! `kernel` (the shared utilities, each file self-contained: it imports `std`, other kernel files
-//! and at most the component and tag types, never the world, the resources, the events, a rule
-//! or a system).
+//! and at most the component and tag types, never the resources, the events, a rule or a system,
+//! and never the world but for `roster`, which spawns what an agent owns into it).
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
-//! That module is given only `ecs` and the three roster files, so a sim file that imports
+//! That module is given only `ecs` and the four roster files, so a sim file that imports
 //! `ui_client/`, the host `res.zig` or `sdl3` fails the step. The `test` block names every file,
 //! because Zig analyses a file only when something references it.
 
@@ -69,6 +69,7 @@ pub const kernel = struct {
     pub const dist = @import("./kernel/dist.zig");
     pub const hex = @import("./kernel/hex.zig");
     pub const roster = @import("./kernel/roster.zig");
+    pub const roster_files = @import("./kernel/roster_files.zig");
     pub const reload = @import("./kernel/reload.zig");
 };
 

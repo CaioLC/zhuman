@@ -1,10 +1,4 @@
-//! `sim.Resources`: the resources a system may reach, and nothing else. The run (`Sim`), the
-//! tuning (`Config`), this frame's timesteps (`Time`), what the player has asked of it
-//! (`Requested`), the authored roster (`catalog`), the event store (`events`), the run's state
-//! (`states`) and the views worked out since the world last changed (`cache`). The host's `Resources` embeds it as
-//! the field `game`; a system, a rule and a sim test take `*sim.Resources`, and every field has
-//! a default, so `sim.Resources{}` is a complete value, on the title with an empty world.
-
+//! `sim.Resources`
 const std = @import("std");
 const comp = @import("./components.zig");
 const views = @import("./views.zig");
@@ -252,21 +246,12 @@ pub const Sim = struct {
     }
 };
 
-/// What a system may reach. `run` binds a system's group params (`*Sim`, `*const Config`,
-/// `*const Time`, `*const Requested`, `*const roster.Catalog`, `*States`) and its event params
-/// from these fields. One writer each: `time` and `requested` by the host loop, `sim` by
-/// systems, `config` by nobody, `catalog` by the `reload` system, `states` by the transition
-/// systems and the schedule, `io` by the host at init, `cache` by the view readers
-/// (`views.zig`), emptied by `schedule.tick`.
+/// Global data available to all game systems and UI
 pub const Resources = struct {
     sim: Sim = .{},
     config: Config = .{},
     time: Time = .{},
     requested: Requested = .{},
-    /// The authored roster (`roster.zig`): loaded at init from `assets/roster/` where it has a file,
-    /// the shipped copy for the rest, and replaced only by the `reload` system, first in the
-    /// tick (`systems/reload.zig`). A system reads it as `*const roster.Catalog`. Defaults to no records, so a rig that never
-    /// reads the roster needs nothing.
     catalog: rostermod.Catalog = rostermod.Catalog.empty,
     /// The intents and facts (`events.zig`). Written through `events.writer(T)` or an
     /// `EventWriter(T)` param, read by the handler and log systems with their stored cursors;

@@ -5,7 +5,7 @@
 // `initial` is the state the act opens on: Woodcutting carried over from Act I as researched,
 // the other ring-1 tiles and the five ring-2 openers available, the rest locked. `short` is
 // the hex's board label. `effect` and `enables` are the player's words. A tile's id shares one
-// space with the verbs and goods, whose gates name it. Rings 1–4, where a hex may hold no
+// space with the verbs' ids, and a gate names it. Rings 1–4, where a hex may hold no
 // tile; ring 0 is the foundation and is not a record. The board's rules are `src/README.md`,
 // "The research board".
 .{

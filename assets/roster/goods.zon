@@ -1,322 +1,595 @@
-// The goods: every item an agent may hold — raw, intermediate and finished. A verb's yield
-// makes one (`assets/roster/actions.zon`, or a building's recipe in
-// `assets/roster/buildings.zon`); a trade brings one. A resource field (`.food`, `.biomass`,
-// `.fuel` …) says how much of that resource one unit counts for. The grammar is described in
-// `src/README.md` ("The authored roster").
+// The goods: every item an agent may hold — raw, intermediate and finished — and every building
+// it may raise. A verb's yield makes one (`assets/roster/actions.zon`, or a recipe in
+// `assets/roster/recipes.zon`); a trade brings one. A good's `.name` is its tag in
+// `src/sim/tags.zig` (`FishingRod`): a gate and an item line call it that. Its `.attr` is what
+// an owned unit carries: a value per component (`.food`, `.biomass`, `.fuel` … say how much of
+// that resource one unit counts for) and a flag per tag (`.consumable = true`). A building sets
+// `.building = true`, and one that sets `.generator` runs those recipes. The grammar is
+// described in `src/README.md` ("The authored roster").
 .{
     // —— Consumables ———————————————————————————————————————————————
     // Each counts toward the group it sits under.
-
     // Food
     .{
-        .id = "berries",
         .name = "Berries",
-        .decay = 0.1,
-        .food = 0.2,
+        .attr = .{
+            // components
+            .decay = 0.1,
+            .food = 0.2,
+            // tags
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "egg",
         .name = "Eggs",
-        .decay = 0.1,
-        .food = 0.2,
+        .attr = .{
+            .decay = 0.1,
+            .food = 0.2,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "meat",
         .name = "Meat",
-        .decay = 0.1,
-        .food = 4.0,
+        .attr = .{
+            .decay = 0.1,
+            .food = 4.0,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "fish",
         .name = "Fish",
-        .decay = 0.1,
-        .food = 2.0,
+        .attr = .{
+            .decay = 0.1,
+            .food = 2.0,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "milk",
         .name = "Milk",
-        .decay = 0.1,
-        .food = 1.0,
+        .attr = .{
+            .decay = 0.1,
+            .food = 1.0,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "chesse",
         .name = "Cheese",
-        .decay = 0.1,
-        .food = 2.0,
+        .attr = .{
+            .decay = 0.1,
+            .food = 2.0,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "corn",
         .name = "Corn",
-        .decay = 0.1,
-        .food = 1.0,
+        .attr = .{
+            .decay = 0.1,
+            .food = 1.0,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "flour",
         .name = "Flour",
-        .decay = 0.1,
-        .food = 1.5,
+        .attr = .{
+            .decay = 0.1,
+            .food = 1.5,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "bread",
         .name = "Bread",
-        .decay = 0.1,
-        .food = 3.0,
+        .attr = .{
+            .decay = 0.1,
+            .food = 3.0,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
 
     // Fiber and timber (`.biomass`, `.fiber`)
     .{
-        .id = "sticks",
         .name = "Sticks",
-        .biomass = 0.5,
+        .attr = .{
+            .biomass = 0.5,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "wood",
         .name = "Wood",
-        .biomass = 1,
+        .attr = .{
+            .biomass = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "plank",
-        .name = "plank",
-        .biomass = 2,
+        .name = "Plank",
+        .attr = .{
+            .biomass = 2,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "flax",
         .name = "Flax",
-        .fiber = 1,
+        .attr = .{
+            .fiber = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "cotton",
         .name = "Cotton",
-        .fiber = 1,
+        .attr = .{
+            .fiber = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "wool",
         .name = "Wool",
-        .fiber = 1.5,
+        .attr = .{
+            .fiber = 1.5,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "cloth",
         .name = "Cloth",
-        .fiber = 2,
+        .attr = .{
+            .fiber = 2,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "leather",
         .name = "Leather",
-        .fiber = 3,
+        .attr = .{
+            .fiber = 3,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "rope",
         .name = "Rope",
-        .fiber = 4,
+        .attr = .{
+            .fiber = 4,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "rubber",
-        .name = "glue",
+        .name = "Glue",
+        .attr = .{
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
 
     // Energy (`.fuel`)
     .{
-        .id = "charcoal",
         .name = "Charcoal",
+        .attr = .{
+            .fuel = 5,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "coal",
         .name = "Coal",
-        .fuel = 8,
+        .attr = .{
+            .fuel = 8,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "oil",
         .name = "Oil",
+        .attr = .{
+            .fuel = 15,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "gas",
         .name = "Gas",
-        .fuel = 12,
+        .attr = .{
+            .fuel = 12,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "uranium",
         .name = "Uranium",
-        .fuel = 100,
+        .attr = .{
+            .fuel = 100,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
 
     // Metals
     .{
-        .id = "iron_ore",
-        .name = "Iron Ore",
+        .name = "IronOre",
+        .attr = .{
+            .metal = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "iron",
         .name = "Iron",
-        .metal = 2,
+        .attr = .{
+            .metal = 2,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "copper_ore",
-        .name = "Copper Ore",
-        .metal = 1,
+        .name = "CopperOre",
+        .attr = .{
+            .metal = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "copper",
         .name = "Copper",
-        .metal = 2,
+        .attr = .{
+            .metal = 2,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "aluminum_ore",
-        .name = "Aluminum Ore",
-        .metal = 1,
+        .name = "AluminumOre",
+        .attr = .{
+            .metal = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "aluminum",
         .name = "Aluminum",
-        .metal = 2,
+        .attr = .{
+            .metal = 2,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "lithium_ore",
-        .name = "Lithium Ore",
-        .metal = 1,
+        .name = "LithiumOre",
+        .attr = .{
+            .metal = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "lithium",
         .name = "Lithium",
-        .metal = 2,
+        .attr = .{
+            .metal = 2,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "gold_ore",
-        .name = "Gold Ore",
+        .name = "GoldOre",
+        .attr = .{
+            .metal = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "gold",
         .name = "Gold",
-        .metal = 2,
+        .attr = .{
+            .metal = 2,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
 
     // Minerals
     .{
-        .id = "clay",
         .name = "Clay",
-        .minerals = 1,
+        .attr = .{
+            .minerals = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "stone",
         .name = "Stone",
-        .minerals = 1,
+        .attr = .{
+            .minerals = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "sand",
         .name = "Sand",
-        .minerals = 1,
+        .attr = .{
+            .minerals = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "gravel",
         .name = "Gravel",
-        .minerals = 1,
+        .attr = .{
+            .minerals = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "salt",
         .name = "Salt",
-        .minerals = 1,
+        .attr = .{
+            .minerals = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "fertilizer_rock",
-        .name = "Fertilizer rock",
-        .minerals = 1,
+        .name = "FertilizerRock",
+        .attr = .{
+            .minerals = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "brick",
         .name = "Brick",
+        .attr = .{
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "cement",
         .name = "Cement",
-        .minerals = 3,
+        .attr = .{
+            .minerals = 3,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
-    .{
-        .id = "pottery",
-        .name = "Pottery",
-    },
-    .{
-        .id = "glass",
-        .name = "Glass",
-    },
-
     // Water
     .{
-        .id = "water",
         .name = "Water",
+        .attr = .{
+            .water_c = 1,
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
     },
 
     // —— Capital goods ———————————————————————————————————————————————
     // Each sits under the consumable whose verb it opens or improves.
+    .{
+        .name = "Pottery",
+        .attr = .{
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
+    },
+    .{
+        .name = "Glass",
+        .attr = .{
+            .good = true,
+            .consumable = true,
+        },
+        .effects = null,
+        .copy = null,
+    },
+
     // all
     .{
-        .id = "shovel",
         .name = "Shovel",
+        .attr = .{
+            .good = true,
+            .wear = 0.01,
+        },
+        .effects = null,
         .copy = "Digs through dirt",
     },
     // Food · all
     .{
-        .id = "cookpot",
         .name = "Cookpot",
-        .effects = .{ .target = .decays, .mod = .{.{ .type = .scale, .value = 0.85 }} },
+        .attr = .{
+            .good = true,
+            .decay = 0.01,
+        },
+        .effects = .{
+            .on_first = "AddCookpotEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveCookpotEffect",
+        },
         .copy = "Cooked food feeds you further.",
     },
     // Food · forage
     .{
-        .id = "sandals",
         .name = "Sandals",
-        .effects = .{
-            .target = "forage",
-            .mod = .{.{ .stat = .energy, .type = .scale, .value = 0.85 }},
+        .attr = .{
+            .good = true,
         },
+        .effects = .{
+            .on_first = "AddSandalsEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveSandalsEffect",
+        },
+        .copy = null,
     },
 
     // Food · fish
     .{
-        .id = "fish_rod",
-        .name = "Fishing rod",
-        .wear = 0.02, // per use decay
+        .name = "FishingRod",
+        .attr = .{
+            .wear = 0.02, // per use decay
+            .good = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "fish_net",
-        .name = "Fishing net",
-        .effects = .{
-            .target = "go_fish",
-            .mod = .{
-                .{ .stat = .energy, .type = .scale, .value = 0.7 },
-                .{ .stat = .output, .type = .scale, .value = 2.0 },
-            },
+        .name = "FishingNet",
+        .attr = .{
+            .good = true,
         },
+        .effects = .{
+            .on_first = "AddFishingNetEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveFishingNetEffect",
+        },
+        .copy = null,
     },
     // Food · meat
     .{
-        .id = "spear",
         .name = "Spear",
-        .wear = 0.05,
+        .attr = .{
+            .wear = 0.05,
+            .good = true,
+        },
+        .effects = null,
+        .copy = null,
     },
 
     // Food · none yet: egg, milk, cheese, corn, flour, bread
 
     // Fiber and timber · wood
     .{
-        .id = "hatchet",
         .name = "Hatchet",
-        .wear = 0.05,
+        .attr = .{
+            .wear = 0.05,
+            .good = true,
+        },
+        .effects = null,
+        .copy = null,
     },
     .{
-        .id = "work_gloves",
-        .name = "Work gloves",
-        .wear = 0.01,
-        .effects = .{
-            .target = "chop_wood",
-            .mod = .{.{ .stat = .energy, .type = .scale, .value = 0.85 }},
+        .name = "WorkGloves",
+        .attr = .{
+            .wear = 0.01,
+            .good = true,
         },
+        .effects = .{
+            .on_first = "AddWorkGlovesEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveWorkGlovesEffect",
+        },
+        .copy = null,
     },
 
     // Fiber and timber · none yet: sticks, plank, flax, cotton, wool, leather, rope, rubber
 
     // Energy · charcoal
     .{
-        .id = "firepit",
         .name = "Firepit",
+        .attr = .{
+            .good = true,
+        },
+        .effects = null,
         .copy = "Converts materials to fuel.",
     },
 
@@ -324,15 +597,21 @@
 
     // Metals · ores
     .{
-        .id = "pick_axe",
-        .name = "Pick Axe",
-        .wear = 0.05,
+        .name = "PickAxe",
+        .attr = .{
+            .wear = 0.05,
+            .good = true,
+        },
+        .effects = null,
         .copy = "Allows for mining ores and stone",
     },
     .{
-        .id = "pan",
-        .name = "Gold pan",
-        .wear = 0.02,
+        .name = "GoldPan",
+        .attr = .{
+            .wear = 0.02,
+            .good = true,
+        },
+        .effects = null,
         .copy = "Washes gold out of river gravel.",
     },
 
@@ -341,37 +620,471 @@
 
     // Water · water
     .{
-        .id = "yoke",
-        .name = "Carrying yoke",
-        .wear = 0.02,
+        .name = "CarryingYoke",
+        .attr = .{
+            .wear = 0.02,
+            .good = true,
+        },
         .effects = .{
-            .target = "haul_water",
-            .mod = .{.{ .stat = .output, .type = .scale, .value = 1.5 }},
+            .on_first = "AddCarryingYokeEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveCarryingYokeEffect",
         },
         .copy = "Two buckets a trip: hauling water brings in more.",
     },
 
     // No one consumable
     .{
-        .id = "rope_bag",
-        .name = "Rope bag",
-        .effects = .{ .target = .vigor_ceiling, .mod = .{.{ .type = .add, .value = 1.0 }} },
+        .name = "RopeBag",
+        .attr = .{
+            .good = true,
+        },
+        .effects = .{
+            .on_first = "AddRopeBagEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveRopeBagEffect",
+        },
         .copy = "Raises your vigor ceiling by one.",
     },
     .{
-        .id = "leaf_bed",
-        .name = "Leaf bed",
-        .effects = .{ .target = .vigor_ceiling, .mod = .{.{ .type = .add, .value = 1.0 }} },
+        .name = "LeafBed",
+        .attr = .{
+            .good = true,
+        },
+        .effects = .{
+            .on_first = "AddLeafBedEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveLeafBedEffect",
+        },
         .copy = "You sleep off the ground: your vigor ceiling rises by one.",
     },
     .{
-        .id = "work_clothes",
-        .name = "Work clothes",
+        .name = "WorkClothes",
+        .attr = .{
+            .good = true,
+        },
+        .effects = null,
         .copy = "Reduces exposure and strain.",
     },
     .{
-        .id = "rail_cart",
-        .name = "Rail cart",
+        .name = "RailCart",
+        .attr = .{
+            .good = true,
+        },
+        .effects = null,
         .copy = "Moves heavy lots on fixed rails.",
+    },
+
+    // —— Buildings ———————————————————————————————————————————————————
+    // Each is raised by the recipe that yields it (`make_root_cellar`); none yields the Shack.
+    .{
+        .name = "Shack",
+        .attr = .{
+            .good = true,
+            .building = true,
+            .generator = .{ "make_sandals", "make_rope_bag", "make_leaf_bed", "make_spear", "make_firepit" },
+        },
+        .effects = null,
+        .copy = "A roof of sorts, and a bench to make things on.",
+    },
+    .{
+        .name = "RootCellar",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = .{
+            .on_first = "AddRootCellarEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveRootCellarEffect",
+        },
+        .copy = "Food keeps twice as long.",
+    },
+    .{
+        .name = "FarmBed",
+        .attr = .{
+            .good = true,
+            .building = true,
+            .generator = .{"tend_garden"},
+        },
+        .effects = null,
+        .copy = "Grows food",
+    },
+    .{
+        .name = "Coop",
+        .attr = .{
+            .good = true,
+            .building = true,
+            .generator = .{"collect_eggs"},
+        },
+        .effects = null,
+        .copy = "A place for small herdable animals",
+    },
+    .{
+        .name = "Barn",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "A place for herdable animals",
+    },
+    .{
+        .name = "WireSnares",
+        .attr = .{
+            .good = true,
+            .building = true,
+            .generator = .{"check_traps"},
+        },
+        .effects = null,
+        .copy = "Readies game to collect.",
+    },
+    .{
+        .name = "Shelter",
+        .attr = .{
+            .milestone = .act_one,
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Room here for four.",
+    },
+    .{
+        .name = "ToolShop",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Makes metal tools.",
+    },
+    .{
+        .name = "Kiln",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Fires clay into brick.",
+    },
+    .{
+        .name = "CarpenterBench",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Makes wooden tools and parts.",
+    },
+    .{
+        .name = "Forge",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Works metal into tools.",
+    },
+    .{
+        .name = "CharcoalKiln",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = .{
+            .on_first = "AddCharcoalKilnEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveCharcoalKilnEffect",
+        },
+        .copy = "Converts materials into fuel.",
+    },
+    .{
+        .name = "WaterCistern",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Buffers water supply.",
+    },
+    .{
+        .name = "Ropewalk",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Turns materials into rope.",
+    },
+    .{
+        .name = "Granary",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = .{
+            .on_first = "AddGranaryEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveGranaryEffect",
+        },
+        .copy = "Stores food in bulk.",
+    },
+    .{
+        .name = "IrrigationPump",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Moves water without river access.",
+    },
+    .{
+        .name = "GrainMill",
+        .attr = .{
+            .good = true,
+            .building = true,
+            .generator = .{"make_flour"},
+        },
+        .effects = null,
+        .copy = "Mills corn into flour.",
+    },
+    .{
+        .name = "SteamEngine",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Turns fuel and water into power.",
+    },
+    .{
+        .name = "BrickPress",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Makes brick for building.",
+    },
+    .{
+        .name = "Bathhouse",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Raises shared health and comfort.",
+    },
+    .{
+        .name = "Smokehouse",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = .{
+            .on_first = "AddSmokehouseEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveSmokehouseEffect",
+        },
+        .copy = "Preserves meat and fish.",
+    },
+    .{
+        .name = "SawPit",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Turns timber into regular boards.",
+    },
+    .{
+        .name = "TimberWall",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Shelters a larger common boundary.",
+    },
+    .{
+        .name = "LimeKiln",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Produces mortar and whitewash.",
+    },
+    .{
+        .name = "WeaverFrame",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Turns fiber into regular cloth.",
+    },
+    .{
+        .name = "BakeryOven",
+        .attr = .{
+            .good = true,
+            .building = true,
+            .generator = .{"make_bread"},
+        },
+        .effects = null,
+        .copy = "Bakes food in batches.",
+    },
+    .{
+        .name = "Apiary",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Adds honey and wax yield.",
+    },
+    .{
+        .name = "Tannery",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Turns hides into durable leather.",
+    },
+    .{
+        .name = "SailLoft",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Equips boats for longer routes.",
+    },
+    .{
+        .name = "Waterwheel",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Turns stream flow into shaft power.",
+    },
+    .{
+        .name = "CanalLock",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Moves barges between water levels.",
+    },
+    .{
+        .name = "Warehouse",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Stores goods for trade.",
+    },
+    .{
+        .name = "PrintingPress",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Duplicates records and instructions.",
+    },
+    .{
+        .name = "StreetLamp",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Extends safe movement after dark.",
+    },
+    .{
+        .name = "Brewery",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Turns grain into a storable drink.",
+    },
+    .{
+        .name = "Foundry",
+        .attr = .{
+            .good = true,
+            .building = true,
+            .generator = .{ "smelt_iron", "smelt_copper" },
+        },
+        .effects = null,
+        .copy = "Casts repeatable metal components.",
+    },
+    .{
+        .name = "MachineShop",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = .{
+            .on_first = "AddMachineShopEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveMachineShopEffect",
+        },
+        .copy = "Makes interchangeable machine parts.",
+    },
+    .{
+        .name = "TelegraphStation",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Coordinates distant market messages.",
+    },
+    .{
+        .name = "PumpHouse",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Pressurizes water for a district.",
+    },
+    .{
+        .name = "ColdStore",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = .{
+            .on_first = "AddColdStoreEffect",
+            .on_new = null,
+            .on_destroy = null,
+            .on_last = "RemoveColdStoreEffect",
+        },
+        .copy = "Slows food loss at market scale.",
+    },
+    .{
+        .name = "AssemblyHall",
+        .attr = .{
+            .good = true,
+            .building = true,
+        },
+        .effects = null,
+        .copy = "Gives collective decisions a place.",
     },
 }

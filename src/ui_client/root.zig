@@ -253,3 +253,16 @@ test {
     _ = @import("./verdict.zig");
     _ = typography;
 }
+
+// This belongs to the ui_client somewhere. it is specific for visualization
+// pub fn letter(self: Resource) []const u8 {
+//     return switch (self) {
+//         .food => "fo",
+//         .biomass => "ma",
+//         .fiber => "fi",
+//         .fuel => "fu",
+//         .metal => "me",
+//         .minerals => "mi",
+//         .coin => "co",
+//     };
+// }
