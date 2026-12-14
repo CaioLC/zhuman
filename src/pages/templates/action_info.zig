@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
-const roster = ha.sim.kernel.roster;
+const roster = ha.sim.roster;
 const dist = ha.sim.kernel.dist;
 const Verb = ha.sim.rules.effects.Verb;
 

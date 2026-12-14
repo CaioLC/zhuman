@@ -172,12 +172,12 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "figure")) {
         try t.figure(stage, "dead", t.fig_dead, th.danger);
     } else if (eq(name, "stock_token")) {
-        try t.stock_token(stage, "tok", .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = 3.6, .tone = .warn });
+        try t.stock_token(stage, "tok", .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 3.6, .tone = .warn });
     } else if (eq(name, "stockline")) {
         const stocks = [_]t.Stock{
             .{ .abbrev = "VI", .full = "Vigor", .value = 10, .max = 10 },
-            .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = 3.6, .tone = .danger },
-            .{ .abbrev = ha.sim.kernel.roster.Resource.biomass.abbrev(), .full = ha.sim.kernel.roster.Resource.biomass.name(), .value = 24 },
+            .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 3.6, .tone = .danger },
+            .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = 24 },
         };
         _ = try t.stockline(stage, "sl", &stocks, false);
     } else if (eq(name, "runline")) {
@@ -189,8 +189,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const demo = try stage.box("header_demo", .{ .w = .{ .fixed = 620 }, .h = .fit_children }, .{});
         const stocks = [_]t.Stock{
             .{ .abbrev = "VI", .full = "Vigor", .value = 10, .max = 10 },
-            .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = 3.6, .tone = .danger },
-            .{ .abbrev = ha.sim.kernel.roster.Resource.biomass.abbrev(), .full = ha.sim.kernel.roster.Resource.biomass.name(), .value = 24 },
+            .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 3.6, .tone = .danger },
+            .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = 24 },
         };
         _ = try t.header(demo, "hud", .{
             .stocks = &stocks,
@@ -359,8 +359,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             });
             const stocks = [_]t.Stock{
                 .{ .abbrev = "VI", .full = "Vigor", .value = 14, .max = 15 },
-                .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = 11.6 },
-                .{ .abbrev = ha.sim.kernel.roster.Resource.biomass.abbrev(), .full = ha.sim.kernel.roster.Resource.biomass.name(), .value = 31 },
+                .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 11.6 },
+                .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = 31 },
             };
             _ = try t.header(regions.header, "hud", .{
                 .stocks = &stocks,
@@ -380,7 +380,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             };
 
             var feed: ha.sim.log.Log = .{};
-            feed.push(.normal, try ctx.arena.print("You return with 4 {s}.", .{ha.sim.kernel.roster.Resource.biomass.word()}));
+            feed.push(.normal, try ctx.arena.print("You return with 4 {s}.", .{ha.sim.roster.Resource.biomass.word()}));
             feed.push(.good, "The Root cellar slows what the larder loses.");
             feed.push(.normal, "You finish a second Hatchet. One is effect; one is stock.");
             feed.push(.normal, "Someone is walking the shoreline. Their pack carries made goods.");
@@ -435,10 +435,10 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const words = @import("./templates/act_one_surface.zig").build_shelf.milestone.?;
         const bl = @import("./templates/build_list.zig");
         const held_whole = @import("./fmt.zig").held_whole;
-        const word = ha.sim.kernel.roster.Resource.biomass.word();
+        const word = ha.sim.roster.Resource.biomass.word();
         const order = rec.input.consumes.biomass;
         var resource_label_buf: [16]u8 = undefined;
-        const resource_label = std.ascii.upperString(&resource_label_buf, ha.sim.kernel.roster.Resource.biomass.name());
+        const resource_label = std.ascii.upperString(&resource_label_buf, ha.sim.roster.Resource.biomass.name());
         var cost_buf: [48]u8 = undefined;
         const cost = bl.costText(&cost_buf, &rec.input.consumes, 1);
         const a = ctx.arena;

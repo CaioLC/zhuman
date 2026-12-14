@@ -201,7 +201,7 @@ title, scene, fade, demo, settings, saves and view. The UI reads the simulation 
 `ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a trade settled, a tile
 researched) as a fact, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
 re-exported by the library as `ha.sim`; a caller spells the folder (`ha.sim.rules.actions`,
-`ha.sim.kernel.roster`). `zig build test-sim` compiles the sim files and the `ecs` package with
+`ha.sim.kernel.hex`). `zig build test-sim` compiles the sim files and the `ecs` package with
 no `sdl3`, `ui` or host import (root: `sim/root.zig`), so a sim file that reaches the host fails
 it.
 
@@ -628,7 +628,7 @@ page writes a `PostOffer`; `post_offer` caps it at the spare and holds every sta
 the spare each tick. An offer counts in the market's standing total (`Market.standing`). No one
 reads the offers in Act I, and the curtain drops them (`cross_curtain` empties the book).
 
-## The authored roster (`sim/kernel/roster.zig`, `assets/roster/`)
+## The authored roster (`sim/roster.zig`, `assets/roster/`)
 
 The goods with the buildings among them, the recipes, which are everything an agent does, and
 the technologies are data: `assets/roster/goods.zon`, `assets/roster/recipes.zon` and
@@ -651,17 +651,19 @@ definition's `.attr` sets: a component per value (`.food = 0.2` is `comp.Food{ .
 `.wear` is `comp.Wear`, a building's `.milestone` is `comp.Milestone` and its `.generator`
 `comp.Generator`) and a tag per flag
 (`.good = true` is `tag.Good`, a building's `.building = true` `tag.Building`, `.consumable = true`
-`tag.Consumable`). `roster.Attr` is built from the two namespaces: an
-optional value per component and a flag per tag, each written as its name in snake case, a
-component of one field as that field's value. `effects` and `copy` sit beside `.attr` and are no
+`tag.Consumable`). `roster.Attr` is the template of what a file may write there: an optional
+value per component and a flag per tag, each under the type's name in snake case, and a
+compile-time check holds every field to a component or a tag. A component whose one field is `v`
+is written as that value (`Food`, `Decay`, `Wear`, `Milestone`, `Generator`). The spawn walks
+the template's fields. `effects` and `copy` sit beside `.attr` and are no
 component: a reader takes them from the definition.
 
 **Cost, gates and output.** `Cost { energy, hours, food … minerals, items }` is what a record
 spends: the body's energy, the hours, an amount of each resource, and `items`, a list of
 `{ name, n }` goods. `Gates { any, all }` is what it needs and keeps: an entry is a good's or a
 building's name, or a recipe's or a technology's id. `Output { food … minerals, items }` is what a
-recipe yields: a `Draw` per resource, `.{ .poisson = 3.0 }` (`fixed`, `normal`, `poisson`,
-`uniform`, `exponential`, the number the scale `dist.Dist.s`, so the spread is the risk), and
+recipe yields: a `dist.Dist` per resource, `.{ .poisson = 3.0 }` (`fixed`, `normal`, `poisson`,
+`uniform`, `exponential`, the number its scale, so the spread is the risk), and
 `items`, a list of `{ name, draw }` goods.
 
 **The definitions.** A `Recipe { id, name, cost, gates, output }` is something an agent does. A
@@ -779,14 +781,16 @@ error carries its line and column, and an attribute nothing is named for is one,
 record leaves out; a record named for no tag, or whose `attr` sets neither or both of `good`
 and `building`, says which.
 `Catalog.check` reads the files together once the three are loaded, and refuses a generator that
-lists an id no recipe has. `roster_files.load` reads the three from bytes, checks them and names
-the file that failed (`roster_files.Diagnostics`). The shipped files are compiled in
-(`roster_files.shipped`, wired in `build.zig`) and parsed through the same path, so
-`zig build test` parses the real content.
+lists an id no recipe has. `roster.load` reads the three from bytes, checks them and names
+the file that failed (`roster.Diagnostics`). The shipped files are compiled in
+(`roster.shipped`, wired in `build.zig`) and parsed through the same path, so
+`zig build test` parses the real content. They are also imported against their templates when
+`roster.zig` compiles, so a key no template has, or a value of the wrong kind, in a shipped file
+is a compile error at its line in that file.
 
-**Live reload (`kernel/roster_files.zig`, `kernel/reload.zig`, `systems/reload.zig`).** An
+**Live reload (`roster.zig`, `kernel/reload.zig`, `systems/reload.zig`).** An
 `assets/roster/` directory in the working directory overrides the shipped files one by one:
-`Resources.init` loads through `roster_files.loadData`, and a broken file there starts the game on the shipped copy with the reason
+`Resources.init` loads through `roster.loadData`, and a broken file there starts the game on the shipped copy with the reason
 in the console. While the game runs, the main loop's `reload.Watch` looks at the files'
 modification times twice a second and reports a change as `RosterChanged`; the `reload` system,
 first in every state's `handle` set, re-parses them through `Resources.io` before any other
@@ -922,7 +926,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.rules.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.rules.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `views.zig` | what is derived from the game state, worked out when read: `Condition` (`ofVigor`, `crossing`, `wearied`), `Outlook` (`of`, `project`) and `Quotes` (`of`, `fill`); the readers `condition`, `outlook` and `quotes`; and `Cache`, the views worked out since the world last changed |
 | `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng` |
@@ -932,6 +936,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame |
 | `log.zig` | `Log`, a 64-entry ring buffer of toned event lines; refuses an over-long line whole. Leaf module |
 | `baselines.zig` | the fresh-agent baseline, read from the component defaults |
+| `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), the recipes and the technologies as their files write them, the `Catalog` of the three parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, the components, the tags and the engine |
 | `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the pages' intents under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
 `sim/systems/` holds the systems the schedule runs, and the save, which the host calls on the run as a whole.
@@ -969,14 +974,12 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `neighbours.zig` | the neighbours' stub book: the deterministic stand-in market Act II's MARKET view shows and `systems/neighbours.zig` settles with, and the lone actor's Act I offers on it (`Holding`, `spareOf`, `Offers`) |
 | `research.zig` | the research board's progression: the adjacency rule and atomic research resolution over the catalog and `comp.Research` |
 
-`sim/kernel/` holds the shared utilities. Each file is self-contained: it imports `std`, other kernel files and at most the component and tag types, never the world, the resources, the events, a rule or a system.
+`sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
 
 | File | Holds |
 |---|---|
-| `dist.zig` | the distribution engine (normal / poisson / uniform / exponential / fixed) + `stats` for the p10–p90 band, and `kindLabel` for the glyphs' spoken names |
+| `dist.zig` | the distribution engine: `Dist`, a kind (normal / poisson / uniform / exponential / fixed) with its scale, which is also how a recipe writes a draw; `sample`, `stats` for the p10–p90 band, and `kindLabel` for the glyphs' spoken names |
 | `hex.zig` | pointy-top axial hex topology: coordinates, rings, neighbours, wedges and classification. Pure; imports only `std` |
-| `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), the recipes and the technologies as their files write them, the `Catalog` of the three parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one. Imports `std`, `dist`, the components, the tags and the engine |
-| `roster_files.zig` | the roster's files: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`) |
 | `reload.zig` | `Watch`: a set of files' modification times, looked at on a timer, and whether any appeared, changed or went away. The host watches the roster's `file_paths` and reports a change as `RosterChanged` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.

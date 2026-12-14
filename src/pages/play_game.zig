@@ -64,8 +64,8 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         // detailed number formatting.
         header_stocks = .{
             t.vigorStock("VI", vigor, ha.sim.views.condition(world, &ctx.res.game, e)),
-            .{ .abbrev = ha.sim.kernel.roster.Resource.food.abbrev(), .full = ha.sim.kernel.roster.Resource.food.name(), .value = food.v, .verdict = uic.style.verdict.when(food.v <= 0, .low) },
-            .{ .abbrev = ha.sim.kernel.roster.Resource.biomass.abbrev(), .full = ha.sim.kernel.roster.Resource.biomass.name(), .value = biomass.v },
+            .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = food.v, .verdict = uic.style.verdict.when(food.v <= 0, .low) },
+            .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = biomass.v },
         };
         header_stock_count = header_stocks.len;
 
@@ -134,8 +134,8 @@ const ware_order = [_]Ware{ .food, .biomass, .fish_hook, .whetstone, .fish_net, 
 /// The player's word for a ware (`food`, `materials`, `fishing rod`, `hatchet`).
 fn wareKey(w: Ware) []const u8 {
     return switch (w) {
-        .food => ha.sim.kernel.roster.Resource.food.word(),
-        .biomass => ha.sim.kernel.roster.Resource.biomass.word(),
+        .food => ha.sim.roster.Resource.food.word(),
+        .biomass => ha.sim.roster.Resource.biomass.word(),
         .fish_hook => "fishing rod",
         .whetstone => "hatchet",
         .fish_net => "fishing net",
@@ -175,7 +175,7 @@ fn buyCopy(ware: Ware) Copy {
 }
 
 /// A BUY lot's effect: a good's roster `effect`, a stock's own note.
-fn buyEffect(cat: *const ha.sim.kernel.roster.Catalog, ware: Ware) []const u8 {
+fn buyEffect(cat: *const ha.sim.roster.Catalog, ware: Ware) []const u8 {
     if (barter.goodOf(ware)) |id| if (cat.goodIndex(id)) |gi| if (cat.goods[gi].copy.len > 0) return cat.goods[gi].copy;
     return buyCopy(ware).effect;
 }
@@ -259,8 +259,8 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
         .lots = lots,
         .balances = &balances,
         .notation = .{ .abbrev = &.{
-            .{ .key = ha.sim.kernel.roster.Resource.food.word(), .letter = ha.sim.kernel.roster.Resource.food.letter() },
-            .{ .key = ha.sim.kernel.roster.Resource.biomass.word(), .letter = ha.sim.kernel.roster.Resource.biomass.letter() },
+            .{ .key = ha.sim.roster.Resource.food.word(), .letter = ha.sim.roster.Resource.food.letter() },
+            .{ .key = ha.sim.roster.Resource.biomass.word(), .letter = ha.sim.roster.Resource.biomass.letter() },
         } },
     };
 

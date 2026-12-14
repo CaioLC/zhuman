@@ -33,7 +33,7 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const capital = ha.sim.rules.capital;
-const roster = ha.sim.kernel.roster;
+const roster = ha.sim.roster;
 const ledger = ha.sim.rules.ledger;
 const query = @import("../query.zig");
 const uic = ha.ui_client;

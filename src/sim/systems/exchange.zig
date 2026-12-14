@@ -8,7 +8,7 @@ const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const ledger = @import("../rules/ledger.zig");
-const roster = @import("../kernel/roster.zig");
+const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
 
 const World = ecs.World;

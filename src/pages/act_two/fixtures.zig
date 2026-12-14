@@ -5,7 +5,7 @@
 //! from them, not from here. The stand-ins are listed in `docs/roadmap.md`.
 const std = @import("std");
 const ha = @import("ha");
-const Resource = ha.sim.kernel.roster.Resource;
+const Resource = ha.sim.roster.Resource;
 
 // —— Coin Merchant ————————————————————————————————————————————————————————————
 // The merchant's lots and its visits are the simulation's (`sim.systems.merchant`); what the

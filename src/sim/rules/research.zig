@@ -19,7 +19,7 @@
 
 const std = @import("std");
 const hex = @import("../kernel/hex.zig");
-const roster = @import("../kernel/roster.zig");
+const roster = @import("../roster.zig");
 const comp = @import("../components.zig");
 
 const Axial = hex.Axial;

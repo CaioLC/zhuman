@@ -165,7 +165,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-const roster = @import("../kernel/roster.zig");
+const roster = @import("../roster.zig");
 const effects = @import("./effects.zig");
 
 fn test_res() !Resources {

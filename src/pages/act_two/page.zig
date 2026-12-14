@@ -70,7 +70,7 @@ const rail_ids = [_][]const u8{ "a2_rail_actions", "a2_rail_build", "a2_rail_mar
 
 /// The stocks the stockline reads from the ledger, in its order after Vigor. Biomass follows
 /// food, so it holds the slot Act I's materials hold.
-const ledger_stocks = [_]ha.sim.kernel.roster.Resource{
+const ledger_stocks = [_]ha.sim.roster.Resource{
     .food,
     .biomass,
     .fiber,
@@ -133,8 +133,8 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
         }
     }
     stocks[n] = .{
-        .abbrev = ha.sim.kernel.roster.Resource.coin.abbrev(),
-        .full = ha.sim.kernel.roster.Resource.coin.name(),
+        .abbrev = ha.sim.roster.Resource.coin.abbrev(),
+        .full = ha.sim.roster.Resource.coin.name(),
         .value = if (agent) |e| ledger.balance(world, e, .coin) else 0,
         .tone = .accent,
     };
@@ -339,7 +339,7 @@ fn researchView(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, se
         _ = try t.empty_state(s.view, "a2_research", "No research board", "The settlement has not crossed the curtain.");
         return;
     };
-    const wedges = [6]ha.sim.kernel.roster.Resource{ .food, .fiber, .fuel, .metal, .minerals, .biomass };
+    const wedges = [6]ha.sim.roster.Resource{ .food, .fiber, .fuel, .metal, .minerals, .biomass };
     var held: [6]f32 = undefined;
     for (wedges, 0..) |r, i| held[i] = ledger.balance(world, e, r);
     const st = s.owner.state(uic.UiState.ResearchState);

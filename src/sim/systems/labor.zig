@@ -26,7 +26,7 @@ pub fn labor(
 
 const testing = std.testing;
 const comp = @import("../components.zig");
-const roster = @import("../kernel/roster.zig");
+const roster = @import("../roster.zig");
 
 fn rig() !Resources {
     return .{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };

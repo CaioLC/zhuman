@@ -10,7 +10,7 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("../kernel/roster.zig");
+const roster = @import("../roster.zig");
 const ecs = @import("../ecs.zig");
 
 const World = ecs.World;
@@ -77,8 +77,8 @@ fn spawn(w: *World, cat: *const Catalog, holder: Entity, gi: u16, n: f32) void {
         const per = g.get(r);
         if (per > 0) w.add(e, ComponentOf(r){ .v = per });
     }
-    if (g.decay) |rate| w.add(e, comp.Decay{ .rate = rate });
-    if (g.wear) |per_use| w.add(e, comp.Wear{ .per_use = per_use });
+    if (g.decay) |rate| w.add(e, comp.Decay{ .v = rate });
+    if (g.wear) |per_use| w.add(e, comp.Wear{ .v = per_use });
 }
 
 /// Move `delta` of good `gi` to `holder` (negative to take, never below zero): the stack grows,

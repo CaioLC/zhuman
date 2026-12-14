@@ -15,7 +15,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const roster = ha.sim.kernel.roster;
+const roster = ha.sim.roster;
 const capital = ha.sim.rules.capital;
 const effects = ha.sim.rules.effects;
 const World = ha.sim.ecs.World;

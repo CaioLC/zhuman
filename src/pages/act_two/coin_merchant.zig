@@ -11,7 +11,7 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const ledger = ha.sim.rules.ledger;
-const roster = ha.sim.kernel.roster;
+const roster = ha.sim.roster;
 const merchant = ha.sim.systems.merchant;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;

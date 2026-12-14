@@ -11,7 +11,7 @@ const events = @import("../events.zig");
 const actions = @import("../rules/actions.zig");
 const capital = @import("../rules/capital.zig");
 const res_mod = @import("../res.zig");
-const roster = @import("../kernel/roster.zig");
+const roster = @import("../roster.zig");
 const merchant = @import("./merchant.zig");
 const run_sys = @import("./run.zig");
 

@@ -1,10 +1,4 @@
 //! Yield distributions — the risk profile of an action's payoff.
-//!
-//! Each action draws its yield from one of these; the *spread is the uncertainty* (there's
-//! no separate success roll). `stats` returns the p10–p90 band (and mean) for display;
-//! `sample` draws one outcome, always >= 0. Leaf module — imports only `std`; `sample`
-//! takes the sim's `std.Random` so chance stays sourced from `res.random()`.
-
 const std = @import("std");
 
 pub const Kind = enum { normal, poisson, uniform, exponential, fixed };
@@ -30,13 +24,23 @@ test "kindLabel names every distribution kind" {
     try std.testing.expectEqualStrings("fixed", kindLabel(.fixed));
 }
 
-/// A yield distribution. `s` is the scale — the mean for `normal`/`poisson`, and the knob
-/// that sets the range for `uniform`/`exponential`. `sd` is the standard deviation for
-/// `normal` only (0 ⇒ derive `0.3·s`); ignored by the other kinds.
-pub const Dist = struct {
-    kind: Kind,
-    s: f32,
-    sd: f32 = 0,
+/// A yield distribution and its scale, written `.{ .poisson = 3.0 }`: the mean for `normal` and
+/// `poisson`, the knob that sets the range for `uniform` and `exponential`, the amount for
+/// `fixed`. A normal's standard deviation is `0.3` of its scale. Its kind is its tag
+/// (`@as(Kind, d)`).
+pub const Dist = union(Kind) {
+    normal: f32,
+    poisson: f32,
+    uniform: f32,
+    exponential: f32,
+    fixed: f32,
+
+    /// The scale, whatever the kind.
+    pub fn scale(self: Dist) f32 {
+        return switch (self) {
+            inline else => |s| s,
+        };
+    }
 };
 
 /// Display summary: the p10–p90 band (10th–90th percentile) and the mean.
@@ -46,17 +50,17 @@ pub const Stats = struct { p10: f32, p90: f32, mean: f32 };
 const z90: f32 = 1.2816;
 
 fn scaleOf(d: Dist) f32 {
-    return @max(0.2, d.s);
+    return @max(0.2, d.scale());
 }
 
 fn normalSd(d: Dist) f32 {
-    return @max(0.3, if (d.sd != 0) d.sd else 0.3 * scaleOf(d));
+    return @max(0.3, 0.3 * scaleOf(d));
 }
 
 /// The p10–p90 band + mean, for the action label. Pure.
 pub fn stats(d: Dist) Stats {
     const s = scaleOf(d);
-    return switch (d.kind) {
+    return switch (d) {
         .normal => blk: {
             const sd = normalSd(d);
             break :blk .{ .p10 = @max(0, s - z90 * sd), .p90 = s + z90 * sd, .mean = s };
@@ -78,8 +82,8 @@ pub fn stats(d: Dist) Stats {
         // `.fixed` means fixed: no spread math, so no `scaleOf` floor — a fixed 0 is 0.
         // The floor would silently turn every "no yield on this side" (every action's
         // unused food/materials slot) into a phantom +0.2 per draw.
-        .fixed => blk: {
-            const v = @max(0, d.s);
+        .fixed => |amount| blk: {
+            const v = @max(0, amount);
             break :blk .{ .p10 = v, .p90 = v, .mean = v };
         },
     };
@@ -88,7 +92,7 @@ pub fn stats(d: Dist) Stats {
 /// Draw one yield sample (>= 0). `rng` is the sim's single source of chance.
 pub fn sample(d: Dist, rng: std.Random) f32 {
     const s = scaleOf(d);
-    return switch (d.kind) {
+    return switch (d) {
         .normal => @max(0, gauss(rng) * normalSd(d) + s),
         .poisson => @floatFromInt(poisson(rng, s)),
         .uniform => blk: {
@@ -100,7 +104,7 @@ pub fn sample(d: Dist, rng: std.Random) f32 {
             const m = @max(0.5, s);
             break :blk -m * @log(1 - rng.float(f32));
         },
-        .fixed => @max(0, d.s), // no scaleOf floor — see `stats`
+        .fixed => |amount| @max(0, amount), // no scaleOf floor — see `stats`
     };
 }
 
@@ -128,10 +132,10 @@ fn poisson(rng: std.Random, lambda: f32) u32 {
 
 test "stats bands p10 < mean < p90, all non-negative" {
     for ([_]Dist{
-        .{ .kind = .normal, .s = 4, .sd = 1.6 },
-        .{ .kind = .poisson, .s = 6 },
-        .{ .kind = .uniform, .s = 5 },
-        .{ .kind = .exponential, .s = 6 },
+        .{ .normal = 4 },
+        .{ .poisson = 6 },
+        .{ .uniform = 5 },
+        .{ .exponential = 6 },
     }) |d| {
         const st = stats(d);
         try std.testing.expect(st.p10 >= 0);
@@ -144,10 +148,10 @@ test "samples are non-negative across kinds" {
     var prng = std.Random.DefaultPrng.init(0xABCDEF);
     const rng = prng.random();
     for ([_]Dist{
-        .{ .kind = .normal, .s = 4, .sd = 1.6 },
-        .{ .kind = .poisson, .s = 6 },
-        .{ .kind = .uniform, .s = 5 },
-        .{ .kind = .exponential, .s = 6 },
+        .{ .normal = 4 },
+        .{ .poisson = 6 },
+        .{ .uniform = 5 },
+        .{ .exponential = 6 },
     }) |d| {
         var i: usize = 0;
         while (i < 2000) : (i += 1) try std.testing.expect(sample(d, rng) >= 0);
@@ -156,7 +160,7 @@ test "samples are non-negative across kinds" {
 
 test "fixed zero is zero — no scaleOf floor sneaking in a phantom yield" {
     var prng = std.Random.DefaultPrng.init(3);
-    const d = Dist{ .kind = .fixed, .s = 0 };
+    const d = Dist{ .fixed = 0 };
     try std.testing.expectEqual(@as(f32, 0), sample(d, prng.random()));
     const st = stats(d);
     try std.testing.expectEqual(@as(f32, 0), st.p10);
@@ -167,7 +171,7 @@ test "fixed zero is zero — no scaleOf floor sneaking in a phantom yield" {
 test "poisson sample mean converges to lambda" {
     var prng = std.Random.DefaultPrng.init(1);
     const rng = prng.random();
-    const d = Dist{ .kind = .poisson, .s = 6 };
+    const d = Dist{ .poisson = 6 };
     var sum: f64 = 0;
     const n = 50000;
     var i: usize = 0;

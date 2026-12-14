@@ -1,13 +1,6 @@
 //! `kernel/hex` — pointy-top axial hex topology
-//! axial and cube coordinates, rings and distance, neighbours, ring enumeration, the six
-//! wedges and their directions, and the pure/hybrid classification.
 //!
-//! A kernel: it imports only `std`, so it is unit-tested without a renderer or a clock.
-//! Classification is done from exact axial coordinates, never from a rounded screen angle —
-//! floating-point angle thresholds introduce avoidable boundary ambiguity, so the pure path
-//! compares integer coordinates instead. Screen placement is the research board's
-//! (`pages/hex_pixel.zig`), a one-way transform out of these coordinates.
-//!
+//! A kernel: it imports only `std` and other kernels
 //! Conventions (`src/README.md`, "The research board"):
 //!   - Orientation: pointy-top (a vertex points up).
 //!   - Coordinates: axial `(q, r)`, hub at `(0, 0)`.

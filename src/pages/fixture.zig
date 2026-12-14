@@ -171,7 +171,7 @@ pub const Spec = struct {
 pub const LogLine = struct { day: u32 = 1, hour: f32 = 0, tone: ha.sim.log.Tone = .normal, text: []const u8 };
 
 /// One resource amount for a fixture's stocks.
-pub const Amount = struct { item: ha.sim.kernel.roster.Resource, n: f32 };
+pub const Amount = struct { item: ha.sim.roster.Resource, n: f32 };
 
 /// An Act II settlement: the research board the curtain opens (`curtain.cross_curtain`), the
 /// technologies researched beyond the curtain's two, the exact stocks it holds, and the
@@ -1375,7 +1375,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
 
 /// The first frame's catalog state: `sort` with the ACTIONS pane's kind, hidden set and hidden
 /// view folded in. Null when the spec seeds none of them, so the view keeps its own.
-fn catalogOf(spec: Spec, cat: *const ha.sim.kernel.roster.Catalog) ?uic.UiState.CatalogState {
+fn catalogOf(spec: Spec, cat: *const ha.sim.roster.Catalog) ?uic.UiState.CatalogState {
     if (spec.sort == null and spec.kind == .all and spec.hidden.len == 0 and !spec.show_hidden) return null;
     var cs = spec.sort orelse uic.UiState.CatalogState{};
     cs.kind = @intFromEnum(spec.kind);
@@ -1409,8 +1409,8 @@ const Rig = struct { res: Resources, world: World, player: Entity };
 fn seedRig(spec: Spec) !Rig {
     var res: Resources = .{ .platform = undefined };
     // Load catalog for tests
-    var diag: ha.sim.kernel.roster.Diagnostics = .{};
-    res.game.catalog = try ha.sim.kernel.roster.load(testing.allocator, ha.sim.kernel.roster.shipped, &diag);
+    var diag: ha.sim.roster.Diagnostics = .{};
+    res.game.catalog = try ha.sim.roster.load(testing.allocator, ha.sim.roster.shipped, &diag);
     errdefer res.game.catalog.deinit();
 
     var world = try World.init(testing.allocator);

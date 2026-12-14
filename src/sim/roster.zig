@@ -1,111 +1,52 @@
-//! `roster` — this maps goods, recipes, technologies into game data. All files are on `assets/roster/*.zon`
+//! `roster` — this maps goods and recipes into game data. All files are on `assets/roster/*.zon`,
+//! and this is where they are found, read and loaded.
 const std = @import("std");
-const dist = @import("./dist.zig");
-const comp = @import("../components.zig");
-const tag = @import("../tags.zig");
+const dist = @import("./kernel/dist.zig");
+const text = @import("./kernel/text.zig");
+const comp = @import("./components.zig");
+const tag = @import("./tags.zig");
 const engine = @import("ecs");
 
 const Allocator = std.mem.Allocator;
 const Entity = engine.Entity;
 const World = engine.World(comp, tag);
 
-const Raw = std.zig.Zoir.Node.Index;
-
-const components = @typeInfo(comp).@"struct".decl_names;
-const tags = @typeInfo(tag).@"struct".decl_names;
-
-/// How each component and each tag is written in `.attr`: its name in snake case.
-const component_attrs = attrNames(components);
-const tag_attrs = attrNames(tags);
-
-/// What a definition attaches to the entity that owns it: a value per component it sets
-/// (`.food = 0.2`) and a flag per tag (`.consumable = true`).
-pub const Attr = blk: {
-    const n = components.len + tags.len;
-    var names: [n][:0]const u8 = undefined;
-    var types: [n]type = undefined;
-    var attrs: [n]std.lang.Type.Struct.FieldAttributes = undefined;
-    for (components, component_attrs, 0..) |declared, written, i| {
-        const absent: ?Value(@field(comp, declared)) = null;
-        names[i] = written;
-        types[i] = ?Value(@field(comp, declared));
-        attrs[i] = .{ .default_value_ptr = &absent };
-    }
-    for (tag_attrs, components.len..) |written, i| {
-        const unset = false;
-        names[i] = written;
-        types[i] = bool;
-        attrs[i] = .{ .default_value_ptr = &unset };
-    }
-    break :blk @Struct(.auto, null, &names, &types, &attrs);
-};
-
-/// What a component is written as: its one field (`.food = 0.2` for `Food{ .v }`), or itself.
-fn Value(comptime Component: type) type {
-    const info = @typeInfo(Component).@"struct";
-    return if (info.field_names.len == 1) info.field_types[0] else Component;
-}
-
-fn attrNames(comptime declared: []const [:0]const u8) [declared.len][:0]const u8 {
-    @setEvalBranchQuota(100_000);
-    var out: [declared.len][:0]const u8 = undefined;
-    for (declared, &out) |name, *written| written.* = snake(name);
-    return out;
-}
-
-/// `FoodQuality` as `food_quality`.
-fn snake(comptime name: []const u8) [:0]const u8 {
-    var buf: [name.len * 2]u8 = undefined;
-    var n: usize = 0;
-    for (name, 0..) |c, at| {
-        if (std.ascii.isUpper(c) and at > 0) {
-            buf[n] = '_';
-            n += 1;
-        }
-        buf[n] = std.ascii.toLower(c);
-        n += 1;
-    }
-    return std.fmt.comptimePrint("{s}", .{buf[0..n]});
-}
-
-/// Template for `goods.zon` objects, the goods and the buildings. Every one writes all four,
-/// `null` for none.
+/// Template for `goods.zon` objects, the goods and the buildings.
 pub const Good = struct {
     /// Its tag, by name (`FishingRod`, `RootCellar`).
     name: []const u8,
-    /// The components and tags to attach on spawn: at least `.good = true`, or on a building
-    /// `.building = true`. A building that sets `.generator` runs those recipes.
-    attr: Attr,
+    /// The components and tags to attach on spawn
+    attr: []const []const u8,
     /// What holding it does. Nothing reads it (CAT-04).
-    effects: ?Raw,
+    effects: ?Effects,
     /// What holding it does, in the player's words.
     copy: ?[]const u8,
 };
 
-/// A recipe of `recipes.zon`: what it spends, what gates it and what it yields. One a generator
-/// lists is run by it; any other is labor, and the one that yields a building raises it.
+// TODO: Every field of `Attr` maps onto a component or a tag: a value is a component, a flag a tag.
+comptime {
+    // load goods.zon, make a list of .attr
+    // for attr in []attr, find a matching component or tag
+}
+
+/// Template for the Effect messaging interface
+pub const Effects = struct {
+    on_first: ?[]const u8,
+    on_new: ?[]const u8,
+    on_destroy: ?[]const u8,
+    on_last: ?[]const u8,
+};
+
+// TODO: Every Effect name is implemented as an Event
+comptime {}
+
+/// Template for `recipes.zon`.
 pub const Recipe = struct {
     id: []const u8,
     name: []const u8,
-    cost: Cost = .{},
-    gates: Gates = .{},
-    output: Output = .{},
-};
-
-/// A tile of the research board, as `technologies.zon` writes it.
-pub const Technology = struct {
-    id: []const u8,
-    name: []const u8,
-    /// The board label: a few capitals that fit inside a hex.
-    short: []const u8 = "",
-    coord: Coord,
-    /// The research price.
-    cost: Cost = .{},
-    initial: TechState = .locked,
-    /// What establishing it does, in the player's words.
-    effect: []const u8 = "",
-    /// What it opens, in the player's words.
-    enables: []const u8 = "",
+    cost: Cost,
+    gates: Gates,
+    output: Output,
 };
 
 /// What a record spends: the body's energy, the hours, an amount of each resource and an amount
@@ -133,36 +74,14 @@ pub const Gates = struct {
 
 /// What a recipe yields: a draw per resource and a draw of named goods.
 pub const Output = struct {
-    food: ?Draw = null,
-    biomass: ?Draw = null,
-    fiber: ?Draw = null,
-    fuel: ?Draw = null,
-    metal: ?Draw = null,
-    minerals: ?Draw = null,
     items: []const ItemDraw = &.{},
 };
 
 /// An amount of one good, by name.
 pub const ItemAmount = struct { name: []const u8, n: f32 };
 
-/// A draw of one good, by name.
-pub const ItemDraw = struct { name: []const u8, draw: Draw };
-
-/// One drawn amount: the distribution and its scale. Written `.{ .poisson = 3.0 }`.
-pub const Draw = union(enum) {
-    fixed: f32,
-    normal: f32,
-    poisson: f32,
-    uniform: f32,
-    exponential: f32,
-
-    /// The draw as the distribution the sim samples.
-    pub fn asDist(self: Draw) dist.Dist {
-        return switch (self) {
-            inline else => |scale, kind| .{ .kind = @field(dist.Kind, @tagName(kind)), .s = scale },
-        };
-    }
-};
+/// A draw of one good, by name: the distribution and its scale, written `.{ .poisson = 3.0 }`.
+pub const ItemDraw = struct { name: []const u8, draw: dist.Dist };
 
 /// The act a building's completion ends.
 pub const Milestone = enum { act_one };
@@ -182,11 +101,13 @@ pub const TechDescriptor = []const Technology;
 
 pub const Error = error{ OutOfMemory, Invalid };
 
-/// Why a file was refused, in words.
+/// Which file a load failed on, and why, in words.
 pub const Diagnostics = struct {
+    file: File = .goods,
     buf: [768]u8 = undefined,
     len: usize = 0,
 
+    /// Why, without the file's path.
     pub fn message(self: *const Diagnostics) []const u8 {
         return self.buf[0..self.len];
     }
@@ -213,7 +134,6 @@ pub const Catalog = struct {
     arena: std.heap.ArenaAllocator,
     goods: GoodsDescriptor = &.{},
     recipes: RecipeDescriptor = &.{},
-    tech: TechDescriptor = &.{},
 
     /// No definitions, over an arena that owns nothing: what a `Resources` holds before a load.
     pub const empty: Catalog = .{ .arena = std.heap.ArenaAllocator.init(std.heap.page_allocator) };
@@ -245,10 +165,6 @@ pub const Catalog = struct {
 
     pub fn load_recipes(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
         self.recipes = try self.parse(RecipeDescriptor, source, diag);
-    }
-
-    pub fn load_technologies(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
-        self.tech = try self.parse(TechDescriptor, source, diag);
     }
 
     /// What one file says of another, read once every file is loaded: a generator lists
@@ -289,6 +205,110 @@ fn isTag(name: []const u8) bool {
         if (std.mem.eql(u8, declared, name)) return true;
     }
     return false;
+}
+
+// ============================ The files =================================================
+
+pub const File = enum {
+    goods,
+    recipes,
+    technologies,
+
+    pub fn path(self: File) []const u8 {
+        return switch (self) {
+            .goods => "assets/roster/goods.zon",
+            .recipes => "assets/roster/recipes.zon",
+            .technologies => "assets/roster/technologies.zon",
+        };
+    }
+};
+
+/// Every file's path, in `File` order: what the host's watch looks at (`reload.zig`).
+pub const file_paths = paths: {
+    const names = @typeInfo(File).@"enum".field_names;
+    var out: [names.len][]const u8 = undefined;
+    for (names, &out) |name, *p| p.* = @field(File, name).path();
+    break :paths out;
+};
+
+/// The files' bytes. `technologies` defaults to no records.
+pub const Sources = struct {
+    goods: [:0]const u8,
+    recipes: [:0]const u8,
+};
+
+/// The copy compiled into the binary.
+pub const shipped = Sources{
+    .goods = @embedFile("goods.zon"),
+    .recipes = @embedFile("recipes.zon"),
+};
+
+// The shipped files, checked against their templates when this compiles: a key no template has,
+// or a value of the wrong kind, is a compile error at its line in the file.
+comptime {
+    const goods: GoodsDescriptor = @import("goods.zon");
+    const recipes: RecipeDescriptor = @import("recipes.zon");
+    _ = .{ goods, recipes };
+}
+
+/// The directory, relative to the working directory, whose files override the shipped ones.
+pub const roster_dir = "assets/roster";
+
+/// The most bytes one file may hold.
+const max_file_bytes = 4 << 20;
+
+/// The catalog of `src`, checked across its files (`Catalog.check`). On an error nothing is
+/// kept, and `diag`, if given, names the file and says why.
+pub fn load(gpa: Allocator, src: Sources, diag: ?*Diagnostics) Error!Catalog {
+    var scratch = Diagnostics{};
+    const d = diag orelse &scratch;
+    d.len = 0;
+    var cat = Catalog.init(gpa);
+    errdefer cat.deinit();
+    d.file = .goods;
+    try cat.load_goods(src.goods, d);
+    d.file = .recipes;
+    try cat.load_recipes(src.recipes, d);
+    d.file = .technologies;
+    try cat.load_technologies(src.technologies, d);
+    d.file = .goods;
+    try cat.check(d);
+    return cat;
+}
+
+/// The catalog of `dir`: each file it holds replaces the shipped copy of that file, and a file
+/// it lacks falls back to the shipped one. A file that is there and cannot be read fails the
+/// load like a parse error.
+pub fn loadDir(gpa: Allocator, io: std.Io, dir: std.Io.Dir, diag: ?*Diagnostics) Error!Catalog {
+    const names = @typeInfo(File).@"enum".field_names;
+    var src = shipped;
+    var owned: [names.len]?[:0]u8 = @splat(null);
+    defer for (owned) |o| if (o) |bytes| gpa.free(bytes);
+    inline for (names, 0..) |name, i| {
+        const file: File = @field(File, name);
+        if (dir.readFileAllocOptions(io, std.fs.path.basename(file.path()), gpa, .limited(max_file_bytes), .of(u8), 0)) |bytes| {
+            owned[i] = bytes;
+            @field(src, name) = bytes;
+        } else |err| switch (err) {
+            error.FileNotFound => {},
+            error.OutOfMemory => return error.OutOfMemory,
+            else => {
+                if (diag) |d| {
+                    d.file = file;
+                    d.print("cannot read: {s}", .{@errorName(err)});
+                }
+                return error.Invalid;
+            },
+        }
+    }
+    return load(gpa, src, diag);
+}
+
+/// The catalog of `roster_dir` when the working directory has one, else the shipped one.
+pub fn loadData(gpa: Allocator, io: std.Io, diag: ?*Diagnostics) Error!Catalog {
+    var dir = std.Io.Dir.cwd().openDir(io, roster_dir, .{}) catch return load(gpa, shipped, diag);
+    defer dir.close(io);
+    return loadDir(gpa, io, dir, diag);
 }
 
 // ============================ Finding ===================================================
@@ -333,34 +353,25 @@ pub fn spawn_good(w: *World, cat: *const Catalog, comptime GoodTag: type, owner:
 }
 
 /// An owned entity: the tag `T`, the `Owner`, and what `definition.attr` sets: a component per
-/// value, a tag per flag, `Good` or `Building` among them. What the spawn itself adds is not
-/// added twice, so an `.attr` that names it changes nothing.
-fn spawn_roster(w: *World, definition: *const Good, comptime T: type, owner: Entity, amount: f32) Entity {
-    @setEvalBranchQuota(10_000);
+/// value, a tag per flag, `Good` or `Building` among them. `Attr` names neither `T` nor `Owner`,
+/// so nothing is added twice.
+fn spawn_roster(w: *World, comptime T: type, owner: Entity, amount: f32) Entity {
     const e = w.spawn(.{ T, comp.Owner{ .holder = owner, .amount = amount } });
-    inline for (components, component_attrs) |declared, written| {
-        const Component = @field(comp, declared);
-        if (@field(definition.attr, written)) |value| {
-            if (!w.has(e, Component)) w.add(e, lift(Component, value));
+    inline for (@typeInfo(Attr).@"struct".field_names) |written| {
+        const Target = Attached(written);
+        const value = @field(definition.attr, written);
+        if (@TypeOf(value) == bool) {
+            if (value) w.add(e, Target{});
+        } else if (value) |set| {
+            w.add(e, lift(Target, set));
         }
-    }
-    inline for (tags, tag_attrs) |declared, written| {
-        const Tag = @field(tag, declared);
-        if (@field(definition.attr, written) and !w.has(e, Tag)) w.add(e, Tag{});
     }
     return e;
 }
 
-/// The component a written value stands for (`Value`).
-fn lift(comptime Component: type, value: Value(Component)) Component {
-    const info = @typeInfo(Component).@"struct";
-    if (info.field_names.len == 1) {
-        var component: Component = undefined;
-        @field(component, info.field_names[0]) = value;
-        return component;
-    } else {
-        return value;
-    }
+/// The component a written value stands for: its `v`, or the component itself.
+fn lift(comptime Component: type, value: anytype) Component {
+    return if (@TypeOf(value) == Component) value else .{ .v = value };
 }
 
 // ============================ Tests =====================================================
@@ -368,20 +379,16 @@ fn lift(comptime Component: type, value: Value(Component)) Component {
 const testing = std.testing;
 
 /// The catalog over the shipped files.
-fn shipped() !Catalog {
-    var cat = Catalog.init(testing.allocator);
-    errdefer cat.deinit();
+fn loaded() !Catalog {
     var d = Diagnostics{};
-    errdefer std.debug.print("{s}\n", .{d.message()});
-    try cat.load_goods(@embedFile("goods.zon"), &d);
-    try cat.load_recipes(@embedFile("recipes.zon"), &d);
-    try cat.load_technologies(@embedFile("technologies.zon"), &d);
-    try cat.check(&d);
-    return cat;
+    return load(testing.allocator, shipped, &d) catch |err| {
+        std.debug.print("{s}: {s}\n", .{ d.file.path(), d.message() });
+        return err;
+    };
 }
 
 test "the shipped files load, and a definition is found by its tag or its id" {
-    var cat = try shipped();
+    var cat = try loaded();
     defer cat.deinit();
     const rod = find_good(&cat, tag.FishingRod).?;
     try testing.expectEqual(@as(?f32, 0.02), rod.attr.wear);
@@ -409,13 +416,13 @@ test "the shipped files load, and a definition is found by its tag or its id" {
     try testing.expectEqual(@as(usize, 5), find_good(&cat, tag.Shack).?.attr.generator.?.len);
     try testing.expectEqualStrings("Berries", find_recipe(&cat, "forage").?.output.items[0].name); // by hand
     try testing.expectEqualStrings("Corn", find_recipe(&cat, "make_flour").?.cost.items[0].name); // a generator's
-    try testing.expectEqual(dist.Kind.poisson, find_recipe(&cat, "go_fish").?.output.items[0].draw.asDist().kind);
+    try testing.expectEqual(dist.Dist{ .poisson = 4.5 }, find_recipe(&cat, "go_fish").?.output.items[0].draw);
     try testing.expectEqual(TechState.available, find_technology(&cat, "spring_well").?.initial);
     try testing.expect(find_recipe(&cat, "no_such_recipe") == null);
 }
 
 test "an owned good is its tag, Good, its Owner and what its attr sets: a component per value, a tag per flag" {
-    var cat = try shipped();
+    var cat = try loaded();
     defer cat.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
@@ -426,18 +433,18 @@ test "an owned good is its tag, Good, its Owner and what its attr sets: a compon
     try testing.expect(!w.has(berries, tag.Building));
     try testing.expectEqual(comp.Owner{ .holder = holder, .amount = 3 }, w.get(berries, comp.Owner).?.*);
     try testing.expectEqual(@as(f32, 0.2), w.get(berries, comp.Food).?.v);
-    try testing.expectEqual(@as(f32, 0.1), w.get(berries, comp.Decay).?.rate);
+    try testing.expectEqual(@as(f32, 0.1), w.get(berries, comp.Decay).?.v);
     try testing.expect(w.has(berries, tag.Consumable));
     try testing.expect(!w.has(berries, comp.Wear)); // a value it does not set
     try testing.expect(!w.has(berries, comp.Biomass));
     const rod = spawn_good(&w, &cat, tag.FishingRod, holder, 1).?;
-    try testing.expectEqual(@as(f32, 0.02), w.get(rod, comp.Wear).?.per_use);
+    try testing.expectEqual(@as(f32, 0.02), w.get(rod, comp.Wear).?.v);
     try testing.expect(!w.has(rod, comp.Food));
     try testing.expect(!w.has(rod, tag.Consumable));
 }
 
 test "an owned building is its tag, Building and its Owner, with its milestone and the recipes it runs" {
-    var cat = try shipped();
+    var cat = try loaded();
     defer cat.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
@@ -447,12 +454,12 @@ test "an owned building is its tag, Building and its Owner, with its milestone a
     try testing.expect(w.has(shelter, tag.Building));
     try testing.expect(!w.has(shelter, tag.Good));
     try testing.expectEqual(@as(f32, 1), w.get(shelter, comp.Owner).?.amount);
-    try testing.expectEqual(Milestone.act_one, w.get(shelter, comp.Milestone).?.ends);
+    try testing.expectEqual(Milestone.act_one, w.get(shelter, comp.Milestone).?.v);
     const cellar = spawn_good(&w, &cat, tag.RootCellar, holder, 1).?;
     try testing.expect(!w.has(cellar, comp.Milestone));
     try testing.expect(!w.has(cellar, comp.Generator));
     const shack = spawn_good(&w, &cat, tag.Shack, holder, 1).?;
-    try testing.expectEqualStrings("make_sandals", w.get(shack, comp.Generator).?.recipes[0]);
+    try testing.expectEqualStrings("make_sandals", w.get(shack, comp.Generator).?.v[0]);
     // A tag no file defines spawns nothing.
     var none = Catalog.init(testing.allocator);
     defer none.deinit();
@@ -515,20 +522,40 @@ test "a file is refused whole: a parse error, an attribute nothing is named for,
     try cat.check(&d);
 }
 
-test "attr has a value per component and a flag per tag, each written in snake case" {
-    try testing.expectEqualStrings("food", comptime snake("Food"));
-    try testing.expectEqualStrings("food_quality", comptime snake("FoodQuality"));
-    const none = Attr{};
-    try testing.expectEqual(@as(?f32, null), none.food); // a one-field component is its field
-    try testing.expectEqual(@as(?comp.Vigor, null), none.vigor); // any other is itself
-    try testing.expect(!none.consumable and !none.fishing_rod);
-    // What the spawn itself adds is not added twice.
+test "attr: a field is a component or a tag by its name" {
+    try testing.expect(Attached("water_c") == comp.WaterC);
+    try testing.expect(Attached("consumable") == tag.Consumable);
     var w = try World.init(testing.allocator);
     defer w.deinit();
     const holder = w.spawn(.{});
-    const good = Good{ .name = "Berries", .attr = .{ .berries = true, .good = true, .owner = .{ .holder = 9, .amount = 9 } }, .effects = null, .copy = null };
+    const good = Good{ .name = "Berries", .attr = .{ .food = 0.2, .good = true }, .effects = null, .copy = null };
     const e = spawn_roster(&w, &good, tag.Berries, holder, 2);
     try testing.expectEqual(comp.Owner{ .holder = holder, .amount = 2 }, w.get(e, comp.Owner).?.*);
-    try testing.expectEqual(@as(u32, 1), w.storageOf(tag.Berries).len);
-    try testing.expectEqual(@as(u32, 1), w.storageOf(tag.Good).len);
+    try testing.expectEqual(@as(f32, 0.2), w.get(e, comp.Food).?.v);
+    try testing.expect(w.has(e, tag.Berries) and w.has(e, tag.Good) and !w.has(e, tag.Consumable));
+}
+
+test "the files' paths follow `File`, and every shipped file holds records" {
+    var cat = try loaded();
+    defer cat.deinit();
+    try testing.expect(cat.goods.len > 0 and cat.recipes.len > 0 and cat.tech.len > 0);
+    try testing.expectEqualStrings("assets/roster/recipes.zon", file_paths[1]);
+}
+
+test "a directory overrides the files it holds and falls back for the rest; a broken file is named" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = ".{ .{ .name = \"Berries\", .attr = .{ .food = 9.0, .good = true }, .effects = null, .copy = null } }" });
+    {
+        var cat = try loadDir(testing.allocator, testing.io, tmp.dir, null);
+        defer cat.deinit();
+        try testing.expectEqual(@as(usize, 1), cat.goods.len); // the directory's goods
+        try testing.expectEqual(@as(?f32, 9.0), cat.goods[0].attr.food);
+        try testing.expect(find_recipe(&cat, "forage") != null); // the shipped recipes
+    }
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "recipes.zon", .data = ".{ .{ .di = \"make_spear\" } }" });
+    var d = Diagnostics{};
+    try testing.expectError(error.Invalid, loadDir(testing.allocator, testing.io, tmp.dir, &d));
+    try testing.expectEqual(File.recipes, d.file);
+    try testing.expect(std.mem.startsWith(u8, d.message(), "1:"));
 }

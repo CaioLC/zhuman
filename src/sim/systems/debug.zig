@@ -15,7 +15,7 @@ const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const res_mod = @import("../res.zig");
 const capital = @import("../rules/capital.zig");
-const Catalog = @import("../kernel/roster.zig").Catalog;
+const Catalog = @import("../roster.zig").Catalog;
 
 const World = ecs.World;
 

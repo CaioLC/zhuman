@@ -5,7 +5,7 @@
 //! here at comptime and generates one SparseSet per type. Any non-type
 //! decl (functions, consts, imports of types you don't want registered)
 //! will fail compilation.
-const roster = @import("./kernel/roster.zig");
+const roster = @import("./roster.zig");
 const ledger = @import("./rules/ledger.zig");
 const Entity = @import("ecs").Entity;
 
@@ -66,26 +66,26 @@ pub const Coin = struct {
 /// The rate a stack of a consumable decays at while held: its good's `decay`.
 /// Unread: a stack carries it from spawn and a save keeps it; DEFER-02 reads it.
 pub const Decay = struct {
-    rate: f32,
+    v: f32,
 };
 
 /// What one use wears off a stack of a capital good: its good's `wear`.
 /// Unread: a stack carries it from spawn and a save keeps it; DEFER-02 reads it.
 pub const Wear = struct {
-    per_use: f32,
+    v: f32,
 };
 
 /// The act an owned building's completion ended: its definition's `milestone`. The shelter
 /// carries Act I's.
 pub const Milestone = struct {
-    ends: roster.Milestone,
+    v: roster.Milestone,
 };
 
 pub const WaterC = struct { v: i32 };
 
 /// The recipes an owned building runs on its own, by id: its definition's `generator`.
 pub const Generator = struct {
-    recipes: []const []const u8,
+    v: []const []const u8,
 };
 
 /// Passive progress and mode for the agent's generator recipes, keyed by catalog action index.

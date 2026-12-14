@@ -4,7 +4,7 @@ const comp = @import("./components.zig");
 const views = @import("./views.zig");
 const logmod = @import("./log.zig");
 const marketmod = @import("./rules/market.zig");
-const rostermod = @import("./kernel/roster.zig");
+const rostermod = @import("./roster.zig");
 const Events = @import("./ecs.zig").Events;
 const States = @import("./state.zig").States;
 

@@ -1,11 +1,11 @@
 //! The `sim` namespace: the simulation, re-exported by the library as `ha.sim`. A caller spells
-//! the folder (`sim.rules.actions.begin`, `sim.kernel.hex`, `sim.kernel.roster`), so the call
+//! the folder (`sim.rules.actions.begin`, `sim.kernel.hex`), so the call
 //! says what it reaches. `state` holds the run's states and `schedule` the systems each runs, in
 //! order, with `tick`. The folders are namespaces declared here as nested structs: `systems` (what
 //! the schedule runs, and the save), `rules` (the operations the systems and the UI call) and
-//! `kernel` (the shared utilities, each file self-contained: it imports `std`, other kernel files
-//! and at most the component and tag types, never the resources, the events, a rule or a system,
-//! and never the world but for `roster`, which spawns what an agent owns into it).
+//! `kernel` (the shared utilities, barebones: a kernel file imports `std` and other kernel files,
+//! nothing else of the simulation). `roster` is the authored roster: its files, its definitions,
+//! and the spawn of what an agent owns.
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
 //! That module is given only `ecs` and the three roster files, so a sim file that imports
@@ -28,6 +28,7 @@ pub const events = @import("./events.zig");
 pub const views = @import("./views.zig");
 pub const log = @import("./log.zig");
 pub const baselines = @import("./baselines.zig");
+pub const roster = @import("./roster.zig");
 pub const state = @import("./state.zig");
 pub const GameState = state.GameState;
 pub const States = state.States;
@@ -68,8 +69,6 @@ pub const rules = struct {
 pub const kernel = struct {
     pub const dist = @import("./kernel/dist.zig");
     pub const hex = @import("./kernel/hex.zig");
-    pub const roster = @import("./kernel/roster.zig");
-    pub const roster_files = @import("./kernel/roster_files.zig");
     pub const reload = @import("./kernel/reload.zig");
 };
 
@@ -82,6 +81,7 @@ test {
     _ = views;
     _ = log;
     _ = baselines;
+    _ = roster;
     _ = state;
     _ = schedule;
     std.testing.refAllDecls(systems);

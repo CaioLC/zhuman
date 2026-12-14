@@ -82,7 +82,7 @@ const testing = std.testing;
 const comp = @import("./components.zig");
 const tag = @import("./tags.zig");
 const events = @import("./events.zig");
-const roster = @import("./kernel/roster.zig");
+const roster = @import("./roster.zig");
 const states_list = @typeInfo(GameState).@"enum".field_names;
 
 /// Whether system `f` reads an intent or fact through a scheduled reader: a handler.

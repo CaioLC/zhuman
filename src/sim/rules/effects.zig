@@ -23,7 +23,7 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("../kernel/roster.zig");
+const roster = @import("../roster.zig");
 const dist = @import("../kernel/dist.zig");
 const stacks = @import("./stacks.zig");
 const ledger = @import("./ledger.zig");

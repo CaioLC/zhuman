@@ -12,7 +12,7 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const ledger = ha.sim.rules.ledger;
-const roster = ha.sim.kernel.roster;
+const roster = ha.sim.roster;
 const uic = ha.ui_client;
 const el = uic.elements;
 const style = uic.style;

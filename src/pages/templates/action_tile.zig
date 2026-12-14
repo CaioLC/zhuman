@@ -421,7 +421,7 @@ pub fn action_tile(
         var ebuf: [8]u8 = undefined;
         cw.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.consumes.energy)}) catch {};
     }
-    for (std.enums.values(ha.sim.kernel.roster.Resource)) |r| {
+    for (std.enums.values(ha.sim.roster.Resource)) |r| {
         const n = verb.consumes.get(r);
         if (n <= 0) continue;
         var nbuf: [8]u8 = undefined;

@@ -14,7 +14,7 @@ const events = @import("../events.zig");
 const market = @import("../rules/market.zig");
 const ledger = @import("../rules/ledger.zig");
 const capital = @import("../rules/capital.zig");
-const roster = @import("../kernel/roster.zig");
+const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
 
 const World = ecs.World;
