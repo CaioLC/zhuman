@@ -1,11 +1,11 @@
 // The goods: every item an agent may hold — raw, intermediate and finished — and every building
-// it may raise. A verb's yield makes one (`assets/roster/actions.zon`, or a recipe in
-// `assets/roster/recipes.zon`); a trade brings one. A good's `.name` is its tag in
-// `src/sim/tags.zig` (`FishingRod`): a gate and an item line call it that. Its `.attr` is what
-// an owned unit carries: a value per component (`.food`, `.biomass`, `.fuel` … say how much of
-// that resource one unit counts for) and a flag per tag (`.consumable = true`). A building sets
-// `.building = true`, and one that sets `.generator` runs those recipes. The grammar is
-// described in `src/README.md` ("The authored roster").
+// it may raise. A recipe's yield makes one (`assets/roster/recipes.zon`); a trade brings one.
+// A good's `.name` is its tag in `src/sim/tags.zig` (`FishingRod`): a gate and an item line
+// call it that. Its `.attr` is what an owned unit carries: a value per component (`.food`,
+// `.biomass`, `.fuel` … say how much of that resource one unit counts for) and a flag per tag
+// (`.consumable = true`). A building sets `.building = true` where a good sets `.good = true`,
+// and one that sets `.generator` runs those recipes. The grammar is described in
+// `src/README.md` ("The authored roster").
 .{
     // —— Consumables ———————————————————————————————————————————————
     // Each counts toward the group it sits under.
@@ -683,7 +683,6 @@
     .{
         .name = "Shack",
         .attr = .{
-            .good = true,
             .building = true,
             .generator = .{ "make_sandals", "make_rope_bag", "make_leaf_bed", "make_spear", "make_firepit" },
         },
@@ -693,7 +692,6 @@
     .{
         .name = "RootCellar",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = .{
@@ -707,7 +705,6 @@
     .{
         .name = "FarmBed",
         .attr = .{
-            .good = true,
             .building = true,
             .generator = .{"tend_garden"},
         },
@@ -717,7 +714,6 @@
     .{
         .name = "Coop",
         .attr = .{
-            .good = true,
             .building = true,
             .generator = .{"collect_eggs"},
         },
@@ -727,7 +723,6 @@
     .{
         .name = "Barn",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -736,7 +731,6 @@
     .{
         .name = "WireSnares",
         .attr = .{
-            .good = true,
             .building = true,
             .generator = .{"check_traps"},
         },
@@ -747,7 +741,6 @@
         .name = "Shelter",
         .attr = .{
             .milestone = .act_one,
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -756,7 +749,6 @@
     .{
         .name = "ToolShop",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -765,7 +757,6 @@
     .{
         .name = "Kiln",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -774,7 +765,6 @@
     .{
         .name = "CarpenterBench",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -783,7 +773,6 @@
     .{
         .name = "Forge",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -792,7 +781,6 @@
     .{
         .name = "CharcoalKiln",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = .{
@@ -806,7 +794,6 @@
     .{
         .name = "WaterCistern",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -815,7 +802,6 @@
     .{
         .name = "Ropewalk",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -824,7 +810,6 @@
     .{
         .name = "Granary",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = .{
@@ -838,7 +823,6 @@
     .{
         .name = "IrrigationPump",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -847,7 +831,6 @@
     .{
         .name = "GrainMill",
         .attr = .{
-            .good = true,
             .building = true,
             .generator = .{"make_flour"},
         },
@@ -857,7 +840,6 @@
     .{
         .name = "SteamEngine",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -866,7 +848,6 @@
     .{
         .name = "BrickPress",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -875,7 +856,6 @@
     .{
         .name = "Bathhouse",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -884,7 +864,6 @@
     .{
         .name = "Smokehouse",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = .{
@@ -898,7 +877,6 @@
     .{
         .name = "SawPit",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -907,7 +885,6 @@
     .{
         .name = "TimberWall",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -916,7 +893,6 @@
     .{
         .name = "LimeKiln",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -925,7 +901,6 @@
     .{
         .name = "WeaverFrame",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -934,7 +909,6 @@
     .{
         .name = "BakeryOven",
         .attr = .{
-            .good = true,
             .building = true,
             .generator = .{"make_bread"},
         },
@@ -944,7 +918,6 @@
     .{
         .name = "Apiary",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -953,7 +926,6 @@
     .{
         .name = "Tannery",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -962,7 +934,6 @@
     .{
         .name = "SailLoft",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -971,7 +942,6 @@
     .{
         .name = "Waterwheel",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -980,7 +950,6 @@
     .{
         .name = "CanalLock",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -989,7 +958,6 @@
     .{
         .name = "Warehouse",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -998,7 +966,6 @@
     .{
         .name = "PrintingPress",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -1007,7 +974,6 @@
     .{
         .name = "StreetLamp",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -1016,7 +982,6 @@
     .{
         .name = "Brewery",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -1025,7 +990,6 @@
     .{
         .name = "Foundry",
         .attr = .{
-            .good = true,
             .building = true,
             .generator = .{ "smelt_iron", "smelt_copper" },
         },
@@ -1035,7 +999,6 @@
     .{
         .name = "MachineShop",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = .{
@@ -1049,7 +1012,6 @@
     .{
         .name = "TelegraphStation",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -1058,7 +1020,6 @@
     .{
         .name = "PumpHouse",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,
@@ -1067,7 +1028,6 @@
     .{
         .name = "ColdStore",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = .{
@@ -1081,7 +1041,6 @@
     .{
         .name = "AssemblyHall",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = null,

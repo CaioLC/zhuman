@@ -174,7 +174,6 @@ const Embedded = struct { name: []const u8, path: []const u8 };
 /// The authored roster (`src/sim/kernel/roster.zig`): the game carries its content, and the
 /// parser runs over the same bytes a dev build reads from `assets/roster/`.
 const roster_files = [_]Embedded{
-    .{ .name = "actions.zon", .path = "assets/roster/actions.zon" },
     .{ .name = "goods.zon", .path = "assets/roster/goods.zon" },
     .{ .name = "recipes.zon", .path = "assets/roster/recipes.zon" },
     .{ .name = "technologies.zon", .path = "assets/roster/technologies.zon" },

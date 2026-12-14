@@ -1,4 +1,4 @@
-//! `roster` — this maps actions, goods, recipes, technologies into game data. All files are on `assets/roster/*.zon`
+//! `roster` — this maps goods, recipes, technologies into game data. All files are on `assets/roster/*.zon`
 const std = @import("std");
 const dist = @import("./dist.zig");
 const comp = @import("../components.zig");
@@ -73,8 +73,8 @@ fn snake(comptime name: []const u8) [:0]const u8 {
 pub const Good = struct {
     /// Its tag, by name (`FishingRod`, `RootCellar`).
     name: []const u8,
-    /// The components and tags to attach on spawn: at least `.good = true`. A building sets
-    /// `.building = true` too, and one that sets `.generator` runs those recipes.
+    /// The components and tags to attach on spawn: at least `.good = true`, or on a building
+    /// `.building = true`. A building that sets `.generator` runs those recipes.
     attr: Attr,
     /// What holding it does. Nothing reads it (CAT-04).
     effects: ?Raw,
@@ -82,9 +82,9 @@ pub const Good = struct {
     copy: ?[]const u8,
 };
 
-/// A verb of `actions.zon`, or a recipe of `recipes.zon`: what it spends, what gates it and
-/// what it yields. The recipe that yields a building raises it.
-pub const Action = struct {
+/// A recipe of `recipes.zon`: what it spends, what gates it and what it yields. One a generator
+/// lists is run by it; any other is labor, and the one that yields a building raises it.
+pub const Recipe = struct {
     id: []const u8,
     name: []const u8,
     cost: Cost = .{},
@@ -122,7 +122,7 @@ pub const Cost = struct {
     items: []const ItemAmount = &.{},
 };
 
-/// What a record needs and keeps. An entry is a good's or a building's name, or a verb's or a
+/// What a record needs and keeps. An entry is a good's or a building's name, or a recipe's or a
 /// technology's id.
 pub const Gates = struct {
     /// At least one of these is satisfied.
@@ -131,7 +131,7 @@ pub const Gates = struct {
     all: []const []const u8 = &.{},
 };
 
-/// What a verb yields: a draw per resource and a draw of named goods.
+/// What a recipe yields: a draw per resource and a draw of named goods.
 pub const Output = struct {
     food: ?Draw = null,
     biomass: ?Draw = null,
@@ -176,9 +176,8 @@ pub const TechState = enum { locked, available, researched };
 // ============================ The catalog ===============================================
 
 /// Each file as parsed.
-pub const ActionDescriptor = []const Action;
 pub const GoodsDescriptor = []const Good;
-pub const RecipeDescriptor = []const Action;
+pub const RecipeDescriptor = []const Recipe;
 pub const TechDescriptor = []const Technology;
 
 pub const Error = error{ OutOfMemory, Invalid };
@@ -209,10 +208,9 @@ pub const Diagnostics = struct {
     }
 };
 
-/// The definitions of the four files. Owns their memory.
+/// The definitions of the three files. Owns their memory.
 pub const Catalog = struct {
     arena: std.heap.ArenaAllocator,
-    actions: ActionDescriptor = &.{},
     goods: GoodsDescriptor = &.{},
     recipes: RecipeDescriptor = &.{},
     tech: TechDescriptor = &.{},
@@ -233,17 +231,13 @@ pub const Catalog = struct {
     // not parse, or one that sets an attribute its definition lacks, is refused whole
     // (`error.Invalid`, with `diag` saying why) and the catalog keeps what it had.
 
-    pub fn load_actions(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
-        self.actions = try self.parse(ActionDescriptor, source, diag);
-    }
-
-    /// Every good, a building among them, is named for a tag and carries `Good`.
+    /// Every record is named for a tag and carries `Good` or `Building`, never both.
     pub fn load_goods(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
         const goods = try self.parse(GoodsDescriptor, source, diag);
         for (goods) |good| {
             try named(good.name, diag);
-            if (good.attr.good) continue;
-            if (diag) |d| d.print("'{s}' does not set .attr.good", .{good.name});
+            if (good.attr.good != good.attr.building) continue;
+            if (diag) |d| d.print("'{s}' sets {s} of .attr.good and .attr.building: it sets one", .{ good.name, if (good.attr.good) "both" else "neither" });
             return error.Invalid;
         }
         self.goods = goods;
@@ -263,7 +257,7 @@ pub const Catalog = struct {
         for (self.goods) |good| {
             const listed = good.attr.generator orelse continue;
             for (listed) |id| {
-                if (find(Action, self.recipes, "id", id) != null) continue;
+                if (find(Recipe, self.recipes, "id", id) != null) continue;
                 if (diag) |d| d.print("'{s}' lists '{s}' in .attr.generator, which is no recipe", .{ good.name, id });
                 return error.Invalid;
             }
@@ -304,9 +298,9 @@ pub fn find_good(cat: *const Catalog, comptime GoodTag: type) ?*const Good {
     return find(Good, cat.goods, "name", comptime nameOf(GoodTag));
 }
 
-/// The verb or the recipe with this id. Neither has a tag.
-pub fn find_action(cat: *const Catalog, id: []const u8) ?*const Action {
-    return find(Action, cat.actions, "id", id) orelse find(Action, cat.recipes, "id", id);
+/// The recipe with this id. It has no tag.
+pub fn find_recipe(cat: *const Catalog, id: []const u8) ?*const Recipe {
+    return find(Recipe, cat.recipes, "id", id);
 }
 
 /// The technology with this id. It has no tag.
@@ -338,12 +332,12 @@ pub fn spawn_good(w: *World, cat: *const Catalog, comptime GoodTag: type, owner:
     return spawn_roster(w, good, GoodTag, owner, amount);
 }
 
-/// An owned entity: the tag `T`, `Good`, the `Owner`, and what `definition.attr` sets: a
-/// component per value, a tag per flag. What the spawn itself adds is not added twice, so an
-/// `.attr` that names it changes nothing.
+/// An owned entity: the tag `T`, the `Owner`, and what `definition.attr` sets: a component per
+/// value, a tag per flag, `Good` or `Building` among them. What the spawn itself adds is not
+/// added twice, so an `.attr` that names it changes nothing.
 fn spawn_roster(w: *World, definition: *const Good, comptime T: type, owner: Entity, amount: f32) Entity {
     @setEvalBranchQuota(10_000);
-    const e = w.spawn(.{ T, tag.Good, comp.Owner{ .holder = owner, .amount = amount } });
+    const e = w.spawn(.{ T, comp.Owner{ .holder = owner, .amount = amount } });
     inline for (components, component_attrs) |declared, written| {
         const Component = @field(comp, declared);
         if (@field(definition.attr, written)) |value| {
@@ -379,7 +373,6 @@ fn shipped() !Catalog {
     errdefer cat.deinit();
     var d = Diagnostics{};
     errdefer std.debug.print("{s}\n", .{d.message()});
-    try cat.load_actions(@embedFile("actions.zon"), &d);
     try cat.load_goods(@embedFile("goods.zon"), &d);
     try cat.load_recipes(@embedFile("recipes.zon"), &d);
     try cat.load_technologies(@embedFile("technologies.zon"), &d);
@@ -399,26 +392,26 @@ test "the shipped files load, and a definition is found by its tag or its id" {
     try testing.expect(berries.copy == null and berries.effects == null);
     try testing.expectEqualStrings("Cooked food feeds you further.", find_good(&cat, tag.Cookpot).?.copy.?);
     try testing.expect(find_good(&cat, tag.Cookpot).?.effects != null);
-    for (cat.goods) |good| try testing.expect(good.attr.good);
-    try testing.expect(!berries.attr.building);
-    // A building is a good that sets `building`.
+    for (cat.goods) |good| try testing.expect(good.attr.good != good.attr.building);
+    try testing.expect(berries.attr.good);
+    // A building sets `building` where a good sets `good`.
     const shelter = find_good(&cat, tag.Shelter).?;
     try testing.expect(shelter.attr.building);
     try testing.expectEqual(@as(?Milestone, .act_one), shelter.attr.milestone);
     try testing.expect(shelter.attr.generator == null);
     // The recipe that yields a building raises it, and holds its cost and its gates.
-    const raise = find_action(&cat, "make_shelter").?;
+    const raise = find_recipe(&cat, "make_shelter").?;
     try testing.expectEqual(@as(f32, 120.0), raise.cost.biomass);
     try testing.expectEqualStrings("Firepit", raise.gates.all[0]);
     try testing.expectEqualStrings("Shelter", raise.output.items[0].name);
-    try testing.expect(find_action(&cat, "make_shack") == null); // no recipe yields the Shack
+    try testing.expect(find_recipe(&cat, "make_shack") == null); // no recipe yields the Shack
     // A generator lists the recipes it runs.
     try testing.expectEqual(@as(usize, 5), find_good(&cat, tag.Shack).?.attr.generator.?.len);
-    try testing.expectEqualStrings("Berries", find_action(&cat, "forage").?.output.items[0].name);
-    try testing.expectEqualStrings("Corn", find_action(&cat, "make_flour").?.cost.items[0].name); // a recipe
-    try testing.expectEqual(dist.Kind.poisson, find_action(&cat, "go_fish").?.output.items[0].draw.asDist().kind);
+    try testing.expectEqualStrings("Berries", find_recipe(&cat, "forage").?.output.items[0].name); // by hand
+    try testing.expectEqualStrings("Corn", find_recipe(&cat, "make_flour").?.cost.items[0].name); // a generator's
+    try testing.expectEqual(dist.Kind.poisson, find_recipe(&cat, "go_fish").?.output.items[0].draw.asDist().kind);
     try testing.expectEqual(TechState.available, find_technology(&cat, "spring_well").?.initial);
-    try testing.expect(find_action(&cat, "no_such_verb") == null);
+    try testing.expect(find_recipe(&cat, "no_such_recipe") == null);
 }
 
 test "an owned good is its tag, Good, its Owner and what its attr sets: a component per value, a tag per flag" {
@@ -443,7 +436,7 @@ test "an owned good is its tag, Good, its Owner and what its attr sets: a compon
     try testing.expect(!w.has(rod, tag.Consumable));
 }
 
-test "an owned building is its tag, Good, Building and its Owner, with its milestone and the recipes it runs" {
+test "an owned building is its tag, Building and its Owner, with its milestone and the recipes it runs" {
     var cat = try shipped();
     defer cat.deinit();
     var w = try World.init(testing.allocator);
@@ -451,8 +444,8 @@ test "an owned building is its tag, Good, Building and its Owner, with its miles
     const holder = w.spawn(.{});
     const shelter = spawn_good(&w, &cat, tag.Shelter, holder, 1).?;
     try testing.expect(w.has(shelter, tag.Shelter));
-    try testing.expect(w.has(shelter, tag.Good));
     try testing.expect(w.has(shelter, tag.Building));
+    try testing.expect(!w.has(shelter, tag.Good));
     try testing.expectEqual(@as(f32, 1), w.get(shelter, comp.Owner).?.amount);
     try testing.expectEqual(Milestone.act_one, w.get(shelter, comp.Milestone).?.ends);
     const cellar = spawn_good(&w, &cat, tag.RootCellar, holder, 1).?;
@@ -489,11 +482,15 @@ test "a file is refused whole: a parse error, an attribute nothing is named for,
     try testing.expectError(error.Invalid, cat.load_goods(
         \\.{ .{ .name = "Berries", .effects = null, .copy = null } }
     , &d));
-    // And carries `Good`.
+    // And carries `Good` or `Building`, never both.
     try testing.expectError(error.Invalid, cat.load_goods(
         \\.{ .{ .name = "Berries", .attr = .{ .food = 0.2 }, .effects = null, .copy = null } }
     , &d));
-    try testing.expect(std.mem.indexOf(u8, d.message(), ".attr.good") != null);
+    try testing.expect(std.mem.indexOf(u8, d.message(), "neither") != null);
+    try testing.expectError(error.Invalid, cat.load_goods(
+        \\.{ .{ .name = "Shack", .attr = .{ .good = true, .building = true }, .effects = null, .copy = null } }
+    , &d));
+    try testing.expect(std.mem.indexOf(u8, d.message(), "both") != null);
     try testing.expectError(error.Invalid, cat.load_goods(
         \\.{ .{ .name = "Blueberries", .attr = .{ .good = true }, .effects = null, .copy = null } }
     , &d));
@@ -504,11 +501,11 @@ test "a file is refused whole: a parse error, an attribute nothing is named for,
     try testing.expectEqual(@as(?f32, 0.2), find_good(&cat, tag.Berries).?.attr.food);
     // A building writes the same four: its cost is its recipe's.
     try testing.expectError(error.Invalid, cat.load_goods(
-        \\.{ .{ .name = "Shack", .attr = .{ .good = true, .building = true }, .cost = .{ .energy = 1 }, .effects = null, .copy = null } }
+        \\.{ .{ .name = "Shack", .attr = .{ .building = true }, .cost = .{ .energy = 1 }, .effects = null, .copy = null } }
     , &d));
     // A generator lists recipes: `check` reads the two files together.
     try cat.load_goods(
-        \\.{ .{ .name = "Shack", .attr = .{ .good = true, .building = true, .generator = .{"make_nothing"} }, .effects = null, .copy = null } }
+        \\.{ .{ .name = "Shack", .attr = .{ .building = true, .generator = .{"make_nothing"} }, .effects = null, .copy = null } }
     , &d);
     try testing.expectError(error.Invalid, cat.check(&d));
     try testing.expect(std.mem.indexOf(u8, d.message(), "make_nothing") != null);

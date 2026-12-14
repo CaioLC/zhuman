@@ -2,13 +2,13 @@ HUMAN ACTION - CHANGING THE GAME'S NUMBERS
 ==========================================
 
 What you do, what it costs and what it yields are not fixed in the program.
-They are read from four text files in the folder assets/roster/, next to the
-game:
+They are read from three text files in the folder assets/roster/, next to
+the game:
 
-  assets/roster/actions.zon       the actions: Forage, Fish, Hunt ...
   assets/roster/goods.zon         the things you hold: food, wood, tools ...
                                   and the things you build
-  assets/roster/recipes.zon       the recipes: what makes a tool, what
+  assets/roster/recipes.zon       everything you do: the actions (Forage,
+                                  Fish, Hunt ...), what makes a tool, what
                                   builds a building, what a building runs
   assets/roster/technologies.zon  the research board of Act II, which this
                                   demo does not reach
@@ -26,7 +26,7 @@ that file. Deleting the folder gives you the original game.
 
 WHILE THE GAME RUNS
 -------------------
-The game checks the files twice a second. When one changes it reads all four
+The game checks the files twice a second. When one changes it reads all three
 again, and the line "The roster reloaded from assets/roster/." appears in the
 log under ACTIONS and BUILD. Your goods, your actions and the work in
 hand carry over. If you remove something you own or are working on, it is
@@ -40,22 +40,13 @@ printed to the console; the Windows build has no console, but on Linux you
 see it when you start the game from a terminal.
 
 If a file has a mistake when the game starts, the game starts on its
-built-in copies of all four files instead, and says why only on the console.
+built-in copies of all three files instead, and says why only on the console.
 
 THE FORMAT
 ----------
 Each file is a list of records, .{ record, record, ... }. Text after // is a
 comment. A record is fields written .name = value; text goes in "quotes".
 The files are full of comments explaining each record. Examples from them:
-
-From actions.zon:
-
-    .{
-        .id = "forage",
-        .name = "Forage",
-        .cost = .{ .energy = 1.7, .hours = 4.0 },
-        .output = .{ .items = .{.{ .name = "Berries", .draw = .{ .normal = 1.8 } }} },
-    },
 
 From goods.zon:
 
@@ -81,7 +72,6 @@ From goods.zon:
     .{
         .name = "RootCellar",
         .attr = .{
-            .good = true,
             .building = true,
         },
         .effects = .{
@@ -95,6 +85,12 @@ From goods.zon:
 
 From recipes.zon:
 
+    .{
+        .id = "forage",
+        .name = "Forage",
+        .cost = .{ .energy = 1.7, .hours = 4.0 },
+        .output = .{ .items = .{.{ .name = "Berries", .draw = .{ .normal = 1.8 } }} },
+    },
     .{
         .id = "make_root_cellar",
         .name = "Build root cellar",
@@ -128,13 +124,13 @@ name      what a good or a building is called: one word, with a capital
           change what one costs, counts for or does, and you cannot rename
           one or add a new one: a name the game does not know stops the
           file from loading.
-id        what an action, a recipe or a technology is called in the files:
+id        what a recipe or a technology is called in the files:
           lowercase letters, digits and _, starting with a letter, as in
           "forage" or "make_spear". Its .name is the text you see.
 resources food, biomass (shown as "materials"), fiber, fuel, metal,
           minerals. Only food and biomass exist in act 1.
 
-cost      what an action or a recipe spends:
+cost      what a recipe spends:
             .cost = .{ ... }   energy (you need more vigor than this to
                                start), hours, an amount of any resource,
                                and goods:
@@ -151,7 +147,7 @@ gates     what you must have and keep:
           technology by its id. An action is yours while its gates pass, so
           one with no gates is everyone's from the start. A building whose
           recipe's gates fail is not on the BUILD list.
-output    what an action yields: per resource, a kind and a number, as in
+output    what a recipe yields: per resource, a kind and a number, as in
           .food = .{ .poisson = 4.5 }, and goods:
           .items = .{ .{ .name = "Flour", .draw = .{ .normal = 5.0 } } },
           in whole units.
@@ -179,8 +175,9 @@ goods     an item you hold. Every good writes the same four fields, .name,
           An action's output makes a good; the passerby trades some. .copy = "..." is one sentence:
           what the good does, and what the log says when the first one
           arrives.
-buildings a building is a good in goods.zon whose .attr also has
-          .building = true. What it costs
+buildings a building is written in goods.zon as a good is, with
+          .building = true in its .attr where a good has .good = true:
+          a record has one of the two, never both. What it costs
           and needs is in the recipe that builds it: the recipe whose
           .output is one of it, as make_root_cellar is for RootCellar. No
           recipe builds the Shack: you have it from the start.
@@ -189,10 +186,11 @@ buildings a building is a good in goods.zon whose .attr also has
           what the building does, on its BUILD row and in the log when it
           completes. What the passerby offers and asks is set in the
           program, not in these files.
-recipes   actions in the actions.zon format, in recipes.zon. A
-          recipe names its building in .gates and is yours while you own
-          it; a recipe with no .gates is made by hand and is everyone's
-          from the start. A recipe whose .output is a building builds it.
+recipes   everything you do, in recipes.zon. A recipe no generator lists
+          is an action: you do it yourself, at the building it names in
+          .gates while you own it, or by hand, and one with no .gates is
+          everyone's from the start. A recipe whose .output is a building
+          builds it.
 generators a building whose .attr has .generator = .{ "id", ... } is a
           generator: once built it runs one of those recipes on its own.
           Each id must be a recipe of recipes.zon. With one recipe it

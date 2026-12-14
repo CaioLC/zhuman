@@ -261,7 +261,7 @@ fn agent(w: *World) Entity {
 test "a swap carries goods, generator state, research, work, the reach seen-set and the Act I offers to the new indices by id" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = try rig(.{ .actions = actions_a, .goods = goods_a, .technologies = techs_a });
+    var res = try rig(.{ .recipes = actions_a, .goods = goods_a, .technologies = techs_a });
     defer res.catalog.deinit();
     const e = agent(&w);
     const a = &res.catalog;
@@ -280,7 +280,7 @@ test "a swap carries goods, generator state, research, work, the reach seen-set 
     res.sim.reach_seen[a.goodIndex("hut").?] = true;
     _ = res.sim.neighbours.act_one.post(.{ .good = a.goodIndex("rod").? }, 1, 1);
 
-    swap(&res, &w, try roster_files.load(testing.allocator, .{ .actions = actions_b, .goods = goods_b, .technologies = techs_b }, null));
+    swap(&res, &w, try roster_files.load(testing.allocator, .{ .recipes = actions_b, .goods = goods_b, .technologies = techs_b }, null));
     const b = &res.catalog;
     const goods = @import("../rules/stacks.zig").of(&w, e);
     try testing.expectEqual(@as(f32, 2), goods.amount[b.goodIndex("rod").?]);
@@ -305,7 +305,7 @@ test "a swap carries goods, generator state, research, work, the reach seen-set 
 test "a record the new files drop takes its count and its work with it" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = try rig(.{ .actions = actions_a, .goods = goods_a, .technologies = techs_a });
+    var res = try rig(.{ .recipes = actions_a, .goods = goods_a, .technologies = techs_a });
     defer res.catalog.deinit();
     const e = agent(&w);
     const a = &res.catalog;
@@ -314,7 +314,7 @@ test "a record the new files drop takes its count and its work with it" {
     w.add(e, comp.Busy{ .doing = .{ .build = a.goodIndex("bed").? }, .total = 1, .remaining = 1, .quality = 1 });
 
     // The bed is gone from the new goods, and Forage from the new verbs.
-    swap(&res, &w, try roster_files.load(testing.allocator, .{ .actions = actions_fish, .goods =
+    swap(&res, &w, try roster_files.load(testing.allocator, .{ .recipes = actions_fish, .goods =
         \\.{ .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
     , .technologies = techs_a }, null));
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.max); // its ceiling went with it
@@ -325,7 +325,7 @@ test "a record the new files drop takes its count and its work with it" {
 test "a bad file keeps the catalog and logs why" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = try rig(.{ .actions = actions_a, .goods = goods_a, .technologies = techs_a });
+    var res = try rig(.{ .recipes = actions_a, .goods = goods_a, .technologies = techs_a });
     defer res.catalog.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -340,7 +340,7 @@ test "a bad file keeps the catalog and logs why" {
 test "a directory overrides the files it holds and falls back for the rest" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = try rig(.{ .actions = actions_a, .goods = goods_a, .technologies = techs_a });
+    var res = try rig(.{ .recipes = actions_a, .goods = goods_a, .technologies = techs_a });
     defer res.catalog.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

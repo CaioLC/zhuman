@@ -630,27 +630,28 @@ reads the offers in Act I, and the curtain drops them (`cross_curtain` empties t
 
 ## The authored roster (`sim/kernel/roster.zig`, `assets/roster/`)
 
-The labor verbs, the goods with the buildings among them, the recipes and the technologies are
-data: `assets/roster/actions.zon`, `assets/roster/goods.zon`, `assets/roster/recipes.zon` and
+The goods with the buildings among them, the recipes, which are everything an agent does, and
+the technologies are data: `assets/roster/goods.zon`, `assets/roster/recipes.zon` and
 `assets/roster/technologies.zon`. `std.zon.parse` reads each into its descriptor, the definitions
-as the file writes them (`Catalog.load_actions`, `load_goods`, `load_recipes`,
-`load_technologies`), and the four are the `roster.Catalog` on `sim.Resources`. A definition is
+as the file writes them (`Catalog.load_goods`, `load_recipes`,
+`load_technologies`), and the three are the `roster.Catalog` on `sim.Resources`. A definition is
 read from the catalog; what an agent owns is in the world. The files are the contract new
 content is written against.
 
 **Names and ids.** A good and a building are named for their tag in `sim/tags.zig`
 (`.name = "FishingRod"`), and a file naming one no tag carries is refused, so a file can retune a
-good or a building and cannot add one. A verb, a recipe and a technology have an `.id` in snake
+good or a building and cannot add one. A recipe and a technology have an `.id` in snake
 case (`forage`, `make_spear`, `spring_well`) and a `.name` in the player's words. `find_good`
-reads a good's or a building's definition by its tag type; `find_action`, over the verbs and then
-the recipes, and `find_technology` read one by id.
+reads a good's or a building's definition by its tag type; `find_recipe` and `find_technology`
+read one by id.
 
 **What is owned is an entity.** `spawn_good` takes the tag, the owner and an
-amount, and spawns the tag, `Good`, `comp.Owner { holder, amount }`, and what the
+amount, and spawns the tag, `comp.Owner { holder, amount }`, and what the
 definition's `.attr` sets: a component per value (`.food = 0.2` is `comp.Food{ .v = 0.2 }`,
 `.wear` is `comp.Wear`, a building's `.milestone` is `comp.Milestone` and its `.generator`
 `comp.Generator`) and a tag per flag
-(`.consumable = true` is `tag.Consumable`, a building's `.building = true` `tag.Building`). `roster.Attr` is built from the two namespaces: an
+(`.good = true` is `tag.Good`, a building's `.building = true` `tag.Building`, `.consumable = true`
+`tag.Consumable`). `roster.Attr` is built from the two namespaces: an
 optional value per component and a flag per tag, each written as its name in snake case, a
 component of one field as that field's value. `effects` and `copy` sit beside `.attr` and are no
 component: a reader takes them from the definition.
@@ -658,24 +659,24 @@ component: a reader takes them from the definition.
 **Cost, gates and output.** `Cost { energy, hours, food … minerals, items }` is what a record
 spends: the body's energy, the hours, an amount of each resource, and `items`, a list of
 `{ name, n }` goods. `Gates { any, all }` is what it needs and keeps: an entry is a good's or a
-building's name, or a verb's or a technology's id. `Output { food … minerals, items }` is what a
-verb yields: a `Draw` per resource, `.{ .poisson = 3.0 }` (`fixed`, `normal`, `poisson`,
+building's name, or a recipe's or a technology's id. `Output { food … minerals, items }` is what a
+recipe yields: a `Draw` per resource, `.{ .poisson = 3.0 }` (`fixed`, `normal`, `poisson`,
 `uniform`, `exponential`, the number the scale `dist.Dist.s`, so the spread is the risk), and
 `items`, a list of `{ name, draw }` goods.
 
-**The definitions.** A verb is an `Action { id, name, cost, gates, output }`. A
+**The definitions.** A `Recipe { id, name, cost, gates, output }` is something an agent does. A
 `Good { name, attr, effects, copy }` is an item an agent holds, raw, intermediate or finished.
 Every good writes all four, `null` for an effect or a sentence it has none of, and its `attr`
 sets at least `good`: there a resource value says how much of that resource one unit counts
 for, a consumable carries `decay` and the `consumable` flag and a capital good `wear`. `copy`
-is one sentence in the player's words. A verb's yield makes a good, and a trade moves it.
-A building, a structure an agent raises, is a `Good` of the same file whose `attr` sets
-`building` as well. `recipes.zon` lists the recipes, each a verb in the
-`actions.zon` grammar. The recipe that yields a building raises it and holds its cost and its
-gates (`make_root_cellar` yields one `RootCellar`); no recipe yields the Shack. A building whose
-`attr` sets `generator`, a list of recipe ids, is a
+is one sentence in the player's words. A recipe's yield makes a good, and a trade moves it.
+A building, a structure an agent raises, is a record of the same file and shape whose `attr` sets
+`building` where a good's sets `good`. The recipe that yields a building raises it and holds its
+cost and its gates (`make_root_cellar` yields one `RootCellar`); no recipe yields the Shack. A
+building whose `attr` sets `generator`, a list of recipe ids, is a
 generator, and a recipe it lists is run by it alone, once the player attaches it; any other
-recipe is labor, at a building it names among its gates, or by hand when it has no gate. Each
+recipe is labor, a verb: at a building it names among its gates, or by hand when it has no gate
+(`forage`). Each
 running generator recipe has a mode (`comp.Generators.Mode`), which the toggle cycles on → auto
 → off → on: `on` accumulates and waits for the player to collect, `auto` accumulates and
 collects itself, `off` preserves its progress and consumes nothing.
@@ -775,9 +776,10 @@ itself sits on `sim.Resources` as `catalog`, so a system declares `*const roster
 
 **What a load refuses.** A file is refused whole, and the catalog keeps what it had: a parse
 error carries its line and column, and an attribute nothing is named for is one, as is a key a
-good leaves out; a good named for no tag, or whose `attr` does not set `good`, says which.
-`Catalog.check` reads the files together once the four are loaded, and refuses a generator that
-lists an id no recipe has. `roster_files.load` reads the four from bytes, checks them and names
+record leaves out; a record named for no tag, or whose `attr` sets neither or both of `good`
+and `building`, says which.
+`Catalog.check` reads the files together once the three are loaded, and refuses a generator that
+lists an id no recipe has. `roster_files.load` reads the three from bytes, checks them and names
 the file that failed (`roster_files.Diagnostics`). The shipped files are compiled in
 (`roster_files.shipped`, wired in `build.zig`) and parsed through the same path, so
 `zig build test` parses the real content.
@@ -973,7 +975,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `dist.zig` | the distribution engine (normal / poisson / uniform / exponential / fixed) + `stats` for the p10–p90 band, and `kindLabel` for the glyphs' spoken names |
 | `hex.zig` | pointy-top axial hex topology: coordinates, rings, neighbours, wedges and classification. Pure; imports only `std` |
-| `roster.zig` | the authored roster: the definitions of the verbs, goods (the buildings among them), recipes and technologies as their files write them, the `Catalog` of the four parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one. Imports `std`, `dist`, the components, the tags and the engine |
+| `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), the recipes and the technologies as their files write them, the `Catalog` of the three parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one. Imports `std`, `dist`, the components, the tags and the engine |
 | `roster_files.zig` | the roster's files: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`) |
 | `reload.zig` | `Watch`: a set of files' modification times, looked at on a timer, and whether any appeared, changed or went away. The host watches the roster's `file_paths` and reports a change as `RosterChanged` |
 
@@ -992,7 +994,7 @@ Every file under `sim/` imports its siblings by relative path, and nothing in `s
 
 ## Assets
 
-- `assets/roster/actions.zon`, `assets/roster/goods.zon`, `assets/roster/recipes.zon`,
+- `assets/roster/goods.zon`, `assets/roster/recipes.zon`,
   `assets/roster/technologies.zon` — the
   authored roster, compiled in by `build.zig`, and read from `assets/roster/` at startup and
   whenever a file changes.

@@ -9,14 +9,12 @@ const Catalog = roster.Catalog;
 pub const Error = roster.Error;
 
 pub const File = enum {
-    actions,
     goods,
     recipes,
     technologies,
 
     pub fn path(self: File) []const u8 {
         return switch (self) {
-            .actions => "assets/roster/actions.zon",
             .goods => "assets/roster/goods.zon",
             .recipes => "assets/roster/recipes.zon",
             .technologies => "assets/roster/technologies.zon",
@@ -32,17 +30,15 @@ pub const file_paths = paths: {
     break :paths out;
 };
 
-/// The files' bytes. `recipes` and `technologies` default to no records.
+/// The files' bytes. `technologies` defaults to no records.
 pub const Sources = struct {
-    actions: [:0]const u8,
     goods: [:0]const u8,
-    recipes: [:0]const u8 = ".{}",
+    recipes: [:0]const u8,
     technologies: [:0]const u8 = ".{}",
 };
 
 /// The copy compiled into the binary.
 pub const shipped = Sources{
-    .actions = @embedFile("actions.zon"),
     .goods = @embedFile("goods.zon"),
     .recipes = @embedFile("recipes.zon"),
     .technologies = @embedFile("technologies.zon"),
@@ -56,7 +52,7 @@ const max_file_bytes = 4 << 20;
 
 /// Which file a load failed on, and why.
 pub const Diagnostics = struct {
-    file: File = .actions,
+    file: File = .goods,
     /// Why the file was refused (`roster.Diagnostics`).
     refused: roster.Diagnostics = .{},
     /// Why the file could not be read; empty when it was.
@@ -78,8 +74,6 @@ pub fn load(gpa: Allocator, src: Sources, diag: ?*Diagnostics) Error!Catalog {
     d.unread_len = 0;
     var cat = Catalog.init(gpa);
     errdefer cat.deinit();
-    d.file = .actions;
-    try cat.load_actions(src.actions, &d.refused);
     d.file = .goods;
     try cat.load_goods(src.goods, &d.refused);
     d.file = .recipes;
@@ -136,11 +130,10 @@ test "the shipped files load" {
         return err;
     };
     defer cat.deinit();
-    try testing.expect(cat.actions.len > 0);
     try testing.expect(cat.goods.len > 0);
     try testing.expect(cat.recipes.len > 0);
     try testing.expect(cat.tech.len > 0);
-    try testing.expectEqualStrings("assets/roster/goods.zon", file_paths[1]);
+    try testing.expectEqualStrings("assets/roster/recipes.zon", file_paths[1]);
 }
 
 test "a directory overrides the files it holds and falls back for the rest; a broken file is named" {
@@ -152,7 +145,7 @@ test "a directory overrides the files it holds and falls back for the rest; a br
         defer cat.deinit();
         try testing.expectEqual(@as(usize, 1), cat.goods.len); // the directory's goods
         try testing.expectEqual(@as(?f32, 9.0), cat.goods[0].attr.food);
-        try testing.expect(roster.find_action(&cat, "forage") != null); // the shipped verbs
+        try testing.expect(roster.find_recipe(&cat, "forage") != null); // the shipped recipes
     }
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "recipes.zon", .data = ".{ .{ .di = \"make_spear\" } }" });
     var d = Diagnostics{};
