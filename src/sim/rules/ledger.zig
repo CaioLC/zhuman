@@ -17,6 +17,7 @@ const World = @import("../ecs.zig").World;
 const Entity = @import("../ecs.zig").Entity;
 const Catalog = roster.Catalog;
 const Resource = roster.Resource;
+const Receipt = @FieldType(@import("../events.zig").WorkDone, "receipt");
 
 /// The inventory component that holds a resource's balance, or null when the resource has
 /// no component: an agent then holds none of it. Coin's is a stand-in (`docs/roadmap.md`).
@@ -142,42 +143,6 @@ pub fn give(w: *World, e: Entity, cat: *const Catalog, id: []const u8, amount: f
         .building => return false,
     }
 }
-
-/// The most lines a receipt holds: one per resource and up to `receipt_goods` goods.
-pub const receipt_goods = 5;
-
-/// What a payment, a draw or a refund moved: one line per item, the resources in `Resource`
-/// order and then the goods in their item lines' order. Plain fixed-size data naming items by
-/// `Item`, so a fact event can carry it (`sim/events.zig`).
-pub const Receipt = struct {
-    /// Zeroed past `len`, so two receipts with the same lines compare equal (`std.meta.eql`).
-    lines: [@typeInfo(Resource).@"enum".field_names.len + receipt_goods]Deposit = @splat(.{ .item = .{ .resource = .food }, .qty = 0 }),
-    len: u8 = 0,
-
-    /// One moved amount of one item.
-    pub const Deposit = struct {
-        item: Item,
-        qty: f32,
-    };
-
-    /// Append a line; a line past the capacity is dropped (no record has one).
-    pub fn add(self: *Receipt, it: Item, qty: f32) void {
-        if (self.len == self.lines.len) return;
-        self.lines[self.len] = .{ .item = it, .qty = qty };
-        self.len += 1;
-    }
-
-    pub fn slice(self: *const Receipt) []const Deposit {
-        return self.lines[0..self.len];
-    }
-
-    /// The sum of every line's quantity.
-    pub fn total(self: *const Receipt) f32 {
-        var t: f32 = 0;
-        for (self.slice()) |d| t += d.qty;
-        return t;
-    }
-};
 
 /// `req`'s resource amounts and goods at `scale` as a receipt: the resources in `Resource`
 /// order, then the goods.

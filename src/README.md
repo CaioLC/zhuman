@@ -279,8 +279,10 @@ the handler answers with `Refused{agent, intent, reason}`. The host writes one m
 `RecipeInReach`, `Traded`, `ExchangeRaised`, `NeighbourSettled`, `Arrived`,
 `Departed`, `Refused`, and the run's own: `RunBegun` (a run began) and `ActEnded{act}` (the
 player's act ended and the next is requested). Systems and the rules they call write them.
-A receipt in a fact is a `ledger.Receipt`: up to a record's `roster.max_lines` lines of
-`{ item: ledger.Item, qty }`.
+A receipt in a fact (`WorkBegun.paid`, `WorkDone.receipt`, `BuildCancelled.refund`) is
+`events.zig`'s `Receipt`: up to `Receipt.capacity` lines of `{ good, qty }`, a good by its index
+in the catalog's goods. It is not public, since a public struct there is an event; a file that
+builds one names it as `@FieldType(events.WorkDone, "receipt")`.
 
 **The two-tick rule.** `events.update()` opens each frame and expires what was written before
 the previous frame began. An intent the UI writes during frame N's build is read by the
@@ -297,14 +299,12 @@ itself, through `events.readerAt(T, &cursor)`: the trade dialogs read `Traded` o
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads every fact with
 the `.log` cursor, in the order the frame writes the types, and words each with the rules' text
-helpers (`actions.workText`, `actions.itemWordOf`, `capital.lowerName`) and the catalog (the
-roster's authored `copy`, the merchant's lot records); `RunBegun`
-is the opening line, "You wake alone. Cold. Hungry." Labor writes one line, when it finishes:
-what it paid to begin and what landed, "You spent 1.7e 1ma and gathered 3 food and 2
-materials." (dim when it reads "and gathered nothing."); its `WorkBegun` writes only the
-weariness warning, when the toll crossed out of `alive`. Labor whose payment was not recorded,
-begun in a save written before `Busy.payment`, finishes with what landed alone: "You gathered
-3 food." A fact no line describes, such as `GoodsChanged`, an upward `BandCrossed` or
+helpers (`actions.spentText`, `actions.gatheredText`, `actions.goodName`, `capital.lowerName`)
+and the catalog (the roster's authored `copy`, the merchant's lot records); `RunBegun` is the
+opening line, "You wake alone. Cold. Hungry." Labor writes what it paid as it begins, from
+`WorkBegun`, "You spent 1.7e 1 Wood.", followed by the weariness warning when the toll crossed
+out of `alive`; and what landed as it finishes, from `WorkDone`, "You gathered 3 Berries and 2
+Fish." (dim when it reads "You gathered nothing."). A fact no line describes, such as `GoodsChanged`, an upward `BandCrossed` or
 `ActEnded`, is passed over.
 
 ## The states and the schedule (`sim/state.zig`, `sim/schedule.zig`)
@@ -445,11 +445,12 @@ has no quote, and a recipe a generator runs has none: it is collected, not begun
 - `begin` — refuse unless the quote is ready (one body, one act; energy strict; resources
   payable), returning the `Refused.Reason`; pay the energy and the resources upfront; lock
   `quality` at the *advertised* pre-payment band; take the band's crossing, before the toll against after; add
-  `comp.Busy{ .doing = .{ .labor = index } }` with its `payment` (the energy and the amounts
-  paid); emit `WorkBegun`, `weary` when the toll crossed out of `alive`.
+  `comp.Busy{ .doing = .{ .labor = index } }`; emit `WorkBegun` with the energy and the
+  amounts paid, `weary` when the toll crossed out of `alive`.
 - `finish` — draw each yield at the locked quality (**the spread is the risk**, there is no
   separate success roll), deposit through `ledger.draw`, restore the verb's `vigor` up to the
-  ceiling, emit `WorkDone` with the receipt of what landed and the `Busy.payment`. A verb lost mid-task — the rod sold while fishing — finishes as
+  ceiling, emit `WorkDone` with the receipt of what landed. A verb lost mid-task — the rod sold
+  while fishing — finishes as
   nothing, `WorkLost`.
 
 Both take a catalog index; `systems.resolve_busy` dispatches on the busy marker's tag.
@@ -742,8 +743,7 @@ roster's ids, so a save survives a roster edit: a load resolves each id
 against the roster it finds (an id an older file lists among its goods that names a building
 is placed among the buildings, and the list of verbs and the generator records an older file
 kept for an agent are passed over), drops and counts a record whose id is gone (a `Busy` on one
-is dropped whole; labor's payment is keyed by each item's id, and a `Busy` written without it
-loads with none), and resettles each agent's body and larder through
+is dropped whole), and resettles each agent's body and larder through
 `effects.apply`, which changes nothing on an unchanged roster. A view is no component and is
 not saved. `Label` is not saved. A component the module does not name, a tag that carries
 data, or a field of `Sim` it does not name is a compile error. `Sim` is saved field by field: the

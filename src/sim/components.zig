@@ -5,7 +5,6 @@
 //! here at comptime and generates one SparseSet per type. Any non-type
 //! decl (functions, consts, imports of types you don't want registered)
 //! will fail compilation.
-const ledger = @import("./rules/ledger.zig");
 const Entity = @import("ecs").Entity;
 
 /// Vigor: life as a resource. Goes to zero and you're dead.
@@ -124,8 +123,8 @@ pub const GeneratorRun = struct {
 };
 
 /// The one act in progress: an agent holds at most one (one body, one act at a time;
-/// `actions.begin` refuses while it exists). Costs are paid at start; the yield
-/// resolves at *completion* (`systems.resolve_busy` dispatches on `doing`). `quality` is
+/// `actions.begin` refuses while it exists). Costs are paid at start, and `WorkBegun` says what
+/// was paid; the yield resolves at *completion* (`systems.resolve_busy` dispatches on `doing`). `quality` is
 /// locked at the click — the band the tile advertised is the band the draw uses, even if
 /// the metabolism drains the body mid-work. Death mid-task loses the work: the component
 /// despawns with the agent, paid and undelivered.
@@ -143,15 +142,6 @@ pub const Busy = struct {
     remaining: f32,
     /// Labor quality locked at begin (see `actions.yield_factor`).
     quality: f32,
-    /// What labor paid at begin, which the finish line names (`actions.workText`); null for a
-    /// build, and for labor begun in a save written before it was recorded.
-    payment: ?Payment = null,
-
-    /// The energy and the amounts a labor verb paid to begin.
-    pub const Payment = struct {
-        energy: f32 = 0,
-        paid: ledger.Receipt = .{},
-    };
 
     pub fn isLabor(self: Busy, ai: u16) bool {
         return switch (self.doing) {

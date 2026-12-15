@@ -40,6 +40,7 @@ const Resources = res_mod.Resources;
 const Difficulty = res_mod.Difficulty;
 const Catalog = roster.Catalog;
 const Reason = events.Refused.Reason;
+const Receipt = @FieldType(events.WorkDone, "receipt");
 
 // --- the quote ---------------------------------------------------------------------------
 
@@ -232,8 +233,8 @@ pub fn finish(w: *World, e: Entity, res: *Resources, bi: u16) void {
     b.count[bi] += 1;
     const owned = b.count[bi];
     if (was == 0) settle(w, e, cat);
-    var receipt = ledger.Receipt{};
-    receipt.add(.{ .building = bi }, 1);
+    var receipt = Receipt{};
+    receipt.add(bi, 1);
     _ = res.events.writer(events.WorkDone).push(.{
         .agent = e,
         .doing = .{ .build = bi },

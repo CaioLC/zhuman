@@ -9,6 +9,10 @@
 //!
 //! A refused intent changes nothing and is answered by `Refused`, naming the intent and the gate.
 //!
+//! `Receipt` is the shape three facts carry for what moved (`WorkBegun.paid`, `WorkDone.receipt`,
+//! `BuildCancelled.refund`). It is not public, because a public struct here is an event; a file
+//! that builds one names it through a fact, `@FieldType(events.WorkDone, "receipt")`.
+//!
 //! The run's lifecycle is events too: `NewRun` asks for a fresh run, `RunBegun` says one began,
 //! and `ActEnded` says the player's act ended and the next is requested (`systems/run.zig`,
 //! `systems/curtain.zig`).
@@ -19,14 +23,49 @@
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
 const views = @import("./views.zig");
-const ledger = @import("./rules/ledger.zig");
 const market = @import("./rules/market.zig");
 const neighbours = @import("./rules/neighbours.zig");
 const Band = views.Condition.Band;
 const GameState = @import("./state.zig").GameState;
 
 const Entity = ecs.Entity;
-const Receipt = ledger.Receipt;
+/// What a payment, a draw or a refund moved, one line per good, fixed-size so a fact can carry
+/// it. A line names its good by the good's index in the catalog's goods
+/// (`roster.Catalog.goods`). A resource is the total of the goods that count toward it, so what
+/// a resource amount moved is the goods it moved, line by line.
+const Receipt = struct {
+    /// The most lines a receipt holds; a line past it is dropped.
+    pub const capacity = 12;
+
+    /// One moved amount of one good.
+    pub const Line = struct {
+        /// The good's index in the catalog's goods.
+        good: u16,
+        qty: f32,
+    };
+
+    /// Zeroed past `len`, so two receipts with the same lines compare equal (`std.meta.eql`).
+    lines: [capacity]Line = @splat(.{ .good = 0, .qty = 0 }),
+    len: u8 = 0,
+
+    /// Append a line; a line past the capacity is dropped.
+    pub fn add(self: *Receipt, good: u16, qty: f32) void {
+        if (self.len == self.lines.len) return;
+        self.lines[self.len] = .{ .good = good, .qty = qty };
+        self.len += 1;
+    }
+
+    pub fn slice(self: *const Receipt) []const Line {
+        return self.lines[0..self.len];
+    }
+
+    /// The sum of every line's quantity.
+    pub fn total(self: *const Receipt) f32 {
+        var t: f32 = 0;
+        for (self.slice()) |l| t += l.qty;
+        return t;
+    }
+};
 
 /// Every scheduled reader, one stored cursor each per event type. A handler reads its intent
 /// family under its own id; `run` reads `NewRun`; `debug` reads `DebugPoke`; `reload` reads
@@ -144,8 +183,8 @@ pub const Refused = struct {
     };
 };
 
-/// `agent` began `doing`, paying `energy` and the `paid` lines. `weary` when that payment took
-/// it out of the alive band.
+/// `agent` began `doing`, paying `energy` and the `paid` lines, which the log says as the work
+/// begins. `weary` when that payment took it out of the alive band.
 pub const WorkBegun = struct {
     agent: Entity,
     doing: comp.Busy.Doing,
@@ -154,15 +193,13 @@ pub const WorkBegun = struct {
     paid: Receipt = .{},
 };
 
-/// `agent` finished `doing` and `receipt` landed. For labor, `payment` is what it paid to begin
-/// (`Busy.payment`), null when that was not recorded. For a build, `owned` is the count of the
+/// `agent` finished `doing` and `receipt` landed. For a build, `owned` is the count of the
 /// building raised after it; for labor, `first_good` is the first good it yielded that the
 /// agent held none of before.
 pub const WorkDone = struct {
     agent: Entity,
     doing: comp.Busy.Doing,
     receipt: Receipt = .{},
-    payment: ?comp.Busy.Payment = null,
     owned: u32 = 0,
     first_good: ?u16 = null,
 };
@@ -227,3 +264,27 @@ pub const Arrived = struct { who: Who };
 
 /// A visitor left.
 pub const Departed = struct { who: Who };
+
+// ============================ Tests =====================================================
+
+const std = @import("std");
+const testing = std.testing;
+
+test "a receipt keeps its lines in order, sums them, and drops a line past its capacity" {
+    var r = Receipt{};
+    r.add(3, 1.5);
+    r.add(0, 2);
+    try testing.expectEqual(@as(usize, 2), r.slice().len);
+    try testing.expectEqual(Receipt.Line{ .good = 3, .qty = 1.5 }, r.slice()[0]);
+    try testing.expectEqual(@as(f32, 3.5), r.total());
+    for (0..Receipt.capacity) |_| r.add(1, 1);
+    try testing.expectEqual(@as(u8, Receipt.capacity), r.len);
+}
+
+test "two receipts with the same lines are equal" {
+    var a = Receipt{};
+    var b = Receipt{};
+    a.add(2, 4);
+    b.add(2, 4);
+    try testing.expect(std.meta.eql(a, b));
+}

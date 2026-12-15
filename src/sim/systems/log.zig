@@ -2,8 +2,8 @@
 //! the `.log` cursor and words each with the rules' text helpers and the catalog. It reads the
 //! fact types in the order the frame writes them (a transition's facts, then the handlers', then
 //! the tick's in tick order), so one agent's lines land in the order they happened. A fact no
-//! line describes (`GoodsChanged`, an upward `BandCrossed`, a beginning that does not weary,
-//! `ActEnded`, whose curtain is the UI's) is read and passed over.
+//! line describes (`GoodsChanged`, an upward `BandCrossed`, a build's beginning, `ActEnded`, whose
+//! curtain is the UI's) is read and passed over.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -24,9 +24,13 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
 
     var begun = ev.reader(events.WorkBegun, .log);
     while (begun.next()) |f| switch (f.doing) {
-        // Labor begins silently but for a toll that wearies: what it paid is said with what it
-        // gathered, when it finishes. A build begins silently.
-        .labor => if (f.weary) sim.log.push(.warn, "You feel weak. Work will yield less."),
+        // Labor says what it paid as it begins, then warns when that toll wearies; what it
+        // gathered is said when it finishes. A build begins silently.
+        .labor => {
+            var buf: [192]u8 = undefined;
+            sim.log.push(.normal, actions.spentText(&buf, cat, f.energy, f.paid));
+            if (f.weary) sim.log.push(.warn, "You feel weak. Work will yield less.");
+        },
         .build => {},
     };
 
@@ -38,7 +42,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         sim.log.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
             capital.lowerName(cat.buildings[f.bi].name, &nbuf),
             f.refund.total(),
-            if (lines.len > 0) actions.itemWordOf(cat, lines[0].item) else "units",
+            if (lines.len > 0) actions.goodName(cat, lines[0].good) else "units",
         }) catch "You gave up on the build.");
     }
 
@@ -90,7 +94,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
     while (done.next()) |f| switch (f.doing) {
         .labor => {
             var buf: [192]u8 = undefined;
-            sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.workText(&buf, cat, f.payment, f.receipt));
+            sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.gatheredText(&buf, cat, f.receipt));
             // The first unit of a good says what it is for, in the good's own words.
             if (f.first_good) |gi| if (cat.goods[gi].copy.len > 0) sim.log.push(.good, cat.goods[gi].copy);
         },
@@ -168,6 +172,13 @@ fn recipeName(w: *const ecs.World, cat: *const roster.Catalog, building: ecs.Ent
 
 const testing = std.testing;
 const Tone = @import("../log.zig").Tone;
+const Receipt = @FieldType(events.WorkDone, "receipt");
+
+/// The index of the good named `name` in the catalog's goods.
+fn goodAt(cat: *const roster.Catalog, name: []const u8) u16 {
+    for (cat.goods, 0..) |g, i| if (std.mem.eql(u8, g.name, name)) return @intCast(i);
+    @panic("no such good");
+}
 
 const Rig = struct {
     res: res_mod.Resources,
@@ -197,21 +208,22 @@ const Rig = struct {
     }
 };
 
-test "WorkBegun: labor's weariness warning and no other line; nothing for a build" {
+test "WorkBegun: labor says what it paid and warns when that wearies; a build says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
     const forage = rig.res.catalog.actionIndex("forage").?;
-    var paid = @import("../rules/ledger.zig").Receipt{};
-    paid.add(.{ .resource = .biomass }, 1);
+    var paid = Receipt{};
+    paid.add(goodAt(&rig.res.catalog, "Wood"), 1);
     rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .weary = true, .energy = 4, .paid = paid });
     rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .energy = 4, .paid = paid });
     rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .build = 0 }, .weary = true, .energy = 2 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
-    try testing.expectEqualStrings("You feel weak. Work will yield less.", rig.line(0));
-    try testing.expectEqual(@import("../log.zig").Tone.warn, rig.res.sim.log.get(0).tone);
+    try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
+    try expectLine(&rig, 2, .normal, "You spent 4.0e 1 Wood.");
+    try expectLine(&rig, 1, .warn, "You feel weak. Work will yield less.");
+    try expectLine(&rig, 0, .normal, "You spent 4.0e 1 Wood.");
     try rig.run(); // each fact is worded once
-    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
 }
 
 fn expectLine(rig: *const Rig, i: usize, tone: Tone, text: []const u8) !void {
@@ -219,19 +231,6 @@ fn expectLine(rig: *const Rig, i: usize, tone: Tone, text: []const u8) !void {
     try testing.expectEqual(tone, rig.res.sim.log.get(i).tone);
 }
 
-test "WorkDone with no payment recorded, labor begun in an older save, names only what landed" {
-    var rig = try Rig.init();
-    defer rig.deinit();
-    const forage = rig.res.catalog.actionIndex("forage").?;
-    var r = @import("../rules/ledger.zig").Receipt{};
-    r.add(.{ .resource = .food }, 3);
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage } });
-    try rig.run();
-    try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
-    try expectLine(&rig, 1, .normal, "You gathered 3 food.");
-    try expectLine(&rig, 0, .dim, "You gathered nothing.");
-}
 
 test "the body's facts: food ran out, a fall in band, death; a climb is silent" {
     var rig = try Rig.init();
@@ -250,32 +249,29 @@ test "the body's facts: food ran out, a fall in band, death; a climb is silent" 
     try expectLine(&rig, 0, .danger, "You perished, cold and starved.");
 }
 
-test "WorkDone: labor's one line, a miss, a first build, a repeat build; WorkLost" {
+test "WorkDone: labor's line, a miss, a first build, a repeat build; WorkLost" {
     var rig = try Rig.init();
     defer rig.deinit();
     const cat = &rig.res.catalog;
-    const ledger = @import("../rules/ledger.zig");
     const forage = cat.actionIndex("forage").?;
-    const spear = cat.goodIndex("spear").?;
-    const sandals = cat.goodIndex("sandals").?;
-    var r = ledger.Receipt{};
-    r.add(.{ .resource = .food }, 2.6);
-    r.add(.{ .resource = .biomass }, 1.5);
-    var bait = ledger.Receipt{};
-    bait.add(.{ .resource = .biomass }, 1);
-    var one = ledger.Receipt{};
-    one.add(.{ .good = spear }, 1);
-    var pair = ledger.Receipt{};
-    pair.add(.{ .good = sandals }, 1);
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r, .payment = .{ .energy = 1.7, .paid = bait } });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .payment = .{ .energy = 1.7 } });
+    const spear = goodAt(cat, "Spear");
+    const sandals = goodAt(cat, "Sandals");
+    var r = Receipt{};
+    r.add(goodAt(cat, "Berries"), 2.6);
+    r.add(goodAt(cat, "Fish"), 1.5);
+    var one = Receipt{};
+    one.add(spear, 1);
+    var pair = Receipt{};
+    pair.add(sandals, 1);
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage } });
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = spear }, .receipt = one, .owned = 1 });
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = sandals }, .receipt = pair, .owned = 2 });
     rig.emit(events.WorkLost{ .agent = 0, .doing = .{ .labor = forage } });
     try rig.run();
     try testing.expectEqual(@as(usize, 5), rig.res.sim.log.count);
-    try expectLine(&rig, 4, .normal, "You spent 1.7e 1ma and gathered 3 food and 2 materials.");
-    try expectLine(&rig, 3, .dim, "You spent 1.7e and gathered nothing.");
+    try expectLine(&rig, 4, .normal, "You gathered 3 Berries and 2 Fish.");
+    try expectLine(&rig, 3, .dim, "You gathered nothing.");
     try expectLine(&rig, 2, .good, cat.goods[spear].copy);
     try expectLine(&rig, 1, .good, "Another sandals. You have 2.");
     try expectLine(&rig, 0, .dim, "The work came to nothing.");
@@ -285,9 +281,8 @@ test "a cancelled build names its salvage; a collected cycle names its recipe" {
     var rig = try Rig.init();
     defer rig.deinit();
     const cat = &rig.res.catalog;
-    const ledger = @import("../rules/ledger.zig");
-    var refund = ledger.Receipt{};
-    refund.add(.{ .resource = .biomass }, 5);
+    var refund = Receipt{};
+    refund.add(goodAt(cat, "Wood"), 5);
     rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").?, .refund = refund });
     rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").? });
     var w = try ecs.World.init(std.testing.allocator);
@@ -297,7 +292,7 @@ test "a cancelled build names its salvage; a collected cycle names its recipe" {
     rig.emit(events.Collected{ .agent = 0, .building = bed + 1, .slot = 0 }); // gone
     ecs.run(&w, &rig.res, log);
     try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
-    try expectLine(&rig, 3, .warn, "You gave up on the leaf bed. Salvaged 5 materials.");
+    try expectLine(&rig, 3, .warn, "You gave up on the leaf bed. Salvaged 5 Wood.");
     try expectLine(&rig, 2, .warn, "You gave up on the leaf bed. Salvaged 0 units.");
     try expectLine(&rig, 1, .good, "Tend garden cycle collected.");
     try expectLine(&rig, 0, .good, "A generator's cycle collected.");
