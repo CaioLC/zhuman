@@ -164,7 +164,7 @@ pub fn owns(w: *const World, e: Entity, cat: *const Catalog, id: []const u8) boo
 }
 
 /// Whether the agent owns the building that ends `m` — what the curtain routes on.
-pub fn ownsMilestone(w: *const World, e: Entity, cat: *const Catalog, m: roster.Milestone) bool {
+pub fn ownsMilestone(w: *const World, e: Entity, cat: *const Catalog, m: comp.Milestone.Act) bool {
     const b = w.get(e, comp.Buildings) orelse return false;
     for (cat.buildings, 0..) |rec, bi| {
         if (rec.milestone == m and b.count[bi] > 0) return true;

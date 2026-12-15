@@ -5,11 +5,11 @@ const dist = @import("./kernel/dist.zig");
 const text = @import("./kernel/text.zig");
 const comp = @import("./components.zig");
 const tag = @import("./tags.zig");
-const engine = @import("ecs");
+const ecs = @import("./ecs.zig");
 
 const Allocator = std.mem.Allocator;
-const Entity = engine.Entity;
-const World = engine.World(comp, tag);
+const Entity = ecs.Entity;
+const World = ecs.World;
 
 /// Template for `goods.zon` objects, the goods and the buildings.
 pub const Good = struct {
@@ -81,9 +81,6 @@ pub const ItemAmount = struct { name: []const u8, n: f32 };
 
 /// A draw of one good, by name: the distribution and its scale, written `.{ .poisson = 3.0 }`.
 pub const ItemDraw = struct { name: []const u8, draw: dist.Dist };
-
-/// The act a building's completion ends.
-pub const Milestone = enum { act_one };
 
 // ============================ The catalog ===============================================
 
@@ -387,7 +384,7 @@ test "the shipped files load, and a definition is found by its tag or its id" {
     // A building sets `building` where a good sets `good`.
     const shelter = find_good(&cat, tag.Shelter).?;
     try testing.expect(shelter.attr.building);
-    try testing.expectEqual(@as(?Milestone, .act_one), shelter.attr.milestone);
+    try testing.expectEqual(@as(?comp.Milestone.Act, .act_one), shelter.attr.milestone);
     try testing.expect(shelter.attr.generator == null);
     // The recipe that yields a building raises it, and holds its cost and its gates.
     const raise = find_recipe(&cat, "make_shelter").?;
@@ -436,7 +433,7 @@ test "an owned building is its tag, Building and its Owner, with its milestone a
     try testing.expect(w.has(shelter, tag.Building));
     try testing.expect(!w.has(shelter, tag.Good));
     try testing.expectEqual(@as(f32, 1), w.get(shelter, comp.Owner).?.amount);
-    try testing.expectEqual(Milestone.act_one, w.get(shelter, comp.Milestone).?.v);
+    try testing.expectEqual(comp.Milestone.Act.act_one, w.get(shelter, comp.Milestone).?.v);
     const cellar = spawn_good(&w, &cat, tag.RootCellar, holder, 1).?;
     try testing.expect(!w.has(cellar, comp.Milestone));
     try testing.expect(!w.has(cellar, comp.Generator));

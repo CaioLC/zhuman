@@ -58,7 +58,7 @@ const Direction = uic.UiState.CatalogState.Direction;
 /// The milestone card's authored copy. The requirements and lifecycle are computed from the
 /// record's `unlock` and live state; only the words are the act's.
 pub const MilestoneCopy = struct {
-    which: roster.Milestone,
+    which: comp.Milestone.Act,
     kicker: []const u8,
     copy: []const u8,
     /// The explanation after the order it holds: the card leads with the record's price in

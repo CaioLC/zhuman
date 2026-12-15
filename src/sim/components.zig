@@ -78,7 +78,10 @@ pub const Wear = struct {
 /// The act an owned building's completion ended: its definition's `milestone`. The shelter
 /// carries Act I's.
 pub const Milestone = struct {
-    v: roster.Milestone,
+    v: Act,
+
+    /// An act a building's completion ends.
+    pub const Act = enum { act_one };
 };
 
 pub const WaterC = struct { v: i32 };
