@@ -73,14 +73,15 @@ itself.
   body works at (`pace`), which the tiles and rows divide a job's hours and time left by, so the
   projection and the loop agree by construction; the rail's PLAYER sentences read it in both
   acts.
-- `views.Quotes` is what each verb, recipe and generator would answer right now: per verb the
-  standing and the quality a begin would lock, per recipe the standing, the count owned and the
-  reach, per generator the standing and its progress, and in each the first resource it cannot
-  pay. `Quotes.of` fills every slot (`fill`) through `actions.quote`, `capital.quote` and
-  `capital.generator_quote`, so the ACTIONS tile (a verb or a generator), the BUILD row and a
-  decider read one answer; the handlers still ask the rule at apply time, and the rule is the
-  authority. It holds standings and not a verb's terms, which stay the pure read
-  `actions.verbOf`.
+- `views.Quotes` is what each verb and recipe would answer right now: per verb the standing and
+  the quality a begin would lock, per recipe the standing, the count owned and the reach, and in
+  each the first resource it cannot pay. `Quotes.of` fills every slot (`fill`) through
+  `actions.quote` and `capital.quote`, so the ACTIONS tile, the BUILD row and a decider read one
+  answer; the handlers still ask the rule at apply time, and the rule is the authority. It holds
+  standings and not a verb's terms, which stay the pure read `actions.verbOf`.
+- `views.generator` is where one generator's cycle stands: the recipe it runs, by its place in
+  the building's `Generator.v`, the standing and the progress. It reads `generators.quote`, which
+  the collect handler asks again at apply time, and is worked out on every ask.
 
 `eating.zig` is the slider's side of the PLAYER: `rate(value, band)` over a `0..100` slider, two
 exponential halves meeting at normal whose ends are the config's band (`Band.of`), its inverse
@@ -353,9 +354,9 @@ The `handle` sets:
 | `labor.labor` | `BeginLabor` | `actions.begin`: pays and starts the work, `WorkBegun` |
 | `build.build` | `BeginBuild` | `capital.begin`: pays and starts the build, `WorkBegun` |
 | `build.cancel` | `CancelBuild` | `capital.cancel_build`: the salvage, `BuildCancelled` |
-| `generators.generators_toggle` | `ToggleGenerator` | `capital.toggle_generator`: the generator's next mode, on → auto → off → on |
-| `generators.generators_attach` | `AttachRecipe` | `capital.attach_recipe`: the recipe the generator runs |
-| `generators.generators_collect` | `CollectGenerator` | `capital.collect_generator`: the cycle's yield, `Collected` |
+| `generators.generators_toggle` | `ToggleGenerator` | the agent's generator's next mode, on → auto → off → on |
+| `generators.generators_attach` | `AttachRecipe` | the recipe the agent's generator runs: another swaps in and starts the cycle again |
+| `generators.generators_collect` | `CollectGenerator` | a ready cycle collected (`generators.quote`), `Collected` |
 | `ration.ration` | `SetRation` | `Metabolism.rate`, clamped by `Config.clampMetabolism` |
 | `barter.barter` | `Barter` | `barter.resolve`: both bundles move against the passerby, `Traded` |
 | `neighbours.post_offer` | `PostOffer` | stands the offer on the book's Act I offers (`Market.act_one`) at most at the agent's spare (`neighbours.spareOf`), then holds every standing offer to the player's spare as it is now, so a good sold or lost takes its offer down; never refused |
@@ -374,7 +375,7 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 | `tick.resolve_busy` | ✓ | ✓ | ✓ | ticks work in progress at the body's pace (`Config.pace`) and dispatches its finish half at completion (`WorkDone`, `WorkLost`), then drops the `Busy` |
 | `tick.track_reach` | ✓ | | | `RecipeInReach` once when an Act I building is first both listed (`capital.listed`: built rather than standing, not the milestone, every gate passing) and affordable; the seen-set is `Sim.reach_seen`, by catalog index, so tab/filter/sort rebuilds never re-announce, falling short again does not re-arm it, and leaving the shelf (a gate's tool lost) does |
 | `passerby.passerby` | ✓ | | | advances the passerby's clock (`market.tick`), `Arrived` / `Departed`; a departure rolls its price levels (`Encounter.remember`) |
-| `generators.generators` | ✓ | ✓ | ✓ | matures every running generator recipe not switched off by `dt`, and collects each `auto` one whose collection is ready (`capital.run_generators`) |
+| `generators.generators` | ✓ | ✓ | ✓ | matures every running generator not switched off by `dt`, and collects each `auto` one that is ready |
 | `merchant.merchant` | | ✓ | | the merchant's visit clock (`market.tickMerchant`), `Arrived` / `Departed`; a departure rolls its price levels (`merchant.remember`), a return clears the lots taken (`Sim.merchant.taken`). In Act III the standing Exchange replaces the cart |
 | `tick.mark_dead` | ✓ | ✓ | ✓ | tags `Dead` at `vigor ≤ 0`, `Died` |
 | `tick.despawn_dead` | ✓ | ✓ | ✓ | reaps them |
@@ -497,25 +498,24 @@ refund is flat rather than prorated because the resources are charged in full at
 nothing draws them down over time. It refuses on a labor verb — half-foraging is not a thing you can
 take materials back from — and on an idle body, with `nothing_to_cancel`.
 
-**A generator is a building that runs a recipe.** A building whose `attr` sets `generator` is a
-generator, and each recipe it lists is its alone: never labor (`effects.held`), and run only
-attached. A generator that lists one recipe runs it; one that lists several stands empty
-until the `AttachRecipe` intent attaches one of its recipes whose own gates pass
-(`attach_recipe`), and the one attached before stops and keeps its progress (`attachedOf`). An
-attached recipe accumulates its `input.consumes.hours` without occupying `Busy` (`runningTerms`
-reads its terms); the state is `comp.Generators`: the recipe the player attached per building
-index (none: the only one, or nothing), and a progress and a mode per recipe's action index, a
-recipe being run by one generator. Every recipe starts `off`: a generator accumulates nothing
-until the player switches it on. `run_generators` matures every
-running recipe whose mode is not `off` by the frame's dt, up to its cycle, then collects each
-`auto` one whose `generator_quote` is ready. A collection, the player's (`collect_generator`,
-which refuses with the quote's standing) or an `auto` one, is one private path: it pays the
-verb's whole `input.consumes` (the energy, strictly, and the resources), draws its `output`, restores
-its `output.vigor`, zeroes the progress and emits `Collected`.
-An `auto` generator the agent cannot pay for (`energy`, `short`) holds its full cycle and
-collects on the first frame it can; it never skips a yield. A recipe that stops running — its
-generator gone, another attached — keeps its progress and mode the way an `off` one does and
-accumulates nothing; a second unit of the building runs no second cycle.
+**A generator is a building that runs a recipe (`systems/generators.zig`).** An owned building
+whose `attr` sets `generator` carries `comp.Generator`, the recipes it lists by id, and each of
+them is its alone: never labor (`effects.held`). Its state is the generator's, not a recipe's:
+`comp.GeneratorRun` on the building holds the recipe attached (its place in the list), the mode
+and the cycle's progress, one of each. A generator that lists one recipe runs it; one that
+lists several stands empty until `AttachRecipe` attaches one, and attaching another swaps it in
+and starts the cycle again, the mode unchanged. A generator starts `off`, with no
+`GeneratorRun` until the first toggle or attach adds it. The intents name the building, and a
+building the agent does not hold refuses them. `generators` matures every running generator
+that is not `off` by the frame's dt, up to the recipe's `cost.hours`, without occupying `Busy`,
+then collects each `auto` one that is ready. `quote` is the one answer to where a generator
+stands, in precedence order `off`, `charging`, `energy` (the recipe's energy at the run's
+difficulty would take the holder's vigor to zero) and `ready`. A collection, the player's
+(refused with the standing) or an `auto` one, takes that energy from the holder's vigor, starts
+the cycle again and emits `Collected`; it pays none of the recipe's other cost and deposits none
+of its output ([`../docs/branch_roadmap.md`](../docs/branch_roadmap.md), ACT1-21). An `auto`
+generator whose holder cannot pay the energy holds its full cycle and collects on the first
+frame it can.
 
 `buildingsOwned` counts **kinds** — two root cellars are one, and a building that costs nothing
 is not one raised; `ownsMilestone` is what `detect_shelter` reads; `capacity` sums the housing of
@@ -672,10 +672,8 @@ cost and its gates (`make_root_cellar` yields one `RootCellar`); no recipe yield
 building whose `attr` sets `generator`, a list of recipe ids, is a
 generator, and a recipe it lists is run by it alone, once the player attaches it; any other
 recipe is labor, a verb: at a building it names among its gates, or by hand when it has no gate
-(`forage`). Each
-running generator recipe has a mode (`comp.Generators.Mode`), which the toggle cycles on → auto
-→ off → on: `on` accumulates and waits for the player to collect, `auto` accumulates and
-collects itself, `off` preserves its progress and consumes nothing.
+(`forage`). A generator's mode, its attached recipe and its progress are `comp.GeneratorRun` on
+the owned building (*A generator is a building that runs a recipe*).
 
 **Effects.** A good's or a building's `.effects` names an event for each moment of owning it,
 `.{ .on_first, .on_new, .on_destroy, .on_last }`, each a name or `null`, or is `null` for one
@@ -701,7 +699,7 @@ exchange (see [`../docs/roadmap.md`](../docs/roadmap.md))
 — plus the stacks for a good and `comp.Buildings` counts for a building, with
 `short`/`shortGood`/`affords`/`pay`/`refund` over a `Consumes` and `draw` over an `Output`, the
 resources in `Resource` order and then the item lines, a good moving in fractional amounts. Per
-agent that leaves `Buildings` (a count per catalog index), `Generators` and `Granted`, and its
+agent that leaves `Buildings` (a count per catalog index) and `Granted`, and its
 stacks beside it; the catalog
 itself sits on `sim.Resources` as `catalog`, so a system declares `*const roster.Catalog`.
 
@@ -739,16 +737,13 @@ order; entity ids are not saved, and a load spawns fresh ones into a cleared wor
 (`World.clear`). Plain components are saved as they are. A stack is not a record of its own:
 its holder's record lists its goods as ids with their amounts, and a load spawns the stacks
 again through `stacks.set`. The components kept by catalog index
-(`Buildings`, `Generators`, `Busy`) and the goods are saved as records keyed by the
+(`Buildings`, `Busy`) and the goods are saved as records keyed by the
 roster's ids, so a save survives a roster edit: a load resolves each id
 against the roster it finds (an id an older file lists among its goods that names a building
-is placed among the buildings, and the list of verbs an older file kept for an agent is passed
-over), drops and counts a record whose id is gone (a `Busy` on one is dropped whole; labor's payment is keyed
-by each item's id, and a `Busy` written without it loads with none), reads a generator record's
-`off = true`, the older word for its mode, as mode `off`, reads a version-2 generator record,
-keyed by the good that ran it, as the recipe the generator of that id runs, keeps an attached
-recipe while the generator still runs it, turns on every generator recipe a file before
-version 6 does not name (those saved only the recipes that were not on), and resettles each agent's body and larder through
+is placed among the buildings, and the list of verbs and the generator records an older file
+kept for an agent are passed over), drops and counts a record whose id is gone (a `Busy` on one
+is dropped whole; labor's payment is keyed by each item's id, and a `Busy` written without it
+loads with none), and resettles each agent's body and larder through
 `effects.apply`, which changes nothing on an unchanged roster. A view is no component and is
 not saved. `Label` is not saved. A component the module does not name, a tag that carries
 data, or a field of `Sim` it does not name is a compile error. `Sim` is saved field by field: the

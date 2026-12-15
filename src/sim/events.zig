@@ -44,13 +44,13 @@ pub const BeginLabor = struct { agent: Entity, ai: u16 };
 pub const BeginBuild = struct { agent: Entity, bi: u16 };
 /// Abandon the build in progress (`capital.cancel_build`).
 pub const CancelBuild = struct { agent: Entity };
-/// Move the generator running recipe `ai` to its next mode: on, auto, off, on
-/// (`capital.toggle_generator`).
-pub const ToggleGenerator = struct { agent: Entity, ai: u16 };
-/// Collect the cycle of the generator running recipe `ai` (`capital.collect_generator`).
-pub const CollectGenerator = struct { agent: Entity, ai: u16 };
-/// Attach recipe `ai` to generator `bi` (`capital.attach_recipe`).
-pub const AttachRecipe = struct { agent: Entity, bi: u16, ai: u16 };
+/// Move the agent's generator `building` to its next mode: on, auto, off, on
+/// (`systems/generators.zig`).
+pub const ToggleGenerator = struct { agent: Entity, building: Entity };
+/// Collect the cycle of the agent's generator `building`.
+pub const CollectGenerator = struct { agent: Entity, building: Entity };
+/// Attach the recipe at `slot` of the agent's generator `building` (`Generator.v`).
+pub const AttachRecipe = struct { agent: Entity, building: Entity, slot: u8 };
 /// Set the metabolism rate; the handler clamps it into the configured band.
 pub const SetRation = struct { agent: Entity, rate: f32 };
 /// Take `lots` of the passerby's offer `quote` (`barter.resolve`), every line scaled by `lots`.
@@ -73,7 +73,7 @@ pub const PostOffer = struct { agent: Entity, item: neighbours.Holding, qty: u16
 pub const NewRun = struct {};
 /// The template audit harness's door: a debug-only poke of one component, applied by `systems/debug.zig`.
 pub const DebugPoke = struct {
-    pub const What = union(enum) { food: f32, vigor: struct { v: f32, max: f32 }, rate: f32, biomass: f32, good: struct { gi: u16, count: u32 }, building: struct { bi: u16, count: u32 }, settle, generator_mode: struct { ai: u16, mode: comp.Generators.Mode } };
+    pub const What = union(enum) { food: f32, vigor: struct { v: f32, max: f32 }, rate: f32, biomass: f32, good: struct { gi: u16, count: u32 }, building: struct { bi: u16, count: u32 }, settle, generator_mode: struct { building: Entity, mode: comp.GeneratorRun.Mode } };
     agent: Entity,
     what: What,
 };
@@ -176,8 +176,8 @@ pub const BuildCancelled = struct { agent: Entity, bi: u16, refund: Receipt = .{
 /// One unit of `agent`'s good `gi` broke.
 pub const GoodBroke = struct { agent: Entity, gi: u16 };
 
-/// `agent` collected generator verb `ai`: `receipt` landed and `vigor` was restored.
-pub const Collected = struct { agent: Entity, ai: u16, receipt: Receipt = .{}, vigor: f32 = 0 };
+/// `agent` collected the cycle of its generator `building`, running the recipe at `slot`.
+pub const Collected = struct { agent: Entity, building: Entity, slot: u8 };
 
 /// `agent`'s condition band changed.
 pub const BandCrossed = struct { agent: Entity, from: Band, to: Band };

@@ -5,7 +5,6 @@
 //! here at comptime and generates one SparseSet per type. Any non-type
 //! decl (functions, consts, imports of types you don't want registered)
 //! will fail compilation.
-const roster = @import("./roster.zig");
 const ledger = @import("./rules/ledger.zig");
 const Entity = @import("ecs").Entity;
 
@@ -91,13 +90,14 @@ pub const Generator = struct {
     v: []const []const u8,
 };
 
-/// Passive progress and mode for the agent's generator recipes, keyed by catalog action index.
-/// `mode` defaults to `off`: a recipe accumulates only once the player switches it on. `off`
-/// preserves `progress` and consumes nothing, and so does a recipe that is not running.
-pub const Generators = struct {
-    /// What a generator does with its time (`capital.run_generators`): `on` accumulates and
-    /// waits for the player to collect; `auto` accumulates and collects itself whenever the
-    /// collection is payable; `off` is paused.
+/// How an owned building that carries `Generator` runs: the recipe attached, the mode and the
+/// cycle's progress, one of each, so the state belongs to the generator and not to a recipe.
+/// A generator without one is `off`, with nothing attached and no progress; the first toggle or
+/// attach adds it (`systems/generators.zig`).
+pub const GeneratorRun = struct {
+    /// What the generator does with its time: `on` accumulates and waits for the player to
+    /// collect; `auto` accumulates and collects itself whenever it can; `off` is paused and keeps
+    /// its progress.
     pub const Mode = enum {
         on,
         auto,
@@ -113,15 +113,14 @@ pub const Generators = struct {
         }
     };
 
-    /// The recipe the player attached to each generator, by building index: a verb index, or
-    /// null for none. A generator that lists one recipe runs it without one attached; one that
-    /// lists several stands empty until the player attaches one (`capital.attachedOf`). Only
-    /// the attached recipe runs.
-    attached: [roster.max_buildings]?u16 = @splat(null),
-    /// Each generator recipe's cycle and mode, by verb index: a recipe is run by one generator,
-    /// so its index names that generator's run of it.
-    progress: [roster.max_actions]f32 = @splat(0),
-    mode: [roster.max_actions]Mode = @splat(.off),
+    /// The recipe the player attached, by its place in the building's `Generator.v`, or null
+    /// for none. A generator that lists one recipe runs it without one attached; one that lists
+    /// several stands empty until the player attaches one. Attaching another recipe swaps it in
+    /// and starts the cycle again.
+    attached: ?u8 = null,
+    mode: Mode = .off,
+    /// Game-seconds accumulated toward the running recipe's cycle.
+    progress: f32 = 0,
 };
 
 /// The one act in progress: an agent holds at most one (one body, one act at a time;

@@ -97,18 +97,12 @@ pub fn gatesMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) b
 }
 
 /// Whether the agent holds verb `ai`: every gate passing, so a verb with no gate is
-/// everyone's. A recipe a generator runs is never held: it is no labor, and runs only attached
-/// to its generator (`capital.generator_quote`). The validator refuses a gate that leads back to
+/// everyone's. A recipe a generator runs is never held: it is no labor, and runs only on its
+/// generator (`systems/generators.zig`). The validator refuses a gate that leads back to
 /// its own verb, so the recursion through verb gates ends.
 pub fn held(cat: *const Catalog, h: Holdings, ai: usize) bool {
     if (cat.runBy(ai) != null) return false;
     return gatesMet(cat, h, &cat.actions[ai].input.requires);
-}
-
-/// Whether the agent has raised a generator: what gives it generator state (`capital`).
-pub fn holdsGenerator(cat: *const Catalog, h: Holdings) bool {
-    for (cat.buildings, 0..) |b, bi| if (b.isGenerator() and h.hasBuilding(cat, bi)) return true;
-    return false;
 }
 
 /// The effective terms of verb `ai` for an agent with holdings `h` at difficulty `d`, or null

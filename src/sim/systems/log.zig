@@ -8,6 +8,7 @@
 const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
+const comp = @import("../components.zig");
 const actions = @import("../rules/actions.zig");
 const capital = @import("../rules/capital.zig");
 const res_mod = @import("../res.zig");
@@ -15,8 +16,9 @@ const roster = @import("../roster.zig");
 const merchant = @import("./merchant.zig");
 const run_sys = @import("./run.zig");
 
-/// Run last in the frame, after every writer of a fact.
-pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void {
+/// Run last in the frame, after every writer of a fact. The world is read for the recipe a
+/// collected generator ran.
+pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void {
     var run_begun = ev.reader(events.RunBegun, .log);
     while (run_begun.next()) |_| sim.log.push(.dim, run_sys.opening_line);
 
@@ -42,24 +44,9 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
 
     var collected = ev.reader(events.Collected, .log);
     while (collected.next()) |f| {
+        const name = recipeName(w, cat, f.building, f.slot) orelse "A generator's";
         var buf: [120]u8 = undefined;
-        var wr = std.Io.Writer.fixed(&buf);
-        wr.print("{s} cycle collected", .{cat.actions[f.ai].name}) catch {};
-        if (f.receipt.len > 0 or f.vigor > 0) {
-            wr.writeAll(": ") catch {};
-            var wrote = false;
-            for (f.receipt.slice()) |d| {
-                if (wrote) wr.writeAll(", ") catch {};
-                wr.print("{d:.1} {s}", .{ d.qty, actions.itemWordOf(cat, d.item) }) catch {};
-                wrote = true;
-            }
-            if (f.vigor > 0) {
-                if (wrote) wr.writeAll(", ") catch {};
-                wr.print("+{d:.1} vigor", .{f.vigor}) catch {};
-            }
-        }
-        wr.writeAll(".") catch {};
-        sim.log.push(.good, wr.buffered());
+        sim.log.push(.good, std.mem.print(&buf, "{s} cycle collected.", .{name}) catch "A generator's cycle collected.");
     }
 
     var traded = ev.reader(events.Traded, .log);
@@ -165,6 +152,16 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
     while (ended.next()) |_| {}
     var refused = ev.reader(events.Refused, .log);
     while (refused.next()) |_| {}
+}
+
+/// The name of the recipe at `slot` of generator `building`, or null when the building or the
+/// recipe is gone.
+fn recipeName(w: *const ecs.World, cat: *const roster.Catalog, building: ecs.Entity, slot: u8) ?[]const u8 {
+    if (building >= ecs.MAX_ENTITIES) return null;
+    const gen = w.get(building, comp.Generator) orelse return null;
+    if (slot >= gen.v.len) return null;
+    const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;
+    return recipe.name;
 }
 
 // ============================ Tests ==========================================
@@ -284,25 +281,26 @@ test "WorkDone: labor's one line, a miss, a first build, a repeat build; WorkLos
     try expectLine(&rig, 0, .dim, "The work came to nothing.");
 }
 
-test "a cancelled build names its salvage; a collected cycle lists its yield and vigor" {
+test "a cancelled build names its salvage; a collected cycle names its recipe" {
     var rig = try Rig.init();
     defer rig.deinit();
     const cat = &rig.res.catalog;
     const ledger = @import("../rules/ledger.zig");
     var refund = ledger.Receipt{};
     refund.add(.{ .resource = .biomass }, 5);
-    var crop = ledger.Receipt{};
-    crop.add(.{ .resource = .food }, 2);
     rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").?, .refund = refund });
     rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").? });
-    rig.emit(events.Collected{ .agent = 0, .ai = cat.actionIndex("tend_garden").?, .receipt = crop, .vigor = 0.5 });
-    rig.emit(events.Collected{ .agent = 0, .ai = cat.actionIndex("tend_garden").? });
-    try rig.run();
+    var w = try ecs.World.init(std.testing.allocator);
+    defer w.deinit();
+    const bed = w.spawn(.{ comp.Owner{ .holder = 0, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
+    rig.emit(events.Collected{ .agent = 0, .building = bed, .slot = 0 });
+    rig.emit(events.Collected{ .agent = 0, .building = bed + 1, .slot = 0 }); // gone
+    ecs.run(&w, &rig.res, log);
     try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
     try expectLine(&rig, 3, .warn, "You gave up on the leaf bed. Salvaged 5 materials.");
     try expectLine(&rig, 2, .warn, "You gave up on the leaf bed. Salvaged 0 units.");
-    try expectLine(&rig, 1, .good, "Tend garden cycle collected: 2.0 food, +0.5 vigor.");
-    try expectLine(&rig, 0, .good, "Tend garden cycle collected.");
+    try expectLine(&rig, 1, .good, "Tend garden cycle collected.");
+    try expectLine(&rig, 0, .good, "A generator's cycle collected.");
 }
 
 test "the passerby's arrival and departure; Refused says nothing" {

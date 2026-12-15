@@ -4,7 +4,7 @@
 //! `std.zon.stringify.serialize` and read by `std.zon.parse.fromSlice`. One record per live
 //! entity, in entity order; entity ids are not saved, so a load spawns fresh ones. The plain
 //! components are saved as they are. The components kept by catalog index (`Buildings`,
-//! `Generators`, `Busy`) and the goods are saved as records keyed by the roster's ids, so a save
+//! `Busy`) and the goods are saved as records keyed by the roster's ids, so a save
 //! survives a roster edit: a load resolves each id against the roster it finds, and a record
 //! naming an id the roster no longer has is dropped and counted (`Report.dropped`). Labor's
 //! `Busy.payment` is saved with it, each amount keyed by the resource's or the good's id; a
@@ -54,12 +54,9 @@ const Sim = res_mod.Sim;
 /// The shape's version: what a capture writes.
 pub const version: u32 = 6;
 
-/// The oldest version a load reads. A version-2 file keys a generator record by the good that
-/// ran it; a load reads such an id as the recipe the generator of that id runs
-/// (`capital.generatorOf`). A file before version 6 attaches no recipe, so a generator with one
-/// recipe runs it and any other stands empty (`capital.attachedOf`); it saves only the recipes
-/// that are not on, so a load turns on every generator recipe it does not name. A version-2 or
-/// -3 file made in Act II does not parse, because it holds a water balance and names neighbours
+/// The oldest version a load reads. A file's generator records (`generators`, `attached`) are
+/// passed over: a generator's run lives on its building (`GeneratorRun`). A version-2 or -3 file
+/// made in Act II does not parse, because it holds a water balance and names neighbours
 /// by the `carrier` trade, neither of which the game has; one made in Act I holds neither and
 /// loads. A file before version 5 keeps the hand axe among the passerby's wares
 /// (`v4_hand_axe`); a load passes over it.
@@ -89,7 +86,7 @@ const plain = .{
     .{ "metabolism", comp.Metabolism },
 };
 /// Kept by catalog index, saved as records keyed by id.
-const keyed = .{ comp.Buildings, comp.Generators, comp.Busy };
+const keyed = .{ comp.Buildings, comp.Busy };
 /// A good's stack and what its blueprint gives it: saved under its holder, as the holder's
 /// `goods`, and spawned again from the roster on load.
 const held = .{ comp.Stack, comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay, comp.Wear };
@@ -124,11 +121,11 @@ comptime {
 
 /// One good held or one building raised, by id: a good's amount, or a building's count.
 pub const GoodSave = struct { id: []const u8, count: f32 };
-/// A generator recipe whose progress or mode differs from the component's (no progress, `off`),
-/// by the recipe's id. A record that names no mode is `on`. `off` is the older record's word for
-/// the mode: a load reads `off = true` as `mode = .off`; a capture never writes it.
-pub const GeneratorSave = struct { id: []const u8, progress: f32 = 0, mode: comp.Generators.Mode = .on, off: bool = false };
-/// The recipe attached to a generator, by the generator's id and the recipe's.
+/// An older file's record of a generator recipe's progress and mode, by the recipe's id (by its
+/// good's, in a version-2 file); `off` is an older word for the mode.
+pub const GeneratorSave = struct { id: []const u8, progress: f32 = 0, mode: comp.GeneratorRun.Mode = .on, off: bool = false };
+/// An older file's record of the recipe attached to a generator, by the generator's id and the
+/// recipe's.
 pub const AttachSave = struct { building: []const u8, recipe: []const u8 };
 pub const BusySave = struct {
     pub const Doing = union(enum) { labor: []const u8, build: []const u8 };
@@ -165,8 +162,9 @@ pub const AgentSave = struct {
     goods: ?[]const GoodSave = null,
     /// Only the buildings raised (a count above zero).
     buildings: ?[]const GoodSave = null,
+    /// An older file's generator records, kept per agent and by recipe: a load passes over
+    /// them, and a capture never writes them.
     generators: ?[]const GeneratorSave = null,
-    /// The recipe attached to each of its generators that has one.
     attached: ?[]const AttachSave = null,
     busy: ?BusySave = null,
 };
@@ -281,18 +279,6 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
             if (b.count[bi] > 0) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .count = @floatFromInt(b.count[bi]) });
         }
         a.buildings = list.items;
-    }
-    if (w.get(e, comp.Generators)) |g| {
-        var list: std.ArrayList(GeneratorSave) = .empty;
-        for (cat.actions, 0..) |rec, ai| {
-            if (g.progress[ai] != 0 or g.mode[ai] != .off) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .progress = g.progress[ai], .mode = g.mode[ai] });
-        }
-        a.generators = list.items;
-        var attached: std.ArrayList(AttachSave) = .empty;
-        for (cat.buildings, 0..) |b, bi| if (g.attached[bi]) |ai| {
-            try attached.append(arena, .{ .building = try arena.dupe(u8, b.id), .recipe = try arena.dupe(u8, cat.actions[ai].id) });
-        };
-        a.attached = attached.items;
     }
     if (w.get(e, comp.Busy)) |b| {
         a.busy = .{
@@ -460,8 +446,8 @@ pub fn read(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator) !
 
 /// What a load could not place.
 pub const Report = struct {
-    /// Records naming an id the roster no longer has: a verb, a good, a generator, a reach
-    /// bit, the work in progress, or an item labor in progress paid.
+    /// Records naming an id the roster no longer has: a verb, a good, a reach bit, the work in
+    /// progress, or an item labor in progress paid.
     dropped: u32 = 0,
 };
 
@@ -474,7 +460,7 @@ pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
     var report: Report = .{};
     const cat = &res.catalog;
     w.clear();
-    for (s.agents[0..@min(s.agents.len, ecs.MAX_ENTITIES)]) |*a| applyAgent(w, cat, a, s.version, &report);
+    for (s.agents[0..@min(s.agents.len, ecs.MAX_ENTITIES)]) |*a| applyAgent(w, cat, a, &report);
     applySim(&res.sim, cat, &s.sim, s.version, &report);
     // The run's difficulty is also the one asked for, so no day boundary moves it before the
     // host's setting follows the load.
@@ -483,14 +469,7 @@ pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
     return report;
 }
 
-/// The recipe a generator record names: the recipe by its id, or, for a version-2 record, the
-/// recipe the generator of that id runs.
-fn generatorIndex(cat: *const roster.Catalog, id: []const u8) ?u16 {
-    if (cat.actionIndex(id)) |ai| return ai;
-    return capital.generatorOf(cat, id);
-}
-
-fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, file_version: u32, report: *Report) void {
+fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report: *Report) void {
     const e = w.spawn(.{});
     for (a.tags) |t| switch (t) {
         inline else => |k| {
@@ -511,26 +490,6 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, file_v
             } else report.dropped += 1;
         };
         w.add(e, buildings);
-    }
-    if (a.generators != null or a.attached != null) {
-        var gens = comp.Generators{};
-        // A file before version 6 named only the recipes that were not on.
-        if (file_version < 6) for (0..cat.actions.len) |ai| {
-            if (cat.runBy(ai) != null) gens.mode[ai] = .on;
-        };
-        for (a.generators orelse &.{}) |r| {
-            if (generatorIndex(cat, r.id)) |ai| {
-                gens.progress[ai] = r.progress;
-                gens.mode[ai] = if (r.off) .off else r.mode;
-            } else report.dropped += 1;
-        }
-        // An attachment holds while the generator still runs the recipe.
-        for (a.attached orelse &.{}) |r| {
-            const bi = cat.buildingIndex(r.building);
-            const ai = cat.actionIndex(r.recipe);
-            if (bi != null and ai != null and cat.runBy(ai.?) == bi.?) gens.attached[bi.?] = ai.? else report.dropped += 1;
-        }
-        w.add(e, gens);
     }
     if (a.busy) |b| {
         const doing: ?comp.Busy.Doing = switch (b.doing) {
@@ -655,7 +614,7 @@ fn shipped() !roster.Catalog {
     return roster.load(testing.allocator, roster.shipped, null);
 }
 
-/// An Act I run with a little of everything: goods, a generator part-way, a build in progress,
+/// An Act I run with a little of everything: goods, a build in progress,
 /// a second entity with a tag, and a `Sim` with lines, reach, a passerby and an offer standing.
 fn settle(res: *Resources, w: *World) Entity {
     const cat = &res.catalog;
@@ -664,10 +623,6 @@ fn settle(res: *Resources, w: *World) Entity {
     stacks.set(w, cat, e, cat.goodIndex("hatchet").?, 1);
     w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
     effects.apply(w, e, cat);
-    const gens = w.get(e, comp.Generators).?;
-    gens.progress[cat.actionIndex("tend_garden").?] = 3.75;
-    gens.mode[cat.actionIndex("check_traps").?] = .off;
-    gens.mode[cat.actionIndex("tend_garden").?] = .auto;
     w.add(e, comp.Busy{ .doing = .{ .build = cat.goodIndex("hatchet").? }, .total = 5, .remaining = 2.125, .quality = 0.7 });
     w.get(e, comp.Vigor).?.v = 7.3;
 
@@ -912,10 +867,9 @@ test "labor in progress keeps what it paid across a save; a record written witho
     try testing.expectEqual(@as(?comp.Busy.Payment, null), busy.payment);
 }
 
-test "a version-2 generator record, keyed by its good, loads as the verb; a capture keys it by the verb" {
+test "a version-2 file's generator records are passed over; a capture writes none" {
     var res = Resources{ .catalog = try shipped() };
     defer res.catalog.deinit();
-    const cat = &res.catalog;
     var w = try World.init(testing.allocator);
     defer w.deinit();
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -932,25 +886,14 @@ test "a version-2 generator record, keyed by its good, loads as the verb; a capt
     ;
     const old = try decode(a, try a.dupeSentinel(u8, src, 0));
     try testing.expectEqual(@as(u32, 0), apply(&res, &w, &old).dropped);
-    const gens = w.get(0, comp.Generators).?;
-    try testing.expectEqual(comp.Generators.Mode.off, gens.mode[cat.actionIndex("check_traps").?]);
-    try testing.expectEqual(comp.Generators.Mode.on, gens.mode[cat.actionIndex("tend_garden").?]);
-    try testing.expectEqual(@as(f32, 2.5), gens.progress[cat.actionIndex("tend_garden").?]);
-    try testing.expectEqual(comp.Generators.Mode.auto, gens.mode[cat.actionIndex("collect_eggs").?]);
+    try testing.expect(!w.has(0, comp.GeneratorRun));
     // Its encounter, written before the net, gloves and cookpot, loads with them at zero.
     try testing.expectEqual(@as(f32, 20), res.sim.encounter.stockOf(.biomass));
     try testing.expectEqual(@as(f32, 0), res.sim.encounter.stockOf(.whetstone));
     try testing.expectEqual(@as(f32, 0), res.sim.encounter.stockOf(.cookpot));
 
-    // A capture writes the mode under the verb's id, and never the older word.
     const text = try encode(a, &(try capture(a, &res, &w)));
-    try testing.expect(std.mem.indexOf(u8, text, ".off = ") == null);
-    try testing.expect(std.mem.indexOf(u8, text, "\"tend_garden\"") != null and std.mem.indexOf(u8, text, "\"garden_bed\"") == null);
-    var w2 = try World.init(testing.allocator);
-    defer w2.deinit();
-    _ = apply(&res, &w2, &(try decode(a, try a.dupeSentinel(u8, text, 0))));
-    try testing.expectEqual(gens.mode, w2.get(0, comp.Generators).?.mode);
-    try testing.expectEqual(gens.progress, w2.get(0, comp.Generators).?.progress);
+    try testing.expect(std.mem.indexOf(u8, text, ".generators") == null);
 }
 
 test "a file of another version is refused; garbage is a parse error" {

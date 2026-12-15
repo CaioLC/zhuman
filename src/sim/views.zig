@@ -1,12 +1,12 @@
 //! The views: what the simulation derives from the game state, worked out when read and never
 //! stored. A component (`components.zig`) is state the simulation reads or that remembers
 //! something; a view is computed from the components by `of`. `Condition` is the band the vigor
-//! falls in, `Outlook` the body's projection at its ration, and `Quotes` what each verb, recipe
-//! and generator would answer right now.
+//! falls in, `Outlook` the body's projection at its ration, `Quotes` what each verb and recipe
+//! would answer right now, and `Generator` where one generator's cycle stands.
 //!
-//! A reader asks through `condition`, `outlook` and `quotes`. The last two are worked out once
-//! per agent and kept in `Cache` until the world changes; the band is a comparison and is worked
-//! out on every ask. Only a reader outside the tick asks, the page build and the playthrough
+//! A reader asks through `condition`, `outlook`, `quotes` and `generator`. The outlook and the
+//! quotes are worked out once per agent and kept in `Cache` until the world changes; the band and
+//! a generator are reads of a few components and are worked out on every ask. Only a reader outside the tick asks, the page build and the playthrough
 //! between ticks: a system inside the tick would keep what the rest of the tick then changes,
 //! and the systems run the gates themselves (`actions.quote`, `capital.quote`).
 
@@ -17,6 +17,7 @@ const ecs = @import("./ecs.zig");
 const roster = @import("./roster.zig");
 const actions = @import("./rules/actions.zig");
 const capital = @import("./rules/capital.zig");
+const generators = @import("./systems/generators.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
@@ -147,19 +148,16 @@ pub const Outlook = struct {
     }
 };
 
-/// What each of the agent's verbs, recipes and generators would answer right now, through
-/// `actions.quote`, `capital.quote` and `capital.generator_quote`, so a tile, a BUILD row and a
-/// decider read one answer. It holds the standings and the per-item numbers, not the terms: a
+/// What each of the agent's verbs and recipes would answer right now, through `actions.quote`
+/// and `capital.quote`, so a tile, a BUILD row and a decider read one answer. It holds the standings and the per-item numbers, not the terms: a
 /// verb's effective terms stay the pure read `actions.verbOf`. Every slot is indexed by the
-/// record's catalog index. The handlers do not read it: `begin` and `collect_generator` ask the
-/// rule again at apply time, and the rule is the authority.
+/// record's catalog index. The handlers do not read it: `begin` asks the rule again at apply
+/// time, and the rule is the authority.
 pub const Quotes = struct {
     /// Why a verb cannot begin right now, or `ready` (`actions.Standing`).
     pub const VerbStanding = enum { ready, busy, energy, short };
     /// Why a build cannot begin right now, or `ready`, in precedence order (`capital.Standing`).
     pub const BuildStanding = enum { ready, needs, unlock, busy, energy, short };
-    /// Where a held generator's cycle stands (`capital.GeneratorStanding`).
-    pub const GeneratorStanding = enum { charging, off, ready, energy, short };
 
     /// `short`: the first resource the effective verb consumes that the agent cannot pay.
     pub const Verb = struct {
@@ -188,31 +186,10 @@ pub const Quotes = struct {
         }
     };
 
-    /// `short`: the first resource the record consumes that the agent cannot pay.
-    pub const Generator = struct {
-        standing: GeneratorStanding,
-        short: ?roster.Resource = null,
-        /// Game-seconds accumulated toward the cycle, and the cycle's length.
-        progress: f32,
-        total: f32,
-
-        pub fn ready(self: Generator) bool {
-            return self.standing == .ready;
-        }
-
-        /// How far through its cycle, in [0, 1].
-        pub fn fraction(self: Generator) f32 {
-            if (self.total <= 0) return 1;
-            return @min(@max(self.progress / self.total, 0), 1);
-        }
-    };
-
     /// By verb index; null: the agent does not hold the verb.
     verbs: [roster.max_actions]?Verb = @splat(null),
     /// By building index; null: not buildable, or the agent has no holdings.
     builds: [roster.max_buildings]?Build = @splat(null),
-    /// By verb index; null: not a held generator verb.
-    generators: [roster.max_actions]?Generator = @splat(null),
 
     /// Agent `e`'s quotes at the run's difficulty, or null when it has no vigor.
     pub fn of(w: *const World, res: *const Resources, e: Entity) ?Quotes {
@@ -222,8 +199,8 @@ pub const Quotes = struct {
         return out;
     }
 
-    /// Write every slot of agent `e`'s quotes at difficulty `d`: the verbs the catalog has, its
-    /// generator verbs, then its buildings; every slot past the catalog's records is null.
+    /// Write every slot of agent `e`'s quotes at difficulty `d`: the verbs the catalog has, then
+    /// its buildings; every slot past the catalog's records is null.
     pub fn fill(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: res_mod.Difficulty, out: *Quotes) void {
         out.* = .{};
         for (0..cat.actions.len) |i| {
@@ -235,16 +212,6 @@ pub const Quotes = struct {
                 .quality = vq.quality,
             };
         }
-        for (0..cat.actions.len) |i| {
-            const ai: u16 = @intCast(i);
-            const gq = capital.generator_quote(w, e, cat, cfg, d, ai) orelse continue;
-            out.generators[i] = .{
-                .standing = gq.standing,
-                .short = gq.short,
-                .progress = gq.progress,
-                .total = gq.total,
-            };
-        }
         for (0..cat.buildings.len) |i| {
             const bi: u16 = @intCast(i);
             if (capital.quote(w, e, cat, d, bi)) |bq| out.builds[i] = .{
@@ -254,6 +221,27 @@ pub const Quotes = struct {
                 .reach = bq.reach,
             };
         }
+    }
+};
+
+/// Where one generator's cycle stands for its holder (`generators.quote`, the authority the
+/// collect handler asks again): the recipe it runs, by its place in the building's
+/// `Generator.v`, the standing, and the cycle.
+pub const Generator = struct {
+    slot: u8,
+    standing: generators.Standing,
+    /// Game-seconds accumulated toward the cycle, and the cycle's length.
+    progress: f32,
+    total: f32,
+
+    pub fn ready(self: Generator) bool {
+        return self.standing == .ready;
+    }
+
+    /// How far through its cycle, in [0, 1].
+    pub fn fraction(self: Generator) f32 {
+        if (self.total <= 0) return 1;
+        return @min(@max(self.progress / self.total, 0), 1);
     }
 };
 
@@ -287,6 +275,13 @@ pub fn outlook(w: *const World, res: *Resources, e: Entity) ?Outlook {
     const value = Outlook.of(w, &res.config, e);
     res.cache.outlook = .{ .agent = e, .value = value };
     return value;
+}
+
+/// Generator `building`'s view at the run's difficulty, or null when it runs no recipe
+/// (`generators.quote`).
+pub fn generator(w: *const World, res: *const Resources, building: Entity) ?Generator {
+    const q = generators.quote(w, &res.catalog, &res.config, res.sim.difficulty, building) orelse return null;
+    return .{ .slot = q.slot, .standing = q.standing, .progress = q.progress, .total = q.total };
 }
 
 /// Agent `e`'s quotes (`Quotes.of`), worked out on the first ask since the world last changed.
@@ -448,11 +443,9 @@ test "Quotes answers what the rules answer, slot by slot" {
         comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
         comp.InventoryBiomass{ .v = 0 },
         comp.Buildings{},
-        comp.Generators{},
         comp.Granted{},
     });
     const bed = cat.buildingIndex("wire_snares").?;
-    const garden = cat.actionIndex("tend_garden").?;
     const fish = cat.actionIndex("fish").?;
     @import("./rules/stacks.zig").set(&w, cat, e, cat.goodIndex("spear").?, 1);
     @import("./rules/stacks.zig").set(&w, cat, e, cat.goodIndex("fish_rod").?, 1); // the rod opens Fish, whose bait is short
@@ -466,7 +459,6 @@ test "Quotes answers what the rules answer, slot by slot" {
             try testing.expectEqual(v.standing, got.verbs[i].?.standing);
             try testing.expectEqual(v.quality, got.verbs[i].?.quality);
         }
-        try testing.expectEqual(capital.generator_quote(&w, e, cat, res.config, .temperate, @intCast(i)) == null, got.generators[i] == null);
     }
     for (0..cat.buildings.len) |i| {
         const want = capital.quote(&w, e, cat, .temperate, @intCast(i));
@@ -486,5 +478,4 @@ test "Quotes answers what the rules answer, slot by slot" {
     const bed_q = got.builds[bed].?;
     try testing.expectEqual(Quotes.BuildStanding.short, bed_q.standing);
     try testing.expectEqual(roster.Resource.biomass, bed_q.short.?);
-    try testing.expectEqual(Quotes.GeneratorStanding.charging, got.generators[garden].?.standing);
 }

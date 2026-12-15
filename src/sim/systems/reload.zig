@@ -6,8 +6,8 @@
 //! so in the event log.
 //!
 //! A load that succeeds is swapped in. Everything kept by catalog index is carried to the new
-//! indices by id: each agent's goods, buildings and generator progress/modes, the work in
-//! progress, the reach seen-set and the Act I offers.
+//! indices by id: each agent's goods and buildings, the work in progress, the reach seen-set
+//! and the Act I offers.
 //! A record the new files no longer hold takes its count and any work on it with it. Then every agent resettles its body and larder against the new records. The
 //! reload opens every state's `handle` set, before any other system reads the catalog and before
 //! the page build, so nothing still reads the old records when they are freed: the text caches,
@@ -95,31 +95,6 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
             for (old.buildings, 0..) |b, bi| {
                 if (was.count[bi] == 0) continue;
                 if (cat.buildingIndex(b.id)) |ni| buildings.count[ni] = was.count[bi];
-            }
-        }
-    }
-
-    // Generator progress and modes follow the recipe's id, whether or not it runs; an
-    // attachment follows its generator's id and its recipe's, while the new files still have the
-    // generator run that recipe.
-    {
-        var q: ecs.Query(.{comp.Generators}) = .{ .world = w };
-        var it = q.iter();
-        while (it.next()) |entry| {
-            const generators: *comp.Generators = entry;
-            const was = generators.*;
-            generators.* = .{};
-            for (old.actions, 0..) |a, ai| {
-                if (cat.actionIndex(a.id)) |ni| {
-                    generators.progress[ni] = was.progress[ai];
-                    generators.mode[ni] = was.mode[ai];
-                }
-            }
-            for (old.buildings, 0..) |b, bi| {
-                const ai = was.attached[bi] orelse continue;
-                const nbi = cat.buildingIndex(b.id) orelse continue;
-                const ni = cat.actionIndex(old.actions[ai].id) orelse continue;
-                if (cat.runBy(ni) == nbi) generators.attached[nbi] = ni;
             }
         }
     }
@@ -227,7 +202,7 @@ fn agent(w: *World) Entity {
     return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.Buildings{}, comp.Granted{} });
 }
 
-test "a swap carries goods, generator state, work, the reach seen-set and the Act I offers to the new indices by id" {
+test "a swap carries goods, work, the reach seen-set and the Act I offers to the new indices by id" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig(.{ .recipes = actions_a, .goods = goods_a });
@@ -239,10 +214,6 @@ test "a swap carries goods, generator state, work, the reach seen-set and the Ac
     capital.settle(&w, e, a);
     try testing.expectEqual(@as(f32, 12), w.get(e, comp.Vigor).?.max);
     w.add(e, comp.Busy{ .doing = .{ .labor = a.actionIndex("fish").? }, .total = 1, .remaining = 1, .quality = 1 });
-    var gens = comp.Generators{};
-    gens.progress[a.actionIndex("fish").?] = 2.5;
-    gens.mode[a.actionIndex("forage").?] = .auto;
-    w.add(e, gens);
     res.sim.reach_seen[a.goodIndex("hut").?] = true;
     _ = res.sim.neighbours.act_one.post(.{ .good = a.goodIndex("rod").? }, 1, 1);
 
@@ -254,10 +225,6 @@ test "a swap carries goods, generator state, work, the reach seen-set and the Ac
     try testing.expectEqual(@as(f32, 0), goods.amount[b.goodIndex("net").?]);
     try testing.expectEqual(@as(f32, 12), w.get(e, comp.Vigor).?.max); // the bed still counts once
     try testing.expect(w.get(e, comp.Busy).?.isLabor(b.actionIndex("fish").?));
-    const carried = w.get(e, comp.Generators).?;
-    try testing.expectEqual(@as(f32, 2.5), carried.progress[b.actionIndex("fish").?]); // index 1 there, 1 here
-    try testing.expectEqual(comp.Generators.Mode.auto, carried.mode[b.actionIndex("forage").?]); // index 0 there, 2 here
-    try testing.expectEqual(comp.Generators.Mode.off, carried.mode[0]);
     try testing.expect(res.sim.reach_seen[b.goodIndex("hut").?]);
     try testing.expect(!res.sim.reach_seen[b.goodIndex("net").?]);
     try testing.expectEqual(@as(u16, 1), res.sim.neighbours.act_one.of(.{ .good = b.goodIndex("rod").? })); // index 0 there, 3 here

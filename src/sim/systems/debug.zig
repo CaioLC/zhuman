@@ -6,8 +6,8 @@
 //! `rate` is clamped into the configured band by `Config.clampMetabolism`, as `SetRation` is;
 //! `good` sets one good's count, `building` one building's (adding the component when the agent
 //! has none), and `settle` then lets their effects follow (`capital.settle`), so a harness sets
-//! several counts and settles once. `generator_mode` sets
-//! one generator verb's mode, as the toggle's cycle would leave it.
+//! several counts and settles once. `generator_mode` sets the mode of one of the agent's
+//! generators, as the toggle's cycle would leave it, adding its `GeneratorRun` when it has none.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -48,8 +48,11 @@ pub fn poke(
             if (b.bi < blds.count.len) blds.count[b.bi] = b.count;
         },
         .settle => if (w.has(it.agent, comp.Granted)) capital.settle(w, it.agent, cat),
-        .generator_mode => |g| if (w.get(it.agent, comp.Generators)) |gens| {
-            if (g.ai < gens.mode.len) gens.mode[g.ai] = g.mode;
+        .generator_mode => |g| if (g.building < ecs.MAX_ENTITIES and w.has(g.building, comp.Generator)) {
+            const owner = w.get(g.building, comp.Owner) orelse continue;
+            if (owner.holder != it.agent) continue;
+            if (!w.has(g.building, comp.GeneratorRun)) w.add(g.building, comp.GeneratorRun{});
+            w.get(g.building, comp.GeneratorRun).?.mode = g.mode;
         },
     };
 }
@@ -63,21 +66,22 @@ test "a poke sets the named component, the rate clamped into the band" {
     defer w.deinit();
     var res = res_mod.Resources{};
     res.events.update();
-    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Metabolism{}, comp.Granted{}, comp.Buildings{}, comp.Generators{} });
+    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Metabolism{}, comp.Granted{}, comp.Buildings{} });
+    const bed = w.spawn(.{ comp.Owner{ .holder = e, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
     const poker = res.events.writer(events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .food = 7.8 } });
     _ = poker.push(.{ .agent = e, .what = .{ .vigor = .{ .v = 14.4, .max = 15 } } });
     _ = poker.push(.{ .agent = e, .what = .{ .rate = 99 } });
     _ = poker.push(.{ .agent = e, .what = .{ .biomass = 31 } });
     _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = 2, .count = 3 } } });
-    _ = poker.push(.{ .agent = e, .what = .{ .generator_mode = .{ .ai = 4, .mode = .auto } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .generator_mode = .{ .building = bed, .mode = .auto } } });
     ecs.run(&w, &res, poke);
     try testing.expectEqual(@as(f32, 7.8), w.get(e, comp.InventoryFood).?.v);
     try testing.expectEqual(comp.Vigor{ .v = 14.4, .max = 15 }, w.get(e, comp.Vigor).?.*);
     try testing.expectEqual(res.config.metabolism_rate_max, w.get(e, comp.Metabolism).?.rate);
     try testing.expectEqual(@as(f32, 31), w.get(e, comp.InventoryBiomass).?.v);
     try testing.expectEqual(@as(f32, 3), @import("../rules/stacks.zig").amount(&w, e, 2));
-    try testing.expectEqual(comp.Generators.Mode.auto, w.get(e, comp.Generators).?.mode[4]);
+    try testing.expectEqual(comp.GeneratorRun.Mode.auto, w.get(bed, comp.GeneratorRun).?.mode);
     // Read once: a second run applies nothing again.
     w.get(e, comp.InventoryFood).?.v = 1;
     ecs.run(&w, &res, poke);
@@ -91,6 +95,7 @@ test "a poke at a missing agent or a missing component changes nothing" {
     res.events.update();
     const e = w.spawn(.{comp.Vigor{}});
     const gone = w.spawn(.{comp.InventoryFood{}});
+    const theirs = w.spawn(.{ comp.Owner{ .holder = gone, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
     w.despawn(gone);
     const poker = res.events.writer(events.DebugPoke);
     _ = poker.push(.{ .agent = gone, .what = .{ .food = 9 } });
@@ -98,12 +103,14 @@ test "a poke at a missing agent or a missing component changes nothing" {
     _ = poker.push(.{ .agent = e, .what = .{ .rate = 2 } });
     _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = 0, .count = 1 } } });
     _ = poker.push(.{ .agent = e, .what = .settle });
-    _ = poker.push(.{ .agent = e, .what = .{ .generator_mode = .{ .ai = 0, .mode = .off } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .generator_mode = .{ .building = theirs, .mode = .on } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .generator_mode = .{ .building = e, .mode = .on } } });
     ecs.run(&w, &res, poke);
     try testing.expectEqual(comp.Vigor{}, w.get(e, comp.Vigor).?.*);
     try testing.expect(!w.has(e, comp.InventoryFood));
     try testing.expect(!w.has(e, comp.Metabolism));
     try testing.expect(!w.has(e, comp.Granted));
-    try testing.expect(!w.has(e, comp.Generators));
+    try testing.expect(!w.has(theirs, comp.GeneratorRun));
+    try testing.expect(!w.has(e, comp.GeneratorRun));
     try testing.expect(w.get(gone, comp.InventoryFood) == null);
 }

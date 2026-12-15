@@ -37,7 +37,6 @@ fn spawn_agent(world: *World) Entity {
         comp.InventoryCoin{},
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
         comp.Buildings{}, // has raised nothing yet and holds no goods; what else it can do is derived from these and the roster
-        comp.Generators{}, // collectable capital accumulates independently of the body's work
         comp.Granted{}, // and the goods and buildings contribute nothing to the body or larder yet
     });
 }

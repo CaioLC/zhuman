@@ -67,8 +67,8 @@ pub fn holds(w: *const World, e: Entity, cat: *const Catalog, ai: u16) bool {
 }
 
 /// The quote for verb `ai`, or null when the agent does not hold it, has no body (no `Vigor`),
-/// or the verb is a generator, which is collected rather than begun
-/// (`capital.generator_quote`).
+/// or the verb is a generator's, which is collected rather than begun
+/// (`systems/generators.zig`).
 pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, ai: u16) ?Quote {
     if (cat.runBy(ai) != null) return null;
     const v = verbOf(w, e, cat, ai, d) orelse return null;
@@ -133,14 +133,10 @@ fn refusal(s: Standing) Reason {
     };
 }
 
-/// After a verb paid or yielded goods: settle the body and larder on what the goods now do,
-/// give the agent generator state if a good opened a generator, and emit `GoodsChanged`.
+/// After a verb paid or yielded goods: settle the body and larder on what the goods now do, and
+/// emit `GoodsChanged`.
 fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
-    const cat = &res.catalog;
-    effects.apply(w, e, cat);
-    if (!w.has(e, comp.Generators)) if (effects.holdingsOf(w, e)) |h| {
-        if (effects.holdsGenerator(cat, h)) w.add(e, comp.Generators{});
-    };
+    effects.apply(w, e, &res.catalog);
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
