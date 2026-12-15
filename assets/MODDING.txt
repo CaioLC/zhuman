@@ -87,6 +87,7 @@ From recipes.zon:
         .id = "forage",
         .name = "Forage",
         .cost = .{ .energy = 1.7, .hours = 4.0 },
+        .gates = null,
         .output = .{ .items = .{.{ .name = "Berries", .draw = .{ .normal = 1.8 } }} },
     },
     .{
@@ -100,7 +101,8 @@ From recipes.zon:
         .id = "tend_garden",
         .name = "Tend garden",
         .cost = .{ .energy = 2.0, .hours = 168.0, .biomass = 1.0 },
-        .output = .{ .food = .{ .uniform = 12.0 } },
+        .gates = null,
+        .output = .{ .items = .{.{ .name = "Corn", .draw = .{ .uniform = 12.0 } }} },
     },
 
 THE WORDS THE FILES USE
@@ -134,8 +136,7 @@ gates     what you must have and keep:
           id. An action is yours while its gates pass, so one with
           .gates = null is everyone's from the start. A building whose
           recipe's gates fail is not on the BUILD list.
-output    what a recipe yields: per resource, a kind and a number, as in
-          .food = .{ .poisson = 4.5 }, and goods:
+output    what a recipe yields: goods, each with a kind and a number,
           .items = .{ .{ .name = "Flour", .draw = .{ .normal = 5.0 } } },
           in whole units.
             fixed        exactly the number

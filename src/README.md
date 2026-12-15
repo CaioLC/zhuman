@@ -656,10 +656,10 @@ component: a reader takes them from the definition.
 **Cost, gates and output.** `Cost { energy, hours, food … minerals, items }` is what a record
 spends: the body's energy, the hours, an amount of each resource, and `items`, a list of
 `{ name, n }` goods. `Gates { any, all }` is what it needs and keeps: an entry is a good's or a
-building's name, or a recipe's id; a recipe that needs nothing writes `.gates = null`. `Output { food … minerals, items }` is what a
-recipe yields: a `dist.Dist` per resource, `.{ .poisson = 3.0 }` (`fixed`, `normal`, `poisson`,
-`uniform`, `exponential`, the number its scale, so the spread is the risk), and
-`items`, a list of `{ name, draw }` goods.
+building's name, or a recipe's id; a recipe that needs nothing writes `.gates = null`. `Output { items }` is what a
+recipe yields: a list of `{ name, draw }` goods, each draw a `dist.Dist` written
+`.{ .poisson = 3.0 }` (`fixed`, `normal`, `poisson`, `uniform`, `exponential`, the number its
+scale, so the spread is the risk).
 
 **The definitions.** A `Recipe { id, name, cost, gates, output }` is something an agent does. A
 `Good { name, attr, effects, copy }` is an item an agent holds, raw, intermediate or finished.
