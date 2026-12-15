@@ -67,6 +67,7 @@ pub const rules = struct {
 pub const kernel = struct {
     pub const dist = @import("./kernel/dist.zig");
     pub const reload = @import("./kernel/reload.zig");
+    pub const text = @import("./kernel/text.zig");
 };
 
 test {

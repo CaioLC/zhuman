@@ -907,6 +907,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | File | Holds |
 |---|---|
 | `dist.zig` | the distribution engine: `Dist`, a kind (normal / poisson / uniform / exponential / fixed) with its scale, which is also how a recipe writes a draw; `sample`, `stats` for the p10–p90 band, and `kindLabel` for the glyphs' spoken names |
+| `text.zig` | a name between a type's `PascalCase` and a file's `snake_case`: `pascal` and `snake`, at comptime |
 | `reload.zig` | `Watch`: a set of files' modification times, looked at on a timer, and whether any appeared, changed or went away. The host watches the roster's `file_paths` and reports a change as `RosterChanged` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
