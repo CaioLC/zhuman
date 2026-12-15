@@ -279,6 +279,8 @@ the handler answers with `Refused{agent, intent, reason}`. The host writes one m
 `RecipeInReach`, `Traded`, `ExchangeRaised`, `NeighbourSettled`, `Arrived`,
 `Departed`, `Refused`, and the run's own: `RunBegun` (a run began) and `ActEnded{act}` (the
 player's act ended and the next is requested). Systems and the rules they call write them.
+`Deposit { holder, good, amount }` says a good lands with a holder, naming the good by its tag
+(`events.Tag`, the same across a roster reload); the `holdings` system lands it.
 A receipt in a fact (`WorkBegun.paid`, `WorkDone.receipt`, `BuildCancelled.refund`) is
 `events.zig`'s `Receipt`: up to `Receipt.capacity` lines of `{ good, qty }`, a good by its index
 in the catalog's goods. It is not public, since a public struct there is an event; a file that
@@ -291,7 +293,7 @@ rest of its frame and the next.
 
 **Reader ids.** `ReaderId` names every scheduled reader: `labor`, `build`, `generators`,
 `ration`, `passerby`, `barter`, `merchant`, `exchange`, `neighbours`, `run`
-(`new_run`), `debug`, `reload`, `log`. The store keeps one cursor per event type per id, so a handler
+(`new_run`), `debug`, `reload`, `holdings`, `log`. The store keeps one cursor per event type per id, so a handler
 reading its family sees each intent once. The UI reads facts with a `u64` cursor it keeps
 itself, through `events.readerAt(T, &cursor)`: the trade dialogs read `Traded` on
 `TradeState.heard`, the Act II page
@@ -336,21 +338,24 @@ tick instead of expiring unread; its cursor makes the second run of a tick read 
 handlers and `new_run`. The tick ends by emptying the view cache, so a view read after it is
 worked out from the world the tick left. `reload` opens every
 `handle` set, so a roster the host's watch saw change is swapped in before any other system
-reads the catalog. Each set runs in the order it declares, and
+reads the catalog, and `holdings` follows it, so goods are made at that one point in
+every tick, paused or not, before any system reads what an agent holds. Each set runs in the order it declares, and
 `schedule.zig`'s tests hold the rules: `log` last in every `update` set and in every act's
-`handle` set, `new_run` in every `handle` set, `reload` first in every `handle` set, no handler in an `update` set.
+`handle` set, `new_run` in every `handle` set, `reload` first and `holdings` second in every
+`handle` set, no handler in an `update` set.
 
 The `handle` sets:
 
 | State | Handlers, in order |
 |---|---|
-| `title`, `game_over` | `reload`, `new_run` |
-| `act_one` | `reload`, `labor`, `build`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `barter`, `post_offer`, `new_run`, `poke`, `log` |
-| `act_two`, `act_three` | `reload`, `labor`, `build`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `merchant_deal`, `raise_exchange`, `neighbour_deal`, `new_run`, `poke`, `log` |
+| `title`, `game_over` | `reload`, `holdings`, `new_run` |
+| `act_one` | `reload`, `holdings`, `labor`, `build`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `barter`, `post_offer`, `new_run`, `poke`, `log` |
+| `act_two`, `act_three` | `reload`, `holdings`, `labor`, `build`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `merchant_deal`, `raise_exchange`, `neighbour_deal`, `new_run`, `poke`, `log` |
 
 | Handler | Reads | Does |
 |---|---|---|
 | `reload.reload` | `RosterChanged` | re-reads `assets/roster/` and swaps the catalog in (`reload.swap`), or keeps it and logs why |
+| `holdings.holdings` | `Deposit` | lands each deposit on the holder's entity for its good or spawns it, rebuilds every `Holdings` |
 | `labor.labor` | `BeginLabor` | `actions.begin`: pays and starts the work, `WorkBegun` |
 | `build.build` | `BeginBuild` | `capital.begin`: pays and starts the build, `WorkBegun` |
 | `build.cancel` | `CancelBuild` | `capital.cancel_build`: the salvage, `BuildCancelled` |
@@ -659,6 +664,21 @@ as it is. `effects` and `copy` sit beside `.attr` and are no component: a reader
 the definition. Each good is named for a tag of its own, so `roster.max_goods`, the number of
 tags, bounds a good's index in the catalog.
 
+**What an agent holds (`systems/holdings.zig`).** An agent's goods are the entities whose
+`Owner.holder` it is, one per good, and `comp.Holdings` on the agent lists those above zero: a
+derived component, worked out from the owned entities and kept on the agent between ticks, which
+a system or the UI reads like any other. The `holdings` system is its one writer and the one point
+in a tick where goods are made: second in every `handle` set, it lands the `Deposit`s written
+since it last ran (each adds to the holder's entity for its good, or spawns that entity through
+`spawn_good`) and rebuilds every `Holdings`. Between two runs a system that pays writes
+`Owner.amount` in place, so a holding only shrinks within a tick: a good spent to nothing stays
+listed at zero, which a reader takes as not held, until the next run leaves it out, and what is
+gained lands at the next run. A good spent to nothing is not despawned: it stays its holder's
+entity for that good and the next deposit lands on it, because the engine does not reuse an
+entity id, so a holder spends one id per good it has ever held. An agent carries `Holdings` from
+its spawn; a holder without one is in no list. A save does not keep it: it is rebuilt from the
+goods.
+
 **Cost, gates and output.** `Cost { energy, hours, food … minerals, items }` is what a record
 spends: the body's energy, the hours, an amount of each resource, and `items`, a list of
 `{ name, n }` goods. `Gates { any, all }` is what it needs and keeps: an entry is a good's or a
@@ -878,6 +898,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `labor.zig` | the `BeginLabor` handler |
 | `build.zig` | the `BeginBuild` and `CancelBuild` handlers |
 | `generators.zig` | the `ToggleGenerator` and `CollectGenerator` handlers, and the `generators` update system |
+| `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `SetRation` handler |
 | `barter.zig` | the `Barter` handler |
 | `merchant.zig` | the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`), its visit system and the `MerchantDeal` handler |

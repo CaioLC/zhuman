@@ -19,6 +19,22 @@ pub const Owner = struct {
     amount: f32,
 };
 
+/// The goods an agent holds: every entity whose `Owner.holder` it is and whose amount is above
+/// zero, one per good. A derived component: `systems/holdings.zig` is its one writer, rebuilding it
+/// at the start of every tick after it lands the deposits, so every system in a tick reads the same
+/// list. An agent carries one from its spawn.
+pub const Holdings = struct {
+    /// More than the tags there are: an agent holds one entity per good.
+    pub const capacity = 128;
+
+    items: [capacity]Entity = undefined,
+    len: u8 = 0,
+
+    pub fn slice(self: *const Holdings) []const Entity {
+        return self.items[0..self.len];
+    }
+};
+
 /// How much food one unit of a stack counts for: its good's `food`.
 /// Unread: a stack carries it from spawn and a save keeps it; ACT1-21 reads it.
 pub const Food = struct {

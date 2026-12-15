@@ -22,6 +22,7 @@
 
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
+const tags = @import("./tags.zig");
 const views = @import("./views.zig");
 const market = @import("./rules/market.zig");
 const neighbours = @import("./rules/neighbours.zig");
@@ -69,8 +70,11 @@ const Receipt = struct {
 
 /// Every scheduled reader, one stored cursor each per event type. A handler reads its intent
 /// family under its own id; `run` reads `NewRun`; `debug` reads `DebugPoke`; `reload` reads
-/// `RosterChanged`; `log` reads every fact.
-pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, neighbours, run, debug, reload, log };
+/// `RosterChanged`; `holdings` reads `Deposit`; `log` reads every fact.
+pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, neighbours, run, debug, reload, holdings, log };
+
+/// Every tag of `tags.zig`, by name: how an event names a good, the same across a roster reload.
+pub const Tag = std.meta.DeclEnum(tags);
 
 /// Who comes and goes on the sim clock.
 pub const Who = enum { passerby, merchant };
@@ -215,6 +219,11 @@ pub const GoodBroke = struct { agent: Entity, gi: u16 };
 
 /// `agent` collected the cycle of its generator `building`, running the recipe at `slot`.
 pub const Collected = struct { agent: Entity, building: Entity, slot: u8 };
+
+/// `amount` of the good tagged `good` lands with `holder`. Goods are made at one point in a tick,
+/// so a system that yields one writes this and the `holdings` system adds it at the start of the
+/// next tick, to the holder's entity for that good or to a new one.
+pub const Deposit = struct { holder: Entity, good: Tag, amount: f32 };
 
 /// `agent`'s condition band changed.
 pub const BandCrossed = struct { agent: Entity, from: Band, to: Band };

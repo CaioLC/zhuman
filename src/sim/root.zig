@@ -39,6 +39,7 @@ pub const systems = struct {
     pub const labor = @import("./systems/labor.zig");
     pub const build = @import("./systems/build.zig");
     pub const generators = @import("./systems/generators.zig");
+    pub const holdings = @import("./systems/holdings.zig");
     pub const passerby = @import("./systems/passerby.zig");
     pub const ration = @import("./systems/ration.zig");
     pub const barter = @import("./systems/barter.zig");

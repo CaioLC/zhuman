@@ -15,6 +15,9 @@
 //! `reload` opens every state's `handle` set: a roster the host's watch saw change
 //! (`RosterChanged`) is re-read and swapped in before any other system reads the catalog.
 //!
+//! `holdings` follows it in every `handle` set, so it runs every tick, paused or not: goods are
+//! made there, at one point in the tick, before any system reads what an agent holds.
+//!
 //! `debug.poke`, the template audit harness's door, runs in every act's `handle` set after the
 //! handlers and `new_run`.
 //!
@@ -32,6 +35,7 @@ const tick_sys = @import("./systems/tick.zig");
 const labor = @import("./systems/labor.zig");
 const build = @import("./systems/build.zig");
 const generators = @import("./systems/generators.zig");
+const holdings = @import("./systems/holdings.zig");
 const passerby = @import("./systems/passerby.zig");
 const ration = @import("./systems/ration.zig");
 const barter = @import("./systems/barter.zig");
@@ -44,14 +48,14 @@ const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
 const debug = @import("./systems/debug.zig");
 
-const act_two_handle = .{ reload.reload, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, exchange.raise_exchange, neighbours.neighbour_deal, run.new_run, debug.poke, log.log };
+const act_two_handle = .{ reload.reload, holdings.holdings, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, exchange.raise_exchange, neighbours.neighbour_deal, run.new_run, debug.poke, log.log };
 
 /// The systems per state, in the order they run.
 pub const schedule = engine.Schedule(GameState, .{
-    .title = .{ .handle = .{ reload.reload, run.new_run } },
+    .title = .{ .handle = .{ reload.reload, holdings.holdings, run.new_run } },
     .act_one = .{
         .on_enter = .{run.begin_run},
-        .handle = .{ reload.reload, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, neighbours.post_offer, run.new_run, debug.poke, log.log },
+        .handle = .{ reload.reload, holdings.holdings, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, neighbours.post_offer, run.new_run, debug.poke, log.log },
         .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, tick_sys.track_reach, passerby.passerby, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
     },
     .act_two = .{
@@ -63,7 +67,7 @@ pub const schedule = engine.Schedule(GameState, .{
         .handle = act_two_handle,
         .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
     },
-    .game_over = .{ .handle = .{ reload.reload, run.new_run } },
+    .game_over = .{ .handle = .{ reload.reload, holdings.holdings, run.new_run } },
 });
 
 /// One frame of the simulation: open the frame's events, apply a pending transition, run the
@@ -120,6 +124,12 @@ test "debug.poke follows new_run in every act's handle set" {
 test "reload opens every state's handle set" {
     inline for (states_list) |name| {
         try testing.expectEqual(@as(?usize, 0), comptime schedule.indexOf(@field(GameState, name), .handle, reload.reload));
+    }
+}
+
+test "holdings follows reload in every state's handle set" {
+    inline for (states_list) |name| {
+        try testing.expectEqual(@as(?usize, 1), comptime schedule.indexOf(@field(GameState, name), .handle, holdings.holdings));
     }
 }
 

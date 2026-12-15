@@ -38,6 +38,7 @@ fn spawn_agent(world: *World) Entity {
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
         comp.Buildings{}, // has raised nothing yet and holds no goods; what else it can do is derived from these and the roster
         comp.Granted{}, // and the goods and buildings contribute nothing to the body or larder yet
+        comp.Holdings{}, // the goods it holds, none yet (`systems/holdings.zig`)
     });
 }
 

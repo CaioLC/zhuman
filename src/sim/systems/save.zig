@@ -87,8 +87,8 @@ const keyed = .{ comp.Buildings, comp.Busy };
 /// A good's stack and what its blueprint gives it: saved under its holder, as the holder's
 /// `goods`, and spawned again from the roster on load.
 const held = .{ comp.Stack, comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay, comp.Wear };
-/// Not saved.
-const excluded = .{comp.Label};
+/// Not saved: `Holdings` is rebuilt from the owned goods every tick (`systems/holdings.zig`).
+const excluded = .{ comp.Label, comp.Holdings };
 
 /// The fields of `Sim` the save holds; `log` among them, as lines.
 const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "merchant", "neighbours", "exchange", "population", "difficulty" };
