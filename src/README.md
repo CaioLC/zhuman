@@ -646,12 +646,17 @@ definition's `.attr` sets: a component per value (`.food = 0.2` is `comp.Food{ .
 `.wear` is `comp.Wear`, a building's `.milestone` is `comp.Milestone` and its `.generator`
 `comp.Generator`) and a tag per flag
 (`.good = true` is `tag.Good`, a building's `.building = true` `tag.Building`, `.consumable = true`
-`tag.Consumable`). `roster.Attr` is the template of what a file may write there: an optional
-value per component and a flag per tag, each under the type's name in snake case, and a
-compile-time check holds every field to a component or a tag. A component whose one field is `v`
-is written as that value (`Food`, `Decay`, `Wear`, `Milestone`, `Generator`). The spawn walks
-the template's fields. `effects` and `copy` sit beside `.attr` and are no
-component: a reader takes them from the definition.
+`tag.Consumable`). A key of `.attr` is a component's or a tag's name in snake case (`WaterC` is
+`water_c`), matched when the file loads: `roster.Key` lists every one, generated from
+`components.zig` and `tags.zig`, so a new component is writable with no other edit, and
+`Owner`, which the spawn writes, is not among them. The loader reads `goods.zon` from its syntax
+tree (`Reader`) and parses each value from its own text into the type its key names: a component
+whose one field is `v` is written as that value (`Food`, `Decay`, `Wear`, `Milestone`,
+`Generator`), any other as the whole component (`.vigor = .{ .v = 3, .max = 4 }`), and a tag as
+`true`. The definition keeps what it read as `Good.attr`, a list of `roster.Attribute`, a union
+over every key, which `Good.component(C)` and `Good.tag(T)` read; the spawn attaches the list
+as it is. `effects` and `copy` sit beside `.attr` and are no component: a reader takes them from
+the definition.
 
 **Cost, gates and output.** `Cost { energy, hours, food … minerals, items }` is what a record
 spends: the body's energy, the hours, an amount of each resource, and `items`, a list of
@@ -704,17 +709,19 @@ agent that leaves `Buildings` (a count per catalog index) and `Granted`, and its
 stacks beside it; the catalog
 itself sits on `sim.Resources` as `catalog`, so a system declares `*const roster.Catalog`.
 
-**What a load refuses.** A file is refused whole, and the catalog keeps what it had: a parse
-error carries its line and column, and an attribute nothing is named for is one, as is a key a
-record leaves out; a record named for no tag, or whose `attr` sets neither or both of `good`
-and `building`, says which.
+**What a load refuses.** A file is refused whole, and the catalog keeps what it had, and every
+refusal carries its line and column: a parse error, a value of the wrong kind, a key a good does
+not have or leaves out or writes twice, an `.attr` key that names no component or tag, a tag set
+to anything but `true`, and a record named for no tag or whose `attr` sets neither or both of
+`good` and `building`.
 `Catalog.check` reads the files together once the three are loaded, and refuses a generator that
 lists an id no recipe has. `roster.load` reads the three from bytes, checks them and names
 the file that failed (`roster.Diagnostics`). The shipped files are compiled in
 (`roster.shipped`, wired in `build.zig`) and parsed through the same path, so
-`zig build test` parses the real content. They are also imported against their templates when
-`roster.zig` compiles, so a key no template has, or a value of the wrong kind, in a shipped file
-is a compile error at its line in that file.
+`zig build test` parses the real content. The shipped recipes are also imported against their
+template when `roster.zig` compiles, so a key it does not have, or a value of the wrong kind, is a
+compile error at its line in `recipes.zon`; the shipped goods are checked when they load, since
+the keys of `.attr` are matched then.
 
 **Live reload (`roster.zig`, `kernel/reload.zig`, `systems/reload.zig`).** An
 `assets/roster/` directory in the working directory overrides the shipped files one by one:

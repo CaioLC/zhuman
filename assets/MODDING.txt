@@ -160,6 +160,10 @@ goods     an item you hold. Every good writes the same four fields, .name,
           it counts for; .decay = n on something you use up (how fast it
           rots) and .wear = n on a tool (what one use wears off it), which
           nothing reads yet; .consumable = true marks something you use up.
+          A key of .attr is the name of something the game knows, in
+          lowercase with _ between words: a name it does not know, or a
+          mark like .consumable set to anything but true, stops the file
+          from loading, and the console says where.
           An action's output makes a good; the passerby trades some. .copy = "..." is one sentence:
           what the good does, and what the log says when the first one
           arrives.

@@ -11,22 +11,82 @@ const Allocator = std.mem.Allocator;
 const Entity = ecs.Entity;
 const World = ecs.World;
 
-/// Template for `goods.zon` objects, the goods and the buildings.
+/// Template for `goods.zon` objects, the goods and the buildings. The file writes `.attr` as
+/// `.{ .key = value, ... }`, and a load reads it into `attr` (`Attribute`).
 pub const Good = struct {
     /// Its tag, by name (`FishingRod`, `RootCellar`).
     name: []const u8,
-    /// The components and tags to attach on spawn
-    attr: []const []const u8,
+    /// What an owned unit carries, attached on spawn: a component per value, a tag per flag.
+    attr: []const Attribute,
     /// What holding it does. Nothing reads it (CAT-04).
     effects: ?Effects,
     /// What holding it does, in the player's words.
     copy: ?[]const u8,
+
+    /// The component `C` its `attr` sets, or null.
+    pub fn component(self: *const Good, comptime C: type) ?C {
+        const key = comptime keyOf(C);
+        for (self.attr) |a| if (a == key) return @field(a, @tagName(key));
+        return null;
+    }
+
+    /// Whether its `attr` sets the tag `T`.
+    pub fn tag(self: *const Good, comptime T: type) bool {
+        const key = comptime keyOf(T);
+        for (self.attr) |a| if (a == key) return true;
+        return false;
+    }
 };
 
-// TODO: Every field of `Attr` maps onto a component or a tag: a value is a component, a flag a tag.
-comptime {
-    // load goods.zon, make a list of .attr
-    // for attr in []attr, find a matching component or tag
+// ============================ The attributes ============================================
+
+/// What `.attr` can name: every component and every tag, under its snake-case name (`Food` is
+/// `food`, `WaterC` is `water_c`). `Owner` is the spawn's, and no file sets it.
+const writable = blk: {
+    @setEvalBranchQuota(100_000);
+    const comps = @typeInfo(comp).@"struct".decl_names;
+    const tags = @typeInfo(tag).@"struct".decl_names;
+    var names: [comps.len + tags.len][]const u8 = undefined;
+    var types: [comps.len + tags.len]type = undefined;
+    var payloads: [comps.len + tags.len]type = undefined;
+    var n: usize = 0;
+    for (comps) |name| {
+        const T = @field(comp, name);
+        if (T == comp.Owner) continue;
+        names[n] = text.snake(name);
+        types[n] = T;
+        payloads[n] = T;
+        n += 1;
+    }
+    for (tags) |name| {
+        names[n] = text.snake(name);
+        types[n] = @field(tag, name);
+        payloads[n] = void;
+        n += 1;
+    }
+    for (names[0..n], 0..) |a, i| for (names[i + 1 .. n]) |b| {
+        if (std.mem.eql(u8, a, b)) @compileError("a component and a tag share the name `" ++ a ++ "` in .attr: rename one");
+    };
+    const out_names = names[0..n].*;
+    const out_types = types[0..n].*;
+    const out_payloads = payloads[0..n].*;
+    break :blk .{ .names = out_names, .types = out_types, .payloads = out_payloads };
+};
+
+/// A key `.attr` may write.
+pub const Key = @Enum(std.math.IntFittingRange(0, writable.names.len - 1), .exhaustive, &writable.names, &std.simd.iota(std.math.IntFittingRange(0, writable.names.len - 1), writable.names.len));
+
+/// One attribute a definition sets: a component with its value, or a tag (`void`).
+pub const Attribute = @Union(.auto, Key, &writable.names, &writable.payloads, &@splat(.{}));
+
+/// The component or the tag `key` names.
+fn Target(comptime key: Key) type {
+    return writable.types[@intFromEnum(key)];
+}
+
+/// The key that names the component or the tag `T`.
+fn keyOf(comptime T: type) Key {
+    return @field(Key, text.snake(nameOf(T)));
 }
 
 /// Template for the Effect messaging interface
@@ -140,15 +200,24 @@ pub const Catalog = struct {
     // not parse, or one that sets an attribute its definition lacks, is refused whole
     // (`error.Invalid`, with `diag` saying why) and the catalog keeps what it had.
 
-    /// Every record is named for a tag and carries `Good` or `Building`, never both.
+    /// Every record writes `.name`, `.attr`, `.effects` and `.copy`, is named for a tag, and
+    /// carries `Good` or `Building`, never both. Each key of its `.attr` names a component or a
+    /// tag (`Key`), matched when the file loads: a component's value is parsed as the component,
+    /// or as its `v` when that is its one field, and a tag is set with `true`.
     pub fn load_goods(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
-        const goods = try self.parse(GoodsDescriptor, source, diag);
-        for (goods) |good| {
-            try named(good.name, diag);
-            if (good.attr.good != good.attr.building) continue;
-            if (diag) |d| d.print("'{s}' sets {s} of .attr.good and .attr.building: it sets one", .{ good.name, if (good.attr.good) "both" else "neither" });
-            return error.Invalid;
-        }
+        const gpa = self.arena.child_allocator;
+        var r = Reader{
+            .tree = try std.zig.Ast.parse(gpa, source, .{ .mode = .zon }),
+            .gpa = gpa,
+            .arena = self.arena.allocator(),
+            .diag = diag,
+        };
+        defer r.tree.deinit(gpa);
+        if (r.tree.errors.len > 0) return r.syntaxError();
+        var buf: [2]Reader.Node = undefined;
+        const records = try r.list(r.tree.rootDecls()[0], &buf);
+        const goods = try r.arena.alloc(Good, records.len);
+        for (records, goods) |node, *good| good.* = try r.good(node);
         self.goods = goods;
     }
 
@@ -160,8 +229,8 @@ pub const Catalog = struct {
     /// recipes of `recipes.zon`. `diag` says which good and which id.
     pub fn check(self: *const Catalog, diag: ?*Diagnostics) Error!void {
         for (self.goods) |good| {
-            const listed = good.attr.generator orelse continue;
-            for (listed) |id| {
+            const listed = good.component(comp.Generator) orelse continue;
+            for (listed.v) |id| {
                 if (find(Recipe, self.recipes, "id", id) != null) continue;
                 if (diag) |d| d.print("'{s}' lists '{s}' in .attr.generator, which is no recipe", .{ good.name, id });
                 return error.Invalid;
@@ -182,12 +251,145 @@ pub const Catalog = struct {
     }
 };
 
-/// A good is named for a tag; a name no tag carries refuses its file.
-fn named(name: []const u8, diag: ?*Diagnostics) Error!void {
-    if (isTag(name)) return;
-    if (diag) |d| d.print("'{s}' is no tag of src/sim/tags.zig", .{name});
-    return error.Invalid;
-}
+/// Reads `goods.zon` from its syntax tree, so the keys of `.attr` are matched at run time. Each
+/// value is parsed from its own text into the type its key names, and an error names the line
+/// and column in the file.
+const Reader = struct {
+    tree: std.zig.Ast,
+    gpa: Allocator,
+    arena: Allocator,
+    diag: ?*Diagnostics,
+
+    const Node = std.zig.Ast.Node.Index;
+    const Token = std.zig.Ast.TokenIndex;
+
+    /// The keys a good writes, every one of them.
+    const keys = [_][]const u8{ "name", "attr", "effects", "copy" };
+
+    /// The records of the file: a list, `.{ .{ ... }, ... }`.
+    fn list(r: *const Reader, node: Node, buf: *[2]Node) Error![]const Node {
+        if (r.tree.fullArrayInit(buf, node)) |init| return init.ast.elements;
+        if (r.tree.fullStructInit(buf, node)) |init| if (init.ast.fields.len == 0) return &.{};
+        return r.fail(r.tree.firstToken(node), "the file is a list of goods: .{{ .{{ ... }}, ... }}", .{});
+    }
+
+    fn good(r: *const Reader, node: Node) Error!Good {
+        var buf: [2]Node = undefined;
+        const init = r.tree.fullStructInit(&buf, node) orelse
+            return r.fail(r.tree.firstToken(node), "a good is written .{{ .name = ..., .attr = ..., .effects = ..., .copy = ... }}", .{});
+        var found: [keys.len]?Node = @splat(null);
+        for (init.ast.fields) |field| {
+            const key = r.keyOf(field);
+            const written = r.tree.tokenSlice(key);
+            const i = for (keys, 0..) |k, i| {
+                if (std.mem.eql(u8, k, written)) break i;
+            } else return r.fail(key, "a good has no .{s}: it writes .name, .attr, .effects and .copy", .{written});
+            if (found[i] != null) return r.fail(key, "a good writes .{s} once", .{written});
+            found[i] = field;
+        }
+        const name_node = found[0] orelse return r.fail(init.ast.lbrace, "a good leaves out .name", .{});
+        const name = try r.value([]const u8, name_node);
+        if (!isTag(name)) return r.fail(r.tree.firstToken(name_node), "'{s}' is no tag of src/sim/tags.zig", .{name});
+        for (keys[1..], found[1..]) |k, f| if (f == null) return r.fail(init.ast.lbrace, "'{s}' leaves out .{s}", .{ name, k });
+        const out = Good{
+            .name = name,
+            .attr = try r.attributes(name, found[1].?),
+            .effects = try r.value(?Effects, found[2].?),
+            .copy = try r.value(?[]const u8, found[3].?),
+        };
+        if (out.tag(tag.Good) == out.tag(tag.Building)) return r.fail(init.ast.lbrace, "'{s}' sets {s} of .attr.good and .attr.building: it sets one", .{ name, if (out.tag(tag.Good)) "both" else "neither" });
+        return out;
+    }
+
+    fn attributes(r: *const Reader, name: []const u8, node: Node) Error![]const Attribute {
+        var buf: [2]Node = undefined;
+        const init = r.tree.fullStructInit(&buf, node) orelse
+            return r.fail(r.tree.firstToken(node), "'{s}' writes .attr as .{{ .key = value, ... }}", .{name});
+        const out = try r.arena.alloc(Attribute, init.ast.fields.len);
+        for (init.ast.fields, out, 0..) |field, *slot, i| {
+            const at = r.keyOf(field);
+            const written = r.tree.tokenSlice(at);
+            const key = std.meta.stringToEnum(Key, written) orelse return r.fail(at, "'{s}' .attr.{s} is no component or tag", .{ name, written });
+            for (out[0..i]) |earlier| if (earlier == key) return r.fail(at, "'{s}' sets .attr.{s} twice", .{ name, written });
+            slot.* = try r.attribute(name, key, field);
+        }
+        return out;
+    }
+
+    /// The attribute `key` names, with the value `node` writes: `true` for a tag, the component
+    /// or its `v` for a component.
+    fn attribute(r: *const Reader, name: []const u8, key: Key, node: Node) Error!Attribute {
+        switch (key) {
+            inline else => |k| {
+                const field = @tagName(k);
+                const T = Target(k);
+                if (@FieldType(Attribute, field) == void) {
+                    if (!try r.value(bool, node)) return r.fail(r.tree.firstToken(node), "'{s}' .attr.{s} is a tag: it is set with true", .{ name, field });
+                    return @unionInit(Attribute, field, {});
+                }
+                const own = @typeInfo(T).@"struct".field_names;
+                const just_v = comptime (own.len == 1 and std.mem.eql(u8, own[0], "v"));
+                if (just_v) return @unionInit(Attribute, field, .{ .v = try r.value(@FieldType(T, "v"), node) });
+                return @unionInit(Attribute, field, try r.value(T, node));
+            },
+        }
+    }
+
+    /// The value `node` writes, parsed as `T` from its own text.
+    fn value(r: *const Reader, comptime T: type, node: Node) Error!T {
+        const first = r.tree.firstToken(node);
+        const last = r.tree.lastToken(node);
+        const start = r.tree.tokenStart(first);
+        const end = r.tree.tokenStart(last) + r.tree.tokenSlice(last).len;
+        const text_of = try r.arena.dupeSentinel(u8, r.tree.source[start..end], 0);
+        var zd: std.zon.parse.Diagnostics = undefined;
+        return std.zon.parse.fromSlice(T, .{ .gpa = r.gpa, .arena = r.arena, .source = text_of, .diagnostics = &zd }) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.ParseZon => {
+                // The errors are placed in the value's own text; move them to the file.
+                if (r.diag) |d| {
+                    const base = r.tree.tokenLocation(0, first);
+                    var w = std.Io.Writer.fixed(&d.buf);
+                    for (zd.errors) |e| {
+                        const column = if (e.loc.line == 0) base.column + e.loc.column else e.loc.column;
+                        w.print("{d}:{d}: error: {s}\n", .{ base.line + e.loc.line + 1, column + 1, e.msg }) catch break;
+                    }
+                    d.len = w.buffered().len;
+                }
+                return error.Invalid;
+            },
+        };
+    }
+
+    /// The key a field of a struct literal writes: the identifier before its `=`.
+    fn keyOf(r: *const Reader, field: Node) Token {
+        return r.tree.firstToken(field) - 2;
+    }
+
+    /// Refuse the file at `token`, saying why.
+    fn fail(r: *const Reader, token: Token, comptime fmt: []const u8, args: anytype) Error {
+        if (r.diag) |d| {
+            const loc = r.tree.tokenLocation(0, token);
+            var w = std.Io.Writer.fixed(&d.buf);
+            w.print("{d}:{d}: error: " ++ fmt, .{ loc.line + 1, loc.column + 1 } ++ args) catch {};
+            d.len = w.buffered().len;
+        }
+        return error.Invalid;
+    }
+
+    /// Refuse a file that does not parse, at its first error.
+    fn syntaxError(r: *const Reader) Error {
+        if (r.diag) |d| {
+            const e = r.tree.errors[0];
+            const loc = r.tree.tokenLocation(0, e.token);
+            var w = std.Io.Writer.fixed(&d.buf);
+            w.print("{d}:{d}: error: ", .{ loc.line + 1, loc.column + 1 }) catch {};
+            r.tree.renderError(e, &w) catch {};
+            d.len = w.buffered().len;
+        }
+        return error.Invalid;
+    }
+};
 
 fn isTag(name: []const u8) bool {
     for (@typeInfo(tag).@"struct".decl_names) |declared| {
@@ -230,12 +432,12 @@ pub const shipped = Sources{
     .recipes = @embedFile("recipes.zon"),
 };
 
-// The shipped files, checked against their templates when this compiles: a key no template has,
-// or a value of the wrong kind, is a compile error at its line in the file.
+// The shipped recipes, checked against their template when this compiles: a key it does not
+// have, or a value of the wrong kind, is a compile error at its line in the file. The shipped
+// goods are checked when they load, since the keys of `.attr` are matched then.
 comptime {
-    const goods: GoodsDescriptor = @import("goods.zon");
     const recipes: RecipeDescriptor = @import("recipes.zon");
-    _ = .{ goods, recipes };
+    _ = recipes;
 }
 
 /// The directory, relative to the working directory, whose files override the shipped ones.
@@ -325,33 +527,21 @@ fn nameOf(comptime Tag: type) []const u8 {
 
 // ============================ Spawning ==================================================
 
-/// Spawn `amount` of the good or the building `GoodTag` names, owned by `owner`. Null when
-/// `goods.zon` has no definition for it, and nothing is spawned.
+/// Spawn `amount` of the good or the building `GoodTag` names, owned by `owner`: the tag, the
+/// `Owner`, and what the definition whose `.name` is the tag's sets in its `attr`, a component per
+/// value and a tag per flag, `Good` or `Building` among them. An attribute naming what the entity
+/// already carries (its own tag) is not added twice. Null when `goods.zon` has no definition for
+/// the tag, and nothing is spawned.
 pub fn spawn_good(w: *World, cat: *const Catalog, comptime GoodTag: type, owner: Entity, amount: f32) ?Entity {
     const good = find_good(cat, GoodTag) orelse return null;
-    return spawn_roster(w, good, GoodTag, owner, amount);
-}
-
-/// An owned entity: the tag `T`, the `Owner`, and what `definition.attr` sets: a component per
-/// value, a tag per flag, `Good` or `Building` among them. `Attr` names neither `T` nor `Owner`,
-/// so nothing is added twice.
-fn spawn_roster(w: *World, comptime T: type, owner: Entity, amount: f32) Entity {
-    const e = w.spawn(.{ T, comp.Owner{ .holder = owner, .amount = amount } });
-    inline for (@typeInfo(Attr).@"struct".field_names) |written| {
-        const Target = Attached(written);
-        const value = @field(definition.attr, written);
-        if (@TypeOf(value) == bool) {
-            if (value) w.add(e, Target{});
-        } else if (value) |set| {
-            w.add(e, lift(Target, set));
-        }
-    }
+    const e = w.spawn(.{ GoodTag, comp.Owner{ .holder = owner, .amount = amount } });
+    for (good.attr) |a| switch (a) {
+        inline else => |value, key| {
+            const Attached = Target(key);
+            if (!w.has(e, Attached)) w.add(e, if (@TypeOf(value) == void) Attached{} else value);
+        },
+    };
     return e;
-}
-
-/// The component a written value stands for: its `v`, or the component itself.
-fn lift(comptime Component: type, value: anytype) Component {
-    return if (@TypeOf(value) == Component) value else .{ .v = value };
 }
 
 // ============================ Tests =====================================================
@@ -371,21 +561,21 @@ test "the shipped files load, and a definition is found by its tag or its id" {
     var cat = try loaded();
     defer cat.deinit();
     const rod = find_good(&cat, tag.FishingRod).?;
-    try testing.expectEqual(@as(?f32, 0.02), rod.attr.wear);
-    try testing.expect(!rod.attr.consumable);
+    try testing.expectEqual(@as(f32, 0.02), rod.component(comp.Wear).?.v);
+    try testing.expect(!rod.tag(tag.Consumable));
     const berries = find_good(&cat, tag.Berries).?;
-    try testing.expectEqual(@as(?f32, 0.2), berries.attr.food);
-    try testing.expect(berries.attr.consumable);
+    try testing.expectEqual(@as(f32, 0.2), berries.component(comp.Food).?.v);
+    try testing.expect(berries.tag(tag.Consumable));
     try testing.expect(berries.copy == null and berries.effects == null);
     try testing.expectEqualStrings("Cooked food feeds you further.", find_good(&cat, tag.Cookpot).?.copy.?);
     try testing.expect(find_good(&cat, tag.Cookpot).?.effects != null);
-    for (cat.goods) |good| try testing.expect(good.attr.good != good.attr.building);
-    try testing.expect(berries.attr.good);
+    for (cat.goods) |*good| try testing.expect(good.tag(tag.Good) != good.tag(tag.Building));
+    try testing.expect(berries.tag(tag.Good));
     // A building sets `building` where a good sets `good`.
     const shelter = find_good(&cat, tag.Shelter).?;
-    try testing.expect(shelter.attr.building);
-    try testing.expectEqual(@as(?comp.Milestone.Act, .act_one), shelter.attr.milestone);
-    try testing.expect(shelter.attr.generator == null);
+    try testing.expect(shelter.tag(tag.Building));
+    try testing.expectEqual(comp.Milestone.Act.act_one, shelter.component(comp.Milestone).?.v);
+    try testing.expect(shelter.component(comp.Generator) == null);
     // The recipe that yields a building raises it, and holds its cost and its gates.
     const raise = find_recipe(&cat, "make_shelter").?;
     try testing.expectEqual(@as(f32, 120.0), raise.cost.biomass);
@@ -393,7 +583,7 @@ test "the shipped files load, and a definition is found by its tag or its id" {
     try testing.expectEqualStrings("Shelter", raise.output.items[0].name);
     try testing.expect(find_recipe(&cat, "make_shack") == null); // no recipe yields the Shack
     // A generator lists the recipes it runs.
-    try testing.expectEqual(@as(usize, 5), find_good(&cat, tag.Shack).?.attr.generator.?.len);
+    try testing.expectEqual(@as(usize, 5), find_good(&cat, tag.Shack).?.component(comp.Generator).?.v.len);
     try testing.expectEqualStrings("Berries", find_recipe(&cat, "forage").?.output.items[0].name); // by hand
     try testing.expectEqualStrings("Corn", find_recipe(&cat, "make_flour").?.cost.items[0].name); // a generator's
     try testing.expectEqual(dist.Dist{ .poisson = 4.5 }, find_recipe(&cat, "go_fish").?.output.items[0].draw);
@@ -456,7 +646,7 @@ test "a file is refused whole: a parse error, an attribute nothing is named for,
     try testing.expectError(error.Invalid, cat.load_goods(
         \\.{ .{ .name = "Berries", .attr = .{ .flavour = 3, .good = true }, .effects = null, .copy = null } }
     , &d));
-    try testing.expect(std.mem.startsWith(u8, d.message(), "1:"));
+    try testing.expectEqualStrings("1:38: error: 'Berries' .attr.flavour is no component or tag", d.message());
     try testing.expectError(error.Invalid, cat.load_goods(
         \\.{ .{ .name = "Berries", .food = 0.2, .attr = .{ .good = true }, .effects = null, .copy = null } }
     , &d));
@@ -484,7 +674,7 @@ test "a file is refused whole: a parse error, an attribute nothing is named for,
     try testing.expectError(error.Invalid, cat.load_goods(".{ .{ .name = ", &d));
     // The catalog keeps the goods it had.
     try testing.expectEqual(@as(usize, 1), cat.goods.len);
-    try testing.expectEqual(@as(?f32, 0.2), find_good(&cat, tag.Berries).?.attr.food);
+    try testing.expectEqual(@as(f32, 0.2), find_good(&cat, tag.Berries).?.component(comp.Food).?.v);
     // A building writes the same four: its cost is its recipe's.
     try testing.expectError(error.Invalid, cat.load_goods(
         \\.{ .{ .name = "Shack", .attr = .{ .building = true }, .cost = .{ .energy = 1 }, .effects = null, .copy = null } }
@@ -496,22 +686,65 @@ test "a file is refused whole: a parse error, an attribute nothing is named for,
     try testing.expectError(error.Invalid, cat.check(&d));
     try testing.expect(std.mem.indexOf(u8, d.message(), "make_nothing") != null);
     try cat.load_recipes(
-        \\.{ .{ .id = "make_nothing", .name = "Make nothing" } }
+        \\.{ .{ .id = "make_nothing", .name = "Make nothing", .cost = .{}, .gates = null, .output = .{} } }
     , &d);
     try cat.check(&d);
 }
 
-test "attr: a field is a component or a tag by its name" {
-    try testing.expect(Attached("water_c") == comp.WaterC);
-    try testing.expect(Attached("consumable") == tag.Consumable);
+test "attr: a key is a component or a tag by its snake-case name" {
+    try testing.expect(Target(.water_c) == comp.WaterC);
+    try testing.expect(Target(.consumable) == tag.Consumable);
+    try testing.expectEqual(Key.fishing_rod, keyOf(tag.FishingRod));
+    try testing.expect(std.meta.stringToEnum(Key, "owner") == null); // the spawn's, not a file's
     var w = try World.init(testing.allocator);
     defer w.deinit();
     const holder = w.spawn(.{});
-    const good = Good{ .name = "Berries", .attr = .{ .food = 0.2, .good = true }, .effects = null, .copy = null };
-    const e = spawn_roster(&w, &good, tag.Berries, holder, 2);
+    var cat = Catalog.init(testing.allocator);
+    defer cat.deinit();
+    try cat.load_goods(
+        \\.{ .{ .name = "Berries", .attr = .{ .food = 0.2, .good = true, .berries = true }, .effects = null, .copy = null } }
+    , null);
+    const e = spawn_good(&w, &cat, tag.Berries, holder, 2).?; // its own tag, named again, once
     try testing.expectEqual(comp.Owner{ .holder = holder, .amount = 2 }, w.get(e, comp.Owner).?.*);
     try testing.expectEqual(@as(f32, 0.2), w.get(e, comp.Food).?.v);
     try testing.expect(w.has(e, tag.Berries) and w.has(e, tag.Good) and !w.has(e, tag.Consumable));
+}
+
+test "attr: each value is parsed as its key's type, and a wrong one is refused at its place in the file" {
+    var cat = Catalog.init(testing.allocator);
+    defer cat.deinit();
+    var d = Diagnostics{};
+    try cat.load_goods(
+        \\.{
+        \\    .{ .name = "Shelter", .attr = .{ .building = true, .milestone = .act_one, .water_c = 2, .generator = .{ "a", "b" } }, .effects = null, .copy = null },
+        \\    .{ .name = "Berries", .attr = .{ .good = true, .vigor = .{ .v = 3, .max = 4 } }, .effects = null, .copy = "Sweet." },
+        \\}
+    , &d);
+    const shelter = &cat.goods[0];
+    try testing.expectEqual(comp.Milestone.Act.act_one, shelter.component(comp.Milestone).?.v);
+    try testing.expectEqual(@as(i32, 2), shelter.component(comp.WaterC).?.v);
+    try testing.expectEqualStrings("b", shelter.component(comp.Generator).?.v[1]);
+    // A component with fields of its own is written whole.
+    try testing.expectEqual(comp.Vigor{ .v = 3, .max = 4 }, cat.goods[1].component(comp.Vigor).?);
+    try testing.expectEqualStrings("Sweet.", cat.goods[1].copy.?);
+
+    // A value of the wrong kind, on the second line.
+    try testing.expectError(error.Invalid, cat.load_goods(
+        \\.{
+        \\    .{ .name = "Berries", .attr = .{ .good = true, .food = "a lot" }, .effects = null, .copy = null },
+        \\}
+    , &d));
+    try testing.expectEqualStrings("2:60: error: expected type 'f32'\n", d.message());
+    // A tag is set with true; a key is written once.
+    try testing.expectError(error.Invalid, cat.load_goods(
+        \\.{ .{ .name = "Berries", .attr = .{ .good = true, .consumable = false }, .effects = null, .copy = null } }
+    , &d));
+    try testing.expect(std.mem.indexOf(u8, d.message(), "is a tag: it is set with true") != null);
+    try testing.expectError(error.Invalid, cat.load_goods(
+        \\.{ .{ .name = "Berries", .attr = .{ .good = true, .food = 0.1, .food = 0.2 }, .effects = null, .copy = null } }
+    , &d));
+    // The catalog keeps what it had.
+    try testing.expectEqual(@as(usize, 2), cat.goods.len);
 }
 
 test "the files' paths follow `File`, and every shipped file holds records" {
@@ -529,7 +762,7 @@ test "a directory overrides the files it holds and falls back for the rest; a br
         var cat = try loadDir(testing.allocator, testing.io, tmp.dir, null);
         defer cat.deinit();
         try testing.expectEqual(@as(usize, 1), cat.goods.len); // the directory's goods
-        try testing.expectEqual(@as(?f32, 9.0), cat.goods[0].attr.food);
+        try testing.expectEqual(@as(f32, 9.0), cat.goods[0].component(comp.Food).?.v);
         try testing.expect(find_recipe(&cat, "forage") != null); // the shipped recipes
     }
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "recipes.zon", .data = ".{ .{ .di = \"make_spear\" } }" });
