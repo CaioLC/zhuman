@@ -391,35 +391,6 @@ pub const UiState = struct {
         last: ?usize = null,
         heard: u64 = 0,
     };
-    /// The RESEARCH board's state, on the view's always-built owner: the selected tile (a
-    /// catalog index, or none), the filter (0 all, 1 available, 2 researched), the camera
-    /// (zoom and pan in board units), the pan drag, and whether the opening selection has
-    /// been made (the board opens on Gamekeeping, as the prototype does).
-    pub const ResearchState = struct {
-        selected: ?u16 = null,
-        seeded: bool = false,
-        filter: u8 = 0,
-        zoom: f32 = 1,
-        pan_x: f32 = 0,
-        pan_y: f32 = 0,
-        drag: @import("drag.zig").ThresholdDrag = .{},
-        drag_pan_x: f32 = 0,
-        drag_pan_y: f32 = 0,
-        /// The tile researched last and the tiles it opened (a bit per catalog index), for
-        /// the status line until the selection moves.
-        last: ?u16 = null,
-        newly: u64 = 0,
-        /// The page's cursor into the research facts `last` and `newly` are read from.
-        heard: u64 = 0,
-        /// Each tile's last target fill opacity and filter opacity (negative: never drawn),
-        /// so a change starts a `board_s` transition from where the tile stood.
-        /// A fixture's pinned tooltip (a catalog index) until the pointer hovers a tile, and a
-        /// focus request for the board on its next build.
-        pin_tip: ?u16 = null,
-        want_focus: bool = false,
-        fill_prev: [@import("../sim/roster.zig").max_techs]f32 = @splat(-1),
-        fade_prev: [@import("../sim/roster.zig").max_techs]f32 = @splat(-1),
-    };
     /// The **range slider value math** — pure, stateless, no UI. The slider control
     /// owns *no domain math* ("no eating math"): it only produces a value in `[min, max]`
     /// snapped to `step`; the caller maps that to a rate. Both the pointer drag and the

@@ -63,7 +63,7 @@ pub const Options = struct {
     labels: []const []const u8,
     /// The tab strip's accessible name (`nav.surface-nav[aria-label]`).
     nav_name: []const u8 = "Surfaces",
-    /// The focus views (Act II's RESEARCH and MARKET): each owns the whole surface, so the
+    /// The focus views (MARKET): each owns the whole surface, so the
     /// strips are suppressed there, and the page drops its log (`Result.focus`).
     focus_views: []const usize = &.{},
     market: market_strip_mod.MarketKind,

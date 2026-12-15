@@ -176,7 +176,6 @@ const Embedded = struct { name: []const u8, path: []const u8 };
 const roster_files = [_]Embedded{
     .{ .name = "goods.zon", .path = "assets/roster/goods.zon" },
     .{ .name = "recipes.zon", .path = "assets/roster/recipes.zon" },
-    .{ .name = "technologies.zon", .path = "assets/roster/technologies.zon" },
 };
 
 /// A file `zig build dist` ships beside the executables: `name` is its path in the folder and

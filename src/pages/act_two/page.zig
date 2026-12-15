@@ -3,8 +3,8 @@
 //!
 //! It fills the one shared `shell` with Act II's descriptors: the stockline VI, FO, MA, FI, FU,
 //! ME, MI, CO in its compact form, a runline carrying `Act II` and the day,
-//! and the surface's four-view nav — ACTIONS / BUILD / MARKET / RESEARCH. MARKET and RESEARCH
-//! are focus views: the Merchant and Activity strips and the event log step aside
+//! and the surface's three-view nav — ACTIONS / BUILD / MARKET. MARKET is a focus view: the
+//! Merchant and Activity strips and the event log step aside
 //! there and the Status rail collapses, yet the strips' state is never lost because it lives in
 //! the page, not the strips. The Status column (SETTLEMENT and PLAYER, the eating policy in it) rides the
 //! shell rail; the event log rides the shell footer.
@@ -48,7 +48,7 @@ const actions_shelf = t.ActionsShelf{
 };
 /// Act II's BUILD content — the same pane as Act I's: every one of the settlement's recipes.
 /// Its milestone, the Exchange, is composed by the page (`exchangeGoal`) because its
-/// conditions are research and population. Its orders run to three
+/// condition is the population. Its orders run to three
 /// materials (`36me 24fu 20mi`), so its COST lane is wide and WHAT CHANGES gives the width up.
 const build_shelf = t.BuildShelf{
     .act = 2,
@@ -61,12 +61,12 @@ const a2_status = @import("./status.zig");
 const coin_merchant = @import("./coin_merchant.zig").coin_merchant;
 
 /// The surface's views, in tab order.
-pub const View = enum(usize) { actions, build, market, research };
-const view_labels = [_][]const u8{ "ACTIONS", "BUILD", "MARKET", "RESEARCH" };
-/// MARKET and RESEARCH own the whole surface: no strips, no log, the Status rail collapsed.
-const focus_views = [_]usize{ @intFromEnum(View.market), @intFromEnum(View.research) };
+pub const View = enum(usize) { actions, build, market };
+const view_labels = [_][]const u8{ "ACTIONS", "BUILD", "MARKET" };
+/// MARKET owns the whole surface: no strips, no log, the Status rail collapsed.
+const focus_views = [_]usize{@intFromEnum(View.market)};
 /// Each view keys its own rail, so each remembers its collapse.
-const rail_ids = [_][]const u8{ "a2_rail_actions", "a2_rail_build", "a2_rail_market", "a2_rail_research" };
+const rail_ids = [_][]const u8{ "a2_rail_actions", "a2_rail_build", "a2_rail_market" };
 
 /// The stocks the stockline reads from the ledger, in its order after Vigor. Biomass follows
 /// food, so it holds the slot Act I's materials hold.
@@ -92,16 +92,12 @@ pub const Options = struct {
     market: ?uic.UiState.MarketState = null,
     /// Open the Exchange card's details on this frame (a fixture's first frame).
     exchange_open: bool = false,
-    /// Seed the RESEARCH board on this frame (a fixture's first frame).
-    research: ?t.ResearchSeed = null,
     /// Seed the active view's search and sort, and the merchant dialog's tab (a fixture's
     /// first frame).
     initial_query: ?[]const u8 = null,
     initial_sort: ?uic.UiState.CatalogState = null,
     trade_mode: ?usize = null,
 };
-
-pub const ResearchSeed = t.ResearchSeed;
 
 /// Build the Act II page. Returns its roots in draw order: the shell, then the open dialog's
 /// overlay root (the merchant dialog's or a generator's recipe dialog's).
@@ -217,7 +213,6 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
             if (raised) _ = ctx.res.game.events.writer(ha.sim.events.RaiseExchange).push(.{ .agent = e });
         },
         .market => try market(ctx, world, e, s, opts.market),
-        .research => try researchView(ctx, world, e, s, opts.research),
     } else {
         _ = try t.empty_state(s.view, "a2_nobody", "No settlement", "There is no one here to act.");
     }
@@ -247,20 +242,17 @@ fn population(ctx: *UiCtx) f32 {
     return ctx.res.game.sim.population;
 }
 
-/// The Exchange card: locked until a ring-4 skill is researched and the population passes 500,
-/// unfunded until the biomass, minerals and metal are held, ready, then standing. A held amount
-/// prints floored to a whole (`held_whole`), as the Shelter card's do.
+/// The Exchange card: locked until the population passes 500, unfunded until the biomass,
+/// minerals and metal are held, ready, then standing. A held amount prints floored to a whole
+/// (`held_whole`), as the Shelter card's do.
 fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
     const a = ctx.arena;
     const standing = ctx.res.game.sim.exchange.standing;
     const people = population(ctx);
-    const four = if (world.get(e, comp.Research)) |board| exchange.ringFour(&ctx.res.game.catalog, board) else null;
-    const research_met = four != null;
     const people_met = people > exchange.people_needed;
     var short_kinds: u32 = 0;
     var short: std.ArrayList(u8) = .empty;
     var reqs: std.ArrayList(t.MilestoneRequirement) = .empty;
-    try reqs.append(a, .{ .label = "RING 4", .value = if (research_met or standing) "1/1" else "0/1", .met = research_met or standing });
     try reqs.append(a, .{ .label = "POPULATION", .value = try a.print("{}/501", .{@as(u32, @intFromFloat(people))}), .met = people_met or standing });
     for (exchange.cost) |c| {
         const have = ledger.balance(world, e, c[0]);
@@ -278,25 +270,24 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
     }
     // The Exchange stands the frame its raise is read (`raise_exchange`), with no build in
     // between, so its lifecycle is the card's without `busy` or `building`.
-    const ex = exchange.lifecycle(standing, people, research_met, short_kinds);
+    const ex = exchange.lifecycle(standing, people, short_kinds);
     const state: t.MilestoneLifecycle = switch (ex) {
         inline else => |l| @field(t.MilestoneLifecycle, @tagName(l)),
     };
     const people_n: u32 = @intFromFloat(people);
-    const unmet: u32 = @as(u32, @intFromBool(!research_met)) + @intFromBool(!people_met);
     return .{
         .state = state,
         .title = "Exchange",
         .readiness = switch (ex) {
-            .locked => try a.print("locked \u{00b7} {} condition{s}", .{ unmet, if (unmet == 1) "" else "s" }),
+            .locked => "locked \u{00b7} 1 condition",
             .unfunded => "inputs short",
             .ready => "ready to build",
             .done => "standing \u{00b7} ACT III",
         },
         .summary = switch (ex) {
-            .locked => try a.print("ring 4 {}/1 \u{00b7} population {}/501", .{ @intFromBool(research_met), people_n }),
+            .locked => try a.print("population {}/501", .{people_n}),
             .unfunded => try a.print("inputs short \u{00b7} {} kind{s}", .{ short_kinds, if (short_kinds == 1) "" else "s" }),
-            .ready => try a.print("{s} \u{00b7} population {} \u{00b7} inputs ready", .{ four.?, people_n }),
+            .ready => try a.print("population {} \u{00b7} inputs ready", .{people_n}),
             .done => "permanent market \u{00b7} Act III",
         },
         .kicker = "ENDS ACT II \u{00b7} A PERMANENT MARKET",
@@ -307,10 +298,10 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
             "Build a standing trading floor. Once it opens, passing lots give way to a permanent market and Act III begins.",
         .requirements = reqs.items,
         .explanation = switch (ex) {
-            .locked => if (!research_met and !people_met) "Research any ring-4 skill and grow the population beyond 500." else if (!research_met) "Research any ring-4 skill." else try a.print("Grow the population beyond 500 \u{00b7} {}/501.", .{people_n}),
+            .locked => try a.print("Grow the population beyond 500 \u{00b7} {}/501.", .{people_n}),
             .unfunded => try a.print("needs {s}", .{short.items}),
-            .ready => try a.print("{s} researched \u{00b7} population {} \u{00b7} all inputs held", .{ four.?, people_n }),
-            .done => try a.print("opened after {s} \u{00b7} permanent market", .{four orelse "ring-4 research"}),
+            .ready => try a.print("population {} \u{00b7} all inputs held", .{people_n}),
+            .done => "opened \u{00b7} permanent market",
         },
         .action = switch (ex) {
             .locked => "LOCKED",
@@ -328,32 +319,6 @@ fn costLine(a: std.mem.Allocator) ![]const u8 {
     for (exchange.cost) |c| try out.appendSlice(a, try a.print("{}{s} ", .{ @as(u32, @intFromFloat(c[1])), c[0].letter() }));
     try out.appendSlice(a, "\u{00b7} 18d");
     return out.items;
-}
-
-/// RESEARCH: the hex board over the agent's `comp.Research`. RESEARCH → a `Research` intent;
-/// the handler pays the tile's cost and establishes it, and the board highlights what it opened
-/// once the `Researched` fact is read back.
-fn researchView(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, seed: ?t.ResearchSeed) !void {
-    const cat = &ctx.res.game.catalog;
-    const research = world.get(e, comp.Research) orelse {
-        _ = try t.empty_state(s.view, "a2_research", "No research board", "The settlement has not crossed the curtain.");
-        return;
-    };
-    const wedges = [6]ha.sim.roster.Resource{ .food, .fiber, .fuel, .metal, .minerals, .biomass };
-    var held: [6]f32 = undefined;
-    for (wedges, 0..) |r, i| held[i] = ledger.balance(world, e, r);
-    const st = s.owner.state(uic.UiState.ResearchState);
-    const heard = ctx.res.game.events.readerAt(ha.sim.events.Researched, &st.heard);
-    while (heard.next()) |f| {
-        if (f.agent != e) continue;
-        st.last = f.ti;
-        st.newly = f.newly;
-    }
-    const query_owner = try s.owner.div("research_query");
-    if (seed) |sd| t.researchApplySeed(cat, st, query_owner, sd);
-    const out = try t.research_board(s.view, "a2_research", .{ .cat = cat, .research = research, .held = held }, st, query_owner);
-    const idx = out.research orelse return;
-    _ = ctx.res.game.events.writer(ha.sim.events.Research).push(.{ .agent = e, .ti = @intCast(idx) });
 }
 
 /// MARKET: the neighbours view over the stand-in neighbour book; a deal the neighbour accepts is a

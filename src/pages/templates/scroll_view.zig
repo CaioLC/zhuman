@@ -68,7 +68,7 @@ pub const ScrollView = struct {
 };
 
 /// Whether the pointer is over another wheel owner nested inside the viewport `vkey` (an
-/// inner scroll view, the research board): that one takes the wheel, not this view.
+/// inner scroll view): that one takes the wheel, not this view.
 fn innerWheel(ctx: *UiCtx, vkey: u64) bool {
     const p = ctx.res.input.pointer.position;
     for (ctx.res.commands.wheelOwners()) |o| {

@@ -1,5 +1,5 @@
 //! The `sim` namespace: the simulation, re-exported by the library as `ha.sim`. A caller spells
-//! the folder (`sim.rules.actions.begin`, `sim.kernel.hex`), so the call
+//! the folder (`sim.rules.actions.begin`, `sim.kernel.dist`), so the call
 //! says what it reaches. `state` holds the run's states and `schedule` the systems each runs, in
 //! order, with `tick`. The folders are namespaces declared here as nested structs: `systems` (what
 //! the schedule runs, and the save), `rules` (the operations the systems and the UI call) and
@@ -8,7 +8,7 @@
 //! and the spawn of what an agent owns.
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
-//! That module is given only `ecs` and the three roster files, so a sim file that imports
+//! That module is given only `ecs` and the roster files, so a sim file that imports
 //! `ui_client/`, the host `res.zig` or `sdl3` fails the step. The `test` block names every file,
 //! because Zig analyses a file only when something references it.
 
@@ -43,7 +43,6 @@ pub const systems = struct {
     pub const ration = @import("./systems/ration.zig");
     pub const barter = @import("./systems/barter.zig");
     pub const merchant = @import("./systems/merchant.zig");
-    pub const research = @import("./systems/research.zig");
     pub const exchange = @import("./systems/exchange.zig");
     pub const neighbours = @import("./systems/neighbours.zig");
     pub const reload = @import("./systems/reload.zig");
@@ -63,12 +62,10 @@ pub const rules = struct {
     pub const barter = @import("./rules/barter.zig");
     pub const market = @import("./rules/market.zig");
     pub const neighbours = @import("./rules/neighbours.zig");
-    pub const research = @import("./rules/research.zig");
 };
 
 pub const kernel = struct {
     pub const dist = @import("./kernel/dist.zig");
-    pub const hex = @import("./kernel/hex.zig");
     pub const reload = @import("./kernel/reload.zig");
 };
 

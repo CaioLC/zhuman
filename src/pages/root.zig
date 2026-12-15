@@ -201,7 +201,6 @@ fn fixtureRequested(res: *const ha.res.Resources) ?[]const u8 {
 test {
     _ = @import("./templates/root.zig");
     _ = @import("./fmt.zig");
-    _ = @import("./hex_pixel.zig");
     _ = @import("./eating.zig");
     _ = @import("./query.zig");
     _ = @import("./play_game.zig");

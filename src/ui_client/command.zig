@@ -97,8 +97,8 @@ pub const Registry = struct {
     current_page_escape: ?u64 = null,
     building_page_escape: ?u64 = null,
     /// Escape reached the page owner this frame. A flag of its own rather than `.dismissed`
-    /// on the page's root, because an overlay owner inside the page (the research board's
-    /// pane) bubbles its `.dismissed` up to that root. Cleared at `endBuild`.
+    /// on the page's root, because an overlay owner inside the page bubbles its `.dismissed`
+    /// up to that root. Cleared at `endBuild`.
     page_escaped: bool = false,
     current_grid: ?u64 = null,
     building_grid: ?u64 = null,
@@ -168,7 +168,7 @@ pub const Registry = struct {
         return self.page_escaped and self.current_page_escape == key;
     }
 
-    /// A two-dimensional navigation owner (the research board): while it holds focus, the
+    /// A two-dimensional navigation owner (a board of tiles): while it holds focus, the
     /// four arrows reach it as `nav_*` flags instead of moving focus or a range. One per build.
     pub fn registerGrid(self: *Registry, key: u64) void {
         self.building_grid = key;
@@ -190,8 +190,8 @@ pub const Registry = struct {
         return self.current_scroll[0..self.current_scroll_len];
     }
 
-    /// A node that takes the wheel itself (an overflowing scroll view, the research board's
-    /// zoom). An enclosing scroll view leaves the wheel to the innermost such owner under the
+    /// A node that takes the wheel itself (an overflowing scroll view, a zoomable pane). An
+    /// enclosing scroll view leaves the wheel to the innermost such owner under the
     /// pointer, though the engine marks `.wheel` on every ancestor.
     pub fn registerWheel(self: *Registry, key: u64) void {
         for (self.building_wheel[0..self.building_wheel_len]) |existing| if (existing == key) return;

@@ -15,8 +15,8 @@
 //! A term with no field is **free text**, matched against the row's whole presentation
 //! **haystack** (substring, case-insensitive).
 //!
-//! **Fields are parameterized per catalog.** Actions expose `in`/`out`/`type`/`state`/`is`;
-//! recipes add `tech`. Aliases collapse synonyms to one field: `input→in`, `output→out`,
+//! **Fields are shared by every catalog**: `in`/`out`/`type`/`state`/`is`.
+//! Aliases collapse synonyms to one field: `input→in`, `output→out`,
 //! `kind→type`, `status→state`, and the value alias `built→owned`. Two cross-field rules the
 //! prototype relies on: **`state:in-reach`** means *ready or reach ≥ 0.5*, and **`is:`** matches
 //! *either* the state or the type. Those semantics live in the row provider (below), so the
@@ -25,9 +25,8 @@
 const std = @import("std");
 
 /// The catalog fields a query may target. `.free` is the no-field free-text term (the whole
-/// haystack). `tech` is recipe-only; a catalog that does not expose it simply never returns a
-/// value for it (an always-miss), so one enum serves both catalogs.
-pub const Field = enum { free, in, out, type, state, is, tech };
+/// haystack).
+pub const Field = enum { free, in, out, type, state, is };
 
 /// Resolve a `field:` token (already lower-folded) to a `Field`, applying the aliases. Returns
 /// `null` for an unknown field so the caller treats `unknown:foo` as free text `unknown:foo`.
@@ -37,7 +36,7 @@ pub fn fieldOf(token: []const u8) ?Field {
         .{ "out", Field.out },     .{ "output", Field.out },
         .{ "type", Field.type },   .{ "kind", Field.type },
         .{ "state", Field.state }, .{ "status", Field.state },
-        .{ "is", Field.is },       .{ "tech", Field.tech },
+        .{ "is", Field.is },
     };
     inline for (map) |entry| {
         if (eqlFold(token, entry[0])) return entry[1];
@@ -230,7 +229,6 @@ const TestRow = struct {
     out_v: []const u8 = "",
     type_v: []const u8 = "",
     state_v: []const u8 = "",
-    tech_v: []const u8 = "",
     reachable: bool = false,
 
     fn text(self: TestRow, f: Field) []const u8 {
@@ -239,7 +237,6 @@ const TestRow = struct {
             .out => self.out_v,
             .type => self.type_v,
             .state => self.state_v,
-            .tech => self.tech_v,
             else => "",
         };
     }
@@ -277,7 +274,6 @@ test "fieldOf aliases: input/output/kind/status collapse; unknown is null" {
     try std.testing.expectEqual(Field.out, fieldOf("output").?);
     try std.testing.expectEqual(Field.type, fieldOf("kind").?);
     try std.testing.expectEqual(Field.state, fieldOf("status").?);
-    try std.testing.expectEqual(Field.tech, fieldOf("tech").?);
     try std.testing.expect(fieldOf("bogus") == null);
 }
 

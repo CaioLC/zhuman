@@ -10,7 +10,7 @@
 //! owns interaction in both states: the expanded 24×26 collapse button becomes the collapsed
 //! 36×124 restore button, while its label, focus, and hit target follow the same state each
 //! frame. Distinct rails carry distinct ids, so **each view's rail keeps its own collapse
-//! memory** for free; a **focus view's rail** (RESEARCH, MARKET) passes `force_collapsed`, which
+//! memory** for free; a **focus view's rail** (MARKET) passes `force_collapsed`, which
 //! overwrites *its own* state to collapsed every entry while leaving the other keys untouched.
 //!
 //! **The width animates (120ms, host tween).** The rail asks the host tween registry to

@@ -45,7 +45,7 @@ pub const Recipe = struct {
     id: []const u8,
     name: []const u8,
     cost: Cost,
-    gates: Gates,
+    gates: ?Gates,
     output: Output,
 };
 
@@ -63,8 +63,7 @@ pub const Cost = struct {
     items: []const ItemAmount = &.{},
 };
 
-/// What a record needs and keeps. An entry is a good's or a building's name, or a recipe's or a
-/// technology's id.
+/// What a record needs and keeps. An entry is a good's or a building's name, or a recipe's id.
 pub const Gates = struct {
     /// At least one of these is satisfied.
     any: []const []const u8 = &.{},
@@ -86,18 +85,11 @@ pub const ItemDraw = struct { name: []const u8, draw: dist.Dist };
 /// The act a building's completion ends.
 pub const Milestone = enum { act_one };
 
-/// An axial position on the research board.
-pub const Coord = struct { q: i32, r: i32 };
-
-/// Where a technology stands on the board.
-pub const TechState = enum { locked, available, researched };
-
 // ============================ The catalog ===============================================
 
 /// Each file as parsed.
 pub const GoodsDescriptor = []const Good;
 pub const RecipeDescriptor = []const Recipe;
-pub const TechDescriptor = []const Technology;
 
 pub const Error = error{ OutOfMemory, Invalid };
 
@@ -212,13 +204,11 @@ fn isTag(name: []const u8) bool {
 pub const File = enum {
     goods,
     recipes,
-    technologies,
 
     pub fn path(self: File) []const u8 {
         return switch (self) {
             .goods => "assets/roster/goods.zon",
             .recipes => "assets/roster/recipes.zon",
-            .technologies => "assets/roster/technologies.zon",
         };
     }
 };
@@ -231,7 +221,7 @@ pub const file_paths = paths: {
     break :paths out;
 };
 
-/// The files' bytes. `technologies` defaults to no records.
+/// The files' bytes.
 pub const Sources = struct {
     goods: [:0]const u8,
     recipes: [:0]const u8,
@@ -269,8 +259,6 @@ pub fn load(gpa: Allocator, src: Sources, diag: ?*Diagnostics) Error!Catalog {
     try cat.load_goods(src.goods, d);
     d.file = .recipes;
     try cat.load_recipes(src.recipes, d);
-    d.file = .technologies;
-    try cat.load_technologies(src.technologies, d);
     d.file = .goods;
     try cat.check(d);
     return cat;
@@ -321,11 +309,6 @@ pub fn find_good(cat: *const Catalog, comptime GoodTag: type) ?*const Good {
 /// The recipe with this id. It has no tag.
 pub fn find_recipe(cat: *const Catalog, id: []const u8) ?*const Recipe {
     return find(Recipe, cat.recipes, "id", id);
-}
-
-/// The technology with this id. It has no tag.
-pub fn find_technology(cat: *const Catalog, id: []const u8) ?*const Technology {
-    return find(Technology, cat.tech, "id", id);
 }
 
 /// The definition of `list` whose `key` attribute reads `value`.
@@ -409,7 +392,7 @@ test "the shipped files load, and a definition is found by its tag or its id" {
     // The recipe that yields a building raises it, and holds its cost and its gates.
     const raise = find_recipe(&cat, "make_shelter").?;
     try testing.expectEqual(@as(f32, 120.0), raise.cost.biomass);
-    try testing.expectEqualStrings("Firepit", raise.gates.all[0]);
+    try testing.expectEqualStrings("Firepit", raise.gates.?.all[0]);
     try testing.expectEqualStrings("Shelter", raise.output.items[0].name);
     try testing.expect(find_recipe(&cat, "make_shack") == null); // no recipe yields the Shack
     // A generator lists the recipes it runs.
@@ -417,7 +400,6 @@ test "the shipped files load, and a definition is found by its tag or its id" {
     try testing.expectEqualStrings("Berries", find_recipe(&cat, "forage").?.output.items[0].name); // by hand
     try testing.expectEqualStrings("Corn", find_recipe(&cat, "make_flour").?.cost.items[0].name); // a generator's
     try testing.expectEqual(dist.Dist{ .poisson = 4.5 }, find_recipe(&cat, "go_fish").?.output.items[0].draw);
-    try testing.expectEqual(TechState.available, find_technology(&cat, "spring_well").?.initial);
     try testing.expect(find_recipe(&cat, "no_such_recipe") == null);
 }
 
@@ -538,7 +520,7 @@ test "attr: a field is a component or a tag by its name" {
 test "the files' paths follow `File`, and every shipped file holds records" {
     var cat = try loaded();
     defer cat.deinit();
-    try testing.expect(cat.goods.len > 0 and cat.recipes.len > 0 and cat.tech.len > 0);
+    try testing.expect(cat.goods.len > 0 and cat.recipes.len > 0);
     try testing.expectEqualStrings("assets/roster/recipes.zon", file_paths[1]);
 }
 

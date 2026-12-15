@@ -268,7 +268,7 @@ pub const Router = struct {
         return true;
     }
 
-    /// Route an arrow to the focused grid owner (the research board), which moves its own
+    /// Route an arrow to the focused grid owner (`Registry.registerGrid`), which moves its own
     /// selection in two dimensions; false when focus is elsewhere.
     fn markFocusedGrid(self: *Router, comptime flag: std.meta.FieldEnum(UiCtx.Interaction)) bool {
         const key = self.ui.focusedKey() orelse return false;

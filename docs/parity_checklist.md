@@ -71,15 +71,6 @@ classes separately as listed below.
 | `act_one_actions_generators` | Act I ACTIONS with the GENERATORS kind toggle pressed: the owned generators alone | `act-i.html?kind=generator#actions` |
 | `act_two_actions_hidden` | Act II ACTIONS on the hidden view: Burn charcoal and the auto Garden bed hidden, dashed and dim | `act-ii.html?hidden=Burn%20charcoal,Garden%20bed&showhidden=1#actions` |
 | `act_two_collapsed` | Act II Status rail collapsed | `act-ii.html?holdings=collapsed` |
-| `act_two_research`  | RESEARCH opening: Gamekeeping selected, `all` filter, 100% camera | `act-ii.html#research` |
-| `act_two_research_w560` | RESEARCH stacked: 560px board, detail beneath | `act-ii.html#research` ≤560 media query |
-| `research_available` / `research_researched` | the cumulative filters | `act-ii.html?filter=available#research`, `?filter=researched` |
-| `research_search` | search dimming (`iron`) | `act-ii.html#research` with a query |
-| `research_deficit` | an available tile the stocks cannot pay for: `NEEDS …` | `act-ii.html?tech=…#research` |
-| `research_outward` | a researched tile's available outward neighbours, warn and dashed | `act-ii.html?tech=Granary#research` |
-| `research_tooltip` / `research_focus` | the tooltip (pinned by the fixture) and the board holding keyboard focus | `act-ii.html#research` hovered / focused |
-| `research_status` | the Status rail opened again beside the board | `act-ii.html#research` with the rail expanded |
-| `research_zoom_75` / `research_zoom_250` | the camera floor and ceiling (the latter panned) | `act-ii.html#research` after zooming |
 | `act_two_exchange`  | the Exchange card opened, locked | `act-ii.html?exchangeopen=1#build` |
 | `act_two_exchange_ready` | the Exchange ready to build | `act-ii.html` (state of `refreshExchangeMilestone`) |
 | `act_two_exchange_standing` | Act III identity: `◆ EXCHANGE`, `Act III`, `ACT III OPEN` | `act-ii.html?exchange=standing` |
@@ -141,14 +132,14 @@ passerby trade dialog (`act_one_passerby`) for clip/wrap. Scroll clip/hit behavi
 covered by `drag.zig`'s scroll-thumb tests and the replay driver's topmost-hit / wheel-target tests.
 
 ### Motion
-Rail collapse, stock-label sizing, board state, and opacity transitions use short functional timing,
+Rail collapse, stock-label sizing, and opacity transitions use short functional timing,
 interrupt cleanly, and snap under reduced motion; completion comes from simulation state, never a
 decorative timer. The reduced-motion policy and the tween registry's interrupt/snap behavior are
 unit-tested in `motion.zig`/`tween.zig`. The reduced-motion terminal-state capture is the
 `act_one_reduced_motion` fixture.
 
 ### Semantic redundancy
-Locked/available/researched, deficit/met, idle/working/building, selected, and low-stock states are
+Deficit/met, idle/working/building, selected, and low-stock states are
 distinguishable by copy/glyph/border/opacity as well as hue. Evidenced by comparing `act_one_working`
 (met/working, holdings present) against `act_one_low_stock` (deficit/weary, danger tones) — the two
 states must be told apart with hue removed. The published semantic bits backing this redundancy

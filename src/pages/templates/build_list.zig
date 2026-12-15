@@ -10,8 +10,8 @@
 //! **What the list shows.** With no query the list shows the act's complete shelf, including
 //! owned and unaffordable rows, which stay visible and disabled instead of disappearing. A shelf
 //! with `gates_hide` (Act I's) lists a recipe only while every gate of its `input.requires` passes
-//! (`capital.listed`), so a recipe whose gate fails is absent; without it (Act II's), gated and
-//! research-gated rows are listed disabled. Search only narrows that shelf. A **build in progress is
+//! (`capital.listed`), so a recipe whose gate fails is absent; without it (Act II's), gated rows
+//! are listed disabled. Search only narrows that shelf. A **build in progress is
 //! always visible and pinned to the top** (you need the way out). The summary reports the
 //! shelf's authored total; the milestone remains outside it because it is the act goal rather
 //! than an ordinary recipe.
@@ -85,7 +85,7 @@ pub const Shelf = struct {
     subtitle: []const u8,
     milestone: ?MilestoneCopy = null,
     /// A milestone the act composes itself rather than from a good's record (Act II's
-    /// Exchange, whose conditions are research and population). Its CTA sets `raised`.
+    /// Exchange, whose condition is the population). Its CTA sets `raised`.
     goal: ?milestone_mod.Goal = null,
     raised: ?*bool = null,
     /// How the act splits the table's lane (`capital_row.Widths`); the default is Act I's.
@@ -153,7 +153,7 @@ const sort_count = @typeInfo(Sort).@"enum".field_names.len;
 
 /// How near a state is to "build it now" — the STATE sort's groups, highest first when
 /// descending: ready, then in reach (ordered by reach inside the group), owned, blocked on a
-/// prerequisite or research, and locked behind conditions. A build in progress is pinned
+/// prerequisite, and locked behind conditions. A build in progress is pinned
 /// above every group regardless.
 fn stateRank(kind: Kind) u8 {
     return switch (kind) {
@@ -195,12 +195,10 @@ pub const Entry = struct {
     in_len: usize = 0,
     out_buf: [64]u8 = undefined,
     out_len: usize = 0,
-    /// The name of the technology the recipe waits on, "" when none.
-    tech: []const u8,
 };
 
-/// The row-facing `query` contract: `type`/`state`/`tech` fields (and `is:` folds over state
-/// and type), free text over the name, and the `state:in-reach` fact.
+/// The row-facing `query` contract: `type`/`state`/`in`/`out` fields (and `is:` folds over
+/// state and type), free text over the name, and the `state:in-reach` fact.
 const RecipeRow = struct {
     e: *const Entry,
     pub fn text(self: RecipeRow, f: query.Field) []const u8 {
@@ -209,7 +207,6 @@ const RecipeRow = struct {
             .state => self.e.state_word,
             .in => self.e.in_buf[0..self.e.in_len],
             .out => self.e.out_buf[0..self.e.out_len],
-            .tech => self.e.tech,
             else => "",
         };
     }
@@ -257,7 +254,7 @@ fn kindOf(q: ha.sim.views.Quotes.Build, building: bool) Kind {
     if (building) return .building;
     if (q.count > 0) return .owned;
     return switch (q.standing) {
-        .tech, .needs => .blocked,
+        .needs => .blocked,
         .unlock => .locked,
         .ready => .ready,
         // Hands taken by other work: `busy` when the order is otherwise on hand, so the row
@@ -294,7 +291,6 @@ pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha
             .name = rec.name,
             .type_word = row_mod.recipeType(cat, rec),
             .state_word = stateWord(kind),
-            .tech = if (cat.gateTech(&rec.input.requires)) |t| t.name else "",
         };
         ent.in_len = joinResources(&ent.in_buf, &price);
         // A build yields one of itself; `out:` reads its copy.
@@ -594,7 +590,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
 pub fn milestoneLifecycle(standing: ha.sim.views.Quotes.BuildStanding, raising: bool, on_hand: bool) milestone_mod.Lifecycle {
     if (raising) return .building;
     return switch (standing) {
-        .tech, .needs, .unlock => .locked,
+        .needs, .unlock => .locked,
         .busy => if (on_hand) .busy else .unfunded,
         .energy, .short => .unfunded,
         .ready => .ready,
@@ -701,7 +697,6 @@ test "the milestone lifecycle maps every standing, the raise under way and what 
     // this build.
     const want = [_]Row{
         .{ .ready, .ready, .ready },
-        .{ .tech, .locked, .locked },
         .{ .needs, .locked, .locked },
         .{ .unlock, .locked, .locked },
         .{ .busy, .busy, .unfunded },

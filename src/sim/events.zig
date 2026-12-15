@@ -31,7 +31,7 @@ const Receipt = ledger.Receipt;
 /// Every scheduled reader, one stored cursor each per event type. A handler reads its intent
 /// family under its own id; `run` reads `NewRun`; `debug` reads `DebugPoke`; `reload` reads
 /// `RosterChanged`; `log` reads every fact.
-pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, research, exchange, neighbours, run, debug, reload, log };
+pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, neighbours, run, debug, reload, log };
 
 /// Who comes and goes on the sim clock.
 pub const Who = enum { passerby, merchant };
@@ -55,8 +55,6 @@ pub const AttachRecipe = struct { agent: Entity, bi: u16, ai: u16 };
 pub const SetRation = struct { agent: Entity, rate: f32 };
 /// Take `lots` of the passerby's offer `quote` (`barter.resolve`), every line scaled by `lots`.
 pub const Barter = struct { agent: Entity, quote: market.Quote, lots: u16 };
-/// Establish technology `ti` on the research board.
-pub const Research = struct { agent: Entity, ti: u16 };
 /// Raise the Exchange.
 pub const RaiseExchange = struct { agent: Entity };
 /// Take `lots` of the Coin Merchant's lot `lot`, an index into `systems/merchant.zig`'s `lots`.
@@ -100,7 +98,6 @@ pub const Refused = struct {
         attach_recipe,
         set_ration,
         barter,
-        research,
         raise_exchange,
         merchant_deal,
         neighbour_deal,
@@ -112,8 +109,6 @@ pub const Refused = struct {
         /// No such verb, recipe or generator for this agent: not held, not buildable, not
         /// owned, or an index the roster does not have.
         unavailable,
-        /// The recipe's technology is not researched.
-        tech,
         /// A prerequisite verb or tool is not held.
         needs,
         /// The recipe's standing conditions are not met.
@@ -140,8 +135,6 @@ pub const Refused = struct {
         unaffordable,
         /// The agent does not own the good it offers.
         not_owned,
-        /// The agent has no research board.
-        no_board,
         /// The milestone's conditions are not met.
         locked,
         /// The milestone already stands.
@@ -216,10 +209,6 @@ pub const Traded = struct {
     lot: u32 = 0,
     lots: u32 = 0,
 };
-
-/// `agent` established technology `ti`; `newly` has a bit set, by catalog index, for each
-/// tile that became available with it.
-pub const Researched = struct { agent: Entity, ti: u16, newly: u64 = 0 };
 
 /// `agent` raised the Exchange.
 pub const ExchangeRaised = struct { agent: Entity };

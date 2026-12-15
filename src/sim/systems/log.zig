@@ -83,34 +83,6 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
         }
     }
 
-    var researched = ev.reader(events.Researched, .log);
-    while (researched.next()) |f| {
-        const tech = &cat.technologies[f.ti];
-        var buf: [512]u8 = undefined;
-        var wr = std.Io.Writer.fixed(&buf);
-        wr.print("{s} researched. ", .{tech.name}) catch {};
-        costText(&wr, tech);
-        wr.writeAll(" paid.") catch {};
-        var opened = false;
-        for (cat.technologies, 0..) |t, i| {
-            if (i >= @bitSizeOf(@TypeOf(f.newly)) or f.newly & (@as(u64, 1) << @intCast(i)) == 0) continue;
-            wr.print("{s}{s}", .{ if (opened) ", " else " ", t.name }) catch {};
-            opened = true;
-        }
-        if (opened) wr.writeAll(" now available.") catch {};
-        sim.log.push(.good, wr.buffered());
-        // What it opens in BUILD and ACTIONS takes effect now (`capital.techMet` and
-        // `actions.verbOf` read the board); a tile is researched once, so this is said once.
-        for (cat.buildings) |g| if (g.input.requires.names(tech.id)) {
-            var gbuf: [128]u8 = undefined;
-            sim.log.push(.normal, std.mem.print(&gbuf, "{s} can now be built.", .{g.name}) catch "A new recipe can now be built.");
-        };
-        for (cat.actions) |act| if (act.input.requires.names(tech.id)) {
-            var abuf: [128]u8 = undefined;
-            sim.log.push(.normal, std.mem.print(&abuf, "{s} is now open.", .{act.name}) catch "A new verb is now open.");
-        };
-    }
-
     var exchange = ev.reader(events.ExchangeRaised, .log);
     while (exchange.next()) |_| sim.log.push(.good, "The Exchange stands. Passing merchants become a permanent market; Act III opens.");
 
@@ -193,23 +165,6 @@ pub fn log(sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void 
     while (ended.next()) |_| {}
     var refused = ev.reader(events.Refused, .log);
     while (refused.next()) |_| {}
-}
-
-/// A research cost as the log names it, in running text's words (`8 food · 6 materials`), or
-/// that the tile is known from Act I.
-fn costText(wr: *std.Io.Writer, tech: *const roster.Technology) void {
-    if (tech.cost.isEmpty()) {
-        wr.writeAll("known from Act I") catch {};
-        return;
-    }
-    var first = true;
-    for (std.enums.values(roster.Resource)) |r| {
-        const n = tech.cost.get(r);
-        if (n <= 0) continue;
-        if (!first) wr.writeAll(" \u{00b7} ") catch {};
-        first = false;
-        wr.print("{} {s}", .{ @as(u32, @intFromFloat(@round(n))), r.word() }) catch {};
-    }
 }
 
 // ============================ Tests ==========================================

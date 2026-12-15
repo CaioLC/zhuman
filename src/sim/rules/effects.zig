@@ -2,11 +2,11 @@
 //! its buildings' `Effect` vocabulary.
 //!
 //! What an agent can do, and on what terms, is a pure function of the catalog and what the
-//! agent holds (`Holdings`): the goods it holds, the buildings it has raised and its research.
+//! agent holds (`Holdings`): the goods it holds and the buildings it has raised.
 //! `held` says whether a verb is the agent's: every gate passing, so a verb with no gate is
 //! everyone's — `any` of a list, `all` of a list; a good passes while
 //! one unit is held, a building while one stands (one that costs nothing always does), a verb
-//! while it is held, a technology once researched. `verb` returns a held verb's effective terms
+//! while it is held. `verb` returns a held verb's effective terms
 //! by folding every held good's effect, then every standing building's, into the base record,
 //! in roster order, then scaling it by the run's difficulty (`Difficulty`: the energy
 //! and resources by its cost, the yields by its yield, the hours never). A building's cost is
@@ -45,12 +45,11 @@ pub const Verb = struct {
     items: ledger.ItemScale = .{},
 };
 
-/// What a gate reads of an agent: the goods it holds, the buildings it has raised (none when
-/// null) and its research board (nothing researched when null).
+/// What a gate reads of an agent: the goods it holds and the buildings it has raised (none when
+/// null).
 pub const Holdings = struct {
     goods: stacks.Held = .{},
     buildings: ?*const comp.Buildings = null,
-    research: ?*const comp.Research = null,
 
     /// Whether building `bi` stands for the agent: raised, or costing nothing.
     pub fn hasBuilding(self: Holdings, cat: *const Catalog, bi: usize) bool {
@@ -67,21 +66,15 @@ pub fn holdingsOf(w: *const World, e: Entity) ?Holdings {
     return .{
         .goods = stacks.of(w, e),
         .buildings = w.get(e, comp.Buildings),
-        .research = w.get(e, comp.Research),
     };
 }
 
 /// Whether one gate entry passes: a good held or a building standing (one unit is all that
-/// counts), a verb held, or a technology researched on the agent's board. An id the catalog
-/// lacks never passes, and an agent without a board has researched nothing.
+/// counts), or a verb held. An id the catalog lacks never passes.
 pub fn gatePasses(cat: *const Catalog, h: Holdings, id: []const u8) bool {
     if (cat.goodIndex(id)) |gi| return h.goods.has(gi);
     if (cat.buildingIndex(id)) |bi| return h.hasBuilding(cat, bi);
     if (cat.actionIndex(id)) |ai| return held(cat, h, ai);
-    if (cat.techIndex(id)) |ti| {
-        const research = h.research orelse return false;
-        return research.state[ti] == .researched;
-    }
     return false;
 }
 
@@ -92,25 +85,15 @@ fn anyPasses(cat: *const Catalog, h: Holdings, ids: []const []const u8) bool {
 
 /// The first gate entry of `req` that stands in the way, or null when every gate passes:
 /// `any`'s first entry when none of it passes, else the first of `all` that does not.
-/// Technologies come before goods and verbs, because the research board settles them, so a
-/// recipe waiting on a tile says so before anything it lacks in hand.
 pub fn firstUnmet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) ?[]const u8 {
-    for ([_]bool{ true, false }) |techs| {
-        if (req.any.len > 0 and (cat.techIndex(req.any[0]) != null) == techs and !anyPasses(cat, h, req.any)) return req.any[0];
-        for (req.all) |id| if ((cat.techIndex(id) != null) == techs and !gatePasses(cat, h, id)) return id;
-    }
+    if (req.any.len > 0 and !anyPasses(cat, h, req.any)) return req.any[0];
+    for (req.all) |id| if (!gatePasses(cat, h, id)) return id;
     return null;
 }
 
 /// Whether every gate of `req` passes.
 pub fn gatesMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) bool {
     return firstUnmet(cat, h, req) == null;
-}
-
-/// Whether no technology among `req`'s gates stands in the way.
-pub fn techMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) bool {
-    const id = firstUnmet(cat, h, req) orelse return true;
-    return cat.techIndex(id) == null;
 }
 
 /// Whether the agent holds verb `ai`: every gate passing, so a verb with no gate is
@@ -560,13 +543,12 @@ test "a scale on an absent output is nothing to scale; an add inserts it, or add
     try testing.expectEqual(roster.Draw{ .normal = 7 }, v.output.food.?);
 }
 
-test "a gate passes on one unit of a good, a held verb or a researched technology" {
+test "a gate passes on one unit of a good or a held verb" {
     var cat = try roster.load(testing.allocator, .{
         .actions =
         \\.{
         \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0 }, .requires = .{ .any = .{ "rod", "net" } } } },
         \\    .{ .id = "smoke", .name = "Smoke", .input = .{ .consumes = .{ .energy = 1.0 }, .requires = .{ .all = .{ "fish", "rack" } } } },
-        \\    .{ .id = "cure", .name = "Cure", .input = .{ .consumes = .{ .energy = 1.0 }, .requires = .{ .all = .{ "rack", "salting" } } } },
         \\    .{ .id = "idle", .name = "Idle", .input = .{ .consumes = .{ .energy = 1.0 } } },
         \\}
         ,
@@ -576,9 +558,6 @@ test "a gate passes on one unit of a good, a held verb or a researched technolog
         \\    .{ .id = "net", .name = "Net" },
         \\    .{ .id = "rack", .name = "Rack" },
         \\}
-        ,
-        .technologies =
-        \\.{ .{ .id = "salting", .name = "Salting", .coord = .{ .q = 1, .r = 0 }, .cost = .{ .food = 1.0 } } }
         ,
     }, null);
     defer cat.deinit();
@@ -596,17 +575,6 @@ test "a gate passes on one unit of a good, a held verb or a researched technolog
     try testing.expectEqualStrings("fish", firstUnmet(&cat, h, &cat.actions[smoke].input.requires).?);
     // A verb with no gate is everyone's.
     try testing.expect(held(&cat, h, cat.actionIndex("idle").?));
-    // A technology passes once researched; it stands in the way before a good does.
-    const cure = cat.actionIndex("cure").?;
-    h.goods.amount[cat.goodIndex("rack").?] = 0;
-    try testing.expectEqualStrings("salting", firstUnmet(&cat, h, &cat.actions[cure].input.requires).?);
-    try testing.expect(!techMet(&cat, h, &cat.actions[cure].input.requires));
-    var board = comp.Research{};
-    board.state[cat.techIndex("salting").?] = .researched;
-    var h2 = Holdings{ .goods = h.goods, .research = &board };
-    try testing.expectEqualStrings("rack", firstUnmet(&cat, h2, &cat.actions[cure].input.requires).?);
-    h2.goods.amount[cat.goodIndex("rack").?] = 1;
-    try testing.expect(held(&cat, h2, cure));
 }
 
 // —— difficulty ——

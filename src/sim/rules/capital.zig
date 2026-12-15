@@ -10,8 +10,8 @@
 //! answer for the BUILD row and a decider (`views.Quotes`), and `begin` asks it again at apply
 //! time.
 //!
-//! Gates beside the price. A building's `input.requires` lists goods, buildings, verbs and
-//! technologies in `any`/`all` (`effects.gatesMet`, the verbs' own gate reading). `unlock` —
+//! Gates beside the price. A building's `input.requires` lists goods, buildings and verbs in
+//! `any`/`all` (`effects.gatesMet`, the verbs' own gate reading). `unlock` —
 //! standing conditions, read at `begin` and not again, so a dip mid-build doesn't stop work
 //! already paid for. The affordability gates are asymmetric on purpose: energy is strict
 //! (vigor may never reach zero), a resource may be spent to exactly zero.
@@ -44,9 +44,8 @@ const Reason = events.Refused.Reason;
 // --- the quote ---------------------------------------------------------------------------
 
 /// Why a build cannot begin right now, or `ready`: the standing `views.Quotes` carries per
-/// building. The order is the precedence: a technology not yet researched says "tech" before
-/// anything else, then an `any`/`all` gate that does not pass "needs", standing conditions
-/// before the body.
+/// building. The order is the precedence: an `any`/`all` gate that does not pass says "needs",
+/// standing conditions before the body.
 pub const Standing = views.Quotes.BuildStanding;
 
 pub const Quote = struct {
@@ -85,8 +84,8 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, bi:
     var q = Quote{ .bi = bi, .rec = rec, .price = effects.price(cat, bi, d), .count = buildingCount(w, e, bi), .standing = .ready, .reach = 1 };
     const req = &q.price;
     q.reach = reachOf(w, e, req);
-    if (effects.firstUnmet(cat, h, &rec.input.requires)) |gate| {
-        q.standing = if (cat.techIndex(gate) != null) .tech else .needs;
+    if (effects.firstUnmet(cat, h, &rec.input.requires) != null) {
+        q.standing = .needs;
     } else if (!unlockMet(w, e, cat, bi)) {
         q.standing = .unlock;
     } else if (w.has(e, comp.Busy)) {
@@ -112,13 +111,6 @@ fn reachOf(w: *const World, e: Entity, req: *const roster.Consumes) f32 {
     return r;
 }
 
-/// Whether every technology a building's gates name is researched for this agent. None named
-/// means yes; an agent without a board has researched nothing.
-pub fn techMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool {
-    const h = effects.holdingsOf(w, e) orelse return false;
-    return effects.techMet(cat, h, &cat.buildings[bi].input.requires);
-}
-
 /// Whether building `bi` is one of act `act`'s listed for this agent: built rather than
 /// standing, of the act, not its milestone, and every gate passing (`effects.gatesMet`). A
 /// building whose gate fails is absent from Act I's BUILD shelf, and `track_reach` announces a
@@ -131,7 +123,7 @@ pub fn listed(w: *const World, e: Entity, cat: *const Catalog, bi: u16, act: u8)
 }
 
 /// Whether a building's `any` and `all` gates pass for this agent: a good held, a building
-/// standing, a verb held, a technology researched.
+/// standing, a verb held.
 pub fn gatesMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool {
     return firstUnmetGate(w, e, cat, bi) == null;
 }

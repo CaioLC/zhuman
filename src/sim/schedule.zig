@@ -36,7 +36,6 @@ const passerby = @import("./systems/passerby.zig");
 const ration = @import("./systems/ration.zig");
 const barter = @import("./systems/barter.zig");
 const merchant = @import("./systems/merchant.zig");
-const research = @import("./systems/research.zig");
 const exchange = @import("./systems/exchange.zig");
 const neighbours = @import("./systems/neighbours.zig");
 const reload = @import("./systems/reload.zig");
@@ -45,7 +44,7 @@ const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
 const debug = @import("./systems/debug.zig");
 
-const act_two_handle = .{ reload.reload, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, research.research, exchange.raise_exchange, neighbours.neighbour_deal, run.new_run, debug.poke, log.log };
+const act_two_handle = .{ reload.reload, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, exchange.raise_exchange, neighbours.neighbour_deal, run.new_run, debug.poke, log.log };
 
 /// The systems per state, in the order they run.
 pub const schedule = engine.Schedule(GameState, .{

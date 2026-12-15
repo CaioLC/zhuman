@@ -1,8 +1,9 @@
 //! The act boundaries. `detect_shelter`, in Act I's `update` set, requests Act II the tick the
 //! player owns the Act I milestone and emits `ActEnded` with it: the fact belongs to the
 //! detector, not to an `on_exit` set, because a restart also leaves Act I and the act did not
-//! end. `cross_curtain`, Act II's `on_enter`, opens the research board. `detect_exchange`, in Act II's `update` set, requests Act
-//! III once the Exchange stands. The curtain the player sees is the UI's response to `ActEnded`.
+//! end. `cross_curtain` is Act II's `on_enter`. `detect_exchange`, in Act II's `update` set,
+//! requests Act III once the Exchange stands. The curtain the player sees is the UI's response
+//! to `ActEnded`.
 
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
@@ -32,25 +33,10 @@ pub fn detect_shelter(
     _ = ended.push(.{ .act = .act_one });
 }
 
-/// Open the research board for every player crossing the Act I curtain, at each tile's authored
-/// initial state (`Research.entry`); a player that already holds one keeps it. The lone actor's
-/// Act I offers stay behind: the book is emptied here, and the Act II market starts from its own
-/// seed on first use.
-pub fn cross_curtain(
-    w: *World,
-    sim: *res_mod.Sim,
-    cat: *const roster.Catalog,
-    players: ecs.Query(.{ Entity, comp.Vigor, ecs.With(tag.Player) }),
-) void {
+/// Leave the lone actor's Act I offers behind as the curtain is crossed: the book is emptied
+/// here, and the Act II market starts from its own seed on first use.
+pub fn cross_curtain(sim: *res_mod.Sim) void {
     sim.neighbours = .{};
-    var ids: [ecs.MAX_ENTITIES]Entity = undefined;
-    var n: usize = 0;
-    var it = players.iter();
-    while (it.next()) |entry| {
-        ids[n] = entry[0];
-        n += 1;
-    }
-    for (ids[0..n]) |e| if (!w.has(e, comp.Research)) w.add(e, comp.Research.entry(cat));
 }
 
 /// Request Act III once the Exchange stands, from Act II with no transition pending.

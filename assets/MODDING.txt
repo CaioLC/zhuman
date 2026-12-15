@@ -2,16 +2,14 @@ HUMAN ACTION - CHANGING THE GAME'S NUMBERS
 ==========================================
 
 What you do, what it costs and what it yields are not fixed in the program.
-They are read from three text files in the folder assets/roster/, next to
+They are read from two text files in the folder assets/roster/, next to
 the game:
 
-  assets/roster/goods.zon         the things you hold: food, wood, tools ...
-                                  and the things you build
-  assets/roster/recipes.zon       everything you do: the actions (Forage,
-                                  Fish, Hunt ...), what makes a tool, what
-                                  builds a building, what a building runs
-  assets/roster/technologies.zon  the research board of Act II, which this
-                                  demo does not reach
+  assets/roster/goods.zon    the things you hold: food, wood, tools ...
+                             and the things you build
+  assets/roster/recipes.zon  everything you do: the actions (Forage,
+                             Fish, Hunt ...), what makes a tool, what
+                             builds a building, what a building runs
 
 Open one in any text editor, change a number, save it.
 
@@ -26,7 +24,7 @@ that file. Deleting the folder gives you the original game.
 
 WHILE THE GAME RUNS
 -------------------
-The game checks the files twice a second. When one changes it reads all three
+The game checks the files twice a second. When one changes it reads both
 again, and the line "The roster reloaded from assets/roster/." appears in the
 log under ACTIONS and BUILD. Your goods, your actions and the work in
 hand carry over. If you remove something you own or are working on, it is
@@ -40,7 +38,7 @@ printed to the console; the Windows build has no console, but on Linux you
 see it when you start the game from a terminal.
 
 If a file has a mistake when the game starts, the game starts on its
-built-in copies of all three files instead, and says why only on the console.
+built-in copies of both files instead, and says why only on the console.
 
 THE FORMAT
 ----------
@@ -105,17 +103,6 @@ From recipes.zon:
         .output = .{ .food = .{ .uniform = 12.0 } },
     },
 
-From technologies.zon:
-
-    .{
-        .id = "woodcutting",
-        .name = "Woodcutting",
-        .short = "WOOD",
-        .coord = .{ .q = 1, .r = -1 },
-        .initial = .researched,
-        .effect = "You cut wood for materials.",
-    },
-
 THE WORDS THE FILES USE
 -----------------------
 name      what a good or a building is called: one word, with a capital
@@ -124,7 +111,7 @@ name      what a good or a building is called: one word, with a capital
           change what one costs, counts for or does, and you cannot rename
           one or add a new one: a name the game does not know stops the
           file from loading.
-id        what a recipe or a technology is called in the files:
+id        what a recipe is called in the files:
           lowercase letters, digits and _, starting with a letter, as in
           "forage" or "make_spear". Its .name is the text you see.
 resources food, biomass (shown as "materials"), fiber, fuel, metal,
@@ -139,13 +126,13 @@ cost      what a recipe spends:
 gates     what you must have and keep:
             .gates = .{ .any = .{ "a", "b" } }
                                you own one of these goods or buildings,
-                               hold one of these actions or have researched
-                               one of these technologies
+                               or hold one of these actions
             .gates = .{ .all = .{ "a", "b" } }
                                the same, for every one of them
-          A good or a building is written by its name, an action or a
-          technology by its id. An action is yours while its gates pass, so
-          one with no gates is everyone's from the start. A building whose
+            .gates = null      nothing: no gates
+          A good or a building is written by its name, an action by its
+          id. An action is yours while its gates pass, so one with
+          .gates = null is everyone's from the start. A building whose
           recipe's gates fail is not on the BUILD list.
 output    what a recipe yields: per resource, a kind and a number, as in
           .food = .{ .poisson = 4.5 }, and goods:
@@ -188,8 +175,8 @@ buildings a building is written in goods.zon as a good is, with
           program, not in these files.
 recipes   everything you do, in recipes.zon. A recipe no generator lists
           is an action: you do it yourself, at the building it names in
-          .gates while you own it, or by hand, and one with no .gates is
-          everyone's from the start. A recipe whose .output is a building
+          .gates while you own it, or by hand, and one with .gates = null
+          is everyone's from the start. A recipe whose .output is a building
           builds it.
 generators a building whose .attr has .generator = .{ "id", ... } is a
           generator: once built it runs one of those recipes on its own.
@@ -208,9 +195,9 @@ hours stretch or shrink with your work pace.
 
 SAVES
 -----
-A save names your goods and buildings by their names and your actions and
-research by their ids; what they cost and yield is not in it, so a loaded
-game plays by the files there now. If you load a save while something it
+A save names your goods and buildings by their names and your actions by
+their ids; what they cost and yield is not in it, so a loaded game plays by
+the files there now. If you load a save while something it
 names is missing from the files (you removed it, or went back to the
 original files after changing your own), that part of the save is dropped,
 and the log says how many records "are gone from the roster". The rest

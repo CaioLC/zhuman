@@ -140,8 +140,6 @@ pub const Spec = struct {
     exchange: ha.sim.Sim.Exchange = .{},
     population: ?f32 = null,
     exchange_open: bool = false,
-    /// The RESEARCH board's opening (`screen = .act_two`, `view = 2`).
-    research: ?@import("./act_two/page.zig").ResearchSeed = null,
     /// The active catalog's search text and sort on the first frame (ACTIONS or BUILD).
     query: ?[]const u8 = null,
     sort: ?uic.UiState.CatalogState = null,
@@ -173,24 +171,15 @@ pub const LogLine = struct { day: u32 = 1, hour: f32 = 0, tone: ha.sim.log.Tone 
 /// One resource amount for a fixture's stocks.
 pub const Amount = struct { item: ha.sim.roster.Resource, n: f32 };
 
-/// An Act II settlement: the research board the curtain opens (`curtain.cross_curtain`), the
-/// technologies researched beyond the curtain's two, the exact stocks it holds, and the
-/// recipe it is building, if any. Owned goods and the body come from `Balances` as in Act I.
+/// An Act II settlement: the exact stocks it holds, and the recipe it is building, if any.
+/// Owned goods and the body come from `Balances` as in Act I.
 pub const Settlement = struct {
-    researched: []const []const u8 = &.{},
     stocks: []const Amount = &.{},
     building: ?[]const u8 = null,
 };
 
-/// The settlement the Act II fixtures show: the ring-1 tiles and enough of rings 2 to 4
-/// researched that every Act II verb is open, thin stocks, and a granary going up.
+/// The settlement the Act II fixtures show: thin stocks, and a granary going up.
 const settlement = Settlement{
-    .researched = &.{
-        "spring_well",   "fire_making",     "surface_ore",   "quarry_pit",
-        "well_cistern",  "smithy",          "stoneworks",    "loom_ropewalk",
-        "peat_works",    "smelting_hearth", "pottery_works", "field_cultivation",
-        "iron_smelting", "water_wheel",     "bulk_storage",  "sanitation",
-    },
     .stocks = &.{
         .{ .item = .fiber, .n = 9 },
         .{ .item = .fuel, .n = 14 },
@@ -202,10 +191,8 @@ const settlement = Settlement{
     .building = "granary",
 };
 
-/// The settlement on the Exchange's threshold: the fiber wedge walked to its ring-4 pumping
-/// station and stocks that cover the Exchange's price.
+/// The settlement on the Exchange's threshold: stocks that cover the Exchange's price.
 const exchange_settlement = Settlement{
-    .researched = settlement.researched ++ &[_][]const u8{ "aqueduct", "pumping_station" },
     .stocks = &.{
         .{ .item = .fiber, .n = 9 },
         .{ .item = .fuel, .n = 14 },
@@ -216,22 +203,8 @@ const exchange_settlement = Settlement{
     },
 };
 
-/// The settlement short of metal: what RESEARCH's NEEDS … reads against.
-const lean_settlement = Settlement{
-    .researched = settlement.researched,
-    .stocks = &.{
-        .{ .item = .fiber, .n = 9 },
-        .{ .item = .fuel, .n = 14 },
-        .{ .item = .metal, .n = 1 },
-        .{ .item = .minerals, .n = 3 },
-        .{ .item = .biomass, .n = 31 },
-        .{ .item = .coin, .n = 42 },
-    },
-};
-
 /// The settlement down to 4 coin: what the merchant's coin refusals read against.
 const poor_settlement = Settlement{
-    .researched = settlement.researched,
     .stocks = &.{
         .{ .item = .fiber, .n = 9 },
         .{ .item = .fuel, .n = 14 },
@@ -491,17 +464,6 @@ pub const catalog = [_]Spec{
         .settlement = settlement,
     },
     .{
-        .name = "act_two_research_w560",
-        .about = "Act II RESEARCH at the 560 width class: a 560px board with the detail beneath.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .window_w = 560,
-        .window_h = 1240,
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
         .name = "act_one_actions_generators",
         .about = "Act I ACTIONS with the GENERATORS kind toggle pressed: the held generators alone, the empty shack, their mode corners and underbars.",
         .day = 19,
@@ -619,85 +581,6 @@ pub const catalog = [_]Spec{
         .settlement = settlement,
     },
     .{
-        .name = "act_two_research",
-        .about = "Act II RESEARCH: the focus view, Status rail forced collapsed, strips and log hidden.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "research_available",
-        .about = "RESEARCH filtered to available: locked tiles fade, the researched and available stay lit.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .research = .{ .select = "gamekeeping", .filter = 1 },
-    },
-    .{
-        .name = "research_researched",
-        .about = "RESEARCH filtered to researched only.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .research = .{ .select = "smithy", .filter = 2 },
-    },
-    .{
-        .name = "research_search",
-        .about = "RESEARCH searching \"iron\": everything else dims.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .research = .{ .select = "iron_smelting", .query = "iron" },
-    },
-    .{
-        .name = "research_deficit",
-        .about = "RESEARCH with an available tile the stocks cannot pay for: NEEDS ….",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = lean_settlement,
-        .research = .{ .select = "food_processing" },
-    },
-    .{
-        .name = "research_outward",
-        .about = "RESEARCH on a researched tile whose outward neighbours are available (warn, dashed).",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .research = .{ .select = "bulk_storage" },
-    },
-    .{
-        .name = "research_tooltip",
-        .about = "RESEARCH with the tooltip over Field cultivation.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .research = .{ .select = "gamekeeping", .hover = "field_cultivation" },
-    },
-    .{
-        .name = "research_focus",
-        .about = "RESEARCH with keyboard focus on the board (the arrows walk the tiles).",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .research = .{ .select = "gamekeeping", .focus = true },
-    },
-    .{
         .name = "act_one_focus",
         .about = "Act I with keyboard focus three Tabs in: the focus-visible outline.",
         .day = 19,
@@ -749,39 +632,8 @@ pub const catalog = [_]Spec{
         .trade_open = true,
     },
     .{
-        .name = "research_status",
-        .about = "RESEARCH with the Status rail opened again beside the board.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .rail_open = true,
-        .research = .{ .select = "gamekeeping" },
-    },
-    .{
-        .name = "research_zoom_75",
-        .about = "RESEARCH at the 75% camera floor.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .research = .{ .select = "gamekeeping", .zoom = 0.75, .pan_x = 77.5, .pan_y = 77.5 },
-    },
-    .{
-        .name = "research_zoom_250",
-        .about = "RESEARCH at the 250% camera ceiling, panned onto the Food wedge.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.research),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .research = .{ .select = "gamekeeping", .zoom = 2.5, .pan_x = -740, .pan_y = -465 },
-    },
-    .{
         .name = "act_two_exchange",
-        .about = "Act II BUILD: the Exchange card opened, locked on ring 4 and population.",
+        .about = "Act II BUILD: the Exchange card opened, locked on population.",
         .screen = .act_two,
         .view = @intFromEnum(A2View.build),
         .day = 112,
@@ -791,7 +643,7 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_two_exchange_ready",
-        .about = "Act II BUILD: the Exchange ready to build (ring 4 researched, population 520, inputs held).",
+        .about = "Act II BUILD: the Exchange ready to build (population 520, inputs held).",
         .screen = .act_two,
         .view = @intFromEnum(A2View.build),
         .day = 140,
@@ -1047,7 +899,7 @@ pub const catalog = [_]Spec{
         .view = @intFromEnum(A2View.build),
         .day = 140,
         .balances = settlement_balances,
-        .settlement = .{ .researched = exchange_settlement.researched, .stocks = settlement.stocks },
+        .settlement = .{ .stocks = settlement.stocks },
         .population = 520,
         .exchange_open = true,
     },
@@ -1247,19 +1099,9 @@ fn seedBuild(res: *Resources, world: *World, player: Entity, id: []const u8) voi
     world.add(player, comp.Busy{ .doing = .{ .build = bi }, .total = total, .remaining = total / 2, .quality = 1 });
 }
 
-/// Lay down a settlement: the board at its entry state
-/// plus the named tiles (promoting their outward neighbours), the exact stocks, and a build in
-/// progress half done. Idempotent like the rest of `seed`, which runs every frame.
+/// Lay down a settlement: the exact stocks, and a build in progress half done. Idempotent like
+/// the rest of `seed`, which runs every frame.
 fn seedSettlement(res: *Resources, world: *World, player: Entity, st: Settlement) void {
-    const cat = &res.game.catalog;
-    if (cat.technologies.len == 0) return;
-    if (!world.has(player, comp.Research)) world.add(player, comp.Research.entry(cat));
-    const research = world.get(player, comp.Research).?;
-    research.* = comp.Research.entry(cat);
-    for (st.researched) |id| {
-        if (cat.techIndex(id)) |ti| research.state[ti] = .researched;
-    }
-    _ = ha.sim.rules.research.recomputeLocked(cat, research);
     for (st.stocks) |a| {
         _ = ha.sim.rules.ledger.move(world, player, a.item, a.n - ha.sim.rules.ledger.balance(world, player, a.item));
     }
@@ -1355,7 +1197,6 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
             .open_trade = open_trade,
             .market = if (first) spec.market else null,
             .exchange_open = first and spec.exchange_open,
-            .research = if (first) spec.research else null,
             .initial_query = if (first) spec.query else null,
             .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
             .trade_mode = if (ctx.frame == 2) spec.trade_mode else null,

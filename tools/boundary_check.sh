@@ -57,10 +57,10 @@ if [ -n "$hits" ]; then
 fi
 
 paint='\.with_style\(|\.text(_fit)?\(|\.label(_fit)?\('
-# The helpers beside the pages (`eating`, `query`, `hex_pixel`) build no nodes: they are
+# The helpers beside the pages (`eating`, `query`) build no nodes: they are
 # math a page or template reads, and `query`'s `row.text(...)` is a field read, not a text leaf.
 pages=$(find src/pages -name '*.zig' -not -path 'src/pages/templates/*' -not -name debug_page.zig \
-    -not -name eating.zig -not -name query.zig -not -name hex_pixel.zig)
+    -not -name eating.zig -not -name query.zig)
 hits=$(grep -nE "$paint" $pages | grep -vE '^[^:]+:[0-9]+:\s*//')
 # A `Props` constructor or `set` paints when its style spec (the last argument) is not `.{}`.
 # A call wrapped over lines is flagged at its first line, so keep a page's calls on one.
@@ -76,7 +76,7 @@ inventory='\.pass_through\(\)|\.pass_through = true|\.probe\(\)|setPassThrough\(
 # Components that own geometry or a host service, the game's dialog shell, and the debug page
 # (its tooltip fixture is placed and clamped like a production tooltip). A template test file
 # (`*_test.zig`) reads stamped geometry to aim its synthetic pointer.
-approved='^src/(ui_client/(modal|tooltip|text_input)\.zig|pages/templates/(scroll_view|slider|terminal|tabs|capital_row|eating_policy|modal|catalog_controls|research_board|stock_token|[a-z_]+_test)\.zig|pages/debug_page\.zig):'
+approved='^src/(ui_client/(modal|tooltip|text_input)\.zig|pages/templates/(scroll_view|slider|terminal|tabs|capital_row|eating_policy|modal|catalog_controls|stock_token|[a-z_]+_test)\.zig|pages/debug_page\.zig):'
 sites=$(grep -rnE "$inventory" $scope --include='*.zig' | grep -vE '^[^:]+:[0-9]+:\s*//')
 echo "boundary: geometry and host-service sites (review against the roadmap's approved list):"
 echo "$sites" | sed 's/^/  /'

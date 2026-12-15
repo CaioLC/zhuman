@@ -198,10 +198,10 @@ a sim test builds `sim.Resources{}` whole. The host's `Resources` (`res.zig`) em
 field `game` beside its own: the platform, input, the UI registries, playback, menu, route,
 title, scene, fade, demo, settings, saves and view. The UI reads the simulation through `ctx.res.game.sim`,
 `ctx.res.game.config`, `ctx.res.game.catalog` directly and writes intents through
-`ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a trade settled, a tile
-researched) as a fact, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
+`ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a trade settled, the
+Exchange raised) as a fact, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
 re-exported by the library as `ha.sim`; a caller spells the folder (`ha.sim.rules.actions`,
-`ha.sim.kernel.hex`). `zig build test-sim` compiles the sim files and the `ecs` package with
+`ha.sim.kernel.dist`). `zig build test-sim` compiles the sim files and the `ecs` package with
 no `sdl3`, `ui` or host import (root: `sim/root.zig`), so a sim file that reaches the host fails
 it.
 
@@ -266,7 +266,7 @@ names agents, records and items by index and amounts by number, never by text.
 
 **Intents** say what an agent means to do: `BeginLabor`, `BeginBuild`, `CancelBuild`,
 `ToggleGenerator`, `CollectGenerator`, `SetRation`, `Barter`, `PostOffer`, `MerchantDeal`,
-`Research`, `RaiseExchange`, `NeighbourDeal`, and `NewRun`, which asks for a fresh run. The UI writes them through
+`RaiseExchange`, `NeighbourDeal`, and `NewRun`, which asks for a fresh run. The UI writes them through
 `ctx.res.game.events.writer(T).push(…)` and mutates nothing; any decider writes the same
 events. A **handler** system reads one intent family and calls the
 rule it already has; a rule that refuses changes nothing and returns a `Refused.Reason`, and
@@ -275,7 +275,7 @@ the handler answers with `Refused{agent, intent, reason}`. The host writes one m
 
 **Facts** say what happened: `WorkBegun`, `WorkDone`, `WorkLost`, `BuildCancelled`,
 `GoodBroke`, `Collected`, `BandCrossed`, `FoodRanOut`, `Died`, `GoodsChanged`,
-`RecipeInReach`, `Traded`, `Researched`, `ExchangeRaised`, `NeighbourSettled`, `Arrived`,
+`RecipeInReach`, `Traded`, `ExchangeRaised`, `NeighbourSettled`, `Arrived`,
 `Departed`, `Refused`, and the run's own: `RunBegun` (a run began) and `ActEnded{act}` (the
 player's act ended and the next is requested). Systems and the rules they call write them.
 A receipt in a fact is a `ledger.Receipt`: up to a record's `roster.max_lines` lines of
@@ -287,17 +287,17 @@ handlers of frame N+1, and gone at the top of N+2; a fact a system writes is rea
 rest of its frame and the next.
 
 **Reader ids.** `ReaderId` names every scheduled reader: `labor`, `build`, `generators`,
-`ration`, `passerby`, `barter`, `merchant`, `research`, `exchange`, `neighbours`, `run`
+`ration`, `passerby`, `barter`, `merchant`, `exchange`, `neighbours`, `run`
 (`new_run`), `debug`, `reload`, `log`. The store keeps one cursor per event type per id, so a handler
 reading its family sees each intent once. The UI reads facts with a `u64` cursor it keeps
 itself, through `events.readerAt(T, &cursor)`: the trade dialogs read `Traded` on
-`TradeState.heard`, the research board `Researched` on `ResearchState.heard`, the Act II page
+`TradeState.heard`, the Act II page
 `ExchangeRaised` on `ViewMemory.heard`, and `build_ui` `ActEnded` on `CurtainState.heard`.
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads every fact with
 the `.log` cursor, in the order the frame writes the types, and words each with the rules' text
 helpers (`actions.workText`, `actions.itemWordOf`, `capital.lowerName`) and the catalog (the
-roster's authored `copy`, a technology's cost, the merchant's lot records); `RunBegun`
+roster's authored `copy`, the merchant's lot records); `RunBegun`
 is the opening line, "You wake alone. Cold. Hungry." Labor writes one line, when it finishes:
 what it paid to begin and what landed, "You spent 1.7e 1ma and gathered 3 food and 2
 materials." (dim when it reads "and gathered nothing."); its `WorkBegun` writes only the
@@ -318,7 +318,7 @@ is a restart). The transitions, and who requests them:
 | Transition | Requested by | On entering |
 |---|---|---|
 | any → `act_one` | `run.new_run`, reading `NewRun`, in every state's `handle` set | `run.begin_run`: retires any living player, spawns one (`spawn_player`), `Sim.reset` (the prng carries over), the requested difficulty made the run's, `RunBegun` |
-| `act_one` → `act_two` | `curtain.detect_shelter`, the tick the player owns the Act I milestone (`capital.ownsMilestone`); it emits `ActEnded{ .act_one }` with the request, once | `curtain.cross_curtain`: the player's research board opened at its entry state (`Research.entry`), and the neighbour book emptied, so the Act I offers stay behind and the Act II market starts from its own seed |
+| `act_one` → `act_two` | `curtain.detect_shelter`, the tick the player owns the Act I milestone (`capital.ownsMilestone`); it emits `ActEnded{ .act_one }` with the request, once | `curtain.cross_curtain`: the neighbour book emptied, so the Act I offers stay behind and the Act II market starts from its own seed |
 | `act_two` → `act_three` | `curtain.detect_exchange`, once `Sim.exchange` stands | — |
 | an act → `game_over` | `run.detect_death`, after `despawn_dead`, when no player remains | — |
 
@@ -345,7 +345,7 @@ The `handle` sets:
 |---|---|
 | `title`, `game_over` | `reload`, `new_run` |
 | `act_one` | `reload`, `labor`, `build`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `barter`, `post_offer`, `new_run`, `poke`, `log` |
-| `act_two`, `act_three` | `reload`, `labor`, `build`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `merchant_deal`, `research`, `raise_exchange`, `neighbour_deal`, `new_run`, `poke`, `log` |
+| `act_two`, `act_three` | `reload`, `labor`, `build`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `merchant_deal`, `raise_exchange`, `neighbour_deal`, `new_run`, `poke`, `log` |
 
 | Handler | Reads | Does |
 |---|---|---|
@@ -360,8 +360,7 @@ The `handle` sets:
 | `barter.barter` | `Barter` | `barter.resolve`: both bundles move against the passerby, `Traded` |
 | `neighbours.post_offer` | `PostOffer` | stands the offer on the book's Act I offers (`Market.act_one`) at most at the agent's spare (`neighbours.spareOf`), then holds every standing offer to the player's spare as it is now, so a good sold or lost takes its offer down; never refused |
 | `merchant.merchant_deal` | `MerchantDeal` | revalidates the lot against `Sim.merchant` (present, in stock) and the agent's holdings at the visit's coin amounts (`merchant.amount`), moves both sides, takes the stock, `Traded` |
-| `research.research` | `Research` | `rules/research.research` on the agent's board, then pays the tile's cost from the ledger in the same function, `Researched` with the tiles it opened |
-| `exchange.raise_exchange` | `RaiseExchange` | refuses while standing, locked (`exchange.lifecycle`: a ring-4 technology and more than 500 of `Sim.population`) or short; else pays `exchange.cost` from the ledger and stands it, `ExchangeRaised` |
+| `exchange.raise_exchange` | `RaiseExchange` | refuses while standing, locked (`exchange.lifecycle`: no more than 500 of `Sim.population`) or short; else pays `exchange.cost` from the ledger and stands it, `ExchangeRaised` |
 | `neighbours.neighbour_deal` | `NeighbourDeal` | seeds the stub book if unseeded; refuses an unknown neighbour, a deal the neighbour's `verdict` does not accept on the agent's spare (held less `neighbours.reserve`), or one the agent cannot pay; else settles both sides (the book's `settle`, the agent's ledger, goods and coin), `NeighbourSettled` |
 | `run.new_run` | `NewRun` | requests `act_one`; several in one tick are one request |
 
@@ -431,9 +430,8 @@ an agent that holds.
 ### Actions
 
 An agent holds a verb whose every gate passes: one of an `any` list and every one of an `all`
-list of goods, buildings, verbs and technologies, a good passing while one unit is owned, a
-verb while it is held and a technology once researched (`effects.held`, read from the world by
-`actions.verbOf`). A verb with no gate is everyone's: Forage and Scavenge are the player's from
+list of goods, buildings and verbs, a good passing while one unit is owned and a verb while
+it is held (`effects.held`, read from the world by `actions.verbOf`). A verb with no gate is everyone's: Forage and Scavenge are the player's from
 the first breath that way. `actions.quote` is the one gate
 calculation: the verb's effective terms, the quality a begin would lock (`yield_factor` over
 the agent's `Condition` band), and a `Standing` of `ready`, `busy`, `energy` or `short` with
@@ -472,9 +470,7 @@ so the garden bed opens its recipe Tend garden and the spear opens Hunt.
 
 `capital.quote` answers for a building's BUILD row (through `views.Quotes`) and the gate at once: the
 units owned, the `reach` of the build cost (the smallest held-over-needed across its
-resources), and a `Standing` in precedence order — `tech` (a technology among the
-building's gates is not researched on the agent's board; `effects.firstUnmet` reads
-technologies before goods, buildings and verbs), `needs` (another gate does not pass — the
+resources), and a `Standing` in precedence order — `needs` (a gate does not pass — the
 chicken coop is never offered without a garden bed, and the shelter names the rope bag and the
 leaf bed; the gates read the same way a verb's do, `effects.gatesMet`), `unlock` (the
 shelter's standing conditions: an absolute current-vigor floor, a larder floor, a count of
@@ -630,20 +626,18 @@ reads the offers in Act I, and the curtain drops them (`cross_curtain` empties t
 
 ## The authored roster (`sim/roster.zig`, `assets/roster/`)
 
-The goods with the buildings among them, the recipes, which are everything an agent does, and
-the technologies are data: `assets/roster/goods.zon`, `assets/roster/recipes.zon` and
-`assets/roster/technologies.zon`. `std.zon.parse` reads each into its descriptor, the definitions
-as the file writes them (`Catalog.load_goods`, `load_recipes`,
-`load_technologies`), and the three are the `roster.Catalog` on `sim.Resources`. A definition is
+The goods with the buildings among them, and the recipes, which are everything an agent does,
+are data: `assets/roster/goods.zon` and `assets/roster/recipes.zon`. `std.zon.parse` reads each
+into its descriptor, the definitions as the file writes them (`Catalog.load_goods`,
+`load_recipes`), and the two are the `roster.Catalog` on `sim.Resources`. A definition is
 read from the catalog; what an agent owns is in the world. The files are the contract new
 content is written against.
 
 **Names and ids.** A good and a building are named for their tag in `sim/tags.zig`
 (`.name = "FishingRod"`), and a file naming one no tag carries is refused, so a file can retune a
-good or a building and cannot add one. A recipe and a technology have an `.id` in snake
-case (`forage`, `make_spear`, `spring_well`) and a `.name` in the player's words. `find_good`
-reads a good's or a building's definition by its tag type; `find_recipe` and `find_technology`
-read one by id.
+good or a building and cannot add one. A recipe has an `.id` in snake case (`forage`,
+`make_spear`) and a `.name` in the player's words. `find_good` reads a good's or a building's
+definition by its tag type; `find_recipe` reads a recipe by id.
 
 **What is owned is an entity.** `spawn_good` takes the tag, the owner and an
 amount, and spawns the tag, `comp.Owner { holder, amount }`, and what the
@@ -661,7 +655,7 @@ component: a reader takes them from the definition.
 **Cost, gates and output.** `Cost { energy, hours, food … minerals, items }` is what a record
 spends: the body's energy, the hours, an amount of each resource, and `items`, a list of
 `{ name, n }` goods. `Gates { any, all }` is what it needs and keeps: an entry is a good's or a
-building's name, or a recipe's or a technology's id. `Output { food … minerals, items }` is what a
+building's name, or a recipe's id; a recipe that needs nothing writes `.gates = null`. `Output { food … minerals, items }` is what a
 recipe yields: a `dist.Dist` per resource, `.{ .poisson = 3.0 }` (`fixed`, `normal`, `poisson`,
 `uniform`, `exponential`, the number its scale, so the spread is the risk), and
 `items`, a list of `{ name, draw }` goods.
@@ -688,74 +682,9 @@ collects itself, `off` preserves its progress and consumes nothing.
 that does nothing. It is parsed and kept as written, and nothing reads it
 ([`../docs/branch_roadmap.md`](../docs/branch_roadmap.md), CAT-04).
 
-**Technologies.** A tile of the research board is a `Technology { id, name, short, coord,
-cost, initial, effect, enables }`: a `short` board label of a few capitals, an axial `coord`
-the ring and wedge derive from, a research `cost`, and the `initial` state the act opens on
-(`locked`, `available`, `researched`). Per agent the board is `comp.Research`, seeded at the
-curtain by `Research.entry`; a recipe whose gates name a technology quotes `tech` until that
-state reads `researched`, and a verb that names one is held from then on, once its other gates
-pass.
-
-**The research board.** The records in `assets/roster/technologies.zon` are the tiles;
-the rules they obey are here. The board is an adoption board: research establishes already-known
-technology at the settlement's scale and is priced in resources, so there is no knowledge
-currency and nothing to discover.
-
-*Geometry (`kernel/hex.zig`).* The grid is pointy-top, in axial `(q, r)`. A hex's ring is
-`max(|q|, |r|, |q + r|)` and ring `n` holds `6n` hexes, so rings 0–4 are 61 logical hexes: the
-foundation at `(0, 0)` and sixty places for tiles in rings 1–4, a place holding at most one and
-some holding none. Six wedges, one per resource, run
-clockwise on screen from 3 o'clock in the order Food `(1, 0)`, Fiber `(0, 1)`, Fuel `(-1, 1)`,
-Metal `(-1, 0)`, Minerals `(0, -1)`, Biomass `(1, -1)` (`hex.Wedge`). The order is fixed, because
-every adjacent pair is a hybrid domain: Food–Fiber (nets, boats), Fiber–Fuel (tar,
-steam), Fuel–Metal (smelting, rail), Metal–Minerals (concrete, glass), Minerals–Biomass (kilns,
-paper), Biomass–Food (farming, storage). Non-adjacent pairs, Food–Metal for one, have no hybrid
-tiles. `pages/hex_pixel.zig` is the one-way transform from these integers to screen floats.
-
-*Classification (`hex.classify`).* At ring `n ≥ 1` a hex is a pure corner when it is
-`n * dir[w]` for exactly one wedge `w`: six per ring, owned by that resource. Every other hex is
-a hybrid on the edge between wedges `w` and `w + 1`, at `n * dir[w] + k * (dir[w+1] - dir[w])`
-for `k = 1 .. n-1`: `6(n - 1)` per ring, leaning toward `w` for a small `k` and toward `w + 1`
-for a large one. It is solved from exact coordinates and never from a rounded screen angle,
-because float angle thresholds are ambiguous on a boundary.
-
-*The foundation.* Ring 0 has no record, is not a resource, a tile or an action, and is never
-counted among the tiles' states. It is the logical Researched neighbor of every ring-1 tile,
-for adjacency only.
-
-*Unlocking (`rules/research.zig`).* A Locked tile becomes Available when at least one of its six
-neighbors on a strictly lower ring is Researched, so every ring-1 tile is at least Available,
-a pure corner chains outward along its wedge, and a hybrid is reachable from either adjacent
-wedge without the neighboring corner. Promotion is one-way. Entering the board from the
-curtain's `initial` states gives 1 Researched (Woodcutting, carried over from Act I), 9
-Available and 26 Locked. The rule computes all of it except Gamekeeping and Net fishery, which
-are authored Available though no tile below them starts Researched. Four tiles no gate names
-(Firepit, Spring well, Gamekeeping, Bronze casting) stand because each is the only way to a
-tile that one does.
-
-*Researching.* `research.research` takes a tile that is Available and whose whole cost is held,
-deducts the complete bundle (never part of it), marks the tile Researched and promotes only its
-outward neighbors; on any failure nothing changes. A cost is an amount of each of the six
-research resources: never Coin, vigor, population, finished goods or Materials. A tile's wedge or
-hybrid pair names its domain, not its recipe, so a cost may name resources outside it. Every
-resource a cost names has an authored source (an action that yields it), checked by
-test. Affordability is not a state: a tile that cannot be paid stays Available and `deficits`
-reports the shortfall per resource, with no advice on how to cover it. Research builds
-nothing: it unlocks actions, recipes and buildings; the buildings are raised in BUILD and the
-goods made by verbs.
-
-*Material dots (`materialMarkers`).* A tile carries one to three dots naming its composition:
-its own wedge or wedges first, then the first distinct resources its cost names. The count is 1
-for a pure tile of rings 1–2 and 2 for rings 3–4, and 2 for a hybrid of rings 2–3 and 3 on
-ring 4.
-
-*Invariants.* At most one tile to a place and none on the foundation, which the loader holds
-(`bad_coord`); a place on rings 1–4 may hold no tile, and the rail paths (see
-[`../docs/ui_design.md`](../docs/ui_design.md), *RESEARCH*) are drawn for the tiles there are.
-
 **The interpreter (`effects.zig`, `ledger.zig`).** What an agent can do, and on what
-terms, is a pure function of the catalog and its `Holdings` — the goods it owns, the
-buildings standing and its research: `effects.held` reads the gates, and
+terms, is a pure function of the catalog and its `Holdings` — the goods it owns and the
+buildings standing: `effects.held` reads the gates, and
 `effects.verb` folds every held good's effect, then every standing building's, into the
 base record, in roster order, scales the result by the run's difficulty (`effects.terms`,
 below), and returns null when the agent does not hold the verb. A building's cost is
@@ -796,8 +725,8 @@ modification times twice a second and reports a change as `RosterChanged`; the `
 first in every state's `handle` set, re-parses them through `Resources.io` before any other
 system or the page build reads the catalog. A load that
 fails keeps the catalog and logs why, in full to the console and in one line to the event
-log. A load that succeeds is swapped in: each agent's goods, buildings, generator state and
-research, the work in progress, the reach seen-set and the Act I offers move to the new catalog indices by id, a record the files
+log. A load that succeeds is swapped in: each agent's goods, buildings and generator state,
+the work in progress, the reach seen-set and the Act I offers move to the new catalog indices by id, a record the files
 no longer hold takes its count and any work on it with it, and every agent resettles its body and
 larder. Rows that repeat are keyed by the record's id, so focus survives a reload that reorders
 a file.
@@ -810,7 +739,7 @@ order; entity ids are not saved, and a load spawns fresh ones into a cleared wor
 (`World.clear`). Plain components are saved as they are. A stack is not a record of its own:
 its holder's record lists its goods as ids with their amounts, and a load spawns the stacks
 again through `stacks.set`. The components kept by catalog index
-(`Buildings`, `Generators`, `Research`, `Busy`) and the goods are saved as records keyed by the
+(`Buildings`, `Generators`, `Busy`) and the goods are saved as records keyed by the
 roster's ids, so a save survives a roster edit: a load resolves each id
 against the roster it finds (an id an older file lists among its goods that names a building
 is placed among the buildings, and the list of verbs an older file kept for an agent is passed
@@ -819,8 +748,7 @@ by each item's id, and a `Busy` written without it loads with none), reads a gen
 `off = true`, the older word for its mode, as mode `off`, reads a version-2 generator record,
 keyed by the good that ran it, as the recipe the generator of that id runs, keeps an attached
 recipe while the generator still runs it, turns on every generator recipe a file before
-version 6 does not name (those saved only the recipes that were not on), opens a technology new to
-the roster at its authored initial, and resettles each agent's body and larder through
+version 6 does not name (those saved only the recipes that were not on), and resettles each agent's body and larder through
 `effects.apply`, which changes nothing on an unchanged roster. A view is no component and is
 not saved. `Label` is not saved. A component the module does not name, a tag that carries
 data, or a field of `Sim` it does not name is a compile error. `Sim` is saved field by field: the
@@ -936,7 +864,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame |
 | `log.zig` | `Log`, a 64-entry ring buffer of toned event lines; refuses an over-long line whole. Leaf module |
 | `baselines.zig` | the fresh-agent baseline, read from the component defaults |
-| `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), the recipes and the technologies as their files write them, the `Catalog` of the three parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, the components, the tags and the engine |
+| `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), and the recipes as their files write them, the `Catalog` of the two parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, the components, the tags and the engine |
 | `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the pages' intents under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
 `sim/systems/` holds the systems the schedule runs, and the save, which the host calls on the run as a whole.
@@ -950,8 +878,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `ration.zig` | the `SetRation` handler |
 | `barter.zig` | the `Barter` handler |
 | `merchant.zig` | the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`), its visit system and the `MerchantDeal` handler |
-| `research.zig` | the `Research` handler: the board and the ledger's one writer for a research |
-| `exchange.zig` | the Exchange's price, its `lifecycle` and `ringFour` reads (the card reads them too), and the `RaiseExchange` handler |
+| `exchange.zig` | the Exchange's price and its `lifecycle` (the card reads them too), and the `RaiseExchange` handler |
 | `neighbours.zig` | the reserve table (a stand-in), `heldItem`, `heldOf` and `spareOf` (an Act I holding), the `NeighbourDeal` handler that settles both sides of a deal, and the `PostOffer` handler |
 | `passerby.zig` | the passerby's update system |
 | `run.zig` | the run's lifecycle: `spawn_player`, `new_run`, `begin_run`, `detect_death` and the opening line |
@@ -972,14 +899,12 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `barter.zig` | atomic resolution of a quote against the world |
 | `market.zig` | the passerby encounter, wares, bundles, quotes, refusals, the board's prices and a trader's memory (price levels, `reprice`); the merchant's visit clock, the lots taken in a visit and its price levels |
 | `neighbours.zig` | the neighbours' stub book: the deterministic stand-in market Act II's MARKET view shows and `systems/neighbours.zig` settles with, and the lone actor's Act I offers on it (`Holding`, `spareOf`, `Offers`) |
-| `research.zig` | the research board's progression: the adjacency rule and atomic research resolution over the catalog and `comp.Research` |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
 
 | File | Holds |
 |---|---|
 | `dist.zig` | the distribution engine: `Dist`, a kind (normal / poisson / uniform / exponential / fixed) with its scale, which is also how a recipe writes a draw; `sample`, `stats` for the p10–p90 band, and `kindLabel` for the glyphs' spoken names |
-| `hex.zig` | pointy-top axial hex topology: coordinates, rings, neighbours, wedges and classification. Pure; imports only `std` |
 | `reload.zig` | `Watch`: a set of files' modification times, looked at on a timer, and whether any appeared, changed or went away. The host watches the roster's `file_paths` and reports a change as `RosterChanged` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
@@ -989,7 +914,6 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `root.zig`, `act_one/`, `act_two/`, `templates/` | the screens (`prepare`, the fixture harness's world work between the tick and the build; `build_ui`, which routes on the state over a `*const World`; `play_game`; `gameover`; `act_one_end`, the curtain over a world already in Act II, opened on `ActEnded`; the Act II shell in `act_two/`), the fixture harness (`fixture.zig`), and the template shelf |
 | `eating.zig` | the Eating Policy math: slider value ↔ rate, the word ladder, per-act coverage/recovery |
 | `query.zig` | the catalog query parser |
-| `hex_pixel.zig` | the hex pixel transform the research board paints with: axial → pixel, the six vertex offsets, pixel → hex, and the point-in-hex test |
 
 Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`res.zig`), `ui_client/` or SDL; the `test-sim` build step, rooted at `sim/root.zig`, is what holds that true. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
 
@@ -997,10 +921,8 @@ Every file under `sim/` imports its siblings by relative path, and nothing in `s
 
 ## Assets
 
-- `assets/roster/goods.zon`, `assets/roster/recipes.zon`,
-  `assets/roster/technologies.zon` — the
-  authored roster, compiled in by `build.zig`, and read from `assets/roster/` at startup and
-  whenever a file changes.
+- `assets/roster/goods.zon`, `assets/roster/recipes.zon` — the authored roster, compiled in by
+  `build.zig`, and read from `assets/roster/` at startup and whenever a file changes.
 - `assets/MODDING.txt` — the player's guide to editing the roster, shipped by `zig build dist`.
 - `assets/fonts/` — TTF variants; `JetBrainsMonoNL-Regular.ttf` is the one in use.
 - `assets/icons.png` — a 2×2 sheet of 512px capital-good icons, sampled by

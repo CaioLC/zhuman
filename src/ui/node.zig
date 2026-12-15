@@ -2497,7 +2497,7 @@ test "measure_h: a zero-seed grow cell takes the row remainder after a gap" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    // The research title row: [title: grow row, gap 12 | heading 97, cell grow] [tools 327].
+    // A title row: [title: grow row, gap 12 | heading 97, cell grow] [tools 327].
     const bar = try TestNode.create(a, "bar");
     _ = bar.with_size(Size.init(.{ .fixed = 816 }, .fit_children)).with_layout(.top_left, .{ .dir = .row, .main = .space_between, .cross = .center });
     const title = try TestNode.pcreate(a, "title", bar);

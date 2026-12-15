@@ -533,7 +533,7 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
     const grid = try browser.tile_lanes(host, "grid", compact, if (shelf.density == .compact) compact_grid_gap else grid_gap);
     if (shown.len == 0) {
         const msg = if (total == 0)
-            "No action is open yet. Build or research one."
+            "No action is open yet. Build one."
         else if (st.show_hidden)
             "Nothing hidden matches that search."
         else

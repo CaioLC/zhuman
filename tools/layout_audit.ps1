@@ -12,12 +12,12 @@
 # Usage (from the repo root, after `zig build`):
 #   powershell -ExecutionPolicy Bypass -File tools/layout_audit.ps1
 #   powershell -ExecutionPolicy Bypass -File tools/layout_audit.ps1 -Only act_two_build_w560
-#   powershell -ExecutionPolicy Bypass -File tools/layout_audit.ps1 -Allow research_zoom_250
+#   powershell -ExecutionPolicy Bypass -File tools/layout_audit.ps1 -Allow <fixture>
 
 param(
     [string[]] $Only = @(),
-    # Fixtures whose overflow is intended (a zoomed board camera crops its tiles).
-    [string[]] $Allow = @("research_zoom_250"),
+    # Fixtures whose overflow is intended.
+    [string[]] $Allow = @(),
     [string] $OutDir = "$env:TEMP\ha_layout_audit",
     [string] $Exe = "zig-out/bin/human_action.exe",
     [int] $Frame = 20

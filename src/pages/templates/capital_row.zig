@@ -299,7 +299,7 @@ fn name_cell(parent: El, id: []const u8, text: []const u8, secondary: []const u8
 }
 
 /// The first verb, good or building a building's gates name (its `any` list first, then
-/// `all`), in the player's words; a technology gate is `techName`'s.
+/// `all`), in the player's words.
 fn needsName(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 {
     const req = &rec.input.requires;
     for ([_][]const []const u8{ req.any, req.all }) |list| for (list) |id| {
@@ -308,12 +308,6 @@ fn needsName(cat: *const roster.Catalog, rec: *const roster.Building) []const u8
         if (cat.building(id)) |b| return b.name;
     };
     return "a tool";
-}
-
-/// The technology a research-gated recipe waits on, in the player's words.
-fn techName(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 {
-    const t = cat.gateTech(&rec.input.requires) orelse return "research";
-    return t.name;
 }
 
 /// `24fu 36me 20mi` — the resources the build spends, in `Resource` order, the COST cell's
@@ -432,7 +426,7 @@ pub fn capital_row(
 
     // --- state column: readiness, reach/materials, ownership, or live progress ------------
     // A blocked row has no corner action, so its state spans the empty corner lane too (and
-    // no corner cell is built): a technology name can outrun the STATE lane alone.
+    // no corner cell is built): a needed thing's name can outrun the STATE lane alone.
     const state = try row.box("st", .{ .w = .fit_children, .h = .fit_children }, .{});
     place(state, .state, if (kind == .blocked) 2 else 1);
     const state_in = try state.box("i", .{ .anchor = .center_left, .flow = .{ .dir = .row, .cross = .center }, .gap = 6 }, .{});
@@ -449,9 +443,8 @@ pub fn capital_row(
             .with_style(.{ row_type, style.ink(.warn) }),
         .blocked => {
             var nbuf: [40]u8 = undefined;
-            // Waiting on research names the technology; otherwise the verb or tool it needs.
-            const wants = if (q.standing == .tech) techName(cat, rec) else needsName(cat, rec);
-            const txt = std.mem.print(&nbuf, "needs {s}", .{wants}) catch "needs a tool";
+            // Names the verb or tool it needs.
+            const txt = std.mem.print(&nbuf, "needs {s}", .{needsName(cat, rec)}) catch "needs a tool";
             // Elided at the STATE + corner span.
             try state_in.label_fit("blocked", txt, .{ .cell_fill = .ellipsis }, .{ row_type, style.ink(.danger) });
         },

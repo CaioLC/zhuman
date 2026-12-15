@@ -39,7 +39,7 @@ pub fn text_input(parent: El, id: []const u8, placeholder: []const u8, width: f3
 }
 
 /// How a field reads where it departs from the default: a smaller face and a fainter
-/// placeholder (the research board's 10px `.search-box`, `line-2` placeholder).
+/// placeholder (the trade dialog's 10px search, `line-2` placeholder).
 pub const Look = struct {
     font: ?f32 = null,
     placeholder: ?cb.Color = null,

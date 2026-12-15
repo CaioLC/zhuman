@@ -121,21 +121,6 @@ pub const Generators = struct {
     mode: [roster.max_actions]Mode = @splat(.off),
 };
 
-/// Where each technology of the authored roster stands for this agent, by catalog index
-/// (`roster.zig`). Seeded at the curtain from every record's `initial`; the research board
-/// promotes and establishes from there. A recipe that names a `tech` is offered only once
-/// it reads `researched` here (`capital.quote`).
-pub const Research = struct {
-    state: [roster.max_techs]roster.TechState = @splat(.locked),
-
-    /// The board as the act opens: every tile at its authored initial state.
-    pub fn entry(cat: *const roster.Catalog) Research {
-        var r = Research{};
-        for (cat.technologies, 0..) |t, i| r.state[i] = t.initial;
-        return r;
-    }
-};
-
 /// The one act in progress: an agent holds at most one (one body, one act at a time;
 /// `actions.begin` refuses while it exists). Costs are paid at start; the yield
 /// resolves at *completion* (`systems.resolve_busy` dispatches on `doing`). `quality` is

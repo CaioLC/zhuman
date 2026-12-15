@@ -63,7 +63,7 @@ pub const ActPage = struct {
             },
         });
         // The log's new lines are announced whether or not this view shows the log: a focus
-        // view (RESEARCH, MARKET) hides the footer, not the events. An announcement is a
+        // view (MARKET) hides the footer, not the events. An announcement is a
         // polite live region, never a focus move.
         announceLog(ctx);
         // The footer is the content column's last row, so it is built here, after the body,

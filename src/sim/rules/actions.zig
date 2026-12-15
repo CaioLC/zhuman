@@ -52,7 +52,7 @@ pub const Quote = struct {
 };
 
 /// Verb `ai`'s effective terms for agent `e`, or null when the agent does not hold it: every
-/// gate passing on its goods, buildings, verbs and research, which a verb with no gate always
+/// gate passing on its goods, buildings and verbs, which a verb with no gate always
 /// does (`effects.held`). Its goods and buildings modify it the same way in every case, and the run's difficulty `d` scales it
 /// (`effects.terms`). An entity that is no agent (no `comp.Granted`) holds none.
 pub fn verbOf(w: *const World, e: Entity, cat: *const Catalog, ai: u16, d: Difficulty) ?effects.Verb {

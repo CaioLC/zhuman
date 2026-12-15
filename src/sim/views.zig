@@ -157,7 +157,7 @@ pub const Quotes = struct {
     /// Why a verb cannot begin right now, or `ready` (`actions.Standing`).
     pub const VerbStanding = enum { ready, busy, energy, short };
     /// Why a build cannot begin right now, or `ready`, in precedence order (`capital.Standing`).
-    pub const BuildStanding = enum { ready, tech, needs, unlock, busy, energy, short };
+    pub const BuildStanding = enum { ready, needs, unlock, busy, energy, short };
     /// Where a held generator's cycle stands (`capital.GeneratorStanding`).
     pub const GeneratorStanding = enum { charging, off, ready, energy, short };
 

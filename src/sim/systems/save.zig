@@ -4,7 +4,7 @@
 //! `std.zon.stringify.serialize` and read by `std.zon.parse.fromSlice`. One record per live
 //! entity, in entity order; entity ids are not saved, so a load spawns fresh ones. The plain
 //! components are saved as they are. The components kept by catalog index (`Buildings`,
-//! `Generators`, `Research`, `Busy`) and the goods are saved as records keyed by the roster's ids, so a save
+//! `Generators`, `Busy`) and the goods are saved as records keyed by the roster's ids, so a save
 //! survives a roster edit: a load resolves each id against the roster it finds, and a record
 //! naming an id the roster no longer has is dropped and counted (`Report.dropped`). Labor's
 //! `Busy.payment` is saved with it, each amount keyed by the resource's or the good's id; a
@@ -89,7 +89,7 @@ const plain = .{
     .{ "metabolism", comp.Metabolism },
 };
 /// Kept by catalog index, saved as records keyed by id.
-const keyed = .{ comp.Buildings, comp.Generators, comp.Research, comp.Busy };
+const keyed = .{ comp.Buildings, comp.Generators, comp.Busy };
 /// A good's stack and what its blueprint gives it: saved under its holder, as the holder's
 /// `goods`, and spawned again from the roster on load.
 const held = .{ comp.Stack, comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay, comp.Wear };
@@ -130,7 +130,6 @@ pub const GoodSave = struct { id: []const u8, count: f32 };
 pub const GeneratorSave = struct { id: []const u8, progress: f32 = 0, mode: comp.Generators.Mode = .on, off: bool = false };
 /// The recipe attached to a generator, by the generator's id and the recipe's.
 pub const AttachSave = struct { building: []const u8, recipe: []const u8 };
-pub const ResearchSave = struct { id: []const u8, state: roster.TechState };
 pub const BusySave = struct {
     pub const Doing = union(enum) { labor: []const u8, build: []const u8 };
     /// One amount paid, by the resource's name or the good's id (`ledger.item`).
@@ -169,8 +168,6 @@ pub const AgentSave = struct {
     generators: ?[]const GeneratorSave = null,
     /// The recipe attached to each of its generators that has one.
     attached: ?[]const AttachSave = null,
-    /// Every technology of the roster the save was made with.
-    research: ?[]const ResearchSave = null,
     busy: ?BusySave = null,
 };
 
@@ -296,11 +293,6 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
             try attached.append(arena, .{ .building = try arena.dupe(u8, b.id), .recipe = try arena.dupe(u8, cat.actions[ai].id) });
         };
         a.attached = attached.items;
-    }
-    if (w.get(e, comp.Research)) |r| {
-        const list = try arena.alloc(ResearchSave, cat.technologies.len);
-        for (cat.technologies, list, 0..) |t, *out, ti| out.* = .{ .id = try arena.dupe(u8, t.id), .state = r.state[ti] };
-        a.research = list;
     }
     if (w.get(e, comp.Busy)) |b| {
         a.busy = .{
@@ -468,8 +460,8 @@ pub fn read(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator) !
 
 /// What a load could not place.
 pub const Report = struct {
-    /// Records naming an id the roster no longer has: a verb, a good, a generator, a
-    /// technology, a reach bit, the work in progress, or an item labor in progress paid.
+    /// Records naming an id the roster no longer has: a verb, a good, a generator, a reach
+    /// bit, the work in progress, or an item labor in progress paid.
     dropped: u32 = 0,
 };
 
@@ -539,14 +531,6 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, file_v
             if (bi != null and ai != null and cat.runBy(ai.?) == bi.?) gens.attached[bi.?] = ai.? else report.dropped += 1;
         }
         w.add(e, gens);
-    }
-    if (a.research) |list| {
-        // A technology new to the roster keeps its authored initial state.
-        var research = comp.Research.entry(cat);
-        for (list) |r| {
-            if (cat.techIndex(r.id)) |ti| research.state[ti] = r.state else report.dropped += 1;
-        }
-        w.add(e, research);
     }
     if (a.busy) |b| {
         const doing: ?comp.Busy.Doing = switch (b.doing) {

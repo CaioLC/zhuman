@@ -87,7 +87,7 @@ pub fn control(ctx: *UiCtx, node: *Node, opts: Options) UiCtx.Interaction {
 
     // Mirror the same facts into the semantic snapshot, in paint order.
     // The focus ring marks a visibly focused control that opted into it. A group (a scroll
-    // viewport, the research board's pane) is a container focus stop that draws its own edge
+    // viewport) is a container focus stop that draws its own edge
     // instead, as the prototype's focusable regions set `outline: none`.
     node.render_data.focus_ring = focus_visible and opts.ring and opts.role != .group;
     // Mark the interaction owner, so a descendant's `Style.on` state rules resolve against it.
