@@ -656,7 +656,8 @@ whose one field is `v` is written as that value (`Food`, `Decay`, `Wear`, `Miles
 `true`. The definition keeps what it read as `Good.attr`, a list of `roster.Attribute`, a union
 over every key, which `Good.component(C)` and `Good.tag(T)` read; the spawn attaches the list
 as it is. `effects` and `copy` sit beside `.attr` and are no component: a reader takes them from
-the definition.
+the definition. Each good is named for a tag of its own, so `roster.max_goods`, the number of
+tags, bounds a good's index in the catalog.
 
 **Cost, gates and output.** `Cost { energy, hours, food … minerals, items }` is what a record
 spends: the body's energy, the hours, an amount of each resource, and `items`, a list of
@@ -712,8 +713,8 @@ itself sits on `sim.Resources` as `catalog`, so a system declares `*const roster
 **What a load refuses.** A file is refused whole, and the catalog keeps what it had, and every
 refusal carries its line and column: a parse error, a value of the wrong kind, a key a good does
 not have or leaves out or writes twice, an `.attr` key that names no component or tag, a tag set
-to anything but `true`, and a record named for no tag or whose `attr` sets neither or both of
-`good` and `building`.
+to anything but `true`, and a record named for no tag, or for one another record has, or whose
+`attr` sets neither or both of `good` and `building`.
 `Catalog.check` reads the files together once the three are loaded, and refuses a generator that
 lists an id no recipe has. `roster.load` reads the three from bytes, checks them and names
 the file that failed (`roster.Diagnostics`). The shipped files are compiled in

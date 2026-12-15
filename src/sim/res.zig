@@ -198,12 +198,12 @@ pub const Sim = struct {
     /// so every actor draws uncertainty from the same stream. Reached through
     /// `Resources.random()`.
     prng: std.Random.DefaultPrng = std.Random.DefaultPrng.init(0),
-    /// Eligibility transition memory: one bit per building, by catalog index, recording
+    /// Eligibility transition memory: one bit per building, by its index in the catalog's goods, recording
     /// whether the building's prerequisite has been seen satisfied this run. The `systems.track_reach`
     /// tick flips a bit false to true and logs "A new recipe is within reach" exactly once;
     /// because it is sim state (not UI), tab switches, filters, sorts and rebuilds never touch
     /// it, so the line cannot repeat. Cleared by `reset`.
-    reach_seen: [rostermod.max_buildings]bool = @splat(false),
+    reach_seen: [rostermod.max_goods]bool = @splat(false),
 
     /// The Passerby encounter: the run's one Act I counterparty as a clock-driven state
     /// machine (absent/approaching/present/departed, a stable visit `id`, and a finite

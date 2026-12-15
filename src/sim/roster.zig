@@ -144,6 +144,10 @@ pub const ItemDraw = struct { name: []const u8, draw: dist.Dist };
 
 // ============================ The catalog ===============================================
 
+/// The most goods the files can define: each is named for a tag of its own, so a good's index in
+/// the catalog's goods is below this.
+pub const max_goods = @typeInfo(tag).@"struct".decl_names.len;
+
 /// Each file as parsed.
 pub const GoodsDescriptor = []const Good;
 pub const RecipeDescriptor = []const Recipe;
@@ -200,8 +204,8 @@ pub const Catalog = struct {
     // not parse, or one that sets an attribute its definition lacks, is refused whole
     // (`error.Invalid`, with `diag` saying why) and the catalog keeps what it had.
 
-    /// Every record writes `.name`, `.attr`, `.effects` and `.copy`, is named for a tag, and
-    /// carries `Good` or `Building`, never both. Each key of its `.attr` names a component or a
+    /// Every record writes `.name`, `.attr`, `.effects` and `.copy`, is named for a tag no other
+    /// record is, and carries `Good` or `Building`, never both. Each key of its `.attr` names a component or a
     /// tag (`Key`), matched when the file loads: a component's value is parsed as the component,
     /// or as its `v` when that is its one field, and a tag is set with `true`.
     pub fn load_goods(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
@@ -217,7 +221,11 @@ pub const Catalog = struct {
         var buf: [2]Reader.Node = undefined;
         const records = try r.list(r.tree.rootDecls()[0], &buf);
         const goods = try r.arena.alloc(Good, records.len);
-        for (records, goods) |node, *good| good.* = try r.good(node);
+        for (records, goods, 0..) |node, *good, i| {
+            good.* = try r.good(node);
+            for (goods[0..i]) |earlier| if (std.mem.eql(u8, earlier.name, good.name))
+                return r.fail(r.tree.firstToken(node), "'{s}' is defined twice", .{good.name});
+        }
         self.goods = goods;
     }
 
@@ -671,6 +679,14 @@ test "a file is refused whole: a parse error, an attribute nothing is named for,
         \\.{ .{ .name = "Blueberries", .attr = .{ .good = true }, .effects = null, .copy = null } }
     , &d));
     try testing.expect(std.mem.indexOf(u8, d.message(), "Blueberries") != null);
+    // A tag names one good.
+    try testing.expectError(error.Invalid, cat.load_goods(
+        \\.{
+        \\    .{ .name = "Berries", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Berries", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\}
+    , &d));
+    try testing.expectEqualStrings("3:5: error: 'Berries' is defined twice", d.message());
     try testing.expectError(error.Invalid, cat.load_goods(".{ .{ .name = ", &d));
     // The catalog keeps the goods it had.
     try testing.expectEqual(@as(usize, 1), cat.goods.len);
