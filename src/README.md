@@ -552,12 +552,13 @@ run's from a new run's first breath, and `advance_clock` makes it the run's on t
 clock enters a new day, so a change mid-run applies from the next day onward and paused time
 changes nothing. A save keeps it (*Saves*).
 
-## Passerby and barter (`sim/res.zig`'s `market`, `sim/queries/market.zig`, `sim/systems/passerby.zig`, `sim/systems/barter.zig`)
+## Passerby and barter (`sim/res.zig`'s `market`, `sim/queries/market.zig`, `sim/queries/barter.zig`, `sim/systems/passerby.zig`, `sim/systems/barter.zig`)
 
 The passerby's state, the shapes a trade moves and the board's rates are `res.zig`'s `market`
 namespace, and what is read from them (the encounter's stock and levels, the board's prices and
 quotes, a quote's refusal) is `queries/market.zig`; both are `market` below. The passerby
-system advances the encounter, and `barter.zig` resolves a trade.
+system advances the encounter, and `systems/barter.zig` resolves a trade, reading
+`queries/barter.zig` first.
 
 **The passerby is sim state, not UI.** `market.Encounter` lives on `Sim` as a clock-driven
 machine `absent → approaching → present → departed → absent`, ticked by the `passerby`
@@ -611,9 +612,9 @@ through `market.reprice`: lots taken of a ware raise its level with chance `1 �
 ware no one took lowers it with chance 0.3; lots brought to the passerby lower it and a ware
 no one brought raises it, by the same chances. The tallies count lots whoever the agent was.
 The Coin Merchant keeps the same memory: `MerchantVisit.level`, one level for the lots of an
-item (`merchant.group_of`), scaling a lot's coin side (`merchant.amount`), rolled by
-`merchant.remember` when the cart leaves; its SELL lots carry a per-visit `stock` as its BUY
-lots do.
+item (`res.zig`'s `merchant.group_of`), scaling a lot's coin side (`queries/merchant.zig`'s
+`amount`), rolled by `systems/merchant.zig`'s `remember` when the cart leaves; its SELL lots
+carry a per-visit `stock` as its BUY lots do.
 
 **`barter.resolve` is all-or-nothing.** The `barter` handler calls it for each `Barter`
 intent. It revalidates the quote plus give-side ownership before touching anything, then moves
@@ -887,7 +888,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `views.zig` | what is derived from the game state, worked out when read: `Condition` (`ofVigor`, `crossing`, `wearied`), `Outlook` (`of`, `project`) and `Quotes` (`of`, `fill`); the readers `condition`, `outlook` and `quotes`; and `Cache`, the views worked out since the world last changed |
-| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `market` namespace holds the passerby's and the merchant's shapes: the encounter, its wares, phases and schedule, bundles, quotes and refusals, the board's food rates and a trader's memory (its level bounds, the chances of a reprice, `Flow`); the merchant's visit, the lots taken in it and its price levels |
+| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `market` namespace holds the passerby's and the merchant's shapes: the encounter, its wares, phases and schedule, bundles, quotes and refusals, the board's food rates and a trader's memory (its level bounds, the chances of a reprice, `Flow`); the merchant's visit, the lots taken in it and its price levels. The `merchant` namespace holds the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`): `MerchantTerm`, `MerchantLot`, `lots`, and `group_of`, the lot each item's price level is kept at; the `exchange` namespace the Exchange's price (`cost`) and the population it waits on (`people_needed`); `opening_line` is the line every run begins with |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`), the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the intents and facts, `Refused.Intent` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the template audit harness's poke of one component) and `RosterChanged` (the host's report of a changed roster file) among them |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
@@ -908,11 +909,11 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `SetRation` handler |
 | `barter.zig` | the `Barter` handler and what it calls, `resolve`: the atomic resolution of a quote against the world |
-| `merchant.zig` | the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`), its visit system and clock (`tickMerchant`), and the `MerchantDeal` handler |
-| `exchange.zig` | the Exchange's price and its `lifecycle` (the card reads them too), and the `RaiseExchange` handler |
+| `merchant.zig` | the Coin Merchant's visit system, its clock (`tickMerchant`) and its memory of a visit (`remember`), and the `MerchantDeal` handler |
+| `exchange.zig` | the `RaiseExchange` handler |
 | `neighbours.zig` | the neighbours' stub book (`Market`): the deterministic stand-in market Act II's MARKET view shows, and the lone actor's Act I offers on it (`Holding`, `Offers`); the reserve table (a stand-in), `heldItem`, `heldOf` and `spareOf` (an Act I holding), the `NeighbourDeal` handler that settles both sides of a deal, and the `PostOffer` handler |
 | `passerby.zig` | the passerby's update system, the encounter's clock (`tick`) and its memory of a visit (`remember`) |
-| `run.zig` | the run's lifecycle: `spawn_player`, `new_run`, `begin_run`, `detect_death` and the opening line |
+| `run.zig` | the run's lifecycle: `spawn_player`, `new_run`, `begin_run` and `detect_death` |
 | `curtain.zig` | the act boundaries: `detect_shelter`, `cross_curtain`, `detect_exchange` |
 | `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, `swap` carrying index-keyed state to the new catalog by id |
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one component of an agent for the debug page; never refused, and a missing component changes nothing |
@@ -924,7 +925,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `stacks.zig` | the goods an agent holds, one entity per good per holder (`comp.Stack`), and what changes them: `put` and `set`, `despawnHeld` and `despawnWith` |
 | `save.zig` | a run as a ZON file: `capture`/`apply` between the world, `Sim`, the state and the `Save` shape, `write`/`read` through a caller's directory, `summary`/`peek` for a slot, `canSave` |
 
-`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` a fact carries), `views.zig` (the condition band labor's yield step reads), the kernel and other queries, never a file under `systems/`.
+`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` a fact carries, the `Refused.Reason` a refusal maps onto), `views.zig` (the condition band labor's yield step reads), the kernel and other queries, never a file under `systems/`.
 
 | File | Holds |
 |---|---|
@@ -935,6 +936,9 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), the yield step of a condition band (`yield_factor`), and the text the log and the activity strip share (`doing_label`, `is_build`, `goodName`, `spentText`, `gatheredText`, `landed`) |
 | `capital.zig` | the reads of capital: the gate of a build (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`, `unlockMet`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`, `capacity`), and the first verb an id opens (`opens`) |
 | `generators.zig` | where a generator stands: the recipe it runs (`running`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`) |
+| `merchant.zig` | the Coin Merchant's lots against its visit: a lot's price level (`levelOf`), what one of its terms moves at it (`amount`), the effect text it shows (`effectOf`) and its stock left (`stockLeft`) |
+| `exchange.zig` | where the Exchange stands (`lifecycle`, answered as a `Lifecycle`: locked, unfunded, ready, done) and how many of its price's inputs an agent holds too little of (`shortKinds`) |
+| `barter.zig` | the reads of a passerby trade: a quote's refusal as the handler's reason (`reasonOf`), the roster good a tool `Ware` stands for (`goodOf`), and whether the passerby offers a ware to an agent (`offered`) |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
 

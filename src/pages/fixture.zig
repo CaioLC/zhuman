@@ -1123,7 +1123,7 @@ pub fn prepare(ctx: *uic.UiCtx, world: *World, name: []const u8) void {
         const living = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
         if (living.get() == null) {
             _ = spawn_player(world);
-            ctx.res.game.sim.log.push(.dim, run_sys.opening_line);
+            ctx.res.game.sim.log.push(.dim, ha.sim.res.opening_line);
         }
         ctx.res.game.states = .{ .current = stateOf(spec) };
         if (spec.screen == .act_one_end) _ = ctx.res.curtain.show(&ctx.res.playback);

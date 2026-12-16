@@ -1,6 +1,6 @@
 //! `act_two/coin_merchant` — the Act II **Coin Merchant** on the shared trade dialog.
 //!
-//! The lots are the merchant's records (`sim.systems.merchant.lots`) priced in the stand-in Coin
+//! The lots are the merchant's records (`sim.res.merchant.lots`) priced in the stand-in Coin
 //! at this visit's price levels, with the stock left this visit from `Sim.merchant`; the balances are the settlement's live
 //! ledger and goods. A settlement is a `MerchantDeal` intent: the handler revalidates it and
 //! moves both sides, and the dialog reads the `Traded` fact back to flash the slip and keep the
@@ -12,7 +12,7 @@ const ha = @import("ha");
 const comp = ha.sim.comp;
 const ledger = ha.sim.queries.ledger;
 const roster = ha.sim.roster;
-const merchant = ha.sim.systems.merchant;
+const merchant = ha.sim.queries.merchant;
 const market = ha.sim.queries.market;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
@@ -44,7 +44,7 @@ fn heldOf(world: *const World, e: Entity, item: ledger.Item) f32 {
 }
 
 /// Lot `li`'s terms as the dialog's, at this visit's amounts (`merchant.amount`).
-fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.res.market.MerchantVisit, li: usize, terms: []const merchant.MerchantTerm) ![]t.TradeTerm {
+fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.res.market.MerchantVisit, li: usize, terms: []const ha.sim.res.merchant.MerchantTerm) ![]t.TradeTerm {
     var out: std.ArrayList(t.TradeTerm) = .empty;
     for (terms) |term| {
         const r = (try resolve(arena, cat, term.item)) orelse continue;
@@ -58,7 +58,7 @@ fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const h
 fn balanceKeys(arena: std.mem.Allocator, cat: *const roster.Catalog) ![]const Resolved {
     var keys: std.ArrayList(Resolved) = .empty;
     for (stocks) |r| try keys.append(arena, .{ .item = .{ .resource = r }, .key = r.word() });
-    for (merchant.lots) |lot| for ([_][]const merchant.MerchantTerm{ lot.price, lot.receive }) |side| for (side) |term| {
+    for (ha.sim.res.merchant.lots) |lot| for ([_][]const ha.sim.res.merchant.MerchantTerm{ lot.price, lot.receive }) |side| for (side) |term| {
         const r = (try resolve(arena, cat, term.item)) orelse continue;
         if (r.item != .good) continue;
         var seen = false;
@@ -71,10 +71,10 @@ fn balanceKeys(arena: std.mem.Allocator, cat: *const roster.Catalog) ![]const Re
 
 /// Add a settled trade of `lots` of lot `li` to the visit's tally, by balance.
 fn tally(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.res.market.MerchantVisit, keys: []const Resolved, ts: *TradeState, li: usize, lots: u32) !void {
-    if (li >= merchant.lots.len) return;
-    const rec = merchant.lots[li];
+    if (li >= ha.sim.res.merchant.lots.len) return;
+    const rec = ha.sim.res.merchant.lots[li];
     const scale: f32 = @floatFromInt(lots);
-    for ([_][]const merchant.MerchantTerm{ rec.price, rec.receive }, [_]f32{ -1, 1 }) |side, sign| for (side) |term| {
+    for ([_][]const ha.sim.res.merchant.MerchantTerm{ rec.price, rec.receive }, [_]f32{ -1, 1 }) |side, sign| for (side) |term| {
         const r = (try resolve(arena, cat, term.item)) orelse continue;
         for (keys, 0..) |k, bi| {
             if (bi >= ts.visit.len) break;
@@ -111,8 +111,8 @@ pub fn coin_merchant(ctx: *UiCtx, world: *const World, e: Entity, id: []const u8
     const balances = try a.alloc(t.TradeBalance, keys.len);
     for (keys, balances) |k, *b| b.* = .{ .key = k.key, .held = heldOf(world, e, k.item) };
 
-    const lots = try a.alloc(t.TradeLot, merchant.lots.len);
-    for (merchant.lots, lots, 0..) |src, *dst, i| {
+    const lots = try a.alloc(t.TradeLot, ha.sim.res.merchant.lots.len);
+    for (ha.sim.res.merchant.lots, lots, 0..) |src, *dst, i| {
         dst.* = .{
             .id = src.id,
             .mode = if (src.sell) .sell else .buy,
@@ -135,7 +135,7 @@ pub fn coin_merchant(ctx: *UiCtx, world: *const World, e: Entity, id: []const u8
     const res = try t.trade_dialog(ctx, id, if (standing) .exchange else .merchant, meta, book, visit, ts);
 
     // A settlement is an intent; the handler revalidates it against the visit and the ledger.
-    if (res.settle) |s| for (merchant.lots, 0..) |src, i| {
+    if (res.settle) |s| for (ha.sim.res.merchant.lots, 0..) |src, i| {
         if (src.id != s.id) continue;
         _ = ctx.res.game.events.writer(ha.sim.events.MerchantDeal).push(.{ .agent = e, .lot = @intCast(i), .lots = s.lots });
     };

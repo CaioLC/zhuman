@@ -8,8 +8,8 @@ const ha = @import("ha");
 const Resource = ha.sim.roster.Resource;
 
 // —— Coin Merchant ————————————————————————————————————————————————————————————
-// The merchant's lots and its visits are the simulation's (`sim.systems.merchant`); what the
-// dialog's kicker says about them is here.
+// The merchant's lots and its visits are the simulation's (`sim.res.merchant`, `Sim.merchant`);
+// what the dialog's kicker says about them is here.
 
 /// The merchant's days left in its stay: the visit's clock, or the full stay before its first
 /// tick. The dialog's kicker reads `MERCHANT · MARKET OPEN 2.4 DAYS`.

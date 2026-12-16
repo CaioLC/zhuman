@@ -124,7 +124,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
     });
 }
 const market = ha.sim.queries.market;
-const barter = ha.sim.systems.barter;
+const barter = ha.sim.queries.barter;
 const Ware = ha.sim.res.market.Ware;
 
 /// The passerby's wares in the order the dialog lists their balances (the AFTER rows, the

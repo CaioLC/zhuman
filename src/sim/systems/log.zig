@@ -14,14 +14,13 @@ const actions = @import("../queries/actions.zig");
 const lowerName = @import("../kernel/text.zig").lowerName;
 const res_mod = @import("../res.zig");
 const roster = @import("../roster.zig");
-const merchant = @import("./merchant.zig");
-const run_sys = @import("./run.zig");
+const merchant = res_mod.merchant;
 
 /// Run last in the frame, after every writer of a fact. The world is read for the recipe a
 /// collected generator ran.
 pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void {
     var run_begun = ev.reader(events.RunBegun, .log);
-    while (run_begun.next()) |_| sim.log.push(.dim, run_sys.opening_line);
+    while (run_begun.next()) |_| sim.log.push(.dim, res_mod.opening_line);
 
     var begun = ev.reader(events.WorkBegun, .log);
     while (begun.next()) |f| switch (f.doing) {

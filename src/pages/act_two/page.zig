@@ -233,7 +233,7 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
 
 const nb = ha.sim.systems.neighbours;
 
-const exchange = ha.sim.systems.exchange;
+const exchange = ha.sim.queries.exchange;
 const held_whole = @import("../fmt.zig").held_whole;
 
 /// The settlement's population: a stand-in (`docs/roadmap.md`).
@@ -248,12 +248,12 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
     const a = ctx.arena;
     const standing = ctx.res.game.sim.exchange.standing;
     const people = population(ctx);
-    const people_met = people > exchange.people_needed;
+    const people_met = people > ha.sim.res.exchange.people_needed;
     var short_kinds: u32 = 0;
     var short: std.ArrayList(u8) = .empty;
     var reqs: std.ArrayList(t.MilestoneRequirement) = .empty;
     try reqs.append(a, .{ .label = "POPULATION", .value = try a.print("{}/501", .{@as(u32, @intFromFloat(people))}), .met = people_met or standing });
-    for (exchange.cost) |c| {
+    for (ha.sim.res.exchange.cost) |c| {
         const have = ledger.balance(world, e, c[0]);
         const word = c[0].word();
         if (have < c[1]) {
@@ -315,7 +315,7 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
 /// as the Shelter card prints its own, then the days.
 fn costLine(a: std.mem.Allocator) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
-    for (exchange.cost) |c| try out.appendSlice(a, try a.print("{}{s} ", .{ @as(u32, @intFromFloat(c[1])), c[0].letter() }));
+    for (ha.sim.res.exchange.cost) |c| try out.appendSlice(a, try a.print("{}{s} ", .{ @as(u32, @intFromFloat(c[1])), c[0].letter() }));
     try out.appendSlice(a, "\u{00b7} 18d");
     return out.items;
 }

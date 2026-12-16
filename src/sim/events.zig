@@ -100,7 +100,7 @@ pub const SetRation = struct { agent: Entity, rate: f32 };
 pub const Barter = struct { agent: Entity, quote: market.Quote, lots: u16 };
 /// Raise the Exchange.
 pub const RaiseExchange = struct { agent: Entity };
-/// Take `lots` of the Coin Merchant's lot `lot`, an index into `systems/merchant.zig`'s `lots`.
+/// Take `lots` of the Coin Merchant's lot `lot`, an index into `res.zig`'s `merchant.lots`.
 pub const MerchantDeal = struct { agent: Entity, lot: u32, lots: u32 };
 /// Settle a deal with stub neighbour `neighbour`: what the agent gives and takes, per item.
 pub const NeighbourDeal = struct {
@@ -242,9 +242,9 @@ pub const RecipeInReach = struct { agent: Entity, bi: u16 };
 
 /// `agent` traded with `with` in `direction`, moving `biomass_moved` materials (for a sell to
 /// the passerby, what it paid). A merchant trade names the lot by index in the merchant's
-/// records (`systems/merchant.zig`) and how many lots it took. `acquired` is the good a buy from
-/// the passerby brought in, by catalog index, when it was one; `paid` is what the passerby paid
-/// for a sell.
+/// records (`res.zig`'s `merchant.lots`) and how many lots it took. `acquired` is the good a buy
+/// from the passerby brought in, by catalog index, when it was one; `paid` is what the passerby
+/// paid for a sell.
 pub const Traded = struct {
     agent: Entity,
     with: Who,

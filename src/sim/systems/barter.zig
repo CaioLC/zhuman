@@ -18,13 +18,19 @@
 //! its lines moving between the player and the passerby's satchel (`take`, `give`). Food and
 //! generic Materials move on the inventory components; owned goods move through `capital` (a
 //! buy acquires, a sell releases) so a traded tool's effect lands/leaves through the same path
-//! a built/broken one does.
+//! a built/broken one does. What a trade reads before it moves anything, a refusal's reason, the
+//! good a tool ware stands for and whether a ware is offered, is `queries/barter.zig`.
 
 const std = @import("std");
 const comp = @import("../components.zig");
 const market = @import("../queries/market.zig");
 const capital = @import("../queries/capital.zig");
 const capital_sys = @import("./capital.zig");
+// The reads of `queries/barter.zig`, named one by one, since the module's own name is this file's
+// `barter` system.
+const reasonOf = @import("../queries/barter.zig").reasonOf;
+const goodOf = @import("../queries/barter.zig").goodOf;
+const offered = @import("../queries/barter.zig").offered;
 const res_mod = @import("../res.zig");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
@@ -50,37 +56,6 @@ pub fn barter(
             _ = refused.push(.{ .agent = it.agent, .intent = .barter, .reason = reason });
         }
     }
-}
-
-/// A quote's refusal as the handler's reason, by name; null when the quote is takeable.
-pub fn reasonOf(r: res_mod.market.Refusal) ?Reason {
-    return switch (r) {
-        .none => null,
-        inline else => |tag| @field(Reason, @tagName(tag)),
-    };
-}
-
-/// The roster id a tradeable tool `Ware` maps to, or null for the bulk resources (food /
-/// materials, which move on inventory rather than as a good). The passerby's good slots carry
-/// the manufactured Act I unlockers, the fishing rod and hatchet, the fishing net, and the work
-/// gloves and cookpot.
-pub fn goodOf(w: Ware) ?[]const u8 {
-    return switch (w) {
-        .food, .biomass => null,
-        .fish_hook => "fish_rod",
-        .whetstone => "hatchet",
-        .fish_net => "fish_net",
-        .work_gloves => "work_gloves",
-        .cookpot => "cookpot",
-    };
-}
-
-/// Whether the passerby offers `ware` to agent `e`: a lot with a prerequisite only to a holder
-/// of that tool (`market.prerequisite`); every other ware always. A lot not offered is absent
-/// from the dialog, and a buy of one is refused.
-pub fn offered(w: *const World, e: Entity, cat: *const roster.Catalog, ware: Ware) bool {
-    const pre = market.prerequisite(ware) orelse return true;
-    return capital.owns(w, e, cat, goodOf(pre).?);
 }
 
 /// Whether the player can satisfy the give side's **ownership** requirement — every tool line on

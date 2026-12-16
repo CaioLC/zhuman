@@ -18,9 +18,6 @@ const Entity = ecs.Entity;
 /// The living player, if any.
 const LivingPlayer = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) });
 
-/// The opening line every run begins with; the log words `RunBegun` as it.
-pub const opening_line = "You wake alone. Cold. Hungry.";
-
 fn spawn_agent(world: *World) Entity {
     // Spawn from the components' authoritative default baselines (see `baselines.zig`)
     // rather than repeating literals — `Vigor{}` is rested at the ceiling, `InventoryFood{}` is
