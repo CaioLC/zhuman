@@ -3,7 +3,7 @@
 # covers the authoring tiers (`src/pages/` and the foundation compositions in `src/ui_client/`),
 # not the mechanism files beneath them.
 #
-# Five tiers. The first two split hard failures from an inventory, because an allowlist per
+# Six tiers. The first two split hard failures from an inventory, because an allowlist per
 # call would be brittle:
 #
 #   1. Hard failures. Protocol knowledge that has one home now and no legitimate use in a
@@ -40,6 +40,15 @@
 #      pages' `root.zig`: the fixture harness seeds the world before the build, through
 #      `pages.prepare`. A private test helper may hold a mutable world; it is not reached from a
 #      build. Any hit fails the check.
+#
+#   6. The UI changes the simulation only by dispatching events. A page or template reads
+#      components, resources, queries (`ha.sim.queries`) and the views, and asks for a change by
+#      writing an intent (`ctx.res.game.events.writer(T)`); a system is the schedule's to run,
+#      and returns nothing for a page to read. A line of code under `src/pages/` that names
+#      `ha.sim.systems` (`sim.systems`, or an import of a file under `systems/`) fails, except
+#      in `fixture.zig`, which seeds the world before the build, in a test file (`*_test.zig`),
+#      and in a file's tests, the code after its `// ==== Tests` marker line (a file whose tests
+#      reach a system opens them with one). Any hit fails the check.
 #
 # Run from anywhere: `sh tools/boundary_check.sh`. Exit 0 when clean, 1 on a failure.
 
@@ -127,6 +136,23 @@ mutable=$(awk '
 if [ -n "$mutable" ]; then
     echo "boundary: a page or template takes a mutable world (the UI build holds *const World):"
     echo "$mutable"
+    status=1
+fi
+
+# The UI changes the simulation only by dispatching events (tier 6).
+pages_ui=$(find src/pages -name '*.zig' -not -path src/pages/fixture.zig -not -name '*_test.zig')
+systems=$(awk '
+    FNR == 1 { tests = 0 }
+    /^\/\/ =+ Tests/ { tests = 1 }
+    !tests {
+        line = $0
+        sub(/\/\/.*/, "", line)
+        if (line ~ /sim\.systems([^A-Za-z0-9_]|$)/ || line ~ /@import\("[^"]*systems\//) print FILENAME ":" FNR ": " $0
+    }
+' $pages_ui)
+if [ -n "$systems" ]; then
+    echo "boundary: a page or template names a system (the UI changes the simulation only by dispatching events):"
+    echo "$systems"
     status=1
 fi
 

@@ -4,7 +4,8 @@
 //! offer and want, and the market's standing; the lone actor's Act I offers; and what a bundle is
 //! worth to a neighbour and its verdict on a proposed deal. Each takes the book, or the part of
 //! it, it reads. The MARKET view reads them, and `systems/neighbours.zig`, which seeds the book,
-//! settles a deal on it and stands the Act I offers, judges a deal here before it settles it.
+//! settles a deal on it, sets the player's posts and stands the Act I offers, judges a deal here
+//! before it settles it and weighs a post against what the agent holds.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");

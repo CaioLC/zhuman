@@ -6,9 +6,11 @@
 //! prices, and each post says how many would take it.
 //!
 //! The neighbours are `ha.sim.res.neighbours` (a stand-in, `docs/roadmap.md`), read through
-//! `ha.sim.queries.neighbours`; the player's holdings arrive as numbers. The view edits the
-//! player's posts on the neighbour book and reports a proposed deal the neighbour accepts, which
-//! the page writes as a `NeighbourDeal` intent; the handler settles both sides.
+//! `ha.sim.queries.neighbours`; the player's holdings arrive as numbers. The view reads the book
+//! and reports what the player asks of it: a stepped post (`Result.post`), which the page writes
+//! as a `SetPost` intent the handler holds to the spare, and a proposed deal the neighbour
+//! accepts (`Result.settled`), which the page writes as a `NeighbourDeal` intent; the handler
+//! settles both sides.
 //!
 //! Act I's MARKET is the same view with nobody in it (`Player.own`): no neighbours and no coin,
 //! so no PRICE column and no coin wording. Its INVENTORY lists what the lone actor holds, keyed
@@ -75,11 +77,17 @@ pub const Settled = struct {
 /// An Act I offer stepped this frame: the quantity `item` should stand at.
 pub const Offered = struct { item: nb.Holding, qty: u16 };
 
+/// An Act II post stepped this frame: what the player's post on `side` of item `item`
+/// (`nb.items`) should stand at.
+pub const Posted = struct { side: nb.Side, item: u8, qty: u16, price: u16 };
+
 pub const Result = struct {
     /// A deal proposed this frame that the neighbour accepts; the page writes it as an intent.
     settled: ?Settled = null,
     /// An Act I offer stepped this frame; the caller writes it as a `PostOffer` intent.
     offer: ?Offered = null,
+    /// An Act II post stepped this frame; the page writes it as a `SetPost` intent.
+    post: ?Posted = null,
 };
 
 const Group = enum { person, good };
@@ -487,11 +495,14 @@ fn stallHead(parent: El, tracks: *uic.TrackSet, selling: bool, priced: bool) !vo
     try who.label("t", if (selling) "WHO WOULD BUY" else "WHO WOULD SELL", .{s});
 }
 
-fn stallRow(parent: El, tracks: *uic.TrackSet, m: *nb.Market, i: usize, selling: bool, p: Player, words: []const []const u8) !void {
+/// An Act II INVENTORY row, keyed by its item: the player's post on it, its quantity (an offer's
+/// steps up to the spare) and its price (the item's base value while the post names none), and
+/// who would take it. Returns the post a step asks for, if one did.
+fn stallRow(parent: El, tracks: *uic.TrackSet, m: *const nb.Market, i: usize, selling: bool, p: Player, words: []const []const u8) !?Posted {
     const ctx = parent.ctx;
     const a = ctx.arena;
-    const post = if (selling) &m.sell_posts[i] else &m.buy_posts[i];
-    if (post.price == 0) post.price = nb.base[i];
+    const post = if (selling) m.sell_posts[i] else m.buy_posts[i];
+    const price = if (post.price == 0) nb.base[i] else post.price;
     const lr = try listRow(parent, "stall", i, 6);
     lr.outer.set(.{}, .{Style{ .fill_ink = if (post.qty > 0) .panel else .bg }});
     const row = lr.inner;
@@ -508,15 +519,17 @@ fn stallRow(parent: El, tracks: *uic.TrackSet, m: *nb.Market, i: usize, selling:
     };
     // `.stall-sub` ellipsizes: the line takes the item cell's width and never widens it.
     (try item.text_fit("sub", sub, .{ .cell_fill = .ellipsis })).set(.{ .w = .{ .pct_of_parent = 1.0 }, .h = .content }, .{style.caption_faint});
-    const cap: u32 = if (selling) @intFromFloat(@floor(p.spare(i))) else 99;
+    const cap: u32 = if (selling) @intFromFloat(@floor(p.spare(i))) else nb.post_max;
     const qty_cell = try row.box("qty", .{ .flow = .{ .dir = .row, .main = .center } }, .{});
-    post.qty = @intCast(try stepper_mod.quantity_stepper(qty_cell, "stepper", post.qty, 0, cap, .{ .less = "Fewer", .more = "More" }));
+    const qty: u16 = @intCast(try stepper_mod.quantity_stepper(qty_cell, "stepper", post.qty, 0, cap, .{ .less = "Fewer", .more = "More" }));
     const price_cell = try row.box("price", .{ .flow = .{ .dir = .row, .main = .center } }, .{});
-    post.price = @intCast(try stepper_mod.quantity_stepper(price_cell, "stepper", post.price, 1, 99, .{ .less = "Lower price", .more = "Raise price" }));
-    const takers = if (selling) neighbours.buyersFor(m, i, post.price) else neighbours.sellersFor(m, i, post.price);
+    const asked: u16 = @intCast(try stepper_mod.quantity_stepper(price_cell, "stepper", price, 1, nb.post_max, .{ .less = "Lower price", .more = "Raise price" }));
+    const takers = if (selling) neighbours.buyersFor(m, i, price) else neighbours.sellersFor(m, i, price);
     const who = try row.box("who", .{ .flow = .{ .dir = .row, .main = .end } }, .{});
     const text = if (post.qty == 0) "not posted" else try a.print("{d} {s}", .{ takers, if (selling) "would buy" else "would sell" });
     try who.label("t", text, .{Style{ .font = 10, .verdict = vd.of(post.qty > 0 and takers > 0, .met, .absent) }});
+    if (qty == post.qty and asked == price) return null;
+    return .{ .side = if (selling) .sell else .buy, .item = @intCast(i), .qty = qty, .price = asked };
 }
 
 /// An Act I INVENTORY row, keyed by its holding: what is held and spare, and the quantity
@@ -859,7 +872,7 @@ fn stallSlip(slip: El, m: *const nb.Market, p: Player, words: []const []const u8
 
 /// Build the MARKET view filling `parent` (whose height must be definite). `query` and
 /// `stall_query` are the two search editors' owners (kept on always-built nodes).
-pub fn market_view(parent: El, id: []const u8, m: *nb.Market, st: *MarketState, p: Player, query_owner: El, stall_owner: El) !Result {
+pub fn market_view(parent: El, id: []const u8, m: *const nb.Market, st: *MarketState, p: Player, query_owner: El, stall_owner: El) !Result {
     const ctx = parent.ctx;
     const th = ctx.res.view.theme;
     const a = ctx.arena;
@@ -1010,7 +1023,9 @@ pub fn market_view(parent: El, id: []const u8, m: *nb.Market, st: *MarketState, 
             const tracks = try uic.tracks(ctx, &stall_tracks, stall_gap);
             list.set(.{ .tracks = tracks }, .{});
             try stallHead(list, tracks, st.side == 0, true);
-            for (slice) |i| try stallRow(list, tracks, m, i, st.side == 0, p, &words);
+            for (slice) |i| if (try stallRow(list, tracks, m, i, st.side == 0, p, &words)) |post| {
+                result.post = post;
+            };
         }
         try stallSlip(slip, m, p, &words);
     } else {

@@ -45,7 +45,7 @@ const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
 const debug = @import("./systems/debug.zig");
 
-const act_two_handle = .{ reload.reload, holdings.holdings, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, exchange.raise_exchange, neighbours.neighbour_deal, run.new_run, debug.poke, log.log };
+const act_two_handle = .{ reload.reload, holdings.holdings, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, exchange.raise_exchange, neighbours.neighbour_deal, neighbours.set_post, run.new_run, debug.poke, log.log };
 
 /// The systems per state, in the order they run.
 pub const schedule = engine.Schedule(GameState, .{

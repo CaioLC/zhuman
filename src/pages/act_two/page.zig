@@ -322,7 +322,8 @@ fn costLine(a: std.mem.Allocator) ![]const u8 {
     return out.items;
 }
 
-/// MARKET: the neighbours view over the stand-in neighbour book; a deal the neighbour accepts is a
+/// MARKET: the neighbours view over the stand-in neighbour book; a stepped post is a `SetPost`
+/// intent, which the handler holds to the spare, and a deal the neighbour accepts is a
 /// `NeighbourDeal` intent, which the handler settles on both sides.
 fn market(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, initial: ?uic.UiState.MarketState) !void {
     const m = &ctx.res.game.sim.neighbours;
@@ -340,5 +341,6 @@ fn market(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, initial:
         break :blk box;
     } else s.view;
     const r = try t.market_view(host, "a2_market", m, st, player, s.owner, stall_owner);
+    if (r.post) |post| _ = ctx.res.game.events.writer(ha.sim.events.SetPost).push(.{ .agent = e, .side = post.side, .item = post.item, .qty = post.qty, .price = post.price });
     if (r.settled) |deal| _ = ctx.res.game.events.writer(ha.sim.events.NeighbourDeal).push(.{ .agent = e, .neighbour = deal.neighbour, .give = deal.give, .take = deal.take });
 }

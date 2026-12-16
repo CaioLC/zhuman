@@ -775,7 +775,15 @@ pub const neighbours = struct {
         }
     };
 
+    /// One of the player's posts on an item: the units it offers or wants, and its price in coin
+    /// each. A price of 0 names none yet; the post reads at the item's `base` value.
     pub const Post = struct { qty: u16 = 0, price: u16 = 0 };
+    /// Which of the player's posts: an offer to sell (`Market.sell_posts`) or a want to buy
+    /// (`Market.buy_posts`).
+    pub const Side = enum { sell, buy };
+    /// The most a post names: the units a want asks for, and the price of either side, which is
+    /// at least 1. An offer's units are held to the spare instead.
+    pub const post_max = 99;
     pub const Evidence = struct { item: u8, coin: u16 };
 
     /// One thing the lone actor holds in Act I and may offer: one of its two stocks, or a good by

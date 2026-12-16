@@ -111,6 +111,11 @@ pub const NeighbourDeal = struct {
 /// Offer `qty` of `item` in Act I's MARKET (`neighbours.Offers`); the handler caps it at the
 /// agent's spare. Never refused.
 pub const PostOffer = struct { agent: Entity, item: neighbours.Holding, qty: u16 };
+/// Set the player's post on `side` of item `item` (an index into `neighbours.items`) in Act II's
+/// MARKET to `qty` units at `price` coin each (`neighbours.Post`); the handler holds an offer's
+/// units to the agent's spare, a want's to `neighbours.post_max`, and the price within
+/// `[1, neighbours.post_max]`. Never refused.
+pub const SetPost = struct { agent: Entity, side: neighbours.Side, item: u8, qty: u16, price: u16 };
 /// Begin a fresh run: the current one, if any, is retired. Never refused.
 pub const NewRun = struct {};
 /// The template audit harness's door: a debug-only poke of one component, applied by `systems/debug.zig`.

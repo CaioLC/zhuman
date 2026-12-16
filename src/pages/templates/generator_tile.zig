@@ -220,7 +220,7 @@ fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, ai: u1
     return mode;
 }
 
-// --- Tests: the toggle and the tile's collect, headless ---------------------------------------
+// ============================ Tests: the toggle and the tile's collect, headless ========
 // The headless replay rig has no font, so it cannot build the real tile's labels. The fixture
 // stands in boxes for the tile and the toggle, runs the tile's lifecycle as `action_tile.tile`
 // does (enabled while the generator is ready, before its toggle exists), then the real

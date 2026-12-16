@@ -3,9 +3,10 @@
 //!
 //! `neighbour_deal` settles a `NeighbourDeal` with one neighbour on both sides in one function:
 //! the neighbour's books and the agent's ledger and goods. A refused deal changes nothing and is
-//! answered by `Refused`; one that settles emits `NeighbourSettled`. In Act I, `post_offer`
-//! stands the lone actor's offers on the same book (`Market.act_one`), each at most what the
-//! actor holds spare (`post`).
+//! answered by `Refused`; one that settles emits `NeighbourSettled`. `set_post` sets one of the
+//! player's Act II posts, an offer at most what the agent holds spare (`postItem`). In Act I,
+//! `post_offer` stands the lone actor's offers on the same book (`Market.act_one`), each at most
+//! what the actor holds spare (`post`).
 //!
 //! The book is deterministic: `seed` builds the same neighbours every run from a fixed LCG. A
 //! proposed deal is judged in the neighbour's own valuation (`neighbours.verdict`), and an
@@ -35,6 +36,9 @@ const Offers = res_mod.neighbours.Offers;
 const Holding = res_mod.neighbours.Holding;
 const Trade = res_mod.neighbours.Trade;
 const Evidence = res_mod.neighbours.Evidence;
+const Post = res_mod.neighbours.Post;
+const Side = res_mod.neighbours.Side;
+const post_max = res_mod.neighbours.post_max;
 const people = res_mod.neighbours.people;
 const reserve = res_mod.neighbours.reserve;
 const items = res_mod.neighbours.items;
@@ -83,6 +87,24 @@ pub fn neighbour_deal(
         } else {
             _ = settled.push(.{ .agent = it.agent, .neighbour = it.neighbour });
         }
+    }
+}
+
+/// Set each `SetPost` on the player's posts (`postItem`), an offer at most the agent's spare: what
+/// it holds of the item beyond `reserve`, as the neighbours weigh it. An unseeded book is seeded
+/// first, as `neighbour_deal` seeds it, so a later seed does not take the post down.
+pub fn set_post(
+    w: *const World,
+    sim: *res_mod.Sim,
+    cat: *const roster.Catalog,
+    intents: ecs.EventReader(events.SetPost, .neighbours),
+) void {
+    const m = &sim.neighbours;
+    while (intents.next()) |it| {
+        if (it.item >= item_count) continue;
+        if (!m.seeded) seed(m, people);
+        const spare = @max(0, neighbours.heldItem(w, it.agent, cat, it.item) - reserve[it.item]);
+        _ = postItem(m, it.side, it.item, it.qty, it.price, spare);
     }
 }
 
@@ -137,6 +159,25 @@ pub fn post(offers: *Offers, h: Holding, qty: u32, spare: f32) u16 {
     return q;
 }
 
+/// Set the player's post on `side` of item `i` to `qty` units at `price` coin: an offer's units at
+/// most its whole `spare` units, a want's at most `post_max` (`spare` is not read), and the price
+/// within `[1, post_max]`. Returns what stands.
+pub fn postItem(m: *Market, side: Side, i: usize, qty: u32, price: u32, spare: f32) Post {
+    const cap: u32 = switch (side) {
+        .sell => @intFromFloat(@floor(@max(0, spare))),
+        .buy => post_max,
+    };
+    const stands: Post = .{
+        .qty = @intCast(@min(qty, cap, std.math.maxInt(u16))),
+        .price = @intCast(std.math.clamp(price, 1, post_max)),
+    };
+    switch (side) {
+        .sell => m.sell_posts[i] = stands,
+        .buy => m.buy_posts[i] = stands,
+    }
+    return stands;
+}
+
 /// Settle an accepted deal on the neighbour's books: it takes `give` (the player's side),
 /// hands over `take`, and the trade leaves evidence per unit of what it sold.
 fn settle(m: *Market, agent: usize, give: [bundle_len]u16, take: [bundle_len]u16) void {
@@ -162,7 +203,8 @@ fn record(m: *Market, item: usize, price: u16) void {
 
 /// Build the neighbours: `n` people, deterministic. The curtain seeds the book as it empties it
 /// (`curtain.cross_curtain`), a load seeds an unseeded book when the run it loads is past the
-/// curtain (`save.apply`), and `neighbour_deal` seeds an unseeded book before it judges a deal.
+/// curtain (`save.apply`), `neighbour_deal` seeds an unseeded book before it judges a deal, and
+/// `set_post` before it sets a post.
 pub fn seed(m: *Market, n: u8) void {
     var lcg: u32 = 20261019;
     const rnd = struct {
@@ -246,6 +288,34 @@ test "post_offer stands an Act I offer at most at the spare, and takes it down w
     ecs.run(&w, &res, post_offer);
     try testing.expectEqual(@as(u16, 0), neighbours.offerOf(offers, .{ .good = hatchet }));
     try testing.expectEqual(@as(u32, 0), neighbours.standing(&res.sim.neighbours).offers);
+}
+
+test "set_post writes the player's post, an offer held to the spare and the price within its range" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try rig();
+    defer res.catalog.deinit();
+    const e = @import("./run.zig").spawn_player(&w);
+    // Nine food, six of it kept back (`reserve`): three spare.
+    _ = ledger_sys.move(&w, e, .food, 9 - ledger.balance(&w, e, .food));
+
+    // Five offered, three stand; a want stands as asked.
+    _ = res.events.writer(events.SetPost).push(.{ .agent = e, .side = .sell, .item = 0, .qty = 5, .price = 6 });
+    _ = res.events.writer(events.SetPost).push(.{ .agent = e, .side = .buy, .item = 3, .qty = 4, .price = 12 });
+    ecs.run(&w, &res, set_post);
+    const m = &res.sim.neighbours;
+    try testing.expectEqual(Post{ .qty = 3, .price = 6 }, m.sell_posts[0]);
+    try testing.expectEqual(Post{ .qty = 4, .price = 12 }, m.buy_posts[3]);
+
+    // Down to the reserve, nothing is spare and the offer stands at none. A price outside the
+    // range is brought into it, and a want past `post_max` is held to it.
+    _ = ledger_sys.move(&w, e, .food, -3);
+    res.events.update();
+    _ = res.events.writer(events.SetPost).push(.{ .agent = e, .side = .sell, .item = 0, .qty = 2, .price = 0 });
+    _ = res.events.writer(events.SetPost).push(.{ .agent = e, .side = .buy, .item = 3, .qty = 500, .price = 500 });
+    ecs.run(&w, &res, set_post);
+    try testing.expectEqual(Post{ .qty = 0, .price = 1 }, m.sell_posts[0]);
+    try testing.expectEqual(Post{ .qty = post_max, .price = post_max }, m.buy_posts[3]);
 }
 
 

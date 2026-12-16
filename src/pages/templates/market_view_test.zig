@@ -16,7 +16,8 @@ const mv = @import("./market_view.zig");
 
 const testing = std.testing;
 
-/// The view alone in a 900 × 640 box, as the Act II page hosts it.
+/// The view alone in a 900 × 640 box, as the Act II page hosts it, and a stepped post applied as
+/// the `SetPost` handler would, an offer held to the spare.
 const MarketFixture = struct {
     m: nb.Market = .{},
     st: uic.UiState.MarketState = .{},
@@ -27,7 +28,8 @@ const MarketFixture = struct {
         const query_owner = try root.div("query");
         const stall_owner = try root.div("stall_query");
         const host = try root.box("host", .{ .w = .{ .fixed = 900 }, .h = .{ .fixed = 640 } }, .{});
-        _ = try mv.market_view(host, "market", &self.m, &self.st, self.player, query_owner, stall_owner);
+        const r = try mv.market_view(host, "market", &self.m, &self.st, self.player, query_owner, stall_owner);
+        if (r.post) |post| _ = neighbours_sys.postItem(&self.m, post.side, post.item, post.qty, post.price, self.player.spare(post.item));
         const out = try ctx.arena.alloc(*uic.Node, 1);
         out[0] = root.get();
         return out;
@@ -84,6 +86,42 @@ test "market: with no neighbours the view builds every mode, the player's own ro
     try testing.expect(fx.st.stall);
     try clickNamed(&r, &ui, &res, "WANTS");
     try testing.expectEqual(@as(u8, 1), fx.st.side);
+}
+
+test "market: Act II's INVENTORY reports a stepped post, held to the spare and priced at the base value until set" {
+    try ha.sdl.ttf.init();
+    defer ha.sdl.ttf.quit();
+    var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
+    defer fonts.deinit();
+    var res = uic.replay.headlessResources();
+    res.platform.font = &fonts;
+    res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
+    defer res.game.catalog.deinit();
+
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    var ui = uic.UiCtx.init(&res, testing.allocator, arena.allocator());
+    defer ui.deinit();
+    var driver = uic.FrameDriver.init(&ui, &arena, testing.io, .none);
+    // Eight food, six of it kept back: two spare, and food the only row on the INVENTORY.
+    var fx = MarketFixture{ .player = .{ .trade = "", .held = @splat(0), .reserved = @splat(0), .coin = 0 } };
+    fx.player.held[0] = 8;
+    fx.player.reserved[0] = nb.reserve[0];
+    neighbours_sys.seed(&fx.m, 0);
+    var r = uic.Replay.init(&driver, uic.replay.hostOf(MarketFixture, &fx));
+    try r.frame(&.{.{ .resize = .{ .logical_w = 900, .logical_h = 820 } }});
+    try r.idle(2);
+    try clickNamed(&r, &ui, &res, "Inventory");
+    try testing.expect(fx.st.stall);
+    // Shown, the row writes nothing: its price reads at food's base value while the post names none.
+    try testing.expectEqual(nb.Post{}, fx.m.sell_posts[0]);
+
+    try clickNamed(&r, &ui, &res, "Raise price");
+    try testing.expectEqual(nb.Post{ .qty = 0, .price = nb.base[0] + 1 }, fx.m.sell_posts[0]);
+    try clickNamed(&r, &ui, &res, "More");
+    try clickNamed(&r, &ui, &res, "More");
+    try testing.expectEqual(nb.Post{ .qty = 2, .price = nb.base[0] + 1 }, fx.m.sell_posts[0]);
+    try testing.expect((control(&res, "More") orelse return error.NoSuchControl).state.disabled);
 }
 
 test "market: the header counts every standing offer and want, singular at one" {
