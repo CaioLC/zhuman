@@ -2,12 +2,14 @@
 //! the folder (`sim.systems.actions.begin`, `sim.queries.market.buy_quote`, `sim.kernel.dist`), so
 //! the call says what it reaches. `state` holds the run's states and `schedule` the systems each
 //! runs, in order, with `tick`. The folders are namespaces declared here as nested structs:
-//! `systems` (what the schedule runs, the operations it carries out, and the save), `queries`
+//! `systems` (what the schedule runs, the operations it carries out, and the run made into a
+//! save and back), `queries`
 //! (the reads: each returns one answer from components, resources and the roster, and imports
 //! nothing under `systems/`) and
 //! `kernel` (the shared utilities, barebones: a kernel file imports `std` and other kernel files,
 //! nothing else of the simulation). `roster` is the authored roster: its files, its definitions,
-//! and the spawn of what an agent owns.
+//! and the spawn of what an agent owns. `save_file` is the save file: its shape, its write and
+//! its read.
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
 //! That module is given only `ecs` and the roster files, so a sim file that imports
@@ -31,6 +33,7 @@ pub const views = @import("./views.zig");
 pub const log = @import("./log.zig");
 pub const baselines = @import("./baselines.zig");
 pub const roster = @import("./roster.zig");
+pub const save_file = @import("./save_file.zig");
 pub const state = @import("./state.zig");
 pub const GameState = state.GameState;
 pub const States = state.States;
@@ -73,6 +76,7 @@ pub const queries = struct {
     pub const exchange = @import("./queries/exchange.zig");
     pub const barter = @import("./queries/barter.zig");
     pub const neighbours = @import("./queries/neighbours.zig");
+    pub const save = @import("./queries/save.zig");
 };
 
 pub const kernel = struct {
@@ -91,6 +95,7 @@ test {
     _ = log;
     _ = baselines;
     _ = roster;
+    _ = save_file;
     _ = state;
     _ = schedule;
     std.testing.refAllDecls(systems);

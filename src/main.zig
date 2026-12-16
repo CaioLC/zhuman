@@ -478,15 +478,18 @@ fn applyOpenUrl(res: *Resources) void {
 
 // ---- Saves ------------------------------------------------------------------------------
 
-/// Apply the save or load `saves.request` holds, between frames and before the tick
-/// (`sim/systems/save.zig`). A save is refused unless the run is in an act with no transition
-/// pending and the curtain is closed; it leaves its outcome as the menu's flash and rereads the
-/// slots. A load replaces the world, `Sim` and the state, sets the difficulty setting to the
-/// save's, routes to the game with the menu and
+/// Apply the save or load `saves.request` holds, between frames and before the tick: a save
+/// captures the run and writes the file, a load reads the file and applies it (the file is
+/// `sim/save_file.zig`, the run made into it and back `sim/systems/save.zig`). A save is refused
+/// unless the run is in an act with no transition pending and the curtain is closed; it leaves
+/// its outcome as the menu's flash and rereads the slots. A load replaces the world, `Sim` and
+/// the state, sets the difficulty setting to the save's, routes to the game with the menu and
 /// the curtain closed and the simulation paused, forgets the log lines already announced (the
 /// log's count came back from the file), and logs that it loaded.
 fn applySaveRequest(res: *Resources, world: *ha.sim.ecs.World, io: std.Io, gpa: std.mem.Allocator) void {
-    const save = ha.sim.systems.save;
+    const save = ha.sim.queries.save;
+    const save_sys = ha.sim.systems.save;
+    const save_file = ha.sim.save_file;
     const request = res.saves.request orelse return;
     res.saves.request = null;
     var buf: [64]u8 = undefined;
@@ -494,7 +497,10 @@ fn applySaveRequest(res: *Resources, world: *ha.sim.ecs.World, io: std.Io, gpa: 
         .save => |i| {
             const dir = res.saves.dir orelse return res.menu.setFlash("Cannot save now.");
             if (i >= ha.res.SaveSlots.count or !save.canSave(&res.game) or res.curtain.open) return res.menu.setFlash("Cannot save now.");
-            save.write(io, dir, ha.res.SaveSlots.fileName(i), gpa, &res.game, world) catch |err| {
+            var arena = std.heap.ArenaAllocator.init(gpa);
+            defer arena.deinit();
+            const written = if (save_sys.capture(arena.allocator(), &res.game, world)) |s| save_file.write(io, dir, ha.res.SaveSlots.fileName(i), gpa, &s) else |err| err;
+            written catch |err| {
                 std.log.err("save to slot {d} failed: {s}", .{ i + 1, @errorName(err) });
                 return res.menu.setFlash("Could not save.");
             };
@@ -504,12 +510,12 @@ fn applySaveRequest(res: *Resources, world: *ha.sim.ecs.World, io: std.Io, gpa: 
         .load => |i| {
             const dir = res.saves.dir orelse return;
             if (i >= ha.res.SaveSlots.count) return;
-            var loaded = save.read(io, dir, ha.res.SaveSlots.fileName(i), gpa) catch |err| {
+            var loaded = save_file.read(io, dir, ha.res.SaveSlots.fileName(i), gpa) catch |err| {
                 std.log.err("load from slot {d} failed: {s}", .{ i + 1, @errorName(err) });
                 return res.menu.setFlash(std.mem.print(&buf, "Could not load slot {d}.", .{i + 1}) catch "Could not load.");
             };
             defer loaded.deinit();
-            const report = save.apply(&res.game, world, &loaded.save);
+            const report = save_sys.apply(&res.game, world, &loaded.save);
             // The run's difficulty is the save's; the settings panel shows it and asks for it.
             res.settings.difficulty = res.game.sim.difficulty;
             // Nothing written before the load is readable after it: an intent from the frame

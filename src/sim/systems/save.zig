@@ -1,31 +1,12 @@
-//! `save` — a run written to a file and read back.
+//! `save` — a run made into the shape of its save file (`save_file.zig`), and back.
 //!
-//! A run is the world, `Sim` and the state, and a save holds those three, as ZON: written by
-//! `std.zon.stringify.serialize` and read by `std.zon.parse.fromSlice`. One record per live
-//! entity, in entity order; entity ids are not saved, so a load spawns fresh ones. The plain
-//! components are saved as they are. The components kept by catalog index (`Buildings`,
-//! `Busy`) and the goods are saved as records keyed by the roster's ids, so a save
-//! survives a roster edit: a load resolves each id against the roster it finds, and a record
-//! naming an id the roster no longer has is dropped and counted (`Report.dropped`). A view (`views.zig`) is no component and is not saved: it is worked out from what is.
-//! `Label` is not saved.
-//!
-//! A component this module does not name is a compile error (the `comptime` block below), and
-//! so is a field of `Sim` it does not name, so neither can be forgotten silently. Every tag is
-//! saved by name through `Tag`.
-//!
-//! `Sim` is saved field by field: the prng's state is kept, so a load carries the run's luck as
-//! `Sim.reset` does; the reach seen-set as good ids; the Act I offers by their holdings' ids;
-//! the log as its lines, oldest first, which a load pushes back in order and then stamps with
-//! each line's own time; the run's difficulty by name, which a file without it loads as
-//! temperate. The merchant's visit is saved as it is: its array indexes a static
-//! table in code, not the roster, so a change to that table is a change of `version`. The
-//! encounter's per-ware arrays are saved as lists in `market.Ware` order, so a ware appended to
-//! the end reads as zero from a file written before it.
-//!
-//! `version` guards the shape: `read` refuses a file whose version is not between `oldest` and
-//! `version` (`error.UnknownVersion`) before it parses the rest. A write goes to a temporary
-//! file that is renamed over the slot (`std.Io.Dir.createFileAtomic`), so a failed write leaves
-//! the slot as it was. File IO goes through the `std.Io.Dir` the caller passes.
+//! `capture` builds a `Save` from the world, `Sim` and the state: one record per live entity, in
+//! entity order, a stack saved under its holder, each catalog index written as the roster's id.
+//! `apply` replaces the run with one: it empties the world and spawns each record afresh, so the
+//! entities take fresh ids, and resolves each id against the roster it finds; a record naming an
+//! id the roster no longer has is dropped and counted (`Report.dropped`). The prng's state comes
+//! back, so a load carries the run's luck as `Sim.reset` does, and the log's lines are pushed
+//! back in order, each then stamped with its own time.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -34,12 +15,11 @@ const roster = @import("../roster.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const logmod = @import("../log.zig");
+const save_file = @import("../save_file.zig");
 const market = @import("../queries/market.zig");
 const neighbours = @import("../queries/neighbours.zig");
 const neighbours_sys = @import("./neighbours.zig");
 const effects = @import("./effects.zig");
-const capital = @import("./capital.zig");
-const ledger = @import("./ledger.zig");
 const stacks = @import("../queries/stacks.zig");
 const stacks_sys = @import("./stacks.zig");
 const GameState = @import("../state.zig").GameState;
@@ -49,182 +29,18 @@ const World = ecs.World;
 const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
 const Sim = res_mod.Sim;
-
-/// The shape's version: what a capture writes.
-pub const version: u32 = 6;
-
-/// The oldest version a load reads. A file's generator records (`generators`, `attached`) are
-/// passed over: a generator's run lives on its building (`GeneratorRun`). A version-2 or -3 file
-/// made in Act II does not parse, because it holds a water balance and names neighbours
-/// by the `carrier` trade, neither of which the game has; one made in Act I holds neither and
-/// loads. A file before version 5 keeps the hand axe among the passerby's wares
-/// (`v4_hand_axe`); a load passes over it.
-pub const oldest: u32 = 2;
-
-/// Where a file before version 5 kept the hand axe in the encounter's per-ware lists: the
-/// passerby no longer carries it, and the wares after it move up one.
-const v4_hand_axe: usize = 5;
-
-/// The largest file `read` accepts.
-pub const max_bytes: usize = 4 * 1024 * 1024;
-
-/// Every tag, by its declaration name.
-pub const Tag = std.meta.DeclEnum(tags);
-
-/// The plain components: saved as they are, under these field names of `AgentSave`.
-const plain = .{
-    .{ "vigor", comp.Vigor },
-    .{ "food", comp.InventoryFood },
-    .{ "biomass", comp.InventoryBiomass },
-    .{ "fiber", comp.InventoryFiber },
-    .{ "fuel", comp.InventoryFuel },
-    .{ "metal", comp.InventoryMetal },
-    .{ "minerals", comp.InventoryMinerals },
-    .{ "coin", comp.InventoryCoin },
-    .{ "granted", comp.Granted },
-    .{ "metabolism", comp.Metabolism },
-};
-/// Kept by catalog index, saved as records keyed by id.
-const keyed = .{ comp.Buildings, comp.Busy };
-/// A good's stack and what its blueprint gives it: saved under its holder, as the holder's
-/// `goods`, and spawned again from the roster on load.
-const held = .{ comp.Stack, comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay, comp.Wear };
-/// Not saved: `Holdings` is rebuilt from the owned goods every tick (`systems/holdings.zig`).
-const excluded = .{ comp.Label, comp.Holdings };
-
-/// The fields of `Sim` the save holds; `log` among them, as lines.
-const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "merchant", "neighbours", "exchange", "population", "difficulty" };
-
-fn named(comptime T: type) bool {
-    inline for (plain) |p| if (p[1] == T) return true;
-    inline for (keyed ++ held ++ excluded) |K| if (K == T) return true;
-    return false;
-}
-
-comptime {
-    for (@typeInfo(comp).@"struct".decl_names) |name| {
-        if (!named(@field(comp, name))) @compileError("save.zig does not name the component " ++ name ++ ": add it to plain, keyed, held or excluded");
-    }
-    for (plain) |p| {
-        if (@FieldType(AgentSave, p[0]) != ?p[1]) @compileError("AgentSave." ++ p[0] ++ " is not ?" ++ @typeName(p[1]));
-    }
-    for (@typeInfo(tags).@"struct".decl_names) |name| {
-        if (@sizeOf(@field(tags, name)) != 0) @compileError("the tag " ++ name ++ " carries data a save would lose");
-    }
-    for (@typeInfo(Sim).@"struct".field_names) |name| {
-        var found = false;
-        for (sim_fields) |f| found = found or std.mem.eql(u8, f, name);
-        if (!found) @compileError("save.zig does not name the field Sim." ++ name);
-    }
-}
-
-/// One good held or one building raised, by id: a good's amount, or a building's count.
-pub const GoodSave = struct { id: []const u8, count: f32 };
-/// An older file's record of a generator recipe's progress and mode, by the recipe's id (by its
-/// good's, in a version-2 file); `off` is an older word for the mode.
-pub const GeneratorSave = struct { id: []const u8, progress: f32 = 0, mode: comp.GeneratorRun.Mode = .on, off: bool = false };
-/// An older file's record of the recipe attached to a generator, by the generator's id and the
-/// recipe's.
-pub const AttachSave = struct { building: []const u8, recipe: []const u8 };
-pub const BusySave = struct {
-    pub const Doing = union(enum) { labor: []const u8, build: []const u8 };
-    doing: Doing,
-    total: f32,
-    remaining: f32,
-    quality: f32,
-};
-
-/// One live entity. A null field is a component the entity does not carry.
-pub const AgentSave = struct {
-    tags: []const Tag = &.{},
-    vigor: ?comp.Vigor = null,
-    food: ?comp.InventoryFood = null,
-    biomass: ?comp.InventoryBiomass = null,
-    fiber: ?comp.InventoryFiber = null,
-    fuel: ?comp.InventoryFuel = null,
-    metal: ?comp.InventoryMetal = null,
-    minerals: ?comp.InventoryMinerals = null,
-    coin: ?comp.InventoryCoin = null,
-    granted: ?comp.Granted = null,
-    metabolism: ?comp.Metabolism = null,
-    /// An older file's list of the verbs the agent held of its own, which agents no longer
-    /// have: a load passes over it, and a capture never writes it.
-    verbs: ?[]const []const u8 = null,
-    /// Only the goods held (a count above zero). A file written before the buildings had a
-    /// file of their own lists them here, and a load places each id that names a building
-    /// among the buildings.
-    goods: ?[]const GoodSave = null,
-    /// Only the buildings raised (a count above zero).
-    buildings: ?[]const GoodSave = null,
-    /// An older file's generator records, kept per agent and by recipe: a load passes over
-    /// them, and a capture never writes them.
-    generators: ?[]const GeneratorSave = null,
-    attached: ?[]const AttachSave = null,
-    busy: ?BusySave = null,
-};
-
-pub const LineSave = struct { text: []const u8, tone: logmod.Tone = .normal, at: f32 = 0, refused: bool = false };
-
-pub const LogSave = struct {
-    pushed: u64 = 0,
-    now: f32 = 0,
-    /// Oldest first.
-    lines: []const LineSave = &.{},
-};
-
-/// One of the lone actor's Act I offers: its holding's id (`food`, `biomass` or a good's id) and
-/// the quantity offered.
-pub const OfferSave = struct { id: []const u8, qty: u16 };
-
-pub const NeighboursSave = struct {
-    /// The first `Market.n` neighbours.
-    agents: []const res_mod.neighbours.Agent = &.{},
-    sell_posts: [res_mod.neighbours.item_count]res_mod.neighbours.Post = @splat(.{}),
-    buy_posts: [res_mod.neighbours.item_count]res_mod.neighbours.Post = @splat(.{}),
-    /// The Act I offers standing (`Market.act_one`); a file without them loads with none.
-    act_one: []const OfferSave = &.{},
-    /// `Market.history[0..history_len]`.
-    history: []const res_mod.neighbours.Evidence = &.{},
-    seeded: bool = false,
-};
-
-/// The passerby's encounter, its per-ware arrays as lists in `market.Ware` order.
-pub const EncounterSave = struct {
-    phase: res_mod.market.Phase = .absent,
-    id: u32 = 0,
-    remaining: f32 = 0,
-    stock: []const f32 = &.{},
-    visit: []const f32 = &.{},
-    sold: []const u16 = &.{},
-    bought: []const u16 = &.{},
-    level: []const i8 = &.{},
-};
-
-pub const SimSave = struct {
-    elapsed: f32,
-    tutorial_done: bool,
-    /// The Xoshiro256 state.
-    prng: [4]u64,
-    /// The good ids whose reach bit is set.
-    reach_seen: []const []const u8,
-    encounter: EncounterSave,
-    merchant: res_mod.market.MerchantVisit,
-    exchange: Sim.Exchange,
-    population: f32,
-    neighbours: NeighboursSave,
-    log: LogSave,
-    /// The run's active difficulty; a file written before it loads as temperate, the terms
-    /// every run had then.
-    difficulty: res_mod.Difficulty = .temperate,
-};
-
-pub const Save = struct {
-    version: u32,
-    /// act_one, act_two or act_three; a save is never made in title or game_over.
-    state: GameState,
-    sim: SimSave,
-    agents: []const AgentSave,
-};
+const Save = save_file.Save;
+const AgentSave = save_file.AgentSave;
+const SimSave = save_file.SimSave;
+const GoodSave = save_file.GoodSave;
+const OfferSave = save_file.OfferSave;
+const LineSave = save_file.LineSave;
+const Report = save_file.Report;
+const Tag = save_file.Tag;
+const plain = save_file.plain;
+const version = save_file.version;
+const v4_hand_axe = save_file.v4_hand_axe;
+const actOf = save_file.actOf;
 
 /// Whether `e` is in any storage.
 fn alive(w: *const World, e: Entity) bool {
@@ -352,74 +168,6 @@ fn holdingOf(cat: *const roster.Catalog, id: []const u8) ?res_mod.neighbours.Hol
     return .{ .good = cat.goodIndex(id) orelse return null };
 }
 
-/// `s` as ZON text. Through `serializeArbitraryDepth`, because `serialize`'s comptime check that
-/// the type is not recursive outgrows its branch quota on the `Save` shape; a `Save` is a tree
-/// `capture` builds, with no cycles.
-fn encode(arena: Allocator, s: *const Save) ![]const u8 {
-    var out: std.Io.Writer.Allocating = .init(arena);
-    try std.zon.stringify.serializeArbitraryDepth(s.*, .{ .emit_default_optional_fields = false }, &out.writer);
-    try out.writer.writeByte('\n');
-    return out.written();
-}
-
-/// ZON text as a `Save`: `error.UnknownVersion` when its version is outside `oldest`..`version`,
-/// `error.ParseZon` when it is not a save.
-fn decode(arena: Allocator, src: [:0]const u8) !Save {
-    var diag: std.zon.parse.Diagnostics = undefined;
-    const head = std.zon.parse.fromSlice(struct { version: u32 }, .{
-        .gpa = arena, .arena = arena, .source = src, .diagnostics = &diag, .ignore_unknown_fields = true,
-    }) catch |err| return logged(err, &diag);
-    if (head.version < oldest or head.version > version) return error.UnknownVersion;
-    return std.zon.parse.fromSlice(Save, .{ .gpa = arena, .arena = arena, .source = src, .diagnostics = &diag }) catch |err| logged(err, &diag);
-}
-
-fn logged(err: error{ OutOfMemory, ParseZon }, diag: *const std.zon.parse.Diagnostics) error{ OutOfMemory, ParseZon } {
-    if (err == error.ParseZon) {
-        for (diag.errors) |e| std.log.warn("save: {d}:{d}: {s}", .{ e.loc.line + 1, e.loc.column + 1, e.msg });
-    }
-    return err;
-}
-
-/// Capture the run and write it to `sub_path` in `dir`, replacing what is there.
-pub fn write(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator, res: *const Resources, w: *const World) !void {
-    var arena = std.heap.ArenaAllocator.init(gpa);
-    defer arena.deinit();
-    const s = try capture(arena.allocator(), res, w);
-    const text = try encode(arena.allocator(), &s);
-    var file = try dir.createFileAtomic(io, sub_path, .{ .replace = true });
-    defer file.deinit(io);
-    try file.file.writeStreamingAll(io, text);
-    try file.replace(io);
-}
-
-/// A save read from a file, and the arena that holds its strings and slices.
-pub const Loaded = struct {
-    save: Save,
-    arena: std.heap.ArenaAllocator,
-
-    pub fn deinit(self: *Loaded) void {
-        self.arena.deinit();
-    }
-};
-
-/// Read and parse `sub_path` in `dir`. `error.UnknownVersion` when the file's version is outside
-/// `oldest`..`version`; a file that is not a save is `error.ParseZon`, its errors logged as warnings.
-pub fn read(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator) !Loaded {
-    var arena = std.heap.ArenaAllocator.init(gpa);
-    errdefer arena.deinit();
-    const a = arena.allocator();
-    const src = try dir.readFileAllocOptions(io, sub_path, a, .limited(max_bytes), .of(u8), 0);
-    const s = try decode(a, src);
-    return .{ .save = s, .arena = arena };
-}
-
-/// What a load could not place.
-pub const Report = struct {
-    /// Records naming an id the roster no longer has: a verb, a good, a reach bit, or the work
-    /// in progress.
-    dropped: u32 = 0,
-};
-
 /// Replace the run with `s`: empty the world and spawn each agent afresh, resolving every id
 /// against the roster in `res.catalog`; rebuild `Sim`, its difficulty also the one requested and
 /// its neighbour book seeded past the curtain; set the state. The state is written
@@ -540,46 +288,12 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, file_versi
     sim.log.now = s.log.now;
 }
 
-/// What a slot shows: the act, the day and how many people.
-pub const Summary = struct { act: u8, day: u32, people: u32 };
-
-pub fn actOf(state: GameState) u8 {
-    return switch (state) {
-        .act_two => 2,
-        .act_three => 3,
-        .title, .act_one, .game_over => 1,
-    };
-}
-
-pub fn summary(s: *const Save, cfg: *const res_mod.Config) Summary {
-    const act = actOf(s.state);
-    return .{
-        .act = act,
-        .day = 1 + std.math.lossyCast(u32, s.sim.elapsed / cfg.secs_per_day),
-        .people = if (act >= 2) std.math.lossyCast(u32, s.sim.population) else 1,
-    };
-}
-
-/// `read` then `summary`; null on any error.
-pub fn peek(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator, cfg: *const res_mod.Config) ?Summary {
-    var loaded = read(io, dir, sub_path, gpa) catch return null;
-    defer loaded.deinit();
-    return summary(&loaded.save, cfg);
-}
-
-/// Whether the run can be saved now: it is in an act, and no transition is pending.
-pub fn canSave(res: *const Resources) bool {
-    const in_act = switch (res.states.current) {
-        .act_one, .act_two, .act_three => true,
-        .title, .game_over => false,
-    };
-    return in_act and res.states.next == null;
-}
-
 // ============================ Tests =====================================================
 
 const testing = std.testing;
 const run = @import("./run.zig");
+const encode = save_file.encode;
+const decode = save_file.decode;
 
 fn shipped() !roster.Catalog {
     return roster.load(testing.allocator, roster.shipped, null);
@@ -845,17 +559,6 @@ test "a version-2 file's generator records are passed over; a capture writes non
     try testing.expect(std.mem.indexOf(u8, text, ".generators") == null);
 }
 
-test "a file of another version is refused; garbage is a parse error" {
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "v99.zon", .data = ".{ .version = 99, .anything = .{ .at = \"all\" } }" });
-    try testing.expectError(error.UnknownVersion, read(testing.io, tmp.dir, "v99.zon", testing.allocator));
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "junk.zon", .data = "this is not a save" });
-    try testing.expectError(error.ParseZon, read(testing.io, tmp.dir, "junk.zon", testing.allocator));
-    try testing.expect(peek(testing.io, tmp.dir, "junk.zon", testing.allocator, &.{}) == null);
-    try testing.expect(peek(testing.io, tmp.dir, "missing.zon", testing.allocator, &.{}) == null);
-}
-
 test "write then read through a directory; peek gives the act, the day and the people" {
     var res = Resources{ .catalog = try shipped() };
     defer res.catalog.deinit();
@@ -864,10 +567,13 @@ test "write then read through a directory; peek gives the act, the day and the p
     _ = settle(&res, &w);
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try write(testing.io, tmp.dir, "slot1.zon", testing.allocator, &res, &w);
-    try write(testing.io, tmp.dir, "slot1.zon", testing.allocator, &res, &w); // over an existing file
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const s = try capture(arena.allocator(), &res, &w);
+    try save_file.write(testing.io, tmp.dir, "slot1.zon", testing.allocator, &s);
+    try save_file.write(testing.io, tmp.dir, "slot1.zon", testing.allocator, &s); // over an existing file
 
-    var loaded = try read(testing.io, tmp.dir, "slot1.zon", testing.allocator);
+    var loaded = try save_file.read(testing.io, tmp.dir, "slot1.zon", testing.allocator);
     defer loaded.deinit();
     var res2 = Resources{ .catalog = try shipped() };
     defer res2.catalog.deinit();
@@ -878,19 +584,6 @@ test "write then read through a directory; peek gives the act, the day and the p
     try expectSimsEqual(&res.sim, &res2.sim);
 
     // 1234.5 game-seconds at 20 a day is day 62; Act I is one person.
-    const got = peek(testing.io, tmp.dir, "slot1.zon", testing.allocator, &res.config).?;
-    try testing.expectEqual(Summary{ .act = 1, .day = 62, .people = 1 }, got);
-}
-
-test "canSave is false off an act and with a transition pending" {
-    var res = Resources{};
-    try testing.expect(!canSave(&res)); // title
-    res.states = .{ .current = .game_over };
-    try testing.expect(!canSave(&res));
-    res.states = .{ .current = .act_one };
-    try testing.expect(canSave(&res));
-    res.states.set(.act_two);
-    try testing.expect(!canSave(&res));
-    res.states = .{ .current = .act_three };
-    try testing.expect(canSave(&res));
+    const got = save_file.peek(testing.io, tmp.dir, "slot1.zon", testing.allocator, &res.config).?;
+    try testing.expectEqual(save_file.Summary{ .act = 1, .day = 62, .people = 1 }, got);
 }
