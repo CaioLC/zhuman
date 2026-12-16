@@ -9,13 +9,28 @@
 //! and non-empty); an unknown name lists the catalog and falls back to the first fixture. It is a
 //! developer tool — off unless explicitly requested — and never affects the shipped routes.
 //!
-//! **Two halves, kept apart.** The `Spec` catalog and `seed` application are **pure and
+//! **Seeded through intents.** The harness holds `*const World`, as every page does, and changes
+//! the simulation only by writing intents the schedule's next tick applies (`write`): `NewRun`
+//! begins the run (`begin_run` spawns the player, and the log opens the run with its line), a
+//! `DebugPoke` for the state moves the run to the one the screen shows, and the seed's
+//! `DebugPoke`s (`systems/debug.zig`) set the clock, the passerby, the log, the body, the goods and
+//! the rest every frame, so the seeded values stay pinned whatever a handler does to them.
+//! The curtain, the menu, the view, the playback and the window are the host's, and the build sets
+//! them directly. The run reaches its seeded state on frame `settled_frame`, the screen's first:
+//! the frames before it render nothing and hold the run paused.
+//!
+//! **A fixture holds its run's time still.** The seed's `hold` zeroes each tick's time, so the
+//! `update` set that runs after the pokes spends none and every frame renders the seed as it was
+//! set; the playback still reads as it is. A developer who needs time to pass in a fixture removes
+//! the hold from `seed`.
+//!
+//! **Two halves, kept apart.** The `Spec` catalog and the intents it writes are **pure and
 //! SDL-free**: a `Spec` is deterministic data (the logical window size that drives
-//! `view.compute`, the game clock in days, the seed instructions), and `seed` applies it to a
-//! `World` + `Resources` with no window, so the catalog's determinism is unit-tested without a
-//! font. Only `build_fixture` touches the platform, by handing the seeded world to the real page
-//! builder — exactly as `main` does. Pixel rendering therefore stays out of the tested surface:
-//! the tests assert input and layout, not pixels.
+//! `view.compute`, the game clock in days, the seed instructions), and the tests run its intents
+//! through the real schedule over a `World` + `sim.Resources` with no window, so the catalog's
+//! determinism is unit-tested without a font. Only `build_fixture` touches the platform, by
+//! handing the seeded world to the real page builder — exactly as `main` does. Pixel rendering
+//! therefore stays out of the tested surface: the tests assert input and layout, not pixels.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -27,7 +42,7 @@ const ecs = ha.sim.ecs;
 const market = ha.sim.queries.market;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
-const Resources = ha.res.Resources;
+const DebugPoke = ha.sim.events.DebugPoke;
 
 const p_playgame = @import("./play_game.zig").ui_playgame;
 const p_act_two = @import("./act_two/page.zig").ui_act_two;
@@ -36,8 +51,6 @@ const p_gameover = @import("./gameover.zig").ui_gameover;
 const p_act_one_end = @import("./act_one_end.zig").ui_act_one_end;
 const p_title = @import("./title.zig").ui_title;
 const t = @import("./templates/root.zig");
-const run_sys = ha.sim.systems.run;
-const spawn_player = run_sys.spawn_player;
 
 /// The screen a fixture seeds the shell onto. Act I is the live survival page; `act_two` renders
 /// the Act II shared-shell catalogs; `title` is the title screen with its attract loop pinned.
@@ -151,11 +164,11 @@ pub const Spec = struct {
     show_hidden: bool = false,
     /// Open the Shelter card's details on the first frame (Act I BUILD).
     milestone_open: bool = false,
-    /// The trade dialog's tab, applied on frame 2: a fresh open starts on BUY, so the tab is
-    /// set once the dialog has opened. 0 BUY, 1 SELL.
+    /// The trade dialog's tab, applied on the frame after the first: a fresh open starts on BUY,
+    /// so the tab is set once the dialog has opened. 0 BUY, 1 SELL.
     trade_mode: ?usize = null,
     /// The Act II merchant's lots already sold this visit, by lot index (a sold-out lot is its
-    /// stock), written to `Sim.merchant.taken` on the first frame.
+    /// stock), seeded with the merchant's visit (`Sim.merchant.taken`).
     trade_taken: ?[]const u16 = null,
     /// A build of this recipe in progress, half done (either act).
     building: ?[]const u8 = null,
@@ -969,188 +982,160 @@ pub fn metricsOf(spec: Spec) uic.view.ViewMetrics {
     );
 }
 
-/// Apply a spec's deterministic state to a freshly spawned world and its resources, with NO
-/// window: the view metrics, the game clock, the passerby encounter, and the actor's exact
-/// balances. Pure over the world/resources — the caller owns both. `player` is the already
-/// spawned player entity (from `spawn_player`); `seed` only writes its components.
-///
-/// This is the whole determinism contract: given the same `Spec`, the world and the frame's view
-/// metrics/clock are identical every call, independent of wall-clock time or the real window.
-pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
-    // View: fix the responsive geometry and DPI exactly as the frame prologue would, so a
-    // fixture's width class and scale do not depend on the real window. `build_ui`'s prologue
-    // overwrites `metrics`/`scale` from the live window, so `build_fixture` resizes the real
-    // window to match; this seed is what the SDL-free tests read.
-    const m = metricsOf(spec);
-    res.view.metrics = m;
-    res.view.scale = m.dpi_scale;
-    res.settings.ui_scale = spec.ui_scale;
+/// The frame a fixture's screen first renders, when its run has reached the seeded state:
+/// `NewRun`, written on frame 1, begins the run at the top of tick 3 (`new_run` requests Act I in
+/// tick 2, and `begin_run` enters it in tick 3, the player with it); the seed and the state the
+/// build of frame 3 writes land in tick 4, and the state's transition applies at the top of tick
+/// 5. The tests hold every fixture to it.
+const settled_frame = 5;
 
-    // Clock: pin the elapsed game time to the start of the requested day, so the header's day
-    // counter is deterministic. The production page derives `day = 1 + elapsed/secs_per_day`.
-    const day_index: f32 = @floatFromInt(spec.day -| 1);
-    res.game.sim.elapsed = day_index * res.game.config.secs_per_day;
+/// One frame's `DebugPoke`s, at the player.
+const Pokes = struct {
+    writer: ecs.EventWriter(DebugPoke),
+    agent: Entity,
 
-    // Encounter: seed the passerby's visit state. `present` is dealable with a full satchel;
-    // `absent` is the dormant default. The visit `id` is fixed so a captured quote revalidates.
-    switch (spec.encounter) {
-        .absent => res.game.sim.encounter = .{},
-        .present => {
-            const sched = ha.sim.res.market.Schedule{};
-            res.game.sim.encounter = .{
-                .phase = .present,
-                .id = 1,
-                .remaining = sched.linger_days * res.game.config.secs_per_day,
-                .stock = sched.satchel,
-            };
-        },
+    fn push(self: Pokes, what: DebugPoke.What) void {
+        _ = self.writer.push(.{ .agent = self.agent, .what = what });
     }
+};
+
+/// Write this frame's intents for `spec`, which the schedule's next tick applies. With no living
+/// player on the title, `NewRun`, as the title's New game asks; once the player lives, a
+/// `DebugPoke` for the spec's state while the run stands in another with no transition pending,
+/// and the seed (`seed`) every frame. A frame's pokes still stand while the next frame writes its
+/// own, so a frame writes at most half the events store's capacity; the tests hold every fixture
+/// to it.
+fn write(game: *ha.sim.res.Resources, world: *const World, spec: Spec) void {
+    const living = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
+    const player = living.get() orelse {
+        if (game.states.in(.title) and game.states.next == null) _ = game.events.writer(ha.sim.events.NewRun).push(.{});
+        return;
+    };
+    const pokes = Pokes{ .writer = game.events.writer(DebugPoke), .agent = player[0] };
+    const want = stateOf(spec);
+    if (!game.states.in(want) and game.states.next == null) pokes.push(.{ .state = want });
+    seed(pokes, game, spec);
+}
+
+/// Push a spec's seed for the player, in the order it applies: the tick's time held still, the
+/// clock, the passerby, the log, the body, the goods and the buildings (with what each generator
+/// runs) and what they do, the settlement, the neighbour book, the merchant, the Exchange and the
+/// population, the work in progress, and last what is in reach after all that. What a fixture pins
+/// is pushed every frame; what a handler may change and the fixture leaves to it (the book, the
+/// merchant's visit, the Exchange, the population) only until the run holds it.
+fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, spec: Spec) void {
+    const cat = &game.catalog;
+    const sim = &game.sim;
+
+    // Time: none passes, so every seeded value renders as it was set.
+    pokes.push(.hold);
+
+    // Clock: the start of the requested day, so the header's day counter is deterministic. The
+    // production page derives `day = 1 + elapsed/secs_per_day`.
+    pokes.push(.{ .day = spec.day });
+
+    // Encounter: `present` is dealable with a full satchel; `absent` is the dormant default. The
+    // visit `id` is fixed so a captured quote revalidates.
+    pokes.push(.{ .passerby = switch (spec.encounter) {
+        .absent => .absent,
+        .present => .present,
+    } });
 
     // Log: replace the run's history with the fixture's, so a long feed is reproducible.
     if (spec.log.len > 0) {
-        res.game.sim.log = .{};
-        for (spec.log) |line| {
-            const day_start: f32 = @floatFromInt(line.day -| 1);
-            res.game.sim.log.now = day_start * res.game.config.secs_per_day + ha.sim.hours_to_secs(line.hour, res.game.config.secs_per_day);
-            res.game.sim.log.push(line.tone, line.text);
-        }
+        pokes.push(.clear_log);
+        for (spec.log) |line| pokes.push(logLine(line));
     }
-    res.game.sim.log.now = res.game.sim.elapsed;
 
-    // Balances: write each requested component to its exact value, leaving the spawn baseline
-    // for any field the spec left null. Owned goods are added only when the spec names a count.
+    // Balances: each requested field to its exact value, leaving the spawn baseline for any field
+    // the spec left null.
     const b = spec.balances;
-    if (b.vigor) |v| {
-        if (world.get(player, comp.Vigor)) |vigor| {
-            vigor.v = v.v;
-            vigor.max = v.max;
-        }
-    }
-    if (b.food) |f| {
-        if (world.get(player, comp.InventoryFood)) |food| food.v = f;
-    }
-    if (b.biomass) |mat| {
-        if (world.get(player, comp.InventoryBiomass)) |stock| stock.v = mat;
-    }
-    if (b.metabolism) |rate| {
-        if (world.get(player, comp.Metabolism)) |met| met.rate = res.game.config.clampMetabolism(rate);
-    }
+    if (b.vigor) |v| pokes.push(.{ .vigor = .{ .v = v.v, .max = v.max } });
+    if (b.food) |f| pokes.push(.{ .food = f });
+    if (b.biomass) |mat| pokes.push(.{ .biomass = mat });
+    if (b.metabolism) |rate| pokes.push(.{ .rate = rate });
 
-    // Set the goods' and the buildings' counts if the catalog is loaded (it may not be, in tests).
-    if (world.has(player, comp.Granted)) {
-        if (res.game.catalog.goods.len > 0 or res.game.catalog.buildings.len > 0) {
-            if (!world.has(player, comp.Buildings)) world.add(player, comp.Buildings{});
-            const buildings = world.get(player, comp.Buildings).?;
-            // Use the list from balances: each id a good or a building.
-            for (b.goods) |pair| {
-                if (res.game.catalog.goodIndex(pair.id)) |gi| {
-                    ha.sim.systems.stacks.set(world, &res.game.catalog, player, gi, @floatFromInt(pair.n));
-                } else if (res.game.catalog.buildingIndex(pair.id)) |bi| {
-                    buildings.count[bi] = pair.n;
-                } else continue;
-                if (pair.recipe != null or pair.mode != null) if (world.get(player, comp.Generators)) |gens| {
-                    const cat = &res.game.catalog;
-                    const ai = if (pair.recipe) |r| cat.actionIndex(r) else ha.sim.queries.capital.generatorOf(cat, pair.id);
-                    if (pair.recipe != null) if (cat.buildingIndex(pair.id)) |bi| {
-                        gens.attached[bi] = ai;
-                    };
-                    if (ai != null) if (pair.mode) |mode| {
-                        gens.mode[ai.?] = mode;
-                    };
-                };
-            }
-
-            // Apply effects and shadow typed components
-            ha.sim.systems.capital.settle(world, player, &res.game.catalog);
-        }
+    // The goods' and the buildings' counts, each id a good or a building, and what a generator
+    // runs; then what they do, so a verb arrives by owning its tool.
+    for (b.goods) |pair| {
+        if (cat.goodIndex(pair.id)) |gi| {
+            pokes.push(.{ .good = .{ .gi = @intCast(gi), .count = pair.n } });
+        } else if (cat.buildingIndex(pair.id)) |bi| {
+            pokes.push(.{ .building = .{ .bi = @intCast(bi), .count = pair.n } });
+        } else continue;
+        if (pair.recipe == null and pair.mode == null) continue;
+        const ai = if (pair.recipe) |r| cat.actionIndex(r) else ha.sim.queries.capital.generatorOf(cat, pair.id);
+        if (pair.recipe != null) if (cat.buildingIndex(pair.id)) |bi| {
+            pokes.push(.{ .attach = .{ .bi = @intCast(bi), .ai = if (ai) |a| @as(u16, @intCast(a)) else null } });
+        };
+        if (ai) |a| if (pair.mode) |mode| pokes.push(.{ .recipe_mode = .{ .ai = @intCast(a), .mode = mode } });
     }
-    if (spec.settlement) |st| seedSettlement(res, world, player, st);
-    // The run is put in Act II directly, past `cross_curtain`, so the neighbour book is seeded
-    // here as the curtain seeds it; once, so the MARKET's posts and deals stand from frame to frame.
-    if (spec.screen == .act_two and !res.game.sim.neighbours.seeded) ha.sim.systems.neighbours.seed(&res.game.sim.neighbours, ha.sim.res.neighbours.people);
-    // The merchant two fifths into its three-day stay, as the prototype reads (`2.4 DAYS`);
-    // once, so the visit's clock runs from there.
-    if (res.game.sim.merchant.remaining < 0) res.game.sim.merchant.remaining = 2.4 * res.game.config.secs_per_day;
-    if (spec.building) |id| seedBuild(res, world, player, id);
-    if (spec.working) |id| seedWork(res, world, player, id);
+    pokes.push(.settle);
+
+    // A settlement: the exact stocks, and a build in progress half done.
+    if (spec.settlement) |st| {
+        for (st.stocks) |a| pokes.push(.{ .stock = .{ .item = @intFromEnum(a.item), .n = a.n } });
+        if (st.building) |id| building(pokes, cat, id);
+    }
+    // The run reaches Act II and Act III by a transition (`DebugPoke.state`), and Act III's crosses
+    // no curtain, so the neighbour book is seeded here as the curtain seeds it; once, so the
+    // MARKET's posts and deals stand from frame to frame.
+    if (spec.screen == .act_two and !sim.neighbours.seeded) pokes.push(.neighbours);
+    // The merchant two fifths into its three-day stay, as the prototype reads (`2.4 DAYS`), or away
+    // downriver for a day, with the lots the spec has sold; once, before its clock has started, so
+    // the lots a deal takes stand.
+    if (sim.merchant.remaining < 0) {
+        var taken: @FieldType(ha.sim.res.market.MerchantVisit, "taken") = @splat(0);
+        if (spec.trade_taken) |sold| for (sold, 0..) |n, i| {
+            if (i < taken.len) taken[i] = n;
+        };
+        const days: f32 = if (spec.merchant_away) 1 else 2.4;
+        pokes.push(.{ .merchant = .{ .present = !spec.merchant_away, .days = days, .taken = taken } });
+    }
+    // The Exchange standing and the population, until the run holds them: nothing in the run
+    // takes either back.
+    if (spec.exchange.standing and !sim.exchange.standing) pokes.push(.{ .exchange = spec.exchange });
+    if (spec.population) |people| if (sim.population != people) pokes.push(.{ .population = people });
+
+    if (spec.building) |id| building(pokes, cat, id);
+    // An action in progress, two thirds done (the running tile's underbar).
+    if (spec.working) |id| if (cat.actionIndex(id)) |ai| pokes.push(.{ .busy = .{ .doing = .{ .labor = @intCast(ai) }, .left = 1.0 / 3.0 } });
+
     // A seeded state is set, not reached: the Act I buildings already listed and affordable are
     // seen, so `track_reach` does not announce a fixture's stock as news.
-    const cat = &res.game.catalog;
-    for (0..cat.buildings.len) |bi| {
-        const price = ha.sim.queries.effects.price(cat, bi, res.game.sim.difficulty);
-        if (ha.sim.queries.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.queries.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
-    }
-}
-
-/// An action `id` in progress, two thirds done (the running tile's underbar).
-fn seedWork(res: *Resources, world: *World, player: Entity, id: []const u8) void {
-    const cat = &res.game.catalog;
-    const ai = cat.actionIndex(id) orelse return;
-    const total = ha.sim.hours_to_secs(cat.actions[ai].input.consumes.hours, res.game.config.secs_per_day);
-    if (world.has(player, comp.Busy)) world.remove(player, comp.Busy);
-    world.add(player, comp.Busy{ .doing = .{ .labor = ai }, .total = total, .remaining = total / 3, .quality = 1 });
+    pokes.push(.reach_seen);
 }
 
 /// A build of `id` in progress, half done (Act I's BUILD row with its cancel corner).
-fn seedBuild(res: *Resources, world: *World, player: Entity, id: []const u8) void {
-    const cat = &res.game.catalog;
+fn building(pokes: Pokes, cat: *const ha.sim.roster.Catalog, id: []const u8) void {
     const bi = cat.buildingIndex(id) orelse return;
-    const total = ha.sim.hours_to_secs(cat.buildings[bi].input.consumes.hours, res.game.config.secs_per_day);
-    if (world.has(player, comp.Busy)) world.remove(player, comp.Busy);
-    world.add(player, comp.Busy{ .doing = .{ .build = bi }, .total = total, .remaining = total / 2, .quality = 1 });
+    pokes.push(.{ .busy = .{ .doing = .{ .build = @intCast(bi) }, .left = 0.5 } });
 }
 
-/// Lay down a settlement: the exact stocks, and a build in progress half done. Idempotent like
-/// the rest of `seed`, which runs every frame.
-fn seedSettlement(res: *Resources, world: *World, player: Entity, st: Settlement) void {
-    for (st.stocks) |a| {
-        _ = ha.sim.systems.ledger.move(world, player, a.item, a.n - ha.sim.queries.ledger.balance(world, player, a.item));
-    }
-    if (st.building) |id| seedBuild(res, world, player, id);
+/// A seeded log line as its poke, the text copied into the event's buffer. Every fixture's lines
+/// fit it: the tests hold them to `log.max_len`.
+fn logLine(line: LogLine) DebugPoke.What {
+    var poke: @FieldType(DebugPoke.What, "log_line") = .{ .day = line.day, .hour = line.hour, .tone = line.tone, .len = @intCast(line.text.len), .text = @splat(0) };
+    @memcpy(poke.text[0..line.text.len], line.text);
+    return .{ .log_line = poke };
 }
 
-/// The fixture's world work, done before the build with the mutable world the host holds
-/// (`pages.prepare`, between the schedule's tick and the frame driver's step), so the seed is
-/// exactly what the build renders. On the first build the fixture begins a run by hand, the way
-/// `begin_run` does, and puts the run in the state its screen shows, so the schedule ticks what
-/// that state runs; the curtain opens (and pauses) as `ActEnded` would open it. Every frame it
-/// then seeds the player.
-pub fn prepare(ctx: *uic.UiCtx, world: *World, name: []const u8) void {
-    const spec = find(name) orelse catalog[0];
-    // The driver counts the frame in `beginFrame`, after this: the build about to run is
-    // `frame + 1`, and a launch's first build is frame 1.
-    const first = ctx.frame + 1 == 1;
-    if (first) {
-        const living = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
-        if (living.get() == null) {
-            _ = spawn_player(world);
-            ctx.res.game.sim.log.push(.dim, ha.sim.res.opening_line);
-        }
-        ctx.res.game.states = .{ .current = stateOf(spec) };
-        if (spec.screen == .act_one_end) _ = ctx.res.curtain.show(&ctx.res.playback);
-    }
-
-    const player = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
-    if (player.get()) |a| seed(ctx.res, world, a[0], spec);
-}
-
-/// Build the fixture page over the world `prepare` seeded: resize the real window to the spec's
-/// base-scaled physical client size so the live prologue's metrics agree with the seed, put the
+/// Build the fixture: write the frame's intents (`write`), resize the real window to the spec's
+/// base-scaled physical client size so the live prologue's metrics agree with the spec's, put the
 /// spec's view metrics back over the prologue's (the window's pixel density is not the spec's),
-/// set the first frame's resource state, then render the production page. Touches the platform
-/// (window resize), so it is not unit-tested; the conversion and determinism are covered by
-/// `physicalWindowDimension`/`seed`/`metricsOf` tests.
+/// and, once the run has reached its seeded state, set the first frame's host state and render
+/// the production page. Before `settled_frame` it renders nothing and holds the run paused.
+/// Touches the platform (window resize), so it is not unit-tested; the conversion and the intents
+/// are covered by the `physicalWindowDimension`, `metricsOf` and settled-fixture tests.
 pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !uic.Trees {
     const spec = find(name) orelse catalog[0];
-    // A launch's first build is UI frame 1: the fixture opens its view, rail, dialog and menu
-    // there, and the controls own them after, so the seeded screen stays navigable.
-    const first = ctx.frame == 1;
     const m = metricsOf(spec);
     ctx.res.view.metrics = m;
     ctx.res.view.scale = m.dpi_scale;
+    ctx.res.settings.ui_scale = spec.ui_scale;
 
     // Match the live window to the spec's physical client size so the prologue's metrics equal
-    // the seed's. A resize failure is non-fatal — the seed already set `view.metrics`, and the
+    // the spec's. A resize failure is non-fatal — `view.metrics` is already the spec's, and the
     // prologue degrades to the window's real size.
     ctx.res.platform.window.setSize(
         @intFromFloat(physicalWindowDimension(spec.window_w)),
@@ -1158,19 +1143,27 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
     ) catch {};
 
     if (spec.screen != .title) ctx.res.route = .game;
+    if (spec.reduced_motion) ctx.res.motion.reduced_motion = true;
+
+    write(&ctx.res.game, world, spec);
+    // No time passes while the run settles, before the seed's hold is in place, and nothing is
+    // shown.
+    if (ctx.frame < settled_frame) {
+        ctx.res.playback.paused = true;
+        return &.{};
+    }
+    // The screen's first frame: the fixture opens its view, rail, dialog, curtain and menu there,
+    // and the controls own them after, so the seeded screen stays navigable.
+    const first = ctx.frame == settled_frame;
+    if (first) ctx.res.playback.paused = false;
     // The slots are empty whatever the saves folder holds, so a fixture renders alike everywhere.
     if (first) ctx.res.saves.slots = @splat(.{});
-    if (first) ctx.res.game.sim.exchange = spec.exchange;
-    if (first) if (spec.population) |people| {
-        ctx.res.game.sim.population = people;
-    };
-    if (first and spec.merchant_away) ctx.res.game.sim.merchant = .{ .present = false, .remaining = ctx.res.game.config.secs_per_day };
-    if (first) if (spec.trade_taken) |taken| for (taken, 0..) |sold, i| {
-        if (i < ctx.res.game.sim.merchant.taken.len) ctx.res.game.sim.merchant.taken[i] = sold;
-    };
-    if (spec.reduced_motion) ctx.res.motion.reduced_motion = true;
-    // The focus order exists once frame 1 has ended; Tab from there.
-    if (ctx.frame == 2) for (0..spec.tab_presses) |_| {
+    // The curtain stands over a run already in Act II, opened (and pausing it) as `ActEnded`
+    // would open it.
+    if (first and spec.screen == .act_one_end) _ = ctx.res.curtain.show(&ctx.res.playback);
+    // The focus order exists once the first frame has ended; Tab from there.
+    const second = ctx.frame == settled_frame + 1;
+    if (second) for (0..spec.tab_presses) |_| {
         _ = ctx.moveFocus(.next, true);
     };
     const opening: ?usize = if (first) spec.view else null;
@@ -1189,7 +1182,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
             .initial_query = if (first) spec.query else null,
             .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
             .milestone_open = first and spec.milestone_open,
-            .trade_mode = if (ctx.frame == 2) spec.trade_mode else null,
+            .trade_mode = if (second) spec.trade_mode else null,
             .market = if (first) spec.market else null,
         }),
         .act_two => try p_act_two(ctx, world, .{
@@ -1200,7 +1193,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
             .exchange_open = first and spec.exchange_open,
             .initial_query = if (first) spec.query else null,
             .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
-            .trade_mode = if (ctx.frame == 2) spec.trade_mode else null,
+            .trade_mode = if (second) spec.trade_mode else null,
         }),
         .gameover => try p_gameover(ctx, world),
         .act_one_end => try p_act_one_end(ctx),
@@ -1239,31 +1232,36 @@ pub fn stateOf(spec: Spec) ha.sim.GameState {
 }
 
 // =============================== Tests (pure, SDL-free) ===================================
-// The catalog and `seed` are deterministic data over a `World` + `Resources` with an undefined
-// platform — the same headless harness `control.zig`/`replay.zig` use. No window, no font: the
-// determinism contract is what is asserted, not any pixel.
+// The catalog and the intents it writes are deterministic data, run through the real schedule
+// over a `World` + `sim.Resources` as the host runs its frames, a tick and then the build's
+// intents, with no time passing. No window, no font: the determinism contract is what is
+// asserted, not any pixel.
 
 const testing = std.testing;
 
-/// A seeded fixture for the tests. The caller frees it with `freeRig`.
-const Rig = struct { res: Resources, world: World, player: Entity };
+/// A fixture settled on its first frame, for the tests. The caller frees it with `freeRig`.
+const Rig = struct { res: ha.sim.res.Resources, world: World, player: Entity };
 
 fn seedRig(spec: Spec) !Rig {
-    var res: Resources = .{ .platform = undefined };
-    // Load catalog for tests
     var diag: ha.sim.roster.Diagnostics = .{};
-    res.game.catalog = try ha.sim.roster.load(testing.allocator, ha.sim.roster.shipped, &diag);
-    errdefer res.game.catalog.deinit();
-
+    var res: ha.sim.res.Resources = .{ .catalog = try ha.sim.roster.load(testing.allocator, ha.sim.roster.shipped, &diag) };
+    errdefer res.catalog.deinit();
     var world = try World.init(testing.allocator);
-    const player = spawn_player(&world);
-    seed(&res, &world, player, spec);
-    return .{ .res = res, .world = world, .player = player };
+    errdefer world.deinit();
+
+    // The frames up to the screen's first, each a tick and then what its build writes.
+    for (0..settled_frame) |_| {
+        ha.sim.schedule.tick(&world, &res);
+        write(&res, &world, spec);
+    }
+    const living = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = &world };
+    const player = living.get() orelse return error.NoPlayer;
+    return .{ .res = res, .world = world, .player = player[0] };
 }
 
 fn freeRig(rig: *Rig) void {
     rig.world.deinit();
-    rig.res.game.catalog.deinit();
+    rig.res.catalog.deinit();
 }
 
 test "catalog names are unique and findable; an unknown name is null" {
@@ -1323,7 +1321,7 @@ test "the high-DPI fixture fixes the scale to 2x the base without changing logic
 test "seed pins the game clock to the start of the requested day" {
     var rig = try seedRig(find("act_one_working").?); // day 19
     defer freeRig(&rig);
-    const day = 1 + @as(u64, @intFromFloat(rig.res.game.sim.elapsed / rig.res.game.config.secs_per_day));
+    const day = 1 + @as(u64, @intFromFloat(rig.res.sim.elapsed / rig.res.config.secs_per_day));
     try testing.expectEqual(@as(u64, 19), day);
 }
 
@@ -1342,17 +1340,17 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     // Check the goods held and the buildings raised
     const goods = ha.sim.queries.stacks.of(&rig.world, e);
     const buildings = rig.world.get(e, comp.Buildings).?;
-    const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
-    const hatchet_gi = rig.res.game.catalog.goodIndex("hatchet").?;
-    const root_cellar_gi = rig.res.game.catalog.buildingIndex("root_cellar").?;
-    const leaf_bed_gi = rig.res.game.catalog.buildingIndex("wire_snares").?;
+    const sandals_gi = rig.res.catalog.goodIndex("sandals").?;
+    const hatchet_gi = rig.res.catalog.goodIndex("hatchet").?;
+    const root_cellar_gi = rig.res.catalog.buildingIndex("root_cellar").?;
+    const leaf_bed_gi = rig.res.catalog.buildingIndex("wire_snares").?;
     try testing.expectEqual(@as(f32, 2), goods.amount[sandals_gi]);
     try testing.expectEqual(@as(f32, 2), goods.amount[hatchet_gi]);
     try testing.expectEqual(@as(u32, 1), buildings.count[root_cellar_gi]);
     try testing.expectEqual(@as(u32, 1), buildings.count[leaf_bed_gi]);
 
     // The owned tools open the three verbs beyond the starting two.
-    const cat = &rig.res.game.catalog;
+    const cat = &rig.res.catalog;
     for ([_][]const u8{ "chop_wood", "fish", "hunt" }) |verb| {
         try testing.expect(ha.sim.queries.effects.held(cat, ha.sim.queries.effects.holdingsOf(&rig.world, e).?, cat.actionIndex(verb).?));
     }
@@ -1361,7 +1359,7 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
 test "the ACTIONS fixtures open on the kind and the hidden view they name" {
     var rig = try seedRig(find("act_one_actions_generators").?);
     defer freeRig(&rig);
-    const cat = &rig.res.game.catalog;
+    const cat = &rig.res.catalog;
     var spec = find("act_one_actions_generators").?;
     spec.kind = .all;
     spec.hidden = &.{ "scavenge", "tend_garden" };
@@ -1386,19 +1384,19 @@ test "the default fixture leaves the spawn baseline untouched" {
     try testing.expectEqual(ha.sim.baselines.food_units, rig.world.get(e, comp.InventoryFood).?.v);
     try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryBiomass).?.v);
     // Only the two generators are named: no tool is owned.
-    const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
+    const sandals_gi = rig.res.catalog.goodIndex("sandals").?;
     try testing.expectEqual(@as(f32, 0), ha.sim.queries.stacks.amount(&rig.world, e, sandals_gi));
     // No passerby.
-    try testing.expect(!market.dealable(&rig.res.game.sim.encounter));
+    try testing.expect(!market.dealable(&rig.res.sim.encounter));
 }
 
 test "the passerby fixture seeds a dealable encounter with a full satchel" {
     var rig = try seedRig(find("act_one_passerby").?);
     defer freeRig(&rig);
-    try testing.expect(market.dealable(&rig.res.game.sim.encounter));
+    try testing.expect(market.dealable(&rig.res.sim.encounter));
     const sched = ha.sim.res.market.Schedule{};
-    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.res.market.Ware.food)], market.stockOf(&rig.res.game.sim.encounter, .food));
-    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.res.market.Ware.biomass)], market.stockOf(&rig.res.game.sim.encounter, .biomass));
+    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.res.market.Ware.food)], market.stockOf(&rig.res.sim.encounter, .food));
+    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.res.market.Ware.biomass)], market.stockOf(&rig.res.sim.encounter, .biomass));
 }
 
 test "the low-stock fixture reaches a danger-toned scarcity state" {
@@ -1407,7 +1405,7 @@ test "the low-stock fixture reaches a danger-toned scarcity state" {
     const e = rig.player;
     const vigor = rig.world.get(e, comp.Vigor).?;
     // Weary/spent band and an empty larder — the danger tones the screenshot matrix wants.
-    try testing.expect(vigor.v / vigor.max <= rig.res.game.config.weary_frac);
+    try testing.expect(vigor.v / vigor.max <= rig.res.config.weary_frac);
     try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryFood).?.v);
     try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryBiomass).?.v);
 }
@@ -1420,7 +1418,7 @@ test "seeding is deterministic: the same spec yields identical state twice" {
         var rig = try seedRig(spec);
         defer freeRig(&rig);
         o.* = .{
-            .elapsed = rig.res.game.sim.elapsed,
+            .elapsed = rig.res.sim.elapsed,
             .vigor = rig.world.get(rig.player, comp.Vigor).?.v,
             .biomass = rig.world.get(rig.player, comp.InventoryBiomass).?.v,
         };
@@ -1435,4 +1433,118 @@ test "each screen's fixture puts the run in the state that screen shows" {
         .title => try testing.expectEqual(ha.sim.GameState.title, stateOf(spec)),
         else => {},
     };
+}
+
+test "every fixture settles by its first frame in the state its screen shows, its intents within the events store" {
+    for (catalog) |spec| {
+        var rig = try seedRig(spec);
+        defer freeRig(&rig);
+        testing.expect(rig.res.states.in(stateOf(spec)) and rig.res.states.next == null) catch |err| {
+            std.debug.print("fixture {s} is in {s}\n", .{ spec.name, @tagName(rig.res.states.current) });
+            return err;
+        };
+        // Two frames of pokes stand at once; none was refused.
+        try testing.expectEqual(@as(u32, 0), rig.res.events.dropped(DebugPoke));
+        try testing.expectEqual(spec.day, 1 + @as(u32, @intFromFloat(rig.res.sim.elapsed / rig.res.config.secs_per_day)));
+    }
+}
+
+test "every fixture's log line fits the poke that writes it" {
+    for (catalog) |spec| for (spec.log) |line| try testing.expect(line.text.len <= ha.sim.log.max_len);
+}
+
+test "a fixture's log is its history, each line at its day and hour, and the clock the day's" {
+    var rig = try seedRig(find("act_one_working").?);
+    defer freeRig(&rig);
+    const spec = find("act_one_working").?;
+    const log = &rig.res.sim.log;
+    const spd = rig.res.config.secs_per_day;
+    try testing.expectEqual(spec.log.len, log.count);
+    try testing.expectEqual(@as(u64, spec.log.len), log.pushed);
+    for (spec.log, 0..) |line, i| {
+        const entry = log.get(spec.log.len - 1 - i);
+        // The entry's live bytes, what `Entry.text` answers.
+        try testing.expectEqualStrings(line.text, entry.buf[0..entry.len]);
+        try testing.expectEqual(line.tone, entry.tone);
+        try testing.expectEqual(@as(f32, @floatFromInt(line.day - 1)) * spd + ha.sim.hours_to_secs(line.hour, spd), entry.at);
+    }
+    try testing.expectEqual(rig.res.sim.elapsed, log.now);
+}
+
+test "a fixture without a history keeps the run's opening line" {
+    var rig = try seedRig(find("act_one_low_stock").?);
+    defer freeRig(&rig);
+    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
+    const entry = rig.res.sim.log.get(0);
+    try testing.expectEqualStrings(ha.sim.res.opening_line, entry.buf[0..entry.len]);
+}
+
+test "a fixture's work in progress stands at the fraction it names" {
+    {
+        var rig = try seedRig(find("act_one_building").?);
+        defer freeRig(&rig);
+        const b = rig.world.get(rig.player, comp.Busy).?;
+        try testing.expect(b.doing == .build);
+        try testing.expectEqual(b.total * 0.5, b.remaining);
+    }
+    {
+        var rig = try seedRig(find("act_one_foraging").?);
+        defer freeRig(&rig);
+        const b = rig.world.get(rig.player, comp.Busy).?;
+        try testing.expect(b.doing == .labor);
+        try testing.expectApproxEqAbs(b.total / 3, b.remaining, 1e-4);
+    }
+}
+
+test "a fixture holds its run's time still: frames that pass time leave every seeded value as it was set" {
+    var rig = try seedRig(find("act_one_shelter_building").?);
+    defer freeRig(&rig);
+    const spd = rig.res.config.secs_per_day;
+    // The frames after the first, each giving the tick its time as the host does.
+    for (0..3) |_| {
+        rig.res.time.dt = 0.05;
+        ha.sim.schedule.tick(&rig.world, &rig.res);
+        write(&rig.res, &rig.world, find("act_one_shelter_building").?);
+    }
+    try testing.expectEqual(@as(f32, 46) * spd, rig.res.sim.elapsed);
+    try testing.expectEqual(@as(f32, 16), rig.world.get(rig.player, comp.InventoryFood).?.v);
+    const b = rig.world.get(rig.player, comp.Busy).?;
+    try testing.expectEqual(b.total * 0.5, b.remaining);
+}
+
+test "an Act II fixture is past the curtain with its book, the merchant two fifths into its stay" {
+    var rig = try seedRig(find("act_two_actions").?);
+    defer freeRig(&rig);
+    const spd = rig.res.config.secs_per_day;
+    try testing.expect(rig.res.states.in(.act_two));
+    try testing.expect(rig.res.sim.neighbours.seeded);
+    try testing.expect(rig.res.sim.merchant.present);
+    try testing.expectApproxEqAbs(2.4 * spd, rig.res.sim.merchant.remaining, 1e-3);
+    // The granary going up, half done.
+    const b = rig.world.get(rig.player, comp.Busy).?;
+    try testing.expect(b.doing == .build);
+    try testing.expectEqual(b.total * 0.5, b.remaining);
+}
+
+test "Act II fixtures seed the merchant away, its lots sold, and the Exchange standing in Act III" {
+    {
+        var rig = try seedRig(find("act_two_merchant_away").?);
+        defer freeRig(&rig);
+        try testing.expect(!rig.res.sim.merchant.present);
+        try testing.expectEqual(rig.res.config.secs_per_day, rig.res.sim.merchant.remaining);
+    }
+    {
+        var rig = try seedRig(find("act_two_trade_sold_out").?);
+        defer freeRig(&rig);
+        const sold = find("act_two_trade_sold_out").?.trade_taken.?;
+        for (sold, 0..) |n, i| try testing.expectEqual(n, rig.res.sim.merchant.taken[i]);
+    }
+    {
+        var rig = try seedRig(find("act_two_exchange_standing").?);
+        defer freeRig(&rig);
+        try testing.expect(rig.res.states.in(.act_three));
+        try testing.expect(rig.res.sim.exchange.standing);
+        try testing.expectEqual(@as(f32, 520), rig.res.sim.population);
+        try testing.expect(rig.res.sim.neighbours.seeded);
+    }
 }

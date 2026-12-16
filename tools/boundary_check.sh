@@ -36,19 +36,18 @@
 #   5. The UI build holds `*const World`. A page or template reads components and writes intents
 #      (`ctx.res.game.events.writer(T)`); a component write is a system's. A `pub fn` under
 #      `src/pages/` whose signature (from `pub fn` to the brace that opens its body) names a
-#      mutable world, `*World` not preceded by `const `, fails, except in `fixture.zig` and the
-#      pages' `root.zig`: the fixture harness seeds the world before the build, through
-#      `pages.prepare`. A private test helper may hold a mutable world; it is not reached from a
-#      build. Any hit fails the check.
+#      mutable world, `*World` not preceded by `const `, fails; the fixture harness is a page like
+#      any other and seeds the run through intents (`DebugPoke`). A private test helper may hold
+#      a mutable world; it is not reached from a build. Any hit fails the check.
 #
 #   6. The UI changes the simulation only by dispatching events. A page or template reads
 #      components, resources, queries (`ha.sim.queries`) and the views, and asks for a change by
 #      writing an intent (`ctx.res.game.events.writer(T)`); a system is the schedule's to run,
 #      and returns nothing for a page to read. A line of code under `src/pages/` that names
 #      `ha.sim.systems` (`sim.systems`, or an import of a file under `systems/`) fails, except
-#      in `fixture.zig`, which seeds the world before the build, in a test file (`*_test.zig`),
-#      and in a file's tests, the code after its `// ==== Tests` marker line (a file whose tests
-#      reach a system opens them with one). Any hit fails the check.
+#      in a test file (`*_test.zig`) and in a file's tests, the code after its `// ==== Tests`
+#      marker line (a file whose tests reach a system opens them with one). Any hit fails the
+#      check.
 #
 # Run from anywhere: `sh tools/boundary_check.sh`. Exit 0 when clean, 1 on a failure.
 
@@ -122,7 +121,7 @@ for pkg in src/ui src/ecs; do
 done
 
 # The UI build holds `*const World` (tier 5).
-pages_all=$(find src/pages -name '*.zig' -not -name fixture.zig -not -path src/pages/root.zig)
+pages_all=$(find src/pages -name '*.zig')
 mutable=$(awk '
     /^[[:space:]]*pub fn / { sig = 1 }
     sig {
@@ -140,7 +139,7 @@ if [ -n "$mutable" ]; then
 fi
 
 # The UI changes the simulation only by dispatching events (tier 6).
-pages_ui=$(find src/pages -name '*.zig' -not -path src/pages/fixture.zig -not -name '*_test.zig')
+pages_ui=$(find src/pages -name '*.zig' -not -name '*_test.zig')
 systems=$(awk '
     FNR == 1 { tests = 0 }
     /^\/\/ =+ Tests/ { tests = 1 }

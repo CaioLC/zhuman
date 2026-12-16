@@ -19,13 +19,19 @@
 //!
 //! The host writes one: `RosterChanged`, when its watch sees an `assets/roster/` file change
 //! (`kernel/reload.zig`); `systems/reload.zig` reloads the roster.
+//!
+//! The developer's harnesses write one: `DebugPoke`, which sets a thing outright
+//! (`systems/debug.zig`). Its log line carries the line's text in a fixed-size buffer: that is
+//! what the line says, not a name for a record.
 
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
 const tags = @import("./tags.zig");
+const log = @import("./log.zig");
 const market = @import("./res.zig").market;
 const neighbours = @import("./res.zig").neighbours;
 const Band = @import("./res.zig").Band;
+const Sim = @import("./res.zig").Sim;
 const GameState = @import("./state.zig").GameState;
 
 const Entity = ecs.Entity;
@@ -118,9 +124,67 @@ pub const PostOffer = struct { agent: Entity, item: neighbours.Holding, qty: u16
 pub const SetPost = struct { agent: Entity, side: neighbours.Side, item: u8, qty: u16, price: u16 };
 /// Begin a fresh run: the current one, if any, is retired. Never refused.
 pub const NewRun = struct {};
-/// The template audit harness's door: a debug-only poke of one component, applied by `systems/debug.zig`.
+/// The developer's door: a debug-only poke that sets one thing outright, applied by
+/// `systems/debug.zig`'s `poke`. The template audit harness (`pages/debug_page.zig`) samples a
+/// template through it and the fixture harness (`pages/fixture.zig`) seeds a whole screen state.
+/// Never refused. A variant sets one thing of `agent`, or, where its doc says *the run*, the run as
+/// a whole (`Sim`, the state), and reads `agent` for nothing.
 pub const DebugPoke = struct {
-    pub const What = union(enum) { food: f32, vigor: struct { v: f32, max: f32 }, rate: f32, biomass: f32, good: struct { gi: u16, count: u32 }, building: struct { bi: u16, count: u32 }, settle, generator_mode: struct { building: Entity, mode: comp.GeneratorRun.Mode } };
+    pub const What = union(enum) {
+        /// The agent's larder.
+        food: f32,
+        /// The agent's vigor and its ceiling.
+        vigor: struct { v: f32, max: f32 },
+        /// The agent's metabolism rate, clamped into the configured band.
+        rate: f32,
+        /// The agent's stockpiled materials.
+        biomass: f32,
+        /// The agent's count of good `gi`, by its index in the catalog's goods.
+        good: struct { gi: u16, count: u32 },
+        /// The agent's count of building `bi`, by its index in the catalog's buildings.
+        building: struct { bi: u16, count: u32 },
+        /// What the agent's goods and buildings do, settled on their counts (`capital.settle`).
+        settle,
+        /// The mode of the agent's generator `building`, as the toggle's cycle would leave it.
+        generator_mode: struct { building: Entity, mode: comp.GeneratorRun.Mode },
+        /// The agent's balance of one resource, `item` its place in `roster.Resource`.
+        stock: struct { item: u8, n: f32 },
+        /// The recipe attached to the agent's generator building `bi`: action `ai`, or none.
+        attach: struct { bi: u16, ai: ?u16 },
+        /// The mode of the agent's generator recipe `ai`, by action index.
+        recipe_mode: struct { ai: u16, mode: comp.GeneratorRun.Mode },
+        /// The agent's body at work on `doing` at quality 1, the fraction `left` of it to do.
+        busy: struct { doing: comp.Busy.Doing, left: f32 },
+        /// The buildings the agent has listed and can afford, marked seen in `Sim.reach_seen`, so
+        /// `track_reach` does not announce them.
+        reach_seen,
+        /// The run: its clock at the start of in-game day `day` (from 1), `Sim.elapsed` and the
+        /// log's `now`.
+        day: u32,
+        /// The run: its log replaced by an empty one, the count of lines pushed with it, the
+        /// clock it stamps kept.
+        clear_log,
+        /// The run: one line appended to its log, `text[0..len]` in `tone`, stamped at in-game
+        /// `day` (from 1) and `hour` of that day.
+        log_line: struct { day: u32, hour: f32, tone: log.Tone, len: u16, text: [log.max_len]u8 },
+        /// The run: the passerby away (a fresh encounter), or here on a visit with a full satchel.
+        passerby: enum { absent, present },
+        /// The run: the Coin Merchant here or away, `days` left of that, and the lots taken
+        /// this visit.
+        merchant: struct { present: bool, days: f32, taken: @FieldType(market.MerchantVisit, "taken") },
+        /// The run: the stub neighbour book seeded as the curtain seeds it, if it is not.
+        neighbours,
+        /// The run: the Exchange.
+        exchange: Sim.Exchange,
+        /// The run: the settlement's population stand-in.
+        population: f32,
+        /// The run: state `state` requested, as a transition the next tick applies with its
+        /// `on_enter` set.
+        state: GameState,
+        /// The run: the tick's time held still, `time.dt` zero for the tick the poke lands in, so
+        /// the `update` set spends none.
+        hold,
+    };
     agent: Entity,
     what: What,
 };

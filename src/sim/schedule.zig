@@ -18,8 +18,10 @@
 //! `holdings` follows it in every `handle` set, so it runs every tick, paused or not: goods are
 //! made there, at one point in the tick, before any system reads what an agent holds.
 //!
-//! `debug.poke`, the template audit harness's door, runs in every act's `handle` set after the
-//! handlers and `new_run`.
+//! `debug.poke`, the developer's door the template audit and fixture harnesses write through, runs
+//! in every act's `handle` set after the handlers and `new_run`. The title and game over do not run
+//! it: a harness begins a run with `NewRun` and moves it to those states from Act I. Its `hold`
+//! zeroes `time.dt` after the tick has decided to run the `update` set, which runs and spends none.
 
 const std = @import("std");
 const engine = @import("ecs");

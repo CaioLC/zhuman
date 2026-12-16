@@ -67,11 +67,14 @@ test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer
     var w = try World.init(testing.allocator);
     defer w.deinit();
 
-    // Two hatchets, one spare; one pair of sandals, none spare.
+    // Two hatchets, one spare; one pair of sandals, none spare: seeded through the debug door,
+    // before the tick lists them.
     const e = ha.sim.systems.run.spawn_player(&w);
-    @import("ha").sim.systems.stacks.set(&w, cat, e, cat.goodIndex("hatchet").?, 2);
-    @import("ha").sim.systems.stacks.set(&w, cat, e, cat.goodIndex("sandals").?, 1);
-    ha.sim.systems.capital.settle(&w, e, cat);
+    const poker = res.game.events.writer(ha.sim.events.DebugPoke);
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("hatchet").?), .count = 2 } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("sandals").?), .count = 1 } } });
+    _ = poker.push(.{ .agent = e, .what = .settle });
+    ha.sim.ecs.run(&w, &res.game, ha.sim.systems.debug.poke);
     // More lines than the log shows, so the log is a scroll stop the test can find by name.
     for (0..6) |_| res.game.sim.log.push(.normal, "You return with 3 food.");
     ha.sim.schedule.tick(&w, &res.game);

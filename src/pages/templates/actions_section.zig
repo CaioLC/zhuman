@@ -592,9 +592,13 @@ fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.re
     return q;
 }
 
-/// Own the goods that open the Act I verbs the actor does not start with.
+/// Own the goods that open the Act I verbs the actor does not start with, through the debug door
+/// the fixture harness seeds through (`DebugPoke`), over a `sim.Resources` that borrows `cat`.
 fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    for ([_][]const u8{ "hatchet", "fish_rod", "spear", "firepit" }) |id| @import("ha").sim.systems.stacks.set(w, cat, e, cat.goodIndex(id).?, 1);
+    var game = ha.sim.res.Resources{ .catalog = cat.* };
+    const poker = game.events.writer(ha.sim.events.DebugPoke);
+    for ([_][]const u8{ "hatchet", "fish_rod", "spear", "firepit" }) |id| _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex(id).?), .count = 1 } } });
+    ha.sim.ecs.run(w, &game, ha.sim.systems.debug.poke);
 }
 
 /// Act I's three generators, in building order: the shack (which stands for everyone) running

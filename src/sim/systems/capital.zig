@@ -157,7 +157,7 @@ pub fn cancel_build(w: *World, e: Entity, res: *Resources) ?Reason {
 }
 
 /// Every change of ownership ends here: the body and larder take the goods' contribution.
-/// Public for a fixture that sets counts by hand.
+/// Public for the debug poke and the roster reload, which set counts by hand and settle after.
 pub fn settle(w: *World, e: Entity, cat: *const Catalog) void {
     effects_sys.apply(w, e, cat);
 }

@@ -356,8 +356,11 @@ test "Quotes answers what the gates answer, slot by slot" {
     });
     const bed = cat.buildingIndex("wire_snares").?;
     const fish = cat.actionIndex("fish").?;
-    ha.sim.systems.stacks.set(&w, cat, e, cat.goodIndex("spear").?, 1);
-    ha.sim.systems.stacks.set(&w, cat, e, cat.goodIndex("fish_rod").?, 1); // the rod opens Fish, whose bait is short
+    const poker = res.events.writer(ha.sim.events.DebugPoke);
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("spear").?), .count = 1 } } });
+    // The rod opens Fish, whose bait is short.
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("fish_rod").?), .count = 1 } } });
+    ha.sim.ecs.run(&w, &res, ha.sim.systems.debug.poke);
     w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
 
     const got = Quotes.of(&w, &res, e).?;

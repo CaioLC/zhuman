@@ -41,8 +41,7 @@ fn spawn_agent(world: *World) Entity {
 
 /// Spawn an agent at the spawn baselines and tag it `Player`; a verb with no gate is its from
 /// the first breath (`effects.held`).
-/// `begin_run` calls it; a fixture or a test that needs the player without a run calls it
-/// directly.
+/// `begin_run` calls it; a test that needs the player without a run calls it directly.
 pub fn spawn_player(world: *World) Entity {
     const e = spawn_agent(world);
     world.add(e, tag.Player{});

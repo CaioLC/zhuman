@@ -73,9 +73,12 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     w.get(e, comp.Vigor).?.* = .{ .v = 15, .max = 15 };
     w.get(e, comp.InventoryFood).?.v = 16;
     w.get(e, comp.InventoryBiomass).?.v = cat.buildings[cat.buildingIndex("shelter").?].input.consumes.biomass + 10;
-    @import("ha").sim.systems.stacks.set(&w, cat, e, cat.goodIndex("rope_bag").?, 1);
     for ([_][]const u8{ "root_cellar", "farm_bed", "wire_snares", "coop" }) |id| w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?] = 1;
-    capital.settle(&w, e, cat);
+    // The rope bag, and what the goods and buildings do, through the debug door.
+    const poker = res.game.events.writer(ha.sim.events.DebugPoke);
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("rope_bag").?), .count = 1 } } });
+    _ = poker.push(.{ .agent = e, .what = .settle });
+    ha.sim.ecs.run(&w, &res.game, ha.sim.systems.debug.poke);
     const shelter = cat.buildingIndex("shelter").?;
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);

@@ -70,7 +70,7 @@ path dependency and the code imports it as `@import("ui")`, so moving it to its 
 is swapping that path for a url. Nothing in it may name the game,
 the theme's values, or `Resources`' contents. `src/ui_client/` binds it to this program;
 `src/pages/` is the only tier that knows what a vigor bar is. The pages write intents through
-`res.game.events` rather than calling a rule that writes, and read the outcome in the world next frame. The UI build holds `*const World`: a page or template reads components and writes intents, and only the fixture harness, before the build, holds a mutable world (`pages.prepare`).
+`res.game.events` rather than calling a system, and read the outcome in the world next frame. The UI build holds `*const World`: a page or template reads components, resources and queries (`src/sim/queries/`) and writes intents. No page holds a mutable world; the fixture harness seeds a run through intents too (`NewRun`, `DebugPoke`).
 
 ```
 src/sim/                     the simulation: state.zig and schedule.zig (the run's states and the systems each runs, in order), roster.zig (the authored roster: its files, its definitions, the spawn of what an agent owns), save_file.zig (the save file: its shape and its read and write), systems/ (the systems, the operations they carry out, and the run made into a save and back), queries/ (the reads systems and the UI share: each returns one answer, and none imports systems/), kernel/ (barebones shared utilities that import only `std` and each other: the math, the file watch)
