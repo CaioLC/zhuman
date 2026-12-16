@@ -5,7 +5,8 @@
 
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
-const ledger = @import("./ledger.zig");
+const ledger = @import("../queries/ledger.zig");
+const ledger_sys = @import("./ledger.zig");
 const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
 
@@ -55,7 +56,7 @@ pub fn raise_exchange(
             _ = refused.push(.{ .agent = it.agent, .intent = .raise_exchange, .reason = r });
             continue;
         }
-        for (cost) |c| _ = ledger.move(w, it.agent, c[0], -c[1]);
+        for (cost) |c| _ = ledger_sys.move(w, it.agent, c[0], -c[1]);
         sim.exchange.standing = true;
         _ = raised.push(.{ .agent = it.agent });
     }

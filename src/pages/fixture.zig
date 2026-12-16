@@ -1074,8 +1074,8 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
     // seen, so `track_reach` does not announce a fixture's stock as news.
     const cat = &res.game.catalog;
     for (0..cat.buildings.len) |bi| {
-        const price = ha.sim.systems.effects.price(cat, bi, res.game.sim.difficulty);
-        if (ha.sim.systems.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.systems.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
+        const price = ha.sim.queries.effects.price(cat, bi, res.game.sim.difficulty);
+        if (ha.sim.systems.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.queries.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
     }
     // The views worked out before the seed read a world it has since set (`views.Cache`).
     res.game.cache.clear();
@@ -1103,7 +1103,7 @@ fn seedBuild(res: *Resources, world: *World, player: Entity, id: []const u8) voi
 /// the rest of `seed`, which runs every frame.
 fn seedSettlement(res: *Resources, world: *World, player: Entity, st: Settlement) void {
     for (st.stocks) |a| {
-        _ = ha.sim.systems.ledger.move(world, player, a.item, a.n - ha.sim.systems.ledger.balance(world, player, a.item));
+        _ = ha.sim.systems.ledger.move(world, player, a.item, a.n - ha.sim.queries.ledger.balance(world, player, a.item));
     }
     if (st.building) |id| seedBuild(res, world, player, id);
 }
@@ -1339,7 +1339,7 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     try testing.expectEqual(@as(f32, 31), rig.world.get(e, comp.InventoryBiomass).?.v);
 
     // Check the goods held and the buildings raised
-    const goods = ha.sim.systems.stacks.of(&rig.world, e);
+    const goods = ha.sim.queries.stacks.of(&rig.world, e);
     const buildings = rig.world.get(e, comp.Buildings).?;
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
     const hatchet_gi = rig.res.game.catalog.goodIndex("hatchet").?;
@@ -1353,7 +1353,7 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     // The owned tools open the three verbs beyond the starting two.
     const cat = &rig.res.game.catalog;
     for ([_][]const u8{ "chop_wood", "fish", "hunt" }) |verb| {
-        try testing.expect(ha.sim.systems.effects.held(cat, ha.sim.systems.effects.holdingsOf(&rig.world, e).?, cat.actionIndex(verb).?));
+        try testing.expect(ha.sim.queries.effects.held(cat, ha.sim.queries.effects.holdingsOf(&rig.world, e).?, cat.actionIndex(verb).?));
     }
 }
 
@@ -1386,7 +1386,7 @@ test "the default fixture leaves the spawn baseline untouched" {
     try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryBiomass).?.v);
     // Only the two generators are named: no tool is owned.
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
-    try testing.expectEqual(@as(f32, 0), ha.sim.systems.stacks.amount(&rig.world, e, sandals_gi));
+    try testing.expectEqual(@as(f32, 0), ha.sim.queries.stacks.amount(&rig.world, e, sandals_gi));
     // No passerby.
     try testing.expect(!market.dealable(&rig.res.game.sim.encounter));
 }

@@ -124,7 +124,7 @@ pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u
 pub fn inventory(ctx: *uic.UiCtx, world: *const World, e: Entity) ![]const market_view_mod.Own {
     var list: std.ArrayList(market_view_mod.Own) = .empty;
     for ([_]nb.Holding{ .food, .biomass }) |h| try list.append(ctx.arena, .{ .item = h, .held = nb.heldOf(world, e, h), .spare = nb.spareOf(world, e, h) });
-    const goods = ha.sim.systems.stacks.of(world, e);
+    const goods = ha.sim.queries.stacks.of(world, e);
     for (ctx.res.game.catalog.goods, 0..) |_, gi| {
         if (!goods.has(gi)) continue;
         const h: nb.Holding = .{ .good = @intCast(gi) };

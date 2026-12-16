@@ -39,7 +39,8 @@ const neighbours = @import("./neighbours.zig");
 const effects = @import("./effects.zig");
 const capital = @import("./capital.zig");
 const ledger = @import("./ledger.zig");
-const stacks = @import("./stacks.zig");
+const stacks = @import("../queries/stacks.zig");
+const stacks_sys = @import("./stacks.zig");
 const GameState = @import("../state.zig").GameState;
 
 const Allocator = std.mem.Allocator;
@@ -451,7 +452,7 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
         var buildings = comp.Buildings{};
         for ([_]?[]const GoodSave{ a.goods, a.buildings }) |maybe| for (maybe orelse &.{}) |r| {
             if (cat.goodIndex(r.id)) |gi| {
-                stacks.set(w, cat, e, gi, r.count);
+                stacks_sys.set(w, cat, e, gi, r.count);
             } else if (cat.buildingIndex(r.id)) |bi| {
                 buildings.count[bi] = @intFromFloat(@round(r.count));
             } else report.dropped += 1;
@@ -585,8 +586,8 @@ fn shipped() !roster.Catalog {
 fn settle(res: *Resources, w: *World) Entity {
     const cat = &res.catalog;
     const e = run.spawn_player(w);
-    stacks.set(w, cat, e, cat.goodIndex("sandals").?, 2);
-    stacks.set(w, cat, e, cat.goodIndex("hatchet").?, 1);
+    stacks_sys.set(w, cat, e, cat.goodIndex("sandals").?, 2);
+    stacks_sys.set(w, cat, e, cat.goodIndex("hatchet").?, 1);
     w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
     effects.apply(w, e, cat);
     w.add(e, comp.Busy{ .doing = .{ .build = cat.goodIndex("hatchet").? }, .total = 5, .remaining = 2.125, .quality = 0.7 });

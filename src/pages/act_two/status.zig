@@ -14,7 +14,7 @@ const std = @import("std");
 const ha = @import("ha");
 const fx = @import("./fixtures.zig");
 
-const ledger = ha.sim.systems.ledger;
+const ledger = ha.sim.queries.ledger;
 const uic = ha.ui_client;
 const vd = uic.style.verdict;
 const World = ha.sim.ecs.World;

@@ -212,7 +212,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
             .biomass => world.get(e, comp.InventoryBiomass).?.v,
             else => blk: {
                 const gi = cat.goodIndex(barter.goodOf(ware).?) orelse break :blk 0;
-                break :blk ha.sim.systems.stacks.amount(world, e, gi);
+                break :blk ha.sim.queries.stacks.amount(world, e, gi);
             },
         };
         b.* = .{ .key = wareKey(ware), .held = held };

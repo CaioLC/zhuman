@@ -418,7 +418,7 @@ thresholds, read in `views.Condition.ofVigor` alone.
 ## Actions and capital (`sim/systems/actions.zig`, `sim/systems/capital.zig`)
 
 **An agent holds goods and buildings, and everything it can do follows from them.** A good
-held is a stack: an entity of its own (`systems/stacks.zig`), `comp.Stack { good, holder, amount }`
+held is a stack: an entity of its own (`systems/stacks.zig`, read in `queries/stacks.zig`), `comp.Stack { good, holder, amount }`
 with a fractional amount, plus one component per resource the good's record counts toward
 (`comp.Food`, `comp.Fuel` …, each the record's amount as `v`), `comp.Decay` when the record
 decays and `comp.Wear` when it wears — the good's record is the blueprint the stack is spawned
@@ -469,7 +469,7 @@ action that costs no materials at all).
 Every building goes through one path — `quote`, `begin`, `finish` — and a build yields one
 unit. A good is never built: a verb's yield makes it — the by-hand recipe Make spear makes the
 spear — and a trade moves it. What a good or a building does once owned is its
-`effects`, interpreted by `effects.zig`: a good's scales or offsets one verb's energy, hours or
+`effects`, interpreted by `queries/effects.zig`: a good's scales or offsets one verb's energy, hours or
 yields, or one of the holder's own quantities (the vigor ceiling, the food's decay); a
 building's a scale or offset on a verb's energy, hours, a resource it consumes or one it yields,
 a ceiling, a larder quality step, a spoilage factor.
@@ -713,7 +713,7 @@ the owned building (*A generator is a building that runs a recipe*).
 that does nothing. It is parsed and kept as written, and nothing reads it
 ([`../docs/branch_roadmap.md`](../docs/branch_roadmap.md), CAT-04).
 
-**The interpreter (`effects.zig`, `ledger.zig`).** What an agent can do, and on what
+**The interpreter (`queries/effects.zig`, `queries/ledger.zig`; their writes in `systems/`).** What an agent can do, and on what
 terms, is a pure function of the catalog and its `Holdings` — the goods it owns and the
 buildings standing: `effects.held` reads the gates, and
 `effects.verb` folds every held good's effect, then every standing building's, into the
@@ -723,9 +723,9 @@ below), and returns null when the agent does not hold the verb. A building's cos
 losing a good is a different input to the same function, which is what keeps a trade → sell →
 trade cycle bit-exact. The
 body and larder are the one exception to derive-never-store, because their components have
-other writers: `effects.apply` computes the contribution, diffs it against `comp.Granted`,
+other writers: `effects.apply` computes the contribution (`effects.contribution`), diffs it against `comp.Granted`,
 and applies the delta — a raised ceiling fills what it adds, a lowered one only clamps.
-`ledger.zig` is where an amount meets holdings: the one switch over `Resource` to the inventory
+The ledger is where an amount meets holdings: the one switch over `Resource` to the inventory
 components — an agent spawns with every one, empty, and Act I shows only Food and Materials
 (`GameState.pastCurtain`); coin's is a stand-in, since the simulation recognizes no medium of
 exchange (see [`../docs/roadmap.md`](../docs/roadmap.md))
@@ -896,7 +896,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), and the recipes as their files write them, the `Catalog` of the two parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, the components, the tags and the engine |
 | `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the pages' intents under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
-`sim/systems/` holds the systems the schedule runs, the operations they carry out (a gate, a payment, a deposit, an interpretation), and the save, which the host calls on the run as a whole. An operation that writes takes `*World` from the system that calls it. One that only reads (`capital.quote`, `capital.ownsMilestone`, `actions.holds`, `ledger.balance`, …) takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells the two apart, since `get` through a `*const World` yields `?*const T`.
+`sim/systems/` holds the systems the schedule runs, the operations they carry out (a gate, a payment, a deposit, the body's settling), and the save, which the host calls on the run as a whole. An operation that writes takes `*World` from the system that calls it. One that only reads (`capital.quote`, `capital.ownsMilestone`, `actions.holds`, …) takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells the two apart, since `get` through a `*const World` yields `?*const T`.
 
 | File | Holds |
 |---|---|
@@ -918,16 +918,19 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `log.zig` | the log system: every fact into its `Log` line |
 | `actions.zig` | per-agent labor: `quote`, `begin`/`finish`, `verbOf`, `yield_factor` |
 | `capital.zig` | the build path, ownership and settling, the generator system |
-| `effects.zig` | the interpreter: a verb's effective terms from the catalog, the owned goods and buildings and the difficulty, and a building's price at it; the body/larder delta |
-| `ledger.zig` | where a line meets holdings: the `Resource` → inventory-component switch, good and building counts, `short`/`affords`/`pay`/`draw` |
-| `stacks.zig` | the goods an agent holds, one entity per good per holder (`comp.Stack`): `put` and `set`, `find`, `amount`, `of` (the `Held` amounts per good), `despawnHeld` and `despawnWith` |
+| `effects.zig` | `apply`: the body and the larder settled on what the owned goods and buildings contribute, by the delta against `comp.Granted` |
+| `ledger.zig` | where a line moves holdings: `move` on a resource's inventory component, `pay` and `refund` over a `Consumes`, `give` by id, `draw` over an `Output` |
+| `stacks.zig` | the goods an agent holds, one entity per good per holder (`comp.Stack`), and what changes them: `put` and `set`, `despawnHeld` and `despawnWith` |
 | `save.zig` | a run as a ZON file: `capture`/`apply` between the world, `Sim`, the state and the `Save` shape, `write`/`read` through a caller's directory, `summary`/`peek` for a slot, `canSave` |
 
-`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster; a query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, the kernel and other queries, never a file under `systems/`.
+`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster; a query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` a fact carries), the kernel and other queries, never a file under `systems/`.
 
 | File | Holds |
 |---|---|
 | `market.zig` | the reads of `res.zig`'s `market`: a trader's price levels (`modifier`, `priced`, `noticed`, `reprice`); the encounter's `dealable`, `stockOf`, `soldOf`, `levelOf`, `wantsLeft` and `holds`; the board's prices and quotes (`prerequisite`, `tool_price`, `wanted`, `sell_value`, `sell_lot`, `paid_in`, `buy_quote`, `sell_quote`); a quote's `refusal` and `takeable` against the encounter; and `merchantDealable` |
+| `effects.zig` | the interpreter: a verb's effective terms from the catalog, the owned goods and buildings and the difficulty (`verb`, `terms`, the `Verb` they answer), and a building's price at it (`price`); the gates (`Holdings`, `holdingsOf`, `held`, `gatesMet`, `firstUnmet`, `gatePasses`, `standing`); what the goods and buildings contribute to the body and the larder (`contribution`) |
+| `ledger.zig` | where a line meets holdings: the `Resource` → inventory-component switch (`Stock`), `balance`, an item and how much of it is held (`Item`, `item`, `heldItem`), `short`/`shortGood`/`affords` over a `Consumes`, a cost as a receipt (`receiptOf`) and `hasGood`; `ItemScale`, what a verb's effects make of a good it yields |
+| `stacks.zig` | a holder's goods, read from its stacks: `of` (the `Held` amounts per good), `find` and `amount` for one good, and `ComponentOf`, the component that carries how much of a resource one unit counts for |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
 

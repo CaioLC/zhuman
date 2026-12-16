@@ -27,9 +27,11 @@ const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
-const ledger = @import("./ledger.zig");
+const ledger = @import("../queries/ledger.zig");
+const ledger_sys = @import("./ledger.zig");
 const capital = @import("./capital.zig");
-const stacks = @import("./stacks.zig");
+const stacks = @import("../queries/stacks.zig");
+const stacks_sys = @import("./stacks.zig");
 const res_mod = @import("../res.zig");
 const roster = @import("../roster.zig");
 
@@ -137,7 +139,7 @@ fn deal(w: *World, res: *Resources, it: events.NeighbourDeal) ?Reason {
         if (it.give[i] > 0) moveItem(w, it.agent, res, i, -@as(f32, @floatFromInt(it.give[i])));
         if (it.take[i] > 0) moveItem(w, it.agent, res, i, @floatFromInt(it.take[i]));
     }
-    _ = ledger.move(w, it.agent, .coin, @as(f32, @floatFromInt(it.take[coin])) - @as(f32, @floatFromInt(it.give[coin])));
+    _ = ledger_sys.move(w, it.agent, .coin, @as(f32, @floatFromInt(it.take[coin])) - @as(f32, @floatFromInt(it.give[coin])));
     return null;
 }
 
@@ -146,7 +148,7 @@ fn deal(w: *World, res: *Resources, it: events.NeighbourDeal) ?Reason {
 fn moveItem(w: *World, e: Entity, res: *Resources, i: usize, n: f32) void {
     const item = ledger.item(&res.catalog, items[i]) orelse return;
     switch (item) {
-        .resource => |r| _ = ledger.move(w, e, r, n),
+        .resource => |r| _ = ledger_sys.move(w, e, r, n),
         .good => |gi| {
             const units: u32 = @intFromFloat(@abs(n));
             if (n > 0) capital.acquire(w, e, res, gi, units) else _ = capital.release(w, e, res, gi, units);
@@ -518,8 +520,8 @@ test "post_offer stands an Act I offer at most at the spare, and takes it down w
     const e = @import("./run.zig").spawn_player(&w);
     const hatchet = cat.goodIndex("hatchet").?;
     const sandals = cat.goodIndex("sandals").?;
-    stacks.set(&w, cat, e, hatchet, 2);
-    stacks.set(&w, cat, e, sandals, 1);
+    stacks_sys.set(&w, cat, e, hatchet, 2);
+    stacks_sys.set(&w, cat, e, sandals, 1);
     w.get(e, comp.InventoryFood).?.v = 12;
 
     // Three hatchets asked, one spare: one stands. The only pair of sandals and the larder are
@@ -535,7 +537,7 @@ test "post_offer stands an Act I offer at most at the spare, and takes it down w
     try testing.expectEqual(@as(u32, 1), res.sim.neighbours.standing().offers);
 
     // The spare hatchet sold: the offer goes with it, with no intent.
-    stacks.set(&w, cat, e, hatchet, 1);
+    stacks_sys.set(&w, cat, e, hatchet, 1);
     res.events.update();
     res.events.update();
     ecs.run(&w, &res, post_offer);

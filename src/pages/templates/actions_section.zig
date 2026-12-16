@@ -269,7 +269,7 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
         buf[n].out_len = joinOutput(cat, &buf[n].out_buf, &verb.output);
         n += 1;
     }
-    const holdings = ha.sim.systems.effects.holdingsOf(world, e) orelse return buf[0..n];
+    const holdings = ha.sim.queries.effects.holdingsOf(world, e) orelse return buf[0..n];
     const none = comp.Generators{};
     const gens = world.get(e, comp.Generators) orelse &none;
     for (cat.buildings, 0..) |*b, i| {

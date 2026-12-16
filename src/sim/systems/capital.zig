@@ -24,15 +24,18 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
-const effects = @import("./effects.zig");
-const ledger = @import("./ledger.zig");
+const effects = @import("../queries/effects.zig");
+const effects_sys = @import("./effects.zig");
+const ledger = @import("../queries/ledger.zig");
+const ledger_sys = @import("./ledger.zig");
 const actions = @import("./actions.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
 const views = @import("../views.zig");
-const stacks = @import("./stacks.zig");
+const stacks = @import("../queries/stacks.zig");
+const stacks_sys = @import("./stacks.zig");
 
 const World = world.World;
 const Entity = world.Entity;
@@ -203,7 +206,7 @@ pub fn begin(w: *World, e: Entity, res: *Resources, bi: u16) ?Reason {
     vigor.v -= price.energy;
     // The band the toll moves is the build's, not the metabolism's (`views.Condition`).
     const crossing = views.Condition.crossing(was, views.Condition.ofVigor(&res.config, vigor));
-    ledger.pay(w, e, cat, price, 1);
+    ledger_sys.pay(w, e, cat, price, 1);
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
         .doing = .{ .build = bi },
@@ -249,7 +252,7 @@ pub fn finish(w: *World, e: Entity, res: *Resources, bi: u16) void {
 pub fn acquire(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) void {
     if (!w.has(e, comp.Granted)) return;
     const was = stacks.amount(w, e, gi);
-    stacks.put(w, &res.catalog, e, gi, @floatFromInt(units));
+    stacks_sys.put(w, &res.catalog, e, gi, @floatFromInt(units));
     if (was == 0 and units > 0) settle(w, e, &res.catalog);
     if (units > 0) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
@@ -266,7 +269,7 @@ pub fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
 pub fn release(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) u32 {
     const had = stacks.amount(w, e, gi);
     const taken: u32 = @min(@as(u32, @intFromFloat(@floor(had))), units);
-    stacks.put(w, &res.catalog, e, gi, -@as(f32, @floatFromInt(taken)));
+    stacks_sys.put(w, &res.catalog, e, gi, -@as(f32, @floatFromInt(taken)));
     if (had > 0 and stacks.amount(w, e, gi) == 0) settle(w, e, &res.catalog);
     if (taken > 0) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
     return taken;
@@ -294,7 +297,7 @@ pub fn cancel_build(w: *World, e: Entity, res: *Resources) ?Reason {
     };
     const cat = &res.catalog;
     const price = effects.price(cat, bi, res.sim.difficulty);
-    const refund = ledger.refund(w, e, cat, &price, res.config.cancel_refund);
+    const refund = ledger_sys.refund(w, e, cat, &price, res.config.cancel_refund);
     w.remove(e, comp.Busy);
     if (ledger.hasGood(&refund)) goodsMoved(w, e, res);
     _ = res.events.writer(events.BuildCancelled).push(.{ .agent = e, .bi = bi, .refund = refund });
@@ -304,7 +307,7 @@ pub fn cancel_build(w: *World, e: Entity, res: *Resources) ?Reason {
 /// Every change of ownership ends here: the body and larder take the goods' contribution.
 /// Public for a fixture that sets counts by hand.
 pub fn settle(w: *World, e: Entity, cat: *const Catalog) void {
-    effects.apply(w, e, cat);
+    effects_sys.apply(w, e, cat);
 }
 
 
@@ -533,7 +536,7 @@ fn spawn_settler(w: *World, cat: *const Catalog) Entity {
         comp.Buildings{},
         comp.Granted{},
     });
-    stacks.set(w, cat, e, cat.goodIndex("rope_bag").?, 1);
+    stacks_sys.set(w, cat, e, cat.goodIndex("rope_bag").?, 1);
     const blds = w.get(e, comp.Buildings).?;
     for ([_][]const u8{ "root_cellar", "farm_bed", "wire_snares", "coop" }) |id| {
         blds.count[cat.buildingIndex(id).?] = 1; // five buildings raised >= the unlock's 5
@@ -577,7 +580,7 @@ test "each standing condition refuses the shelter on its own" {
     // Its gate: without the rope bag the shelter needs it, before any standing condition.
     {
         const e = spawn_settler(&w, cat);
-        stacks.set(&w, cat, e, cat.goodIndex("rope_bag").?, 0);
+        stacks_sys.set(&w, cat, e, cat.goodIndex("rope_bag").?, 0);
         try testing.expect(unlockMet(&w, e, cat, shelter)); // five buildings still
         try testing.expectEqual(Standing.needs, quote(&w, e, cat, .temperate, shelter).?.standing);
         try testing.expectEqualStrings("rope_bag", firstUnmetGate(&w, e, cat, shelter).?);

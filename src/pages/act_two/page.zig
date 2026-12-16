@@ -26,7 +26,7 @@ const comp = ha.sim.comp;
 const tag = ha.sim.tag;
 const ecs = ha.sim.ecs;
 const actions = ha.sim.systems.actions;
-const ledger = ha.sim.systems.ledger;
+const ledger = ha.sim.queries.ledger;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 

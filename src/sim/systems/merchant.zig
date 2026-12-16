@@ -12,7 +12,8 @@ const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const market = @import("../queries/market.zig");
-const ledger = @import("./ledger.zig");
+const ledger = @import("../queries/ledger.zig");
+const ledger_sys = @import("./ledger.zig");
 const capital = @import("./capital.zig");
 const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
@@ -235,7 +236,7 @@ fn moveSide(w: *World, e: Entity, res: *Resources, li: usize, terms: []const Mer
         const item = ledger.item(&res.catalog, term.item) orelse continue;
         const n = amount(&res.sim.merchant, li, term) * scale;
         switch (item) {
-            .resource => |r| _ = ledger.move(w, e, r, sign * n),
+            .resource => |r| _ = ledger_sys.move(w, e, r, sign * n),
             .good => |gi| {
                 const units: u32 = @intFromFloat(@round(n));
                 if (sign > 0) capital.acquire(w, e, res, gi, units) else _ = capital.release(w, e, res, gi, units);

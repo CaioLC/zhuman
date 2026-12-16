@@ -11,7 +11,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const ledger = ha.sim.systems.ledger;
+const ledger = ha.sim.queries.ledger;
 const roster = ha.sim.roster;
 const uic = ha.ui_client;
 const el = uic.elements;

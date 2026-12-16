@@ -24,7 +24,7 @@ const ha = @import("ha");
 const comp = ha.sim.comp;
 const roster = ha.sim.roster;
 const capital = ha.sim.systems.capital;
-const Verb = ha.sim.systems.effects.Verb;
+const Verb = ha.sim.queries.effects.Verb;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 
@@ -98,7 +98,7 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, bi: u16, densit
     const cat = &ctx.res.game.catalog;
     const b = &cat.buildings[bi];
     if (!b.isGenerator()) return null;
-    const holdings = ha.sim.systems.effects.holdingsOf(world, e) orelse return null;
+    const holdings = ha.sim.queries.effects.holdingsOf(world, e) orelse return null;
     if (!holdings.hasBuilding(cat, bi)) return null;
     const none = comp.Generators{};
     const state = world.get(e, comp.Generators) orelse &none;

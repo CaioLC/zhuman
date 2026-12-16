@@ -7,7 +7,7 @@ const std = @import("std");
 const ha = @import("ha");
 const roster = ha.sim.roster;
 const dist = ha.sim.kernel.dist;
-const Verb = ha.sim.systems.effects.Verb;
+const Verb = ha.sim.queries.effects.Verb;
 
 pub const Dominant = struct {
     band: ha.sim.kernel.dist.Stats,
@@ -99,17 +99,17 @@ test "a tile writes a verb's goods by name, a resource by its letter, at the qua
     const testing = std.testing;
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const goods = ha.sim.systems.stacks.Held{};
+    const goods = ha.sim.queries.stacks.Held{};
     var buf: [48]u8 = undefined;
 
     // Making sandals yields one pair, a fixed draw.
-    const sandals = ha.sim.systems.effects.terms(&cat, &goods, null, cat.actionIndex("make_sandals").?, .temperate);
+    const sandals = ha.sim.queries.effects.terms(&cat, &goods, null, cat.actionIndex("make_sandals").?, .temperate);
     const made = yieldOf(&cat, &buf, &sandals, 1);
     try testing.expectEqualStrings("+1 sandals", made.text);
     try testing.expectEqual(dist.Kind.fixed, made.kind);
 
     // A resource keeps its letter, and quality scales the band.
-    const traps = ha.sim.systems.effects.terms(&cat, &goods, null, cat.actionIndex("check_traps").?, .temperate);
+    const traps = ha.sim.queries.effects.terms(&cat, &goods, null, cat.actionIndex("check_traps").?, .temperate);
     try testing.expectEqualStrings("+0\u{2013}3fo", yieldOf(&cat, &buf, &traps, 1).text);
     try testing.expectEqualStrings("+0\u{2013}2fo", yieldOf(&cat, &buf, &traps, 0.5).text);
 }

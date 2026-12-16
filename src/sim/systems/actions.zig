@@ -3,13 +3,16 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
-const effects = @import("./effects.zig");
-const ledger = @import("./ledger.zig");
+const effects = @import("../queries/effects.zig");
+const effects_sys = @import("./effects.zig");
+const ledger = @import("../queries/ledger.zig");
+const ledger_sys = @import("./ledger.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
 const views = @import("../views.zig");
-const stacks = @import("./stacks.zig");
+const stacks = @import("../queries/stacks.zig");
+const stacks_sys = @import("./stacks.zig");
 
 const Resources = res_mod.Resources;
 const Difficulty = res_mod.Difficulty;
@@ -107,7 +110,7 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     const was = views.Condition.ofVigor(&res.config, vigor);
     vigor.v -= q.verb.consumes.energy;
     const crossing = views.Condition.crossing(was, views.Condition.ofVigor(&res.config, vigor));
-    ledger.pay(w, e, cat, &q.verb.consumes, 1);
+    ledger_sys.pay(w, e, cat, &q.verb.consumes, 1);
     if (q.verb.consumes.items.len > 0) goodsMoved(w, e, res);
 
     _ = res.events.writer(events.WorkBegun).push(.{
@@ -136,7 +139,7 @@ fn refusal(s: Standing) Reason {
 /// After a verb paid or yielded goods: settle the body and larder on what the goods now do, and
 /// emit `GoodsChanged`.
 fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
-    effects.apply(w, e, &res.catalog);
+    effects_sys.apply(w, e, &res.catalog);
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
@@ -158,7 +161,7 @@ pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32) void
         const gi = cat.goodIndex(it.id) orelse continue;
         if (stacks.amount(w, e, gi) == 0) none[k] = gi;
     }
-    const receipt = ledger.draw(w, e, cat, &v.output, v.items, res.random(), quality, 1);
+    const receipt = ledger_sys.draw(w, e, cat, &v.output, v.items, res.random(), quality, 1);
     if (ledger.hasGood(&receipt)) goodsMoved(w, e, res);
     var first_good: ?u16 = null;
     for (none) |maybe| if (maybe) |gi| if (stacks.amount(w, e, gi) > 0) {
@@ -317,7 +320,7 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     const cat = &res.catalog;
     const e = spawn_agent(&w, 10, 0);
     const fish = cat.actionIndex("fish").?;
-    stacks.set(&w, cat, e, cat.goodIndex("fish_rod").?, 1);
+    stacks_sys.set(&w, cat, e, cat.goodIndex("fish_rod").?, 1);
     const q = quote(&w, e, cat, res.config, .temperate, fish).?;
     try testing.expectEqual(Standing.short, q.standing);
     try testing.expectEqual(roster.Resource.biomass, q.short.?);
@@ -386,7 +389,7 @@ test "a resource amount is paid at begin and named in the line the finish writes
     var res = try test_res();
     defer res.catalog.deinit();
     const e = spawn_agent(&w, 10, 3);
-    stacks.set(&w, &res.catalog, e, res.catalog.goodIndex("fish_rod").?, 1);
+    stacks_sys.set(&w, &res.catalog, e, res.catalog.goodIndex("fish_rod").?, 1);
     const fish = res.catalog.actionIndex("fish").?;
     _ = begin(&w, e, &res, fish);
     logged(&w, &res);

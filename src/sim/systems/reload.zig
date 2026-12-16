@@ -219,7 +219,7 @@ test "a swap carries goods, work, the reach seen-set and the Act I offers to the
 
     swap(&res, &w, try roster.load(testing.allocator, .{ .recipes = actions_b, .goods = goods_b }, null));
     const b = &res.catalog;
-    const goods = @import("./stacks.zig").of(&w, e);
+    const goods = @import("../queries/stacks.zig").of(&w, e);
     try testing.expectEqual(@as(f32, 2), goods.amount[b.goodIndex("rod").?]);
     try testing.expectEqual(@as(f32, 1), goods.amount[b.goodIndex("bed").?]);
     try testing.expectEqual(@as(f32, 0), goods.amount[b.goodIndex("net").?]);

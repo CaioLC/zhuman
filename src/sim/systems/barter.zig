@@ -252,7 +252,7 @@ test "barter settles once and emits Traded with the passerby" {
     try testing.expect(r.next() == null);
 }
 
-const effects = @import("./effects.zig");
+const effects = @import("../queries/effects.zig");
 
 fn test_res() !Resources {
     var res: Resources = .{

@@ -63,6 +63,9 @@ pub const systems = struct {
 
 pub const queries = struct {
     pub const market = @import("./queries/market.zig");
+    pub const effects = @import("./queries/effects.zig");
+    pub const ledger = @import("./queries/ledger.zig");
+    pub const stacks = @import("./queries/stacks.zig");
 };
 
 pub const kernel = struct {

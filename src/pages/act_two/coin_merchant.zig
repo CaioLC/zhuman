@@ -10,7 +10,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const ledger = ha.sim.systems.ledger;
+const ledger = ha.sim.queries.ledger;
 const roster = ha.sim.roster;
 const merchant = ha.sim.systems.merchant;
 const market = ha.sim.queries.market;

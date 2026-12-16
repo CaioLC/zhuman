@@ -79,7 +79,7 @@ pub fn detect_death(states: *States, living: LivingPlayer) void {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
-const effects = @import("./effects.zig");
+const effects = @import("../queries/effects.zig");
 
 test "new_run requests Act I once for several intents, and nothing without one" {
     var w = try World.init(std.testing.allocator);
