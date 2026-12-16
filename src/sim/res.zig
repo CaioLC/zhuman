@@ -87,10 +87,34 @@ pub const Requested = struct {
     difficulty: Difficulty = .temperate,
 };
 
-/// How tired an agent is, in bands: the `views.Condition` enum. One vocabulary for the condition
-/// word, the vigor chip's color, the "you feel weak" log lines and labor's yield penalty; the
-/// band is read from the two thresholds in one place (`views.Condition.ofVigor`).
-pub const Band = views.Condition.Band;
+/// How tired an agent is: rested, weary (labor yields `Config.weary_yield`), spent. The band of
+/// a vigor is its fraction against the two thresholds, `Config.condition(vigor.v / vigor.max)`.
+/// One vocabulary for the condition word, the vigor chip's tone, the "you feel weak" log lines
+/// and labor's yield step. Nothing remembers it: a crossing is the band before a change to the
+/// vigor against the band after, taken where the vigor changes. `metabolize` reports its own as
+/// `BandCrossed`; `actions.begin` and `capital.begin` carry theirs on `WorkBegun.weary`, because
+/// the log words labor's toll ("You feel weak. Work will yield less.") apart from hunger ("You
+/// feel weak with hunger.").
+pub const Band = enum {
+    alive,
+    weary,
+    spent,
+
+    /// A band change: where the agent was and where it is now.
+    pub const Crossing = struct { from: Band, to: Band };
+
+    /// The crossing from `was` to `now`, or null when the band held.
+    pub fn crossing(was: Band, now: Band) ?Crossing {
+        if (was == now) return null;
+        return .{ .from = was, .to = now };
+    }
+
+    /// Whether a crossing is the first step out of `alive`: what `WorkBegun.weary` says.
+    pub fn wearied(c: ?Crossing) bool {
+        const step = c orelse return false;
+        return step.from == .alive and step.to != .alive;
+    }
+};
 
 /// Tuning knobs. Never written at runtime, and deliberately not part of `Sim`, so starting a
 /// fresh run does not discard a setting the player chose. They are runtime fields rather than
@@ -140,7 +164,7 @@ pub const Config = struct {
     cancel_refund: f32 = 0.5,
 
     /// Which band a vigor fraction falls in. The single definition of the two
-    /// thresholds; `views.Condition.ofVigor` is its one caller.
+    /// thresholds: the band of a vigor is `condition(vigor.v / vigor.max)`.
     pub fn condition(self: Config, frac: f32) Band {
         if (frac <= self.spent_frac) return .spent;
         if (frac < self.weary_frac) return .weary;
@@ -814,6 +838,29 @@ pub const neighbours = struct {
     };
 
 };
+
+test "a band is the vigor fraction against the two thresholds, and a crossing a change of band" {
+    const cfg = Config{};
+    var vigor = comp.Vigor{ .v = 10, .max = 10 };
+    const rested = cfg.condition(vigor.v / vigor.max);
+    try std.testing.expectEqual(Band.alive, rested);
+    try std.testing.expect(Band.crossing(rested, rested) == null);
+    vigor.v = 3.4; // below the WEARY 35%
+    const weary = cfg.condition(vigor.v / vigor.max);
+    try std.testing.expectEqual(Band.Crossing{ .from = .alive, .to = .weary }, Band.crossing(rested, weary).?);
+    vigor.v = 1.0; // below the SPENT 12%
+    const spent = cfg.condition(vigor.v / vigor.max);
+    try std.testing.expectEqual(Band.Crossing{ .from = .weary, .to = .spent }, Band.crossing(weary, spent).?);
+    try std.testing.expectEqual(Band.Crossing{ .from = .spent, .to = .alive }, Band.crossing(spent, rested).?);
+}
+
+test "wearied is a fall out of alive, and nothing else" {
+    try std.testing.expect(Band.wearied(.{ .from = .alive, .to = .weary }));
+    try std.testing.expect(Band.wearied(.{ .from = .alive, .to = .spent }));
+    try std.testing.expect(!Band.wearied(.{ .from = .weary, .to = .spent }));
+    try std.testing.expect(!Band.wearied(.{ .from = .weary, .to = .alive }));
+    try std.testing.expect(!Band.wearied(null));
+}
 
 test "Config.clampMetabolism bounds the rate into [min, max]" {
     const cfg = Config{};

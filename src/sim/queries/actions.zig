@@ -12,7 +12,6 @@ const ledger = @import("./ledger.zig");
 const res_mod = @import("../res.zig");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
-const views = @import("../views.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
@@ -28,10 +27,10 @@ const Receipt = @FieldType(events.WorkDone, "receipt");
 // A linear slide was tried and rejected: constant band churn.
 
 /// The current yield multiplier for an agent's condition — 1.0 while `.alive`, else
-/// `Config.weary_yield`. It reads the band (`views.Condition`), the same the condition
-/// word and the vigor chip read, so the three cannot drift apart.
-pub fn yield_factor(cond: *const views.Condition, cfg: res_mod.Config) f32 {
-    return cfg.yield_of(cond.band);
+/// `Config.weary_yield`. It reads the band (`res.Band`), the same the condition word and the
+/// vigor chip read, so the three cannot drift apart.
+pub fn yield_factor(band: res_mod.Band, cfg: res_mod.Config) f32 {
+    return cfg.yield_of(band);
 }
 
 /// Why a verb cannot begin right now, or `ready`: the standing `views.Quotes` carries per verb.
@@ -75,8 +74,7 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Confi
     if (cat.runBy(ai) != null) return null;
     const v = verbOf(w, e, cat, ai, d) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    const cond = views.Condition.ofVigor(&cfg, vigor);
-    var q = Quote{ .verb = v, .standing = .ready, .quality = yield_factor(&cond, cfg) };
+    var q = Quote{ .verb = v, .standing = .ready, .quality = yield_factor(cfg.condition(vigor.v / vigor.max), cfg) };
     if (w.has(e, comp.Busy)) {
         q.standing = .busy; // one body, one act
     } else if (v.consumes.energy >= vigor.v) {
@@ -165,13 +163,12 @@ const testing = std.testing;
 test "yield_factor: two stable levels split at the WEARY threshold" {
     const cfg = res_mod.Config{};
     var v = comp.Vigor{ .v = 10, .max = 10 };
-    try testing.expectEqual(@as(f32, 1.0), yield_factor(&views.Condition.ofVigor(&cfg, &v), cfg));
+    try testing.expectEqual(@as(f32, 1.0), yield_factor(cfg.condition(v.v / v.max), cfg));
     v.v = 3.5; // exactly the threshold — not yet weak (strictly below crosses)
-    try testing.expectEqual(@as(f32, 1.0), yield_factor(&views.Condition.ofVigor(&cfg, &v), cfg));
+    try testing.expectEqual(@as(f32, 1.0), yield_factor(cfg.condition(v.v / v.max), cfg));
     v.v = 3.4;
-    try testing.expectEqual(cfg.weary_yield, yield_factor(&views.Condition.ofVigor(&cfg, &v), cfg));
-    const spent = views.Condition{ .band = .spent };
-    try testing.expectEqual(cfg.weary_yield, yield_factor(&spent, cfg));
+    try testing.expectEqual(cfg.weary_yield, yield_factor(cfg.condition(v.v / v.max), cfg));
+    try testing.expectEqual(cfg.weary_yield, yield_factor(.spent, cfg));
 }
 
 /// The index of the good named `name` in the catalog's goods.

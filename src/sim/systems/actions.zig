@@ -12,11 +12,11 @@ const ledger_sys = @import("./ledger.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
-const views = @import("../views.zig");
 const stacks = @import("../queries/stacks.zig");
 const stacks_sys = @import("./stacks.zig");
 
 const Resources = res_mod.Resources;
+const Band = res_mod.Band;
 const World = world.World;
 const Entity = world.Entity;
 const Reason = events.Refused.Reason;
@@ -36,17 +36,17 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
 
     // Pay the price upfront. The strict energy gate keeps vigor > 0, so labor alone can't
     // kill — running the body to death takes starving it of the refill. The band the toll
-    // moves is labor's, carried on `WorkBegun.weary`, not the metabolism's (`views.Condition`).
-    const was = views.Condition.ofVigor(&res.config, vigor);
+    // moves is labor's, carried on `WorkBegun.weary`, not the metabolism's (`Band`).
+    const was = res.config.condition(vigor.v / vigor.max);
     vigor.v -= q.verb.consumes.energy;
-    const crossing = views.Condition.crossing(was, views.Condition.ofVigor(&res.config, vigor));
+    const crossing = Band.crossing(was, res.config.condition(vigor.v / vigor.max));
     ledger_sys.pay(w, e, cat, &q.verb.consumes, 1);
     if (q.verb.consumes.items.len > 0) goodsMoved(w, e, res);
 
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
         .doing = .{ .labor = ai },
-        .weary = views.Condition.wearied(crossing),
+        .weary = Band.wearied(crossing),
         .energy = q.verb.consumes.energy,
         .paid = ledger.receiptOf(cat, &q.verb.consumes, 1),
     });

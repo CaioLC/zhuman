@@ -17,7 +17,7 @@ const Entity = world.Entity;
 const Query = ecs.Query;
 const With = ecs.With;
 const EventWriter = ecs.EventWriter;
-const views = @import("../views.zig");
+const Band = res_mod.Band;
 
 /// Advance the run clock while the actor lives. Driven by the player's presence — with no
 /// player (dead) the clock freezes, so the game-over screen shows the day you died. With one
@@ -68,7 +68,7 @@ pub fn update_food(
 /// feast and burn the stock.
 /// The larder emptying is a fact once, on the frame it happens: `FoodRanOut`; so is a change of
 /// condition band, `BandCrossed`, the band before the tick's change against the band after
-/// (`views.Condition`). Runs after `update_food` (spoilage claims its share first) and before
+/// (`Band`). Runs after `update_food` (spoilage claims its share first) and before
 /// `mark_dead` (starving to 0 dies the same frame).
 pub fn metabolize(
     time: *const res_mod.Time,
@@ -82,7 +82,7 @@ pub fn metabolize(
     while (it.next()) |entry| {
         const e: Entity, const vigor: *comp.Vigor, const food: *comp.InventoryFood, const met: *comp.Metabolism = entry;
         const food_before = food.v;
-        const was = views.Condition.ofVigor(cfg, vigor);
+        const was = cfg.condition(vigor.v / vigor.max);
 
         if (food.v > 0) {
             const want = met.base_rate * cfg.clampMetabolism(met.rate) * dt_days;
@@ -99,7 +99,7 @@ pub fn metabolize(
 
         // Edge-triggered — once, on the frame the larder empties.
         if (food_before > 0 and food.v <= 0) _ = ran_out.push(.{ .agent = e });
-        if (views.Condition.crossing(was, views.Condition.ofVigor(cfg, vigor))) |c| _ = crossed.push(.{ .agent = e, .from = c.from, .to = c.to });
+        if (Band.crossing(was, cfg.condition(vigor.v / vigor.max))) |c| _ = crossed.push(.{ .agent = e, .from = c.from, .to = c.to });
     }
 }
 

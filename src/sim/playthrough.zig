@@ -22,11 +22,11 @@
 const std = @import("std");
 const ecs = @import("./ecs.zig");
 const comp = @import("./components.zig");
-const views = @import("./views.zig");
 const tag = @import("./tags.zig");
 const events = @import("./events.zig");
 const roster = @import("./roster.zig");
 const schedule = @import("./schedule.zig");
+const actions = @import("./queries/actions.zig");
 const capital = @import("./queries/capital.zig");
 const stacks = @import("./queries/stacks.zig");
 const effects = @import("./queries/effects.zig");
@@ -186,11 +186,11 @@ fn suppliedRation(cfg: *const res_mod.Config, base_rate: f32) f32 {
     return @max(cfg.metabolism_rate_min, food_a_day / base_rate);
 }
 
-/// One decision, between two ticks, as the page would make it from what it reads.
+/// One decision, between two ticks, written as the intents a page writes. It asks the gates
+/// itself, `capital.quote` for the building it weighs and `actions.quote` for a verb it begins,
+/// and reads the band from `Config.condition`.
 fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const cat = &res.catalog;
-    const read = views.quotes(w, res, e).?;
-    const quotes = &read;
     const vigor = w.get(e, comp.Vigor).?;
     const larder = w.get(e, comp.InventoryFood).?;
     const food = larder.v;
@@ -198,7 +198,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const held = stacks.of(w, e);
     const goods = &held;
     const blds = w.get(e, comp.Buildings);
-    const band = views.condition(w, res, e).?.band;
+    const band = res.config.condition(vigor.v / vigor.max);
     const met = w.get(e, comp.Metabolism).?;
     const kit = Kit.of(goods, cat);
 
@@ -283,14 +283,14 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const camp = capital.buildingsOwned(w, e, cat) >= (res_mod.market.Schedule{}).camp_kinds;
     const saving = camp and next_tool != null;
     if (!saving) {
-        if (t) |b| if (quotes.builds[b]) |q| switch (q.standing) {
+        if (t) |b| if (capital.quote(w, e, cat, res.sim.difficulty, b)) |q| switch (q.standing) {
             .ready => return push(res, events.BeginBuild{ .agent = e, .bi = b }),
             // The order is on hand and only the body is short: rest until it is not.
             .energy => if (food >= food_floor) return,
             else => {},
         };
-        if (make) |m| if (quotes.verbs[m]) |q| switch (q.standing) {
-            .ready => return begin(w, res, e, quotes, m),
+        if (make) |m| if (actions.quote(w, e, cat, res.config, res.sim.difficulty, m)) |q| switch (q.standing) {
+            .ready => return begin(w, res, e, m),
             .energy => if (food >= food_floor) return,
             else => {},
         };
@@ -320,18 +320,18 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
         // woodcutter splits the wood the shortfall will cost, and with that in hand forages.
         if (food >= roof_larder) return; // resting
         const paid_for = biomass >= roof + (roof_larder - food) * res_mod.market.food_ask * dearest;
-        return begin(w, res, e, quotes, if (buying and !paid_for and food >= bought_floor) labor else gather);
+        return begin(w, res, e, if (buying and !paid_for and food >= bought_floor) labor else gather);
     }
-    if (food < floor) return begin(w, res, e, quotes, gather);
+    if (food < floor) return begin(w, res, e, gather);
     // A woodcutter with its next build and its next larder paid for has wood enough: it forages.
-    if (buying and biomass >= cost + eats_a_day * bought_days * res_mod.market.food_ask * dearest) return begin(w, res, e, quotes, gather);
-    begin(w, res, e, quotes, work);
+    if (buying and biomass >= cost + eats_a_day * bought_days * res_mod.market.food_ask * dearest) return begin(w, res, e, gather);
+    begin(w, res, e, work);
 }
 
-/// Begin verb `ai` when it is ready and the body is rested enough to lock a full yield (or the
-/// larder is empty, when foraging cannot wait).
-fn begin(w: *const World, res: *Resources, e: Entity, quotes: *const views.Quotes, ai: u16) void {
-    const v = quotes.verbs[ai] orelse return;
+/// Begin verb `ai` when its quote is ready (`actions.quote`) and the body is rested enough to
+/// lock a full yield (or the larder is empty, when foraging cannot wait).
+fn begin(w: *const World, res: *Resources, e: Entity, ai: u16) void {
+    const v = actions.quote(w, e, &res.catalog, res.config, res.sim.difficulty, ai) orelse return;
     if (!v.ready()) return;
     const vigor = w.get(e, comp.Vigor).?;
     const starving = w.get(e, comp.InventoryFood).?.v < 0.5;

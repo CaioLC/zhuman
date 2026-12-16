@@ -1,8 +1,9 @@
 //! The reads of capital (`systems/capital.zig` holds the build path and the doors of
 //! ownership): where a build stands, and what an agent owns.
 //!
-//! `quote` is the one gate calculation: the quotes view reads its answer for the BUILD row and a
-//! decider (`views.Quotes`), and `begin` asks it again at apply time.
+//! `quote` is the one gate calculation: the quotes view reads its answer for the BUILD row
+//! (`views.Quotes`), a decider asks it for a building it weighs, and `begin` asks it again at
+//! apply time.
 //!
 //! Gates beside the price. A building's `input.requires` lists goods, buildings and verbs in
 //! `any`/`all` (`effects.gatesMet`, the verbs' own gate reading). `unlock` —

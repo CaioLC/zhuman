@@ -1,14 +1,15 @@
 //! The views: what the simulation derives from the game state, worked out when read and never
 //! stored. A component (`components.zig`) is state the simulation reads or that remembers
-//! something; a view is computed from the components by `of`. `Condition` is the band the vigor
-//! falls in, `Outlook` the body's projection at its ration, `Quotes` what each verb and recipe
-//! would answer right now, and `Generator` where one generator's cycle stands.
+//! something; a view is computed from the components by `of`. `Outlook` is the body's
+//! projection at its ration, `Quotes` what each verb and recipe would answer right now, and
+//! `Generator` where one generator's cycle stands.
 //!
-//! A reader asks through `condition`, `outlook`, `quotes` and `generator`. The outlook and the
-//! quotes are worked out once per agent and kept in `Cache` until the world changes; the band and
-//! a generator are reads of a few components and are worked out on every ask. Only a reader outside the tick asks, the page build and the playthrough
-//! between ticks: a system inside the tick would keep what the rest of the tick then changes,
-//! and the systems run the gates themselves (`actions.quote`, `capital.quote`).
+//! A reader asks through `condition` (the agent's band, `res.Band`), `outlook`, `quotes` and
+//! `generator`. The outlook and the quotes are worked out once per agent and kept in `Cache`
+//! until the world changes; the band and a generator are reads of a few components and are
+//! worked out on every ask. Only the page build asks, outside the tick: a system inside the tick
+//! would keep what the rest of the tick then changes, and the systems and the playthrough run
+//! the gates themselves (`actions.quote`, `capital.quote`).
 
 const std = @import("std");
 const comp = @import("./components.zig");
@@ -24,39 +25,7 @@ const Entity = ecs.Entity;
 const Catalog = roster.Catalog;
 const Config = res_mod.Config;
 const Resources = res_mod.Resources;
-
-/// The agent's condition band: the vigor fraction against the two thresholds
-/// (`Config.condition`). The condition word, the vigor chip's tone and labor's yield step read
-/// it. Nothing remembers it: a crossing is the band before a change to the vigor against the
-/// band after, taken where the vigor changes. `metabolize` reports its own as `BandCrossed`;
-/// `actions.begin` and `capital.begin` carry theirs on `WorkBegun.weary`, because the log words
-/// labor's toll ("You feel weak. Work will yield less.") apart from hunger ("You feel weak with
-/// hunger.").
-pub const Condition = struct {
-    /// How tired an agent is: rested, weary (labor yields `Config.weary_yield`), spent.
-    pub const Band = enum { alive, weary, spent };
-    band: Band = .alive,
-
-    /// A band change: where the agent was and where it is now.
-    pub const Crossing = struct { from: Band, to: Band };
-
-    /// The band `vigor` falls in.
-    pub fn ofVigor(cfg: *const Config, vigor: *const comp.Vigor) Condition {
-        return .{ .band = cfg.condition(vigor.v / vigor.max) };
-    }
-
-    /// The crossing from `was` to `now`, or null when the band held.
-    pub fn crossing(was: Condition, now: Condition) ?Crossing {
-        if (was.band == now.band) return null;
-        return .{ .from = was.band, .to = now.band };
-    }
-
-    /// Whether a crossing is the first step out of `alive`: what `WorkBegun.weary` says.
-    pub fn wearied(c: ?Crossing) bool {
-        const step = c orelse return false;
-        return step.from == .alive and step.to != .alive;
-    }
-};
+const Band = res_mod.Band;
 
 /// The body's outlook at the current eating rate, from the vigor, the larder and the metabolism:
 /// how many days the larder lasts, and whether and how fast the vigor recovers. The PLAYER lines
@@ -149,7 +118,7 @@ pub const Outlook = struct {
 };
 
 /// What each of the agent's verbs and recipes would answer right now, through `actions.quote`
-/// and `capital.quote`, so a tile, a BUILD row and a decider read one answer. It holds the standings and the per-item numbers, not the terms: a
+/// and `capital.quote`, so a tile and a BUILD row read one answer. It holds the standings and the per-item numbers, not the terms: a
 /// verb's effective terms stay the pure read `actions.verbOf`. Every slot is indexed by the
 /// record's catalog index. The handlers do not read it: `begin` asks the rule again at apply
 /// time, and the rule is the authority.
@@ -263,10 +232,10 @@ fn Slot(comptime T: type) type {
     return struct { agent: Entity, value: ?T };
 }
 
-/// Agent `e`'s condition band, or null when it has no vigor.
-pub fn condition(w: *const World, res: *const Resources, e: Entity) ?Condition {
+/// Agent `e`'s condition band (`res.Band`), or null when it has no vigor.
+pub fn condition(w: *const World, res: *const Resources, e: Entity) ?Band {
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    return Condition.ofVigor(&res.config, vigor);
+    return res.config.condition(vigor.v / vigor.max);
 }
 
 /// Agent `e`'s outlook (`Outlook.of`), worked out on the first ask since the world last changed.
@@ -295,29 +264,6 @@ pub fn quotes(w: *const World, res: *Resources, e: Entity) ?Quotes {
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-
-test "a band is the vigor fraction against the two thresholds, and a crossing a change of band" {
-    const cfg = Config{};
-    var vigor = comp.Vigor{ .v = 10, .max = 10 };
-    const rested = Condition.ofVigor(&cfg, &vigor);
-    try testing.expectEqual(Condition.Band.alive, rested.band);
-    try testing.expect(Condition.crossing(rested, rested) == null);
-    vigor.v = 3.4; // below the WEARY 35%
-    const weary = Condition.ofVigor(&cfg, &vigor);
-    try testing.expectEqual(Condition.Crossing{ .from = .alive, .to = .weary }, Condition.crossing(rested, weary).?);
-    vigor.v = 1.0; // below the SPENT 12%
-    const spent = Condition.ofVigor(&cfg, &vigor);
-    try testing.expectEqual(Condition.Crossing{ .from = .weary, .to = .spent }, Condition.crossing(weary, spent).?);
-    try testing.expectEqual(Condition.Crossing{ .from = .spent, .to = .alive }, Condition.crossing(spent, rested).?);
-}
-
-test "wearied is a fall out of alive, and nothing else" {
-    try testing.expect(Condition.wearied(.{ .from = .alive, .to = .weary }));
-    try testing.expect(Condition.wearied(.{ .from = .alive, .to = .spent }));
-    try testing.expect(!Condition.wearied(.{ .from = .weary, .to = .spent }));
-    try testing.expect(!Condition.wearied(.{ .from = .weary, .to = .alive }));
-    try testing.expect(!Condition.wearied(null));
-}
 
 // A ration for the pure projection: 6 food a day, 8 vigor a day while fed.
 const base_in = Outlook.Inputs{ .food = 4, .quality = 1, .vigor = 5, .vigor_max = 10, .base_rate = 6, .rate = 1.0, .regen_per_day = 8 };

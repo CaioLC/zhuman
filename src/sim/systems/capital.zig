@@ -26,7 +26,6 @@ const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
-const views = @import("../views.zig");
 const stacks = @import("../queries/stacks.zig");
 const stacks_sys = @import("./stacks.zig");
 const capital = @import("../queries/capital.zig");
@@ -34,6 +33,7 @@ const capital = @import("../queries/capital.zig");
 const World = world.World;
 const Entity = world.Entity;
 const Resources = res_mod.Resources;
+const Band = res_mod.Band;
 const Catalog = roster.Catalog;
 const Reason = events.Refused.Reason;
 const Receipt = @FieldType(events.WorkDone, "receipt");
@@ -54,15 +54,15 @@ pub fn begin(w: *World, e: Entity, res: *Resources, bi: u16) ?Reason {
     };
     const price = &q.price;
     const vigor = w.get(e, comp.Vigor).?;
-    const was = views.Condition.ofVigor(&res.config, vigor);
+    const was = res.config.condition(vigor.v / vigor.max);
     vigor.v -= price.energy;
-    // The band the toll moves is the build's, not the metabolism's (`views.Condition`).
-    const crossing = views.Condition.crossing(was, views.Condition.ofVigor(&res.config, vigor));
+    // The band the toll moves is the build's, not the metabolism's (`Band`).
+    const crossing = Band.crossing(was, res.config.condition(vigor.v / vigor.max));
     ledger_sys.pay(w, e, cat, price, 1);
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
         .doing = .{ .build = bi },
-        .weary = views.Condition.wearied(crossing),
+        .weary = Band.wearied(crossing),
         .energy = price.energy,
         .paid = ledger.receiptOf(cat, price, 1),
     });

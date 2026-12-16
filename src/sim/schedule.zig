@@ -22,7 +22,7 @@
 //! handlers and `new_run`.
 //!
 //! `tick` ends by emptying the view cache (`views.Cache`), so a view read after it, by the page
-//! build or the playthrough, is worked out from the world the tick left.
+//! build, is worked out from the world the tick left.
 
 const std = @import("std");
 const engine = @import("ecs");

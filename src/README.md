@@ -50,22 +50,23 @@ take vigor to zero — **starvation is the only path to death**.
 field defaults, `spawn_agent` spawns them default-valued, and `baselines.zig` *reads* those
 defaults (`(comp.Vigor{}).max`) as the canonical ceiling/larder baseline, a value that cannot drift from the spawn.
 
-**Three views are derived, and none is stored.** `views.zig` declares each beside the
-calculation that works it out from the world (`of`). A reader asks through `views.condition`,
-`views.outlook` and `views.quotes`; the last two are worked out on the first ask for an agent and
-kept in `sim.Resources.cache` (`views.Cache`, one slot each) until `schedule.tick` ends or the
-fixture seed sets a world by hand, the two places the world changes between reads. Only a reader
-outside the tick asks, the page build and the playthrough between ticks; a system runs the gates
-itself.
+**The band is worked out where it is read, and never stored.** `sim.Band` (`res.zig`) is how
+tired an agent is, `alive`, `weary` or `spent`: the vigor fraction against the two thresholds,
+`Config.condition(vigor.v / vigor.max)`. Labor's yield step (`actions.yield_factor`) and the
+vigor chip's tone read it. A crossing is the band before a change to the vigor against the band
+after, taken where the vigor changes (`Band.crossing`). `metabolize` reports its own as
+`BandCrossed`; `actions.begin` and `capital.begin` carry theirs on `WorkBegun.weary`
+(`Band.wearied`), because the log words labor's toll ("You feel weak. Work will yield less.")
+apart from hunger ("You feel weak with hunger."); a generator's collection reports none.
 
-- `views.Condition` is the agent's band, `alive`, `weary` or `spent` (`Condition.Band`, `sim.Band`):
-  the vigor fraction against the two thresholds (`Config.condition`, through
-  `Condition.ofVigor`). The vigor chip's tone and labor's yield step (`actions.yield_factor`)
-  read it. Nothing remembers it: a crossing is the band before a change to the vigor against the
-  band after, taken where the vigor changes (`Condition.crossing`). `metabolize` reports its own
-  as `BandCrossed`; `actions.begin` and `capital.begin` carry theirs on `WorkBegun.weary`,
-  because the log words labor's toll ("You feel weak. Work will yield less.") apart from hunger
-  ("You feel weak with hunger."); a generator's collection reports none.
+**Three views are derived, and none is stored.** `views.zig` declares each beside the
+calculation that works it out from the world (`of`). A reader asks through `views.outlook`,
+`views.quotes` and `views.generator`, and the agent's band through `views.condition`; the outlook
+and the quotes are worked out on the first ask for an agent and kept in `sim.Resources.cache`
+(`views.Cache`, one slot each) until `schedule.tick` ends or the fixture seed sets a world by
+hand, the two places the world changes between reads. Only the page build asks, outside the
+tick; a system and the playthrough ask the gates themselves.
+
 - `views.Outlook` is the PLAYER projection: the days the larder lasts at the current rate
   (`food_days`) and a tagged `Recovery`, `at_ceiling`, `no_food`, `no_quality`,
   `partial { days, restored }` or `recovering { days }`. `Outlook.of` works it out (`project`)
@@ -76,8 +77,8 @@ itself.
 - `views.Quotes` is what each verb and recipe would answer right now: per verb the standing and
   the quality a begin would lock, per recipe the standing, the count owned and the reach, and in
   each the first resource it cannot pay. `Quotes.of` fills every slot (`fill`) through
-  `actions.quote` and `capital.quote`, so the ACTIONS tile, the BUILD row and a decider read one
-  answer; the handlers still ask the rule at apply time, and the rule is the authority. It holds
+  `actions.quote` and `capital.quote`, so the ACTIONS tile and the BUILD row read one answer; the
+  handlers still ask the rule at apply time, and the rule is the authority. It holds
   standings and not a verb's terms, which stay the pure read `actions.verbOf`.
 - `views.generator` is where one generator's cycle stands: the recipe it runs, by its place in
   the building's `Generator.v`, the standing and the progress. It reads `generators.quote`, which
@@ -414,7 +415,7 @@ Naming convention: `update_<component_snake_case>` drives one component.
 
 Band crossings — "You feel weak with hunger.", "You are starving." — are `metabolize`'s
 `BandCrossed`, from `Config.condition(frac)`, the single definition of the ALIVE/WEARY/SPENT
-thresholds, read in `views.Condition.ofVigor` alone.
+thresholds.
 
 ## Actions and capital (`sim/queries/actions.zig`, `sim/queries/capital.zig`, `sim/systems/actions.zig`, `sim/systems/capital.zig`)
 
@@ -442,10 +443,11 @@ list of goods, buildings and verbs, a good passing while one unit is owned and a
 it is held (`effects.held`, read from the world by `actions.verbOf`). A verb with no gate is everyone's: Forage and Scavenge are the player's from
 the first breath that way. `actions.quote` is the one gate
 calculation: the verb's effective terms, the quality a begin would lock (`yield_factor` over
-the agent's `Condition` band), and a `Standing` of `ready`, `busy`, `energy` or `short` with
-the first resource it cannot pay. It fills the verb slots of `views.Quotes`, which the tile
-reads, and `begin` asks it again at apply time. An agent without a `Vigor` or a `Condition`
-has no quote, and a recipe a generator runs has none: it is collected, not begun.
+the agent's band, `Config.condition`), and a `Standing` of `ready`, `busy`, `energy` or `short`
+with the first resource it cannot pay. It fills the verb slots of `views.Quotes`, which the tile
+reads, the playthrough asks it for a verb it begins, and `begin` asks it again at apply time.
+An agent without a `Vigor` has no quote, and a recipe a generator runs has none: it is
+collected, not begun.
 
 **Labor resolves in two halves,** because actions take time:
 
@@ -892,8 +894,8 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.save_file`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
-| `views.zig` | what is derived from the game state, worked out when read: `Condition` (`ofVigor`, `crossing`, `wearied`), `Outlook` (`of`, `project`) and `Quotes` (`of`, `fill`); the readers `condition`, `outlook` and `quotes`; and `Cache`, the views worked out since the world last changed |
-| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `market` namespace holds the passerby's and the merchant's shapes: the encounter, its wares, phases and schedule, bundles, quotes and refusals, the board's food rates and a trader's memory (its level bounds, the chances of a reprice, `Flow`); the merchant's visit, the lots taken in it and its price levels. The `merchant` namespace holds the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`): `MerchantTerm`, `MerchantLot`, `lots`, and `group_of`, the lot each item's price level is kept at; the `exchange` namespace the Exchange's price (`cost`) and the population it waits on (`people_needed`); the `neighbours` namespace the neighbour book (a stand-in; see `../docs/roadmap.md`): `Market`, the book `Sim.neighbours` holds, its `Agent`s with their `Trade`, `Post` and `Evidence`, the lone actor's Act I `Offers` keyed by `Holding`, the twelve `items` and their `base` values, the name tables, the neighbours seeded (`people`) and the settlement's `reserve`; `opening_line` is the line every run begins with |
+| `views.zig` | what the page reads that is derived from the game state, worked out when read: `Outlook` (`of`, `project`), `Quotes` (`of`, `fill`) and `Generator`; the readers `condition` (the agent's `Band`), `outlook`, `quotes` and `generator`; and `Cache`, the views worked out since the world last changed |
+| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `market` namespace holds the passerby's and the merchant's shapes: the encounter, its wares, phases and schedule, bundles, quotes and refusals, the board's food rates and a trader's memory (its level bounds, the chances of a reprice, `Flow`); the merchant's visit, the lots taken in it and its price levels. The `merchant` namespace holds the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`): `MerchantTerm`, `MerchantLot`, `lots`, and `group_of`, the lot each item's price level is kept at; the `exchange` namespace the Exchange's price (`cost`) and the population it waits on (`people_needed`); the `neighbours` namespace the neighbour book (a stand-in; see `../docs/roadmap.md`): `Market`, the book `Sim.neighbours` holds, its `Agent`s with their `Trade`, `Post` and `Evidence`, the lone actor's Act I `Offers` keyed by `Holding`, the twelve `items` and their `base` values, the name tables, the neighbours seeded (`people`) and the settlement's `reserve`; `opening_line` is the line every run begins with |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`), the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the intents and facts, `Refused.Intent` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the template audit harness's poke of one component) and `RosterChanged` (the host's report of a changed roster file) among them |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
@@ -931,7 +933,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `stacks.zig` | the goods an agent holds, one entity per good per holder (`comp.Stack`), and what changes them: `put` and `set`, `despawnHeld` and `despawnWith` |
 | `save.zig` | the run and the `Save` shape of `save_file.zig`: `capture`, the world, `Sim` and the state as a `Save`, and `apply`, a `Save` as the run |
 
-`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` a fact carries, the `Refused.Reason` a refusal maps onto), `views.zig` (the condition band labor's yield step reads), the kernel and other queries, never a file under `systems/`.
+`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` a fact carries, the `Refused.Reason` a refusal maps onto), the kernel and other queries, never a file under `systems/`.
 
 | File | Holds |
 |---|---|
