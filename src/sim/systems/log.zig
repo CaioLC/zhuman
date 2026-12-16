@@ -1,16 +1,17 @@
 //! The log system: the one reader that turns facts into `Log` lines. It reads every fact with
-//! the `.log` cursor and words each with the systems' text helpers and the catalog. It reads the
-//! fact types in the order the frame writes them (a transition's facts, then the handlers', then
-//! the tick's in tick order), so one agent's lines land in the order they happened. A fact no
-//! line describes (`GoodsChanged`, an upward `BandCrossed`, a build's beginning, `ActEnded`, whose
-//! curtain is the UI's) is read and passed over.
+//! the `.log` cursor and words each with the text helpers (`queries/actions.zig`,
+//! `kernel/text.zig`) and the catalog. It reads the fact types in the order the frame writes them
+//! (a transition's facts, then the handlers', then the tick's in tick order), so one agent's lines
+//! land in the order they happened. A fact no line describes (`GoodsChanged`, an upward
+//! `BandCrossed`, a build's beginning, `ActEnded`, whose curtain is the UI's) is read and passed
+//! over.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
-const actions = @import("./actions.zig");
-const capital = @import("./capital.zig");
+const actions = @import("../queries/actions.zig");
+const lowerName = @import("../kernel/text.zig").lowerName;
 const res_mod = @import("../res.zig");
 const roster = @import("../roster.zig");
 const merchant = @import("./merchant.zig");
@@ -40,7 +41,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         var buf: [96]u8 = undefined;
         const lines = f.refund.slice();
         sim.log.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
-            capital.lowerName(cat.buildings[f.bi].name, &nbuf),
+            lowerName(cat.buildings[f.bi].name, &nbuf),
             f.refund.total(),
             if (lines.len > 0) actions.goodName(cat, lines[0].good) else "units",
         }) catch "You gave up on the build.");
@@ -105,7 +106,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
                 // A repeat build is stock, not a second effect: count it and say so.
                 var nbuf: [48]u8 = undefined;
                 var buf: [80]u8 = undefined;
-                sim.log.push(.good, std.mem.print(&buf, "Another {s}. You have {d}.", .{ capital.lowerName(rec.name, &nbuf), f.owned }) catch "You made another.");
+                sim.log.push(.good, std.mem.print(&buf, "Another {s}. You have {d}.", .{ lowerName(rec.name, &nbuf), f.owned }) catch "You made another.");
             } else {
                 // The building by name, then what it does.
                 var buf: [@import("../log.zig").max_len]u8 = undefined;
@@ -124,14 +125,14 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
     while (broke.next()) |f| {
         var nbuf: [48]u8 = undefined;
         var buf: [64]u8 = undefined;
-        sim.log.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{capital.lowerName(cat.goods[f.gi].name, &nbuf)}) catch "Something of yours broke.");
+        sim.log.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{lowerName(cat.goods[f.gi].name, &nbuf)}) catch "Something of yours broke.");
     }
 
     var reach = ev.reader(events.RecipeInReach, .log);
     while (reach.next()) |f| {
         var nbuf: [48]u8 = undefined;
         var buf: [96]u8 = undefined;
-        sim.log.push(.good, std.mem.print(&buf, "A new building is within reach: {s}.", .{capital.lowerName(cat.buildings[f.bi].name, &nbuf)}) catch "A new building is within reach.");
+        sim.log.push(.good, std.mem.print(&buf, "A new building is within reach: {s}.", .{lowerName(cat.buildings[f.bi].name, &nbuf)}) catch "A new building is within reach.");
     }
 
     var arrived = ev.reader(events.Arrived, .log);

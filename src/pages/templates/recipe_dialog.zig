@@ -16,7 +16,7 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const roster = ha.sim.roster;
-const capital = ha.sim.systems.capital;
+const capital = ha.sim.queries.capital;
 const effects = ha.sim.queries.effects;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
@@ -167,7 +167,7 @@ pub fn recipe_dialog(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity
         .id = id,
         .width = @min(width, ctx.res.view.metrics.terminal.w - 28),
         .kicker = try a.print("GENERATOR \u{00B7} {s} \u{00B7} {d} RECIPES", .{ try std.ascii.allocUpperString(a, b.name), b.recipes.len }),
-        .title = try a.print("What should the {s} make?", .{capital.lowerName(b.name, &lower)}),
+        .title = try a.print("What should the {s} make?", .{ha.sim.kernel.text.lowerName(b.name, &lower)}),
     });
 
     // The rows paint their own ground, so the ledger stands 1px inside the dialog's outline.

@@ -23,7 +23,8 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const market = @import("../queries/market.zig");
-const capital = @import("./capital.zig");
+const capital = @import("../queries/capital.zig");
+const capital_sys = @import("./capital.zig");
 const res_mod = @import("../res.zig");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
@@ -148,7 +149,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
                 // Selling a good: its effect leaves with the last unit, spares first.
                 const gi = cat.goodIndex(goodOf(line.item).?).?;
                 const units: u32 = @intFromFloat(@ceil(line.qty));
-                _ = capital.release(w, e, res, gi, units);
+                _ = capital_sys.release(w, e, res, gi, units);
             },
         }
         give(enc, line.item, line.qty); // the passerby now carries it
@@ -167,7 +168,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
                 // effect — the same rule a build follows).
                 const gi = cat.goodIndex(goodOf(line.item).?).?;
                 const units: u32 = @intFromFloat(@ceil(line.qty));
-                capital.acquire(w, e, res, gi, units);
+                capital_sys.acquire(w, e, res, gi, units);
                 acquired = gi;
             },
         }
@@ -320,7 +321,7 @@ test "a sell releases the good, credits materials, and passes it to the passerby
     defer res.catalog.deinit();
     const e = spawn_trader(&w);
     // Own a hatchet to sell; its verb comes with it.
-    capital.acquire(&w, e, &res, res.catalog.goodIndex("hatchet").?, 1);
+    capital_sys.acquire(&w, e, &res, res.catalog.goodIndex("hatchet").?, 1);
     try testing.expect(held(&w, e, &res, "chop_wood"));
 
     var q = Quote{
@@ -520,7 +521,7 @@ test "a tool with a prerequisite is its holder's: the net is refused to a player
     try testing.expectEqual(Reason.not_owned, resolve(&w, e, &res, &net, 1).?);
     try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_net"));
 
-    capital.acquire(&w, e, &res, res.catalog.goodIndex("fish_rod").?, 1);
+    capital_sys.acquire(&w, e, &res, res.catalog.goodIndex("fish_rod").?, 1);
     try testing.expect(offered(&w, e, &res.catalog, .fish_net));
     try testing.expect(resolve(&w, e, &res, &net, 1) == null);
     try testing.expect(capital.owns(&w, e, &res.catalog, "fish_net"));
@@ -549,7 +550,7 @@ test "the cookpot is anyone's to buy; the work gloves are the hatchet holder's" 
 
     try testing.expect(!offered(&w, e, &res.catalog, .work_gloves));
     try testing.expectEqual(Reason.not_owned, resolve(&w, e, &res, &gloves, 1).?);
-    capital.acquire(&w, e, &res, res.catalog.goodIndex("hatchet").?, 1);
+    capital_sys.acquire(&w, e, &res, res.catalog.goodIndex("hatchet").?, 1);
     try testing.expect(resolve(&w, e, &res, &gloves, 1) == null);
     try testing.expect(capital.owns(&w, e, &res.catalog, "work_gloves"));
 }

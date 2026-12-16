@@ -32,7 +32,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const capital = ha.sim.systems.capital;
+const capital = ha.sim.queries.capital;
 const roster = ha.sim.roster;
 const ledger = ha.sim.queries.ledger;
 const query = @import("../query.zig");
@@ -658,7 +658,7 @@ fn paidSentence(buf: []u8, lead: []const u8, price: *const roster.Consumes) []co
 /// with its article, a verb by its name.
 fn needsPhrase(buf: []u8, lower_buf: *[48]u8, cat: *const roster.Catalog, id: []const u8) []const u8 {
     if (cat.good(id)) |g| {
-        const name = capital.lowerName(g.name, lower_buf);
+        const name = ha.sim.kernel.text.lowerName(g.name, lower_buf);
         const article = if (name.len > 0 and std.mem.indexOfScalar(u8, "aeiou", name[0]) != null) "an" else "a";
         return std.mem.print(buf, "needs {s} {s}", .{ article, name }) catch "locked";
     }

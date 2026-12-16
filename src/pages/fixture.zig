@@ -1050,7 +1050,7 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
                 } else continue;
                 if (pair.recipe != null or pair.mode != null) if (world.get(player, comp.Generators)) |gens| {
                     const cat = &res.game.catalog;
-                    const ai = if (pair.recipe) |r| cat.actionIndex(r) else ha.sim.systems.capital.generatorOf(cat, pair.id);
+                    const ai = if (pair.recipe) |r| cat.actionIndex(r) else ha.sim.queries.capital.generatorOf(cat, pair.id);
                     if (pair.recipe != null) if (cat.buildingIndex(pair.id)) |bi| {
                         gens.attached[bi] = ai;
                     };
@@ -1075,7 +1075,7 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
     const cat = &res.game.catalog;
     for (0..cat.buildings.len) |bi| {
         const price = ha.sim.queries.effects.price(cat, bi, res.game.sim.difficulty);
-        if (ha.sim.systems.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.queries.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
+        if (ha.sim.queries.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.queries.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
     }
     // The views worked out before the seed read a world it has since set (`views.Cache`).
     res.game.cache.clear();

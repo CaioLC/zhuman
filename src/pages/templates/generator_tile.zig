@@ -23,7 +23,7 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const roster = ha.sim.roster;
-const capital = ha.sim.systems.capital;
+const capital = ha.sim.queries.capital;
 const Verb = ha.sim.queries.effects.Verb;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;

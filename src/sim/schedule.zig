@@ -268,7 +268,7 @@ test "a new run begins at the difficulty asked for; a change mid-run waits for t
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const actions = @import("./systems/actions.zig");
+    const actions = @import("./queries/actions.zig");
     const forage = res.catalog.actionIndex("forage").?;
     const authored = res.catalog.actions[forage].input.consumes.energy;
 

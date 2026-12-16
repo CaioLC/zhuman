@@ -49,7 +49,7 @@ pub fn dominantGood(verb: *const Verb) ?DominantGood {
 /// A good's name in a sentence (`rope bag`), or its id when the roster has no such good.
 pub fn goodWord(cat: *const roster.Catalog, id: []const u8, buf: *[48]u8) []const u8 {
     const gi = cat.goodIndex(id) orelse return id;
-    return ha.sim.systems.capital.lowerName(cat.goods[gi].name, buf);
+    return ha.sim.kernel.text.lowerName(cat.goods[gi].name, buf);
 }
 
 /// What a tile writes for a verb's yield, and the shape its curve icon draws.

@@ -365,7 +365,7 @@ pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Building) []con
         .vigor_ceiling => return "comfort",
         else => {},
     };
-    if (rec.effects.len > 0 or ha.sim.systems.capital.opens(cat, rec.id) != null) return "tool";
+    if (rec.effects.len > 0 or ha.sim.queries.capital.opens(cat, rec.id) != null) return "tool";
     return "good";
 }
 

@@ -5,7 +5,8 @@ const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const actions = @import("./actions.zig");
-const capital = @import("./capital.zig");
+const capital = @import("../queries/capital.zig");
+const capital_sys = @import("./capital.zig");
 const ledger = @import("../queries/ledger.zig");
 const effects = @import("../queries/effects.zig");
 const roster = @import("../roster.zig");
@@ -133,7 +134,7 @@ pub fn resolve_busy(
             // labor: draw at the locked quality, deposit, receipt
             .labor => |ai| actions.finish(w, e, res, ai, b.quality),
             // capital: own the building, settle what it does, receipt
-            .build => |bi| capital.finish(w, e, res, bi),
+            .build => |bi| capital_sys.finish(w, e, res, bi),
         }
     }
 }

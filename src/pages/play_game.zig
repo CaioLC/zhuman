@@ -8,7 +8,7 @@ const ha = @import("ha");
 const ecs = ha.sim.ecs;
 const comp = ha.sim.comp;
 const tag = ha.sim.tag;
-const actions = ha.sim.systems.actions;
+const actions = ha.sim.queries.actions;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 // Ui Interface

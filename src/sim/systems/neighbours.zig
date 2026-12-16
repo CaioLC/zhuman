@@ -29,7 +29,8 @@ const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
 const ledger = @import("../queries/ledger.zig");
 const ledger_sys = @import("./ledger.zig");
-const capital = @import("./capital.zig");
+const capital = @import("../queries/capital.zig");
+const capital_sys = @import("./capital.zig");
 const stacks = @import("../queries/stacks.zig");
 const stacks_sys = @import("./stacks.zig");
 const res_mod = @import("../res.zig");
@@ -151,7 +152,7 @@ fn moveItem(w: *World, e: Entity, res: *Resources, i: usize, n: f32) void {
         .resource => |r| _ = ledger_sys.move(w, e, r, n),
         .good => |gi| {
             const units: u32 = @intFromFloat(@abs(n));
-            if (n > 0) capital.acquire(w, e, res, gi, units) else _ = capital.release(w, e, res, gi, units);
+            if (n > 0) capital_sys.acquire(w, e, res, gi, units) else _ = capital_sys.release(w, e, res, gi, units);
         },
         // A building is raised, never traded.
         .building => {},

@@ -66,6 +66,9 @@ pub const queries = struct {
     pub const effects = @import("./queries/effects.zig");
     pub const ledger = @import("./queries/ledger.zig");
     pub const stacks = @import("./queries/stacks.zig");
+    pub const actions = @import("./queries/actions.zig");
+    pub const capital = @import("./queries/capital.zig");
+    pub const generators = @import("./queries/generators.zig");
 };
 
 pub const kernel = struct {

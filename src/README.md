@@ -179,14 +179,15 @@ and the system params over that `World` and `sim.Resources`. `Query(.{…})`, `S
 the host calls `ecs.run(&world, &res.game, system)`.
 
 **Systems and reads.** A **system** is a function the schedule calls with system params, and
-the only code that holds `*World`. The operations systems carry out (a gate, a payment, a
-deposit, an interpretation) live beside them in `systems/`: an operation takes `*World` from
-the system that calls it for a write, and `*const World` for a read. A **read** is a pure
-function over values or over a `*const World`, or a view (`views.zig`); that is what the UI
-holds. The UI build takes `*const World`, reads components through the `Const` queries and the
-reads, and writes intents; a template that writes a component does not compile, and
-`tools/boundary_check.sh` fails a page or template whose `pub fn` takes a mutable world. The one
-exception is the fixture harness, which seeds the world before the build (`pages.prepare`).
+the only code that holds `*World`. The operations systems carry out (a verb or a build begun
+and finished, a payment, a deposit, the body's settling) live beside them in `systems/` and take
+`*World` from the system that calls them. A **read** is a pure function over values or over a
+`*const World`: a query (`queries/`: a gate, the interpreter, what an agent owns) or a view
+(`views.zig`); that is what the UI holds. The UI build takes `*const World`, reads components
+through the `Const` queries and the reads, and writes intents; a template that writes a
+component does not compile, and `tools/boundary_check.sh` fails a page or template whose `pub fn`
+takes a mutable world. The one exception is the fixture harness, which seeds the world before
+the build (`pages.prepare`).
 
 **Resources.** `sim/res.zig` holds `sim.Resources { sim, config, time, requested, catalog, events }`:
 exactly what a system may reach. `sim: Sim` is the run (the clock, the log, the prng behind `random()`, the
@@ -301,12 +302,12 @@ itself, through `events.readerAt(T, &cursor)`: the trade dialogs read `Traded` o
 `ExchangeRaised` on `ViewMemory.heard`, and `build_ui` `ActEnded` on `CurtainState.heard`.
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads every fact with
-the `.log` cursor, in the order the frame writes the types, and words each with the systems' text
-helpers (`actions.spentText`, `actions.gatheredText`, `actions.goodName`, `capital.lowerName`)
-and the catalog (the roster's authored `copy`, the merchant's lot records); `RunBegun` is the
-opening line, "You wake alone. Cold. Hungry." Labor writes what it paid as it begins, from
-`WorkBegun`, "You spent 1.7e 1 Wood.", followed by the weariness warning when the toll crossed
-out of `alive`; and what landed as it finishes, from `WorkDone`, "You gathered 3 Berries and 2
+the `.log` cursor, in the order the frame writes the types, and words each with the text helpers
+(`queries/actions.zig`'s `spentText`, `gatheredText` and `goodName`, `kernel/text.zig`'s
+`lowerName`) and the catalog (the roster's authored `copy`, the merchant's lot records);
+`RunBegun` is the opening line, "You wake alone. Cold. Hungry." Labor writes what it paid as it
+begins, from `WorkBegun`, "You spent 1.7e 1 Wood.", followed by the weariness warning when the
+toll crossed out of `alive`; and what landed as it finishes, from `WorkDone`, "You gathered 3 Berries and 2
 Fish." (dim when it reads "You gathered nothing."). A fact no line describes, such as `GoodsChanged`, an upward `BandCrossed` or
 `ActEnded`, is passed over.
 
@@ -415,7 +416,7 @@ Band crossings — "You feel weak with hunger.", "You are starving." — are `me
 `BandCrossed`, from `Config.condition(frac)`, the single definition of the ALIVE/WEARY/SPENT
 thresholds, read in `views.Condition.ofVigor` alone.
 
-## Actions and capital (`sim/systems/actions.zig`, `sim/systems/capital.zig`)
+## Actions and capital (`sim/queries/actions.zig`, `sim/queries/capital.zig`, `sim/systems/actions.zig`, `sim/systems/capital.zig`)
 
 **An agent holds goods and buildings, and everything it can do follows from them.** A good
 held is a stack: an entity of its own (`systems/stacks.zig`, read in `queries/stacks.zig`), `comp.Stack { good, holder, amount }`
@@ -505,7 +506,7 @@ refund is flat rather than prorated because the resources are charged in full at
 nothing draws them down over time. It refuses on a labor verb — half-foraging is not a thing you can
 take materials back from — and on an idle body, with `nothing_to_cancel`.
 
-**A generator is a building that runs a recipe (`systems/generators.zig`).** An owned building
+**A generator is a building that runs a recipe (`systems/generators.zig`, read in `queries/generators.zig`).** An owned building
 whose `attr` sets `generator` carries `comp.Generator`, the recipes it lists by id, and each of
 them is its alone: never labor (`effects.held`). Its state is the generator's, not a recipe's:
 `comp.GeneratorRun` on the building holds the recipe attached (its place in the list), the mode
@@ -896,14 +897,14 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), and the recipes as their files write them, the `Catalog` of the two parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, the components, the tags and the engine |
 | `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the pages' intents under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
-`sim/systems/` holds the systems the schedule runs, the operations they carry out (a gate, a payment, a deposit, the body's settling), and the save, which the host calls on the run as a whole. An operation that writes takes `*World` from the system that calls it. One that only reads (`capital.quote`, `capital.ownsMilestone`, `actions.holds`, …) takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells the two apart, since `get` through a `*const World` yields `?*const T`.
+`sim/systems/` holds the systems the schedule runs, the operations they carry out (a verb or a build begun and finished, a payment, a deposit, the body's settling), and the save, which the host calls on the run as a whole. An operation writes, and takes `*World` from the system that calls it; what it reads first, the gate it asks (`capital.quote`, `actions.quote`) and the ownership it checks (`capital.ownsMilestone`, `actions.holds`, …), is a query (`sim/queries/`, below).
 
 | File | Holds |
 |---|---|
 | `tick.zig` | the tick systems, in tick order |
 | `labor.zig` | the `BeginLabor` handler |
 | `build.zig` | the `BeginBuild` and `CancelBuild` handlers |
-| `generators.zig` | the `ToggleGenerator` and `CollectGenerator` handlers, and the `generators` update system |
+| `generators.zig` | the `ToggleGenerator`, `AttachRecipe` and `CollectGenerator` handlers, and the `generators` update system |
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `SetRation` handler |
 | `barter.zig` | the `Barter` handler and what it calls, `resolve`: the atomic resolution of a quote against the world |
@@ -916,14 +917,14 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, `swap` carrying index-keyed state to the new catalog by id |
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one component of an agent for the debug page; never refused, and a missing component changes nothing |
 | `log.zig` | the log system: every fact into its `Log` line |
-| `actions.zig` | per-agent labor: `quote`, `begin`/`finish`, `verbOf`, `yield_factor` |
-| `capital.zig` | the build path, ownership and settling, the generator system |
+| `actions.zig` | per-agent labor: `begin`, which pays and starts a verb, and `finish`, which draws and deposits its yield |
+| `capital.zig` | the build path (`begin`, `finish`, `cancel_build`), the doors of ownership (`acquire`, `release`, `break_one`) and the settling each ends in (`settle`, `goodsMoved`) |
 | `effects.zig` | `apply`: the body and the larder settled on what the owned goods and buildings contribute, by the delta against `comp.Granted` |
 | `ledger.zig` | where a line moves holdings: `move` on a resource's inventory component, `pay` and `refund` over a `Consumes`, `give` by id, `draw` over an `Output` |
 | `stacks.zig` | the goods an agent holds, one entity per good per holder (`comp.Stack`), and what changes them: `put` and `set`, `despawnHeld` and `despawnWith` |
 | `save.zig` | a run as a ZON file: `capture`/`apply` between the world, `Sim`, the state and the `Save` shape, `write`/`read` through a caller's directory, `summary`/`peek` for a slot, `canSave` |
 
-`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster; a query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` a fact carries), the kernel and other queries, never a file under `systems/`.
+`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` a fact carries), `views.zig` (the condition band labor's yield step reads), the kernel and other queries, never a file under `systems/`.
 
 | File | Holds |
 |---|---|
@@ -931,13 +932,16 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `effects.zig` | the interpreter: a verb's effective terms from the catalog, the owned goods and buildings and the difficulty (`verb`, `terms`, the `Verb` they answer), and a building's price at it (`price`); the gates (`Holdings`, `holdingsOf`, `held`, `gatesMet`, `firstUnmet`, `gatePasses`, `standing`); what the goods and buildings contribute to the body and the larder (`contribution`) |
 | `ledger.zig` | where a line meets holdings: the `Resource` → inventory-component switch (`Stock`), `balance`, an item and how much of it is held (`Item`, `item`, `heldItem`), `short`/`shortGood`/`affords` over a `Consumes`, a cost as a receipt (`receiptOf`) and `hasGood`; `ItemScale`, what a verb's effects make of a good it yields |
 | `stacks.zig` | a holder's goods, read from its stacks: `of` (the `Held` amounts per good), `find` and `amount` for one good, and `ComponentOf`, the component that carries how much of a resource one unit counts for |
+| `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), the yield step of a condition band (`yield_factor`), and the text the log and the activity strip share (`doing_label`, `is_build`, `goodName`, `spentText`, `gatheredText`, `landed`) |
+| `capital.zig` | the reads of capital: the gate of a build (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`, `unlockMet`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`, `capacity`), and the first verb an id opens (`opens`) |
+| `generators.zig` | where a generator stands: the recipe it runs (`running`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`) |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
 
 | File | Holds |
 |---|---|
 | `dist.zig` | the distribution engine: `Dist`, a kind (normal / poisson / uniform / exponential / fixed) with its scale, which is also how a recipe writes a draw; `sample`, `stats` for the p10–p90 band, and `kindLabel` for the glyphs' spoken names |
-| `text.zig` | a name between a type's `PascalCase` and a file's `snake_case`: `pascal` and `snake`, at comptime |
+| `text.zig` | a name between a type's `PascalCase` and a file's `snake_case`: `pascal` and `snake`, at comptime; and `lowerName`, a record's name in sentence position |
 | `reload.zig` | `Watch`: a set of files' modification times, looked at on a timer, and whether any appeared, changed or went away. The host watches the roster's `file_paths` and reports a change as `RosterChanged` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.

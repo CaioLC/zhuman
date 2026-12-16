@@ -687,7 +687,7 @@ fn fixtureGoods(ctx: *UiCtx, e: Entity, counts: []const struct { []const u8, u32
 /// Debug-only generator mode: poke the mode of the generator verb building `id` runs, as the tile's
 /// corner would leave it.
 fn fixtureMode(ctx: *UiCtx, e: Entity, id: []const u8, mode: comp.Generators.Mode) void {
-    if (ha.sim.systems.capital.generatorOf(&ctx.res.game.catalog, id)) |ai| poke(ctx, e, .{ .generator_mode = .{ .ai = ai, .mode = mode } });
+    if (ha.sim.queries.capital.generatorOf(&ctx.res.game.catalog, id)) |ai| poke(ctx, e, .{ .generator_mode = .{ .ai = ai, .mode = mode } });
 }
 
 fn eq(a: []const u8, b: []const u8) bool {

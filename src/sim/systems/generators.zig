@@ -12,8 +12,8 @@
 //! emits `Collected`; it pays none of the recipe's other cost and deposits none of its output
 //! (`docs/branch_roadmap.md`, ACT1-21).
 //!
-//! `quote` is the one answer to where a generator stands; the generator view (`views.generator`)
-//! reads it, and the collect handler asks it again at apply time.
+//! What a generator runs and where it stands are read in `queries/generators.zig` (`running`,
+//! `quote`); the collect handler asks the quote again at apply time.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -21,69 +21,16 @@ const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
+// The reads of `queries/generators.zig`, named one by one, since the module's own name is this
+// file's `generators` system.
+const Standing = @import("../queries/generators.zig").Standing;
+const Quote = @import("../queries/generators.zig").Quote;
+const running = @import("../queries/generators.zig").running;
+const quote = @import("../queries/generators.zig").quote;
 
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Reason = events.Refused.Reason;
-
-/// Where a generator's cycle stands, in precedence order: switched off, still charging, ready
-/// but the holder's vigor would not survive the recipe's energy, or ready.
-pub const Standing = enum { off, charging, energy, ready };
-
-/// A generator as it stands for its holder right now.
-pub const Quote = struct {
-    /// The running recipe's place in the building's `Generator.v`.
-    slot: u8,
-    recipe: *const roster.Recipe,
-    standing: Standing,
-    /// Game-seconds accumulated toward the cycle, at most `total`.
-    progress: f32,
-    /// The cycle's length in game-seconds: the recipe's hours.
-    total: f32,
-    /// What a collection takes from the holder's vigor, at the run's difficulty.
-    energy: f32,
-
-    pub fn ready(self: Quote) bool {
-        return self.standing == .ready;
-    }
-};
-
-/// The recipe a generator runs, by its place in `gen.v`: the one attached, or its only one.
-/// Null for a generator that lists several and has none attached: it stands empty.
-pub fn running(gen: *const comp.Generator, run: comp.GeneratorRun) ?u8 {
-    if (run.attached) |slot| if (slot < gen.v.len) return slot;
-    return if (gen.v.len == 1) 0 else null;
-}
-
-/// Where generator `building` stands, or null when it is no generator, has no holder with a
-/// body, runs no recipe, or names a recipe the catalog does not have. A generator without a
-/// `GeneratorRun` reads as a fresh one: `off`, nothing attached, no progress.
-pub fn quote(w: *const World, cat: *const roster.Catalog, cfg: *const res_mod.Config, d: res_mod.Difficulty, building: Entity) ?Quote {
-    if (building >= ecs.MAX_ENTITIES) return null;
-    const gen = w.get(building, comp.Generator) orelse return null;
-    const owner = w.get(building, comp.Owner) orelse return null;
-    const vigor = w.get(owner.holder, comp.Vigor) orelse return null;
-    const run: comp.GeneratorRun = if (w.get(building, comp.GeneratorRun)) |r| r.* else .{};
-    const slot = running(gen, run) orelse return null;
-    const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;
-    const total = res_mod.hours_to_secs(recipe.cost.hours, cfg.secs_per_day);
-    var q = Quote{
-        .slot = slot,
-        .recipe = recipe,
-        .standing = .ready,
-        .progress = @min(run.progress, total),
-        .total = total,
-        .energy = d.costOf(recipe.cost.energy, .tenth),
-    };
-    if (run.mode == .off) {
-        q.standing = .off;
-    } else if (q.progress < total) {
-        q.standing = .charging;
-    } else if (q.energy >= vigor.v) {
-        q.standing = .energy;
-    }
-    return q;
-}
 
 pub fn generators_toggle(
     w: *World,

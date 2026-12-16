@@ -37,9 +37,24 @@ pub fn snake(comptime written: []const u8) []const u8 {
     return &out;
 }
 
+/// A record name in sentence position — "Your fishing rod broke." — by lowering the first
+/// letter; names are authored in sentence case.
+pub fn lowerName(name: []const u8, buf: *[48]u8) []const u8 {
+    const n = @min(name.len, buf.len);
+    @memcpy(buf[0..n], name[0..n]);
+    if (n > 0) buf[0] = std.ascii.toLower(buf[0]);
+    return buf[0..n];
+}
+
 test "snake and pascal are inverses on a type's name" {
     try std.testing.expectEqualStrings("water_c", comptime snake("WaterC"));
     try std.testing.expectEqualStrings("fishing_rod", comptime snake("FishingRod"));
     try std.testing.expectEqualStrings("food", comptime snake("Food"));
     try std.testing.expectEqualStrings("RootCellar", comptime pascal(snake("RootCellar")));
+}
+
+test "lowerName puts a sentence-case name into a sentence" {
+    var buf: [48]u8 = undefined;
+    try std.testing.expectEqualStrings("fishing rod", lowerName("Fishing rod", &buf));
+    try std.testing.expectEqualStrings("", lowerName("", &buf));
 }

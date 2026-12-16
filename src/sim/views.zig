@@ -15,9 +15,9 @@ const comp = @import("./components.zig");
 const res_mod = @import("./res.zig");
 const ecs = @import("./ecs.zig");
 const roster = @import("./roster.zig");
-const actions = @import("./systems/actions.zig");
-const capital = @import("./systems/capital.zig");
-const generators = @import("./systems/generators.zig");
+const actions = @import("./queries/actions.zig");
+const capital = @import("./queries/capital.zig");
+const generators = @import("./queries/generators.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
@@ -155,9 +155,9 @@ pub const Outlook = struct {
 /// time, and the rule is the authority.
 pub const Quotes = struct {
     /// Why a verb cannot begin right now, or `ready` (`actions.Standing`).
-    pub const VerbStanding = enum { ready, busy, energy, short };
+    pub const VerbStanding = actions.Standing;
     /// Why a build cannot begin right now, or `ready`, in precedence order (`capital.Standing`).
-    pub const BuildStanding = enum { ready, needs, unlock, busy, energy, short };
+    pub const BuildStanding = capital.Standing;
 
     /// `short`: the first resource the effective verb consumes that the agent cannot pay.
     pub const Verb = struct {

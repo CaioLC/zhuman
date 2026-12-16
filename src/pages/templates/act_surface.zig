@@ -13,7 +13,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const actions = ha.sim.systems.actions;
+const actions = ha.sim.queries.actions;
 const uic = ha.ui_client;
 const el = uic.elements;
 const UiCtx = uic.UiCtx;

@@ -40,7 +40,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const actions = ha.sim.systems.actions;
+const actions = ha.sim.queries.actions;
 const roster = ha.sim.roster;
 const query = @import("../query.zig");
 const World = ha.sim.ecs.World;
@@ -278,8 +278,8 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
         const bi: u16 = @intCast(i);
         buf[n] = .{ .kind = .generator, .index = bi, .id = b.id, .name = b.name, .state = "empty", .ready = false, .order = @intCast(n) };
         // The recipe it runs, on its running terms; none leaves the entry empty.
-        if (ha.sim.systems.capital.attachedOf(cat, gens, bi)) |ai| if (quotes.generators[ai]) |q| {
-            if (ha.sim.systems.capital.runningTerms(world, e, cat, d, ai)) |verb| {
+        if (ha.sim.queries.capital.attachedOf(cat, gens, bi)) |ai| if (quotes.generators[ai]) |q| {
+            if (ha.sim.queries.capital.runningTerms(world, e, cat, d, ai)) |verb| {
                 const state = generatorState(q);
                 // A generator answers to its name and to the recipe it runs.
                 const hay = std.mem.print(&buf[n].hay_buf, "{s} {s}", .{ b.name, cat.actions[ai].name }) catch "";
