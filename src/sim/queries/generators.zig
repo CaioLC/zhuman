@@ -1,7 +1,7 @@
 //! The reads of the generators (`systems/generators.zig` holds their systems): what a generator
 //! runs and where its cycle stands. `running` is the recipe a generator runs, and `quote` the one
-//! answer to where it stands; the generator view (`views.generator`) reads it, and the collect
-//! handler asks it again at apply time.
+//! answer to where it stands; the generator's tile reads it, and the collect handler asks it
+//! again at apply time.
 
 const ecs = @import("../ecs.zig");
 const comp = @import("../components.zig");

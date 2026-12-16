@@ -1080,8 +1080,6 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
         const price = ha.sim.queries.effects.price(cat, bi, res.game.sim.difficulty);
         if (ha.sim.queries.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.queries.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
     }
-    // The views worked out before the seed read a world it has since set (`views.Cache`).
-    res.game.cache.clear();
 }
 
 /// An action `id` in progress, two thirds done (the running tile's underbar).
@@ -1116,7 +1114,7 @@ fn seedSettlement(res: *Resources, world: *World, player: Entity, st: Settlement
 /// exactly what the build renders. On the first build the fixture begins a run by hand, the way
 /// `begin_run` does, and puts the run in the state its screen shows, so the schedule ticks what
 /// that state runs; the curtain opens (and pauses) as `ActEnded` would open it. Every frame it
-/// then seeds the player, and empties the view cache so the build reads the seeded world.
+/// then seeds the player.
 pub fn prepare(ctx: *uic.UiCtx, world: *World, name: []const u8) void {
     const spec = find(name) orelse catalog[0];
     // The driver counts the frame in `beginFrame`, after this: the build about to run is

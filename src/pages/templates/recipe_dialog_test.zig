@@ -29,7 +29,6 @@ const RecipeFixture = struct {
         // The next frame's handler stage, as the host runs it between builds.
         ctx.res.game.events.update();
         ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.generators.generators_attach);
-        ctx.res.game.cache.clear();
         const out = try ctx.arena.alloc(*uic.Node, if (root != null) 1 else 0);
         if (root) |r| out[0] = r;
         return out;
@@ -70,7 +69,6 @@ const RecipeRig = struct {
             comp.Granted{},
         });
         self.world.get(e, comp.Generators).?.attached[cat.buildingIndex("shack").?] = cat.actionIndex("make_rope_bag").?;
-        self.res.game.cache.clear();
         self.fx = .{ .world = &self.world, .e = e };
     }
 

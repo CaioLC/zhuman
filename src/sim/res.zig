@@ -1,7 +1,6 @@
 //! `sim.Resources`
 const std = @import("std");
 const comp = @import("./components.zig");
-const views = @import("./views.zig");
 const logmod = @import("./log.zig");
 const rostermod = @import("./roster.zig");
 const Events = @import("./ecs.zig").Events;
@@ -289,8 +288,6 @@ pub const Resources = struct {
     /// The host's I/O, through which the `reload` system re-reads the roster's files; null in a
     /// rig built by hand, where nothing reloads.
     io: ?std.Io = null,
-    /// The views worked out since the world last changed (`views.Cache`).
-    cache: views.Cache = .{},
 
     /// A `std.Random` over `sim.prng`: call `.float(f32)`, `.boolean()`, etc. on it.
     pub fn random(self: *Resources) std.Random {

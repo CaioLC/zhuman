@@ -33,7 +33,7 @@ pub fn yield_factor(band: res_mod.Band, cfg: res_mod.Config) f32 {
     return cfg.yield_of(band);
 }
 
-/// Why a verb cannot begin right now, or `ready`: the standing `views.Quotes` carries per verb.
+/// Why a verb cannot begin right now, or `ready`: the standing a verb's tile shows.
 pub const Standing = enum { ready, busy, energy, short };
 
 /// What one click would do: the verb's effective terms for this agent, the quality it would

@@ -25,6 +25,7 @@ const Color = uic.Color;
 
 const info = @import("./action_info.zig");
 const table = @import("./table.zig");
+const views = @import("../views.zig");
 
 /// The table's lanes, in order. The header and every row iterate this one array, so their
 /// lanes cannot drift apart. `hidden_at` is the widest width class at which the lane is
@@ -370,7 +371,9 @@ pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Building) []con
 }
 
 /// One row over a recipe's record, its price at the run's difficulty (`effects.price`) and its
-/// standing in the agent's `views.Quotes`. `kind`
+/// standing in the agent's `views.Quotes`; its days and a build's time left are at `pace`, the
+/// pace the agent's body works at (`views.Outlook.pace`), which the caller works out once for
+/// every row. `kind`
 /// decides the colors and what the last two columns say; the caller has already decided the
 /// row belongs on screen at all (see `build_list`). The row spans `parent` (the scroll view's
 /// content column) and lays out by `set`.
@@ -381,7 +384,8 @@ pub fn capital_row(
     set: *uic.TrackSet,
     rec: *const roster.Building,
     price: *const roster.Consumes,
-    q: ha.sim.views.Quotes.Build,
+    q: views.Quotes.Build,
+    pace: f32,
     kind: Kind,
 ) !Row {
     const ctx = parent.ctx;
@@ -416,7 +420,7 @@ pub fn capital_row(
 
     if (col(.time).visible(ctx)) {
         var dbuf: [16]u8 = undefined;
-        const days_txt = std.mem.print(&dbuf, "{d:.1}d", .{rec.input.consumes.hours / 24.0 / (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1)}) catch "?";
+        const days_txt = std.mem.print(&dbuf, "{d:.1}d", .{rec.input.consumes.hours / 24.0 / pace}) catch "?";
         place(try cell(row, "dy", days_txt, look.ink, false), .time, 1);
     }
 
@@ -453,7 +457,7 @@ pub fn capital_row(
         .building => {
             const busy = world.get(e, comp.Busy).?;
             var bbuf: [20]u8 = undefined;
-            const left = busy.remaining / ctx.res.game.config.secs_per_day / (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
+            const left = busy.remaining / ctx.res.game.config.secs_per_day / pace;
             const txt = std.mem.print(&bbuf, "{d:.1}d left", .{left}) catch "?";
             try meter(state_in, "meter", 1.0 - busy.remaining / busy.total, th.acc);
             try state_in.label("time", txt, .{ row_type, style.ink(.fg) });

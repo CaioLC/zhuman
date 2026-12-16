@@ -13,6 +13,7 @@ const comp = ha.sim.comp;
 const capital = ha.sim.systems.capital;
 const roster = ha.sim.roster;
 const build_list = @import("./build_list.zig");
+const views = @import("../views.zig");
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 
@@ -88,14 +89,12 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     // The hands on a lean-to: everything is on hand, so the card waits on them, not on inputs.
     const spear = cat.buildingIndex("lean_to").?;
     w.add(e, comp.Busy{ .doing = .{ .build = spear }, .total = 10, .remaining = 5, .quality = 1 });
-    res.game.cache.clear();
-    try testing.expectEqual(ha.sim.views.Quotes.BuildStanding.busy, ha.sim.views.quotes(&w, &res.game, e).?.builds[shelter].?.standing);
+    try testing.expectEqual(views.Quotes.BuildStanding.busy, views.quotes(&w, &res.game, e).?.builds[shelter].?.standing);
     try r.idle(2);
     try testing.expect((controlNamed(&res, "HANDS BUSY") orelse return error.NoSuchControl).state.disabled);
 
     // Free hands: ready to build.
     w.remove(e, comp.Busy);
-    res.game.cache.clear();
     try r.idle(1);
     const build = controlNamed(&res, "BUILD SHELTER \u{2192}") orelse return error.NoSuchControl;
     try testing.expect(!build.state.disabled);
@@ -109,7 +108,6 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     // the Shelter's standing condition, which the build does not read again), and the hands
     // are on it.
     try testing.expectEqual(@as(?ha.sim.events.Refused.Reason, null), capital.begin(&w, e, &res.game, shelter));
-    res.game.cache.clear();
     try r.idle(1);
     try testing.expect(controlNamed(&res, "BUILD SHELTER \u{2192}") == null);
     const building = controlNamed(&res, "\u{25A0} BUILDING") orelse return error.NoSuchControl;

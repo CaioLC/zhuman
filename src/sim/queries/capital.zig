@@ -1,9 +1,8 @@
 //! The reads of capital (`systems/capital.zig` holds the build path and the doors of
 //! ownership): where a build stands, and what an agent owns.
 //!
-//! `quote` is the one gate calculation: the quotes view reads its answer for the BUILD row
-//! (`views.Quotes`), a decider asks it for a building it weighs, and `begin` asks it again at
-//! apply time.
+//! `quote` is the one gate calculation: the BUILD row reads its answer, a decider asks it for a
+//! building it weighs, and `begin` asks it again at apply time.
 //!
 //! Gates beside the price. A building's `input.requires` lists goods, buildings and verbs in
 //! `any`/`all` (`effects.gatesMet`, the verbs' own gate reading). `unlock` —
@@ -31,8 +30,8 @@ const Resources = res_mod.Resources;
 const Difficulty = res_mod.Difficulty;
 const Catalog = roster.Catalog;
 
-/// Why a build cannot begin right now, or `ready`: the standing `views.Quotes` carries per
-/// building. The order is the precedence: an `any`/`all` gate that does not pass says "needs",
+/// Why a build cannot begin right now, or `ready`: the standing a building's BUILD row shows.
+/// The order is the precedence: an `any`/`all` gate that does not pass says "needs",
 /// standing conditions before the body.
 pub const Standing = enum { ready, needs, unlock, busy, energy, short };
 

@@ -5,8 +5,7 @@
 //! entity (`AgentSave`), in entity order; entity ids are not saved. The plain components are
 //! saved as they are (`plain`). The components kept by catalog index (`Buildings`, `Busy`) and
 //! the goods are saved as records keyed by the roster's ids, so a save survives a roster edit.
-//! A view (`views.zig`) is no component and is not saved: it is worked out from what is. `Label`
-//! is not saved.
+//! `Label` is not saved.
 //!
 //! A component this file does not name is a compile error (the `comptime` block below), and
 //! so is a field of `Sim` it does not name, so neither can be forgotten silently. Every tag is

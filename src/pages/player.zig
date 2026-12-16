@@ -13,11 +13,12 @@ const Entity = ha.sim.ecs.Entity;
 
 const t = @import("./templates/root.zig");
 const Line = t.StatusLine;
+const views = @import("./views.zig");
 
 /// The PLAYER panel from an agent's outlook, the body's projection at the eating policy's rate
 /// (`views.Outlook`); the policy reads its own word on the line under them, so these name only
 /// what it moves. With no outlook, a note stands in their place.
-pub fn project(a: std.mem.Allocator, view: ?ha.sim.views.Outlook) !t.StatusPlayer {
+pub fn project(a: std.mem.Allocator, view: ?views.Outlook) !t.StatusPlayer {
     const outlook = view orelse return .{ .note = "no projection" };
     const lines = try a.alloc(Line, 3);
     lines[0] = .{
@@ -33,7 +34,7 @@ pub fn project(a: std.mem.Allocator, view: ?ha.sim.views.Outlook) !t.StatusPlaye
 }
 
 /// Whether vigor is recovering, full, starving, or stalled on food that does not restore.
-fn recovery(a: std.mem.Allocator, r: ha.sim.views.Outlook.Recovery) !Line {
+fn recovery(a: std.mem.Allocator, r: views.Outlook.Recovery) !Line {
     return switch (r) {
         .at_ceiling => .{ .key = "recovery", .label = "Vigor", .value = "full", .tone = .good },
         .no_food => .{ .key = "recovery", .label = "Recovery", .value = "starving", .tone = .danger },
@@ -53,7 +54,7 @@ test "PLAYER ends on the work pace: 100% at the normal ration, the slowest pace'
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    var view = ha.sim.views.Outlook{ .food_days = 5.2, .recovery = .{ .recovering = .{ .days = 0.4 } }, .pace = 1 };
+    var view = views.Outlook{ .food_days = 5.2, .recovery = .{ .recovering = .{ .days = 0.4 } }, .pace = 1 };
 
     var b = try project(a, view);
     try std.testing.expectEqual(@as(usize, 3), b.lines.len);

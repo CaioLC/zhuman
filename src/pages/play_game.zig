@@ -17,6 +17,7 @@ const Node = uic.Node;
 // Game templates + helpers
 const t = @import("./templates/root.zig");
 const act_one_status = @import("./act_one/status.zig");
+const views = @import("./views.zig");
 
 pub const Options = struct {
     /// Open the work surface on this view (a fixture's first frame); null keeps the selection.
@@ -63,7 +64,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         // (full label on hover/focus), tints danger on a low/zero value, and owns compact versus
         // detailed number formatting.
         header_stocks = .{
-            t.vigorStock("VI", vigor, ha.sim.views.condition(world, &ctx.res.game, e)),
+            t.vigorStock("VI", vigor, views.condition(world, &ctx.res.game, e)),
             .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = food.v, .verdict = uic.style.verdict.when(food.v <= 0, .low) },
             .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = biomass.v },
         };
@@ -82,7 +83,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
                 .initial_sort = opts.initial_sort,
                 .milestone_open = opts.milestone_open,
                 .market_state = opts.market,
-                .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1),
+                .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1),
             },
         });
 

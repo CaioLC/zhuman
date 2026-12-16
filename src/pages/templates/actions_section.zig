@@ -43,6 +43,7 @@ const comp = ha.sim.comp;
 const actions = ha.sim.queries.actions;
 const roster = ha.sim.roster;
 const query = @import("../query.zig");
+const views = @import("../views.zig");
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 
@@ -180,7 +181,7 @@ fn verbState(s: actions.Standing) []const u8 {
 /// The word a generator's `state:` answers with, in the prototype's words: a charging cycle is
 /// accumulating, and vigor or inputs it cannot pay read as short. One that runs no recipe is
 /// `empty`.
-fn generatorState(q: ha.sim.views.Quotes.Generator) []const u8 {
+fn generatorState(q: views.Quotes.Generator) []const u8 {
     return switch (q.standing) {
         .ready => "ready",
         .charging => "accumulating",
@@ -252,7 +253,7 @@ const ActionRow = struct {
 /// then the generators it holds in authored order — each on the terms of the recipe it runs at
 /// difficulty `d` (the run's, `Sim.difficulty`), or `empty` when it runs none. Pure over world,
 /// catalog and quotes.
-pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, quotes: *const ha.sim.views.Quotes, shelf: Shelf, buf: []Entry) []Entry {
+pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, quotes: *const views.Quotes, shelf: Shelf, buf: []Entry) []Entry {
     var n: usize = 0;
     for (cat.actions, 0..) |*rec, i| {
         if (!shelf.holds(cat, i)) continue;
@@ -492,9 +493,12 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
     }, .{});
     const st = catalog_state orelse section.state(CatalogState);
 
+    // The agent's quotes and the pace its body works at, worked out once for every tile.
+    const quotes = views.quotes(world, &ctx.res.game, e);
+    const pace: f32 = if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1;
     // The heading counts each kind the actor holds — the same set the summary counts against.
     var buf: [max_entries]Entry = undefined;
-    const all = if (ha.sim.views.quotes(world, &ctx.res.game, e)) |q| held(world, e, cat, ctx.res.game.sim.difficulty, &q, shelf, &buf) else buf[0..0];
+    const all = if (quotes) |*q| held(world, e, cat, ctx.res.game.sim.difficulty, q, shelf, &buf) else buf[0..0];
     const heading = try browser.browser_heading_bare(section, "heading", "ACTIONS", shelf.subtitle);
     try kindToggles(heading.top, all, st);
 
@@ -542,14 +546,15 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
     }
     var pick: ?u16 = null;
     // Keyed by the verb's or the generator's id, so focus follows it through a re-sort or a query.
+    // An entry stands only when the agent has quotes (`held`).
     for (shown, 0..) |*ent, pos| {
         const lane = grid.lanes[pos % 2];
         const tile: ?action_tile_mod.Tile = switch (ent.kind) {
-            .generator => if (try generator_tile.generatorTile(lane, world, e, ent.index, shelf.density, hide)) |g| blk: {
+            .generator => if (try generator_tile.generatorTile(lane, world, e, &quotes.?, ent.index, shelf.density, hide)) |g| blk: {
                 if (g.pick) pick = ent.index;
                 break :blk g.tile;
             } else null,
-            .verb => if (try action_tile_mod.action_tile(lane, world, e, ent.index, ent.id, shelf.density, hide)) |tl| blk: {
+            .verb => if (try action_tile_mod.action_tile(lane, world, e, &quotes.?, pace, ent.index, ent.id, shelf.density, hide)) |tl| blk: {
                 if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = e, .ai = ent.index });
                 break :blk tl;
             } else null,
@@ -581,9 +586,9 @@ fn actor(w: *World) Entity {
 }
 
 /// Agent `e`'s quotes at difficulty `d`, as the view works them out.
-fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty) ha.sim.views.Quotes {
-    var q: ha.sim.views.Quotes = undefined;
-    ha.sim.views.Quotes.fill(w, e, cat, .{}, d, &q);
+fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty) views.Quotes {
+    var q: views.Quotes = undefined;
+    views.Quotes.fill(w, e, cat, .{}, d, &q);
     return q;
 }
 

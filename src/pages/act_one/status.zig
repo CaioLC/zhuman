@@ -12,10 +12,11 @@ const Entity = ha.sim.ecs.Entity;
 
 const t = @import("../templates/root.zig");
 const player = @import("../player.zig");
+const views = @import("../views.zig");
 
 /// Project agent `e` into the rail's content for this frame.
 pub fn content(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusContent {
-    return .{ .player = try player.project(ctx.arena, ha.sim.views.outlook(world, &ctx.res.game, e)) };
+    return .{ .player = try player.project(ctx.arena, views.outlook(world, &ctx.res.game, e)) };
 }
 
 test "Act I has no settlement: the column is PLAYER alone" {

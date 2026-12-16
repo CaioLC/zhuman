@@ -29,6 +29,7 @@ const Node = uic.Node;
 const UiCtx = uic.UiCtx;
 
 const t = @import("./templates/root.zig");
+const views = @import("./views.zig");
 const act_one_status = @import("./act_one/status.zig");
 const act_two_status = @import("./act_two/status.zig");
 const coin_merchant = @import("./act_two/coin_merchant.zig").coin_merchant;
@@ -239,13 +240,16 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                 .w = .{ .fixed = 300 }, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start },
                 .gap = 10,
             }, .{});
-            inline for (.{ .{ "at", t.ActionDensity.regular }, .{ "atc", t.ActionDensity.compact } }) |d| {
-                if (try t.action_tile(col, world, a[0], forage, d[0], d[1], .none)) |tl| {
-                    tl.el.set(.{
-                        .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.actionTileHeight(d[1]) },
-                        .flow = .{ .dir = .column, .main = .center },
-                    }, .{});
-                    if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .ai = forage });
+            const pace: f32 = if (views.outlook(world, &ctx.res.game, a[0])) |o| o.pace else 1;
+            if (views.quotes(world, &ctx.res.game, a[0])) |quotes| {
+                inline for (.{ .{ "at", t.ActionDensity.regular }, .{ "atc", t.ActionDensity.compact } }) |d| {
+                    if (try t.action_tile(col, world, a[0], &quotes, pace, forage, d[0], d[1], .none)) |tl| {
+                        tl.el.set(.{
+                            .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.actionTileHeight(d[1]) },
+                            .flow = .{ .dir = .column, .main = .center },
+                        }, .{});
+                        if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .ai = forage });
+                    }
                 }
             }
         } else {
@@ -264,9 +268,11 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                 .gap = 10,
             }, .{});
             // The tile is keyed by the building's id, so each density gets a lane of its own.
-            inline for (.{ .{ "gt", t.ActionDensity.regular }, .{ "gtc", t.ActionDensity.compact } }) |d| {
-                const lane = try col.box(d[0], .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children }, .{});
-                _ = try t.generatorTile(lane, world, a[0], bi, d[1], .none);
+            if (views.quotes(world, &ctx.res.game, a[0])) |quotes| {
+                inline for (.{ .{ "gt", t.ActionDensity.regular }, .{ "gtc", t.ActionDensity.compact } }) |d| {
+                    const lane = try col.box(d[0], .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children }, .{});
+                    _ = try t.generatorTile(lane, world, a[0], &quotes, bi, d[1], .none);
+                }
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});
@@ -400,7 +406,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "capital_row")) {
         if (player.get()) |a| {
             const gi = ctx.res.game.catalog.buildingIndex("wire_snares").?;
-            if (if (ha.sim.views.quotes(world, &ctx.res.game, a[0])) |quotes| quotes.builds[gi] else null) |q| {
+            if (if (views.quotes(world, &ctx.res.game, a[0])) |quotes| quotes.builds[gi] else null) |q| {
                 // Act I's lanes; the demo owns the row's tracks, as the BUILD list does, and is
                 // the framed table's width (the lane less the scroll gutter), which the row spans.
                 const set = try t.build_table_tracks(ctx, .{});
@@ -408,7 +414,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                     .w = .{ .fixed = t.build_lane_width - t.build_scroll_gutter }, .h = .fit_children,
                     .flow = .{ .dir = .column }, .tracks = set,
                 }, .{});
-                _ = try t.capital_row(demo, world, a[0], set, &ctx.res.game.catalog.buildings[gi], &ha.sim.queries.effects.price(&ctx.res.game.catalog, gi, ctx.res.game.sim.difficulty), q, .ready);
+                const pace: f32 = if (views.outlook(world, &ctx.res.game, a[0])) |o| o.pace else 1;
+                _ = try t.capital_row(demo, world, a[0], set, &ctx.res.game.catalog.buildings[gi], &ha.sim.queries.effects.price(&ctx.res.game.catalog, gi, ctx.res.game.sim.difficulty), q, pace, .ready);
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});

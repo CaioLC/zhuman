@@ -27,6 +27,7 @@ const UiCtx = uic.UiCtx;
 const El = el.El;
 
 const info = @import("./action_info.zig");
+const views = @import("../views.zig");
 
 /// Curve icon edge, in px — sized to ride beside body text.
 const icon_px: f32 = 14;
@@ -383,14 +384,18 @@ pub fn hideControl(corner: El, name: []const u8, hide: Hide) bool {
 }
 
 /// A tile for one verb of the roster: formats price/band from the verb's terms
-/// (`actions.verbOf`) and its standing and quality from the agent's `views.Quotes`, and reports
-/// the affordability-gated click. Returns the tile and its activation (null if the agent
-/// doesn't hold the verb); the caller places it and calls the simulation — a template never
-/// takes a domain operation as a parameter.
+/// (`actions.verbOf`) and its standing and quality from `quotes`, the agent's `views.Quotes`,
+/// and its duration at `pace`, the pace the agent's body works at (`views.Outlook.pace`); the
+/// caller works both out once for every tile it builds. Reports the affordability-gated click.
+/// Returns the tile and its activation (null if the agent doesn't hold the verb); the caller
+/// places it and calls the simulation — a template never takes a domain operation as a
+/// parameter.
 pub fn action_tile(
     parent: El,
     world: *const World,
     e: Entity,
+    quotes: *const views.Quotes,
+    pace: f32,
     ai: u16,
     id: []const u8,
     density: Density,
@@ -398,7 +403,6 @@ pub fn action_tile(
 ) !?Tile {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
-    const quotes = ha.sim.views.quotes(world, &ctx.res.game, e) orelse return null;
     const q = quotes.verbs[ai] orelse return null;
     const verb = ha.sim.queries.actions.verbOf(world, e, cat, ai, ctx.res.game.sim.difficulty) orelse return null;
     const rec = cat.actions[ai];
@@ -430,7 +434,6 @@ pub fn action_tile(
     const cost_txt = cw.buffered();
     var dbuf: [12]u8 = undefined;
     // The hours it takes now: the authored hours at the pace the body's ration keeps.
-    const pace: f32 = (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
     const duration_txt = std.mem.print(&dbuf, "{d:.0}h", .{verb.consumes.hours / pace}) catch "?";
 
     // The tile keeps one two-line anatomy: name, then metrics. Running state shows in the

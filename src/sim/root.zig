@@ -29,7 +29,6 @@ pub const Band = res.Band;
 pub const hours_to_secs = res.hours_to_secs;
 pub const ecs = @import("./ecs.zig");
 pub const events = @import("./events.zig");
-pub const views = @import("./views.zig");
 pub const log = @import("./log.zig");
 pub const baselines = @import("./baselines.zig");
 pub const roster = @import("./roster.zig");
@@ -91,7 +90,6 @@ test {
     _ = res;
     _ = ecs;
     _ = events;
-    _ = views;
     _ = log;
     _ = baselines;
     _ = roster;

@@ -22,6 +22,7 @@ const Entity = ha.sim.ecs.Entity;
 
 const t = @import("../templates/root.zig");
 const player = @import("../player.zig");
+const views = @import("../views.zig");
 const Line = t.StatusLine;
 
 /// Production against demand as the rail prints it: `+14 / −8`.
@@ -61,5 +62,5 @@ fn settlement(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusSettleme
 
 /// Project agent `e` and its settlement into the rail's content for this frame.
 pub fn content(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusContent {
-    return .{ .settlement = try settlement(ctx, world, e), .player = try player.project(ctx.arena, ha.sim.views.outlook(world, &ctx.res.game, e)) };
+    return .{ .settlement = try settlement(ctx, world, e), .player = try player.project(ctx.arena, views.outlook(world, &ctx.res.game, e)) };
 }

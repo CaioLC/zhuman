@@ -1,27 +1,27 @@
-//! The views: what the simulation derives from the game state, worked out when read and never
-//! stored. A component (`components.zig`) is state the simulation reads or that remembers
-//! something; a view is computed from the components by `of`. `Outlook` is the body's
-//! projection at its ration, `Quotes` what each verb and recipe would answer right now, and
-//! `Generator` where one generator's cycle stands.
+//! The views: display helpers for the player alone, worked out from components, resources and
+//! queries when a page or template reads them, and never stored. A component is state the
+//! simulation reads or that remembers something; a view is computed by `of` and read by nothing
+//! in the simulation, whose systems and playthrough ask the gates themselves (`actions.quote`,
+//! `capital.quote`). `Outlook` is the body's projection at its ration, `Quotes` what each verb
+//! and recipe would answer right now, and `Generator` where one generator's cycle stands.
 //!
 //! A reader asks through `condition` (the agent's band, `res.Band`), `outlook`, `quotes` and
-//! `generator`. The outlook and the quotes are worked out once per agent and kept in `Cache`
-//! until the world changes; the band and a generator are reads of a few components and are
-//! worked out on every ask. Only the page build asks, outside the tick: a system inside the tick
-//! would keep what the rest of the tick then changes, and the systems and the playthrough run
-//! the gates themselves (`actions.quote`, `capital.quote`).
+//! `generator`, each worked out on every ask from the simulation's resources, held `*const`. A
+//! template that builds one tile or row per entry is handed the view its driver worked out once
+//! rather than asking for it per tile.
 
 const std = @import("std");
-const comp = @import("./components.zig");
-const res_mod = @import("./res.zig");
-const ecs = @import("./ecs.zig");
-const roster = @import("./roster.zig");
-const actions = @import("./queries/actions.zig");
-const capital = @import("./queries/capital.zig");
-const generators = @import("./queries/generators.zig");
+const ha = @import("ha");
 
-const World = ecs.World;
-const Entity = ecs.Entity;
+const comp = ha.sim.comp;
+const res_mod = ha.sim.res;
+const roster = ha.sim.roster;
+const actions = ha.sim.queries.actions;
+const capital = ha.sim.queries.capital;
+const generators = ha.sim.queries.generators;
+
+const World = ha.sim.ecs.World;
+const Entity = ha.sim.ecs.Entity;
 const Catalog = roster.Catalog;
 const Config = res_mod.Config;
 const Resources = res_mod.Resources;
@@ -214,36 +214,15 @@ pub const Generator = struct {
     }
 };
 
-/// The views worked out since the world last changed, one slot each: the agent last asked
-/// about and what was worked out for it, null when it had none. `schedule.tick` clears it when
-/// the tick ends, and the fixture harness when it has seeded the world (`pages.prepare`): the
-/// world changes nowhere else between two reads. The page build asks for one agent a frame, so
-/// one slot each is enough.
-pub const Cache = struct {
-    outlook: ?Slot(Outlook) = null,
-    quotes: ?Slot(Quotes) = null,
-
-    pub fn clear(self: *Cache) void {
-        self.* = .{};
-    }
-};
-
-fn Slot(comptime T: type) type {
-    return struct { agent: Entity, value: ?T };
-}
-
 /// Agent `e`'s condition band (`res.Band`), or null when it has no vigor.
 pub fn condition(w: *const World, res: *const Resources, e: Entity) ?Band {
     const vigor = w.get(e, comp.Vigor) orelse return null;
     return res.config.condition(vigor.v / vigor.max);
 }
 
-/// Agent `e`'s outlook (`Outlook.of`), worked out on the first ask since the world last changed.
-pub fn outlook(w: *const World, res: *Resources, e: Entity) ?Outlook {
-    if (res.cache.outlook) |s| if (s.agent == e) return s.value;
-    const value = Outlook.of(w, &res.config, e);
-    res.cache.outlook = .{ .agent = e, .value = value };
-    return value;
+/// Agent `e`'s outlook at the run's config (`Outlook.of`).
+pub fn outlook(w: *const World, res: *const Resources, e: Entity) ?Outlook {
+    return Outlook.of(w, &res.config, e);
 }
 
 /// Generator `building`'s view at the run's difficulty, or null when it runs no recipe
@@ -253,12 +232,9 @@ pub fn generator(w: *const World, res: *const Resources, building: Entity) ?Gene
     return .{ .slot = q.slot, .standing = q.standing, .progress = q.progress, .total = q.total };
 }
 
-/// Agent `e`'s quotes (`Quotes.of`), worked out on the first ask since the world last changed.
-pub fn quotes(w: *const World, res: *Resources, e: Entity) ?Quotes {
-    if (res.cache.quotes) |*s| if (s.agent == e) return s.value;
-    const value = Quotes.of(w, res, e);
-    res.cache.quotes = .{ .agent = e, .value = value };
-    return value;
+/// Agent `e`'s quotes at the run's difficulty (`Quotes.of`).
+pub fn quotes(w: *const World, res: *const Resources, e: Entity) ?Quotes {
+    return Quotes.of(w, res, e);
 }
 
 // ============================ Tests =====================================================
@@ -365,19 +341,6 @@ test "an outlook projects at the clamped rate" {
     }
 }
 
-test "a cached view is worked out on the first ask and kept until the cache is cleared" {
-    var w = try World.init(testing.allocator);
-    defer w.deinit();
-    var res = Resources{};
-    const e = w.spawn(.{ comp.Vigor{ .v = 5, .max = 10 }, comp.InventoryFood{ .v = 4, .quality = 1, .spoils = 0 }, comp.Metabolism{} });
-    const once = outlook(&w, &res, e).?;
-    w.get(e, comp.InventoryFood).?.v = 0;
-    try testing.expectEqual(once, outlook(&w, &res, e).?); // the world moved, the cache did not
-    res.cache.clear();
-    try testing.expect(outlook(&w, &res, e).?.recovery == .no_food);
-    try testing.expect(outlook(&w, &res, w.spawn(.{})) == null); // no body, nothing to project
-}
-
 test "Quotes answers what the gates answer, slot by slot" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
@@ -393,8 +356,8 @@ test "Quotes answers what the gates answer, slot by slot" {
     });
     const bed = cat.buildingIndex("wire_snares").?;
     const fish = cat.actionIndex("fish").?;
-    @import("./systems/stacks.zig").set(&w, cat, e, cat.goodIndex("spear").?, 1);
-    @import("./systems/stacks.zig").set(&w, cat, e, cat.goodIndex("fish_rod").?, 1); // the rod opens Fish, whose bait is short
+    ha.sim.systems.stacks.set(&w, cat, e, cat.goodIndex("spear").?, 1);
+    ha.sim.systems.stacks.set(&w, cat, e, cat.goodIndex("fish_rod").?, 1); // the rod opens Fish, whose bait is short
     w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
 
     const got = Quotes.of(&w, &res, e).?;

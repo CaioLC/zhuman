@@ -203,6 +203,7 @@ test {
     _ = @import("./fmt.zig");
     _ = @import("./eating.zig");
     _ = @import("./query.zig");
+    _ = @import("./views.zig");
     _ = @import("./play_game.zig");
     _ = @import("./debug_page.zig");
     _ = @import("./gameover.zig");

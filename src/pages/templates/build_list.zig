@@ -36,6 +36,7 @@ const capital = ha.sim.queries.capital;
 const roster = ha.sim.roster;
 const ledger = ha.sim.queries.ledger;
 const query = @import("../query.zig");
+const views = @import("../views.zig");
 const uic = ha.ui_client;
 const el = uic.elements;
 const style = uic.style;
@@ -182,7 +183,7 @@ pub const Entry = struct {
     /// The build cost at the run's difficulty (`effects.price`): what the row prints and COST
     /// sorts by.
     price: roster.Consumes,
-    q: ha.sim.views.Quotes.Build,
+    q: views.Quotes.Build,
     kind: Kind,
     inputs: f32,
     hours: f32,
@@ -250,7 +251,7 @@ fn orderTotal(price: *const roster.Consumes) f32 {
     return n;
 }
 
-fn kindOf(q: ha.sim.views.Quotes.Build, building: bool) Kind {
+fn kindOf(q: views.Quotes.Build, building: bool) Kind {
     if (building) return .building;
     if (q.count > 0) return .owned;
     return switch (q.standing) {
@@ -268,7 +269,7 @@ fn kindOf(q: ha.sim.views.Quotes.Build, building: bool) Kind {
 /// priced at difficulty `d` (the run's, `Sim.difficulty`) and standing as `quotes`, the agent's,
 /// answers. Pure over world, catalog and quotes, so it is unit-testable. A build in progress is
 /// never filtered away.
-pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, quotes: *const ha.sim.views.Quotes, shelf: Shelf, query_text: []const u8, buf: []Entry) []Entry {
+pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, quotes: *const views.Quotes, shelf: Shelf, query_text: []const u8, buf: []Entry) []Entry {
     const q = query.parse(query_text);
     const blank = query_text.len == 0;
     const busy = world.get(e, comp.Busy);
@@ -366,7 +367,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     const blank = controls.query_text.len == 0;
 
     var buf: [roster.max_buildings]Entry = undefined;
-    const entries = if (ha.sim.views.quotes(world, &ctx.res.game, e)) |q| collect(world, e, cat, ctx.res.game.sim.difficulty, &q, shelf, controls.query_text, &buf) else buf[0..0];
+    const entries = if (views.quotes(world, &ctx.res.game, e)) |q| collect(world, e, cat, ctx.res.game.sim.difficulty, &q, shelf, controls.query_text, &buf) else buf[0..0];
 
     // --- summary + aligned, sortable table header ------------------------------------------
     // Built before sorting so a header click re-sorts this same frame.
@@ -416,10 +417,12 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
         try rows.label("empty", msg, .{ style.body, style.faint });
     }
 
+    // The pace the body works at, worked out once for every row.
+    const pace: f32 = if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1;
     for (entries) |ent| {
         // Keyed by the recipe's id, not its sorted position, so a row's focus and state follow
         // the recipe through a re-sort or a filter change.
-        const r = try capital_row(rows, world, e, set, ent.rec, &ent.price, ent.q, ent.kind);
+        const r = try capital_row(rows, world, e, set, ent.rec, &ent.price, ent.q, pace, ent.kind);
         // A ready/owned click writes `BeginBuild`; the cancel corner writes `CancelBuild`, the
         // refund path. The lifecycle is the simulation's.
         if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .bi = ent.gi });
@@ -449,7 +452,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
         if (g.milestone == words.which) found = @intCast(i);
     }
     const gi = found orelse return;
-    const quotes = ha.sim.views.quotes(world, &ctx.res.game, e) orelse return;
+    const quotes = views.quotes(world, &ctx.res.game, e) orelse return;
     const quote = quotes.builds[gi] orelse return;
     const rec = &cat.buildings[gi];
     const priced = ha.sim.queries.effects.price(cat, gi, ctx.res.game.sim.difficulty);
@@ -471,7 +474,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const settled = state == .building;
 
     // The pace the body works at: the days a build takes and has left are its hours at it.
-    const pace: f32 = (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
+    const pace: f32 = (if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
     var cbuf: [48]u8 = undefined;
     const cost_txt = costText(&cbuf, price, pace);
 
@@ -587,7 +590,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
 /// at begin and does not again, so a body that dips mid-build does not lock the card. Past the
 /// locked standings, a `busy` standing (checked before energy and the order) is `busy` with
 /// everything on hand and `unfunded` with something short.
-pub fn milestoneLifecycle(standing: ha.sim.views.Quotes.BuildStanding, raising: bool, on_hand: bool) milestone_mod.Lifecycle {
+pub fn milestoneLifecycle(standing: views.Quotes.BuildStanding, raising: bool, on_hand: bool) milestone_mod.Lifecycle {
     if (raising) return .building;
     return switch (standing) {
         .needs, .unlock => .locked,
@@ -690,7 +693,7 @@ test "the milestone card names the good its gate still needs" {
 }
 
 test "the milestone lifecycle maps every standing, the raise under way and what is on hand" {
-    const S = ha.sim.views.Quotes.BuildStanding;
+    const S = views.Quotes.BuildStanding;
     const L = milestone_mod.Lifecycle;
     const Row = struct { S, L, L };
     // standing, then the card with the inputs on hand and with something short, hands not on
@@ -771,9 +774,9 @@ fn actor(w: *World, biomass: f32) Entity {
 }
 
 /// Agent `e`'s quotes at difficulty `d`, as the view works them out.
-fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty) ha.sim.views.Quotes {
-    var q: ha.sim.views.Quotes = undefined;
-    ha.sim.views.Quotes.fill(w, e, cat, .{}, d, &q);
+fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty) views.Quotes {
+    var q: views.Quotes = undefined;
+    views.Quotes.fill(w, e, cat, .{}, d, &q);
     return q;
 }
 

@@ -38,6 +38,7 @@ const El = el.El;
 
 const t = @import("../templates/root.zig");
 const fx = @import("./fixtures.zig");
+const views = @import("../views.zig");
 /// Act II's ACTIONS content — the same pane as Act I's: the settlement's verbs, then the
 /// generators of both acts it owns (the settlement keeps what the household planted).
 const actions_shelf = t.ActionsShelf{
@@ -115,7 +116,7 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
     var n: usize = 0;
     if (agent) |e| {
         const vigor = world.get(e, comp.Vigor).?;
-        stocks[n] = t.vigorStock("VI", vigor, ha.sim.views.condition(world, &ctx.res.game, e));
+        stocks[n] = t.vigorStock("VI", vigor, views.condition(world, &ctx.res.game, e));
         n += 1;
         for (ledger_stocks) |resource| {
             const amount = ledger.balance(world, e, resource);
@@ -148,7 +149,7 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
         .market = if (ctx.res.game.sim.exchange.standing) .exchange else .merchant,
         .market_available = ctx.res.game.sim.exchange.standing or ha.sim.queries.market.merchantDealable(&ctx.res.game.sim.merchant),
         .activity = blk: {
-            const pace: f32 = if (agent) |e| (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1) else 1;
+            const pace: f32 = if (agent) |e| (if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1) else 1;
             var act = try t.activityOf(ctx, if (agent) |e| world.get(e, comp.Busy) else null, pace);
             // In Act III the idle settlement reports its standing Exchange (`setActivity('idle',
             // 'Exchange standing', 'Act III open')`).

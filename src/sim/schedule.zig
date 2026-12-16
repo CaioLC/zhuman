@@ -20,9 +20,6 @@
 //!
 //! `debug.poke`, the template audit harness's door, runs in every act's `handle` set after the
 //! handlers and `new_run`.
-//!
-//! `tick` ends by emptying the view cache (`views.Cache`), so a view read after it, by the page
-//! build, is worked out from the world the tick left.
 
 const std = @import("std");
 const engine = @import("ecs");
@@ -71,12 +68,10 @@ pub const schedule = engine.Schedule(GameState, .{
 });
 
 /// One frame of the simulation: open the frame's events, apply a pending transition, run the
-/// current state's `handle` set, and its `update` set while time passes; then empty the view
-/// cache.
+/// current state's `handle` set, and its `update` set while time passes.
 pub fn tick(w: *ecs.World, res: *Resources) void {
     res.events.update();
     schedule.tick(w, res, &res.states, res.time.dt > 0);
-    res.cache.clear();
 }
 
 // ============================ Tests ==========================================
