@@ -12,15 +12,17 @@
 //! `Refused.Reason`, so a stale, departed, sold-out, or unaffordable trade rolls back by never
 //! having started.
 //!
-//! This module bridges the leaf `market` contracts to the world: `market` stays UI- and
-//! world-free, `capital` owns ownership and its effects, and `barter` is the one place that
-//! applies a `market.Quote` to a player entity. Food and generic Materials move on the inventory
-//! components; owned goods move through `capital` (a buy acquires, a sell releases) so a traded
-//! tool's effect lands/leaves through the same path a built/broken one does.
+//! This module bridges the `market` contracts (the shapes in `res.zig`, the reads in
+//! `queries/market.zig`) to the world: they stay UI- and world-free, `capital` owns ownership
+//! and its effects, and `barter` is the one place that applies a `Quote` to a player entity,
+//! its lines moving between the player and the passerby's satchel (`take`, `give`). Food and
+//! generic Materials move on the inventory components; owned goods move through `capital` (a
+//! buy acquires, a sell releases) so a traded tool's effect lands/leaves through the same path
+//! a built/broken one does.
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const market = @import("./market.zig");
+const market = @import("../queries/market.zig");
 const capital = @import("./capital.zig");
 const res_mod = @import("../res.zig");
 const ecs = @import("../ecs.zig");
@@ -30,8 +32,10 @@ const roster = @import("../roster.zig");
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
-const Ware = market.Ware;
-const Quote = market.Quote;
+const Ware = res_mod.market.Ware;
+const Quote = res_mod.market.Quote;
+const Bundle = res_mod.market.Bundle;
+const Encounter = res_mod.market.Encounter;
 const Reason = events.Refused.Reason;
 
 pub fn barter(
@@ -48,7 +52,7 @@ pub fn barter(
 }
 
 /// A quote's refusal as the handler's reason, by name; null when the quote is takeable.
-pub fn reasonOf(r: market.Refusal) ?Reason {
+pub fn reasonOf(r: res_mod.market.Refusal) ?Reason {
     return switch (r) {
         .none => null,
         inline else => |tag| @field(Reason, @tagName(tag)),
@@ -80,13 +84,25 @@ pub fn offered(w: *const World, e: Entity, cat: *const roster.Catalog, ware: War
 
 /// Whether the player can satisfy the give side's **ownership** requirement — every tool line on
 /// the give side must be a good the player currently owns. Resource lines are covered by the
-/// affordability check in `Quote.refusal`.
+/// affordability check in `market.refusal`.
 fn owns_give(w: *World, e: Entity, res: *Resources, q: *const Quote) bool {
     for (q.give.slice()) |line| {
         const id = goodOf(line.item) orelse continue;
         if (!capital.owns(w, e, &res.catalog, id)) return false;
     }
     return true;
+}
+
+/// Take `n` of `w` from the satchel (what the passerby hands over). Saturates at 0 — the
+/// caller revalidates stock first, so this is the mechanical decrement.
+fn take(enc: *Encounter, w: Ware, n: f32) void {
+    const i = @backingInt(w);
+    enc.stock[i] = @max(0, enc.stock[i] - n);
+}
+
+/// Add `n` of `w` to the satchel (what the passerby takes — it now carries it).
+fn give(enc: *Encounter, w: Ware, n: f32) void {
+    enc.stock[@backingInt(w)] += n;
 }
 
 /// Resolve `lots` of quote `q` on agent `e`, atomically: every line of both bundles scaled
@@ -105,14 +121,14 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
     const q = &scaled;
 
     // --- revalidate (all-or-nothing gate) ---------------------------------------------------
-    if (reasonOf(q.refusal(enc, food.v, stock.v))) |r| return r;
+    if (reasonOf(market.refusal(q, enc, food.v, stock.v))) |r| return r;
     if (base.stock < lots) return .sold_out;
     // The passerby takes only so many lots of a ware in one visit.
-    if (q.direction == .sell and q.give.len > 0 and enc.wantsLeft(q.give.lines[0].item) < lots) return .sold_out;
+    if (q.direction == .sell and q.give.len > 0 and market.wantsLeft(enc, q.give.lines[0].item) < lots) return .sold_out;
     if (!owns_give(w, e, res, q)) return .not_owned; // player lacks the good to give
     // A lot with a prerequisite is the holder's of that tool only.
     for (q.receive.slice()) |line| if (!offered(w, e, cat, line.item)) return .not_owned;
-    // `Quote.refusal` has confirmed the satchel holds everything the passerby hands over.
+    // `market.refusal` has confirmed the satchel holds everything the passerby hands over.
 
     // --- apply (both bundles move, or neither — we are past every gate now) ------------------
     var biomass_moved: f32 = 0;
@@ -135,7 +151,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
                 _ = capital.release(w, e, res, gi, units);
             },
         }
-        enc.give(line.item, line.qty); // the passerby now carries it
+        give(enc, line.item, line.qty); // the passerby now carries it
     }
 
     // Receive side arrives to the player.
@@ -155,7 +171,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
                 acquired = gi;
             },
         }
-        enc.take(line.item, line.qty); // out of the finite satchel
+        take(enc, line.item, line.qty); // out of the finite satchel
     }
     // The passerby's tally of the visit, whoever traded: the lots of the ware each way.
     switch (q.direction) {
@@ -186,7 +202,7 @@ const testing = std.testing;
 fn rig() !Resources {
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
     res.sim.encounter = .{ .phase = .present, .id = 1 };
-    res.sim.encounter.stock = (market.Schedule{}).satchel;
+    res.sim.encounter.stock = (res_mod.market.Schedule{}).satchel;
     res.events.update();
     return res;
 }
@@ -196,8 +212,8 @@ fn trader(w: *World) ecs.Entity {
 }
 
 /// Food for two materials a lot, eight in stock, against the visit `rev`.
-fn foodQuote(rev: u32) market.Quote {
-    return .{ .id = 1, .rev = rev, .direction = .buy, .give = market.Bundle.one(.biomass, 2), .receive = market.Bundle.one(.food, 1), .stock = 8 };
+fn foodQuote(rev: u32) Quote {
+    return .{ .id = 1, .rev = rev, .direction = .buy, .give = Bundle.one(.biomass, 2), .receive = Bundle.one(.food, 1), .stock = 8 };
 }
 
 test "barter refuses a stale quote without mutating and emits Refused" {
@@ -231,7 +247,7 @@ test "barter settles once and emits Traded with the passerby" {
     const r = res.events.readerAt(events.Traded, &cursor);
     const got = r.next().?;
     try testing.expectEqual(events.Who.passerby, got.with);
-    try testing.expectEqual(market.Direction.buy, got.direction);
+    try testing.expectEqual(res_mod.market.Direction.buy, got.direction);
     try testing.expectApproxEqAbs(@as(f32, 6), got.biomass_moved, 1e-5);
     try testing.expect(r.next() == null);
 }
@@ -245,7 +261,7 @@ fn test_res() !Resources {
     };
     // A present passerby with a stocked satchel.
     res.sim.encounter = .{ .phase = .present, .id = 1 };
-    res.sim.encounter.stock = (market.Schedule{}).satchel;
+    res.sim.encounter.stock = (res_mod.market.Schedule{}).satchel;
     return res;
 }
 
@@ -276,12 +292,12 @@ test "a buy moves both bundles atomically and decrements the satchel" {
         .rev = 1,
         .direction = .buy,
         .give = blk: {
-            var g = market.Bundle{};
+            var g = Bundle{};
             g.add(.food, 2);
             g.add(.biomass, 4);
             break :blk g;
         },
-        .receive = market.Bundle.one(.fish_hook, 1),
+        .receive = Bundle.one(.fish_hook, 1),
     };
 
     try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_rod"));
@@ -293,7 +309,7 @@ test "a buy moves both bundles atomically and decrements the satchel" {
     try testing.expect(capital.owns(&w, e, &res.catalog, "fish_rod"));
     try testing.expect(held(&w, e, &res, "fish"));
     // The satchel decremented.
-    try testing.expectEqual(@as(f32, 0), res.sim.encounter.stockOf(.fish_hook));
+    try testing.expectEqual(@as(f32, 0), market.stockOf(&res.sim.encounter, .fish_hook));
     try testing.expectEqual(@as(usize, 1), res.events.len(events.Traded)); // one fact
 }
 
@@ -311,22 +327,22 @@ test "a sell releases the good, credits materials, and passes it to the passerby
         .id = 1,
         .rev = 1,
         .direction = .sell,
-        .give = market.Bundle.one(.whetstone, 1), // the hatchet
-        .receive = market.Bundle.one(.biomass, 5),
+        .give = Bundle.one(.whetstone, 1), // the hatchet
+        .receive = Bundle.one(.biomass, 5),
     };
 
     try testing.expect(resolve(&w, e, &res, &q, 1) == null);
     var cursor: u64 = 0;
     const traded = res.events.readerAt(events.Traded, &cursor).next().?;
     try testing.expectEqual(events.Who.passerby, traded.with);
-    try testing.expectEqual(market.Direction.sell, traded.direction);
+    try testing.expectEqual(res_mod.market.Direction.sell, traded.direction);
     try testing.expectApproxEqAbs(@as(f32, 5), traded.biomass_moved, 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 17), w.get(e, comp.InventoryBiomass).?.v, 1e-5); // 12+5
     // The good left and its verb with it.
     try testing.expect(!capital.owns(&w, e, &res.catalog, "hatchet"));
     try testing.expect(!held(&w, e, &res, "chop_wood"));
     // The passerby now carries a whetstone, and the sale is the only fact.
-    try testing.expectEqual(@as(f32, 2), res.sim.encounter.stockOf(.whetstone)); // 1 + 1
+    try testing.expectEqual(@as(f32, 2), market.stockOf(&res.sim.encounter, .whetstone)); // 1 + 1
     try testing.expectEqual(@as(usize, 1), res.events.len(events.Traded));
 }
 
@@ -342,11 +358,11 @@ test "every refusal path rolls back — nothing moves" {
         .rev = 1,
         .direction = .buy,
         .give = blk: {
-            var g = market.Bundle{};
+            var g = Bundle{};
             g.add(.biomass, 999); // more than the player holds
             break :blk g;
         },
-        .receive = market.Bundle.one(.fish_hook, 1),
+        .receive = Bundle.one(.fish_hook, 1),
     };
 
     // Unaffordable → nothing changes.
@@ -357,7 +373,7 @@ test "every refusal path rolls back — nothing moves" {
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded));
 
     // Affordable but stale (a different passerby now) → still nothing.
-    q.give = market.Bundle.one(.biomass, 2);
+    q.give = Bundle.one(.biomass, 2);
     res.sim.encounter.id = 2;
     try testing.expectEqual(Reason.stale, resolve(&w, e, &res, &q, 1).?);
     try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_rod"));
@@ -381,8 +397,8 @@ test "selling a good you do not own is refused, not a panic" {
         .id = 1,
         .rev = 1,
         .direction = .sell,
-        .give = market.Bundle.one(.whetstone, 1),
-        .receive = market.Bundle.one(.biomass, 5),
+        .give = Bundle.one(.whetstone, 1),
+        .receive = Bundle.one(.biomass, 5),
     };
     try testing.expectEqual(Reason.not_owned, resolve(&w, e, &res, &q, 1).?);
     try testing.expectApproxEqAbs(@as(f32, 12), w.get(e, comp.InventoryBiomass).?.v, 1e-5); // unchanged
@@ -400,8 +416,8 @@ test "several lots scale both bundles linearly, decrement stock by lots, and tal
         .id = 1,
         .rev = 1,
         .direction = .buy,
-        .give = market.Bundle.one(.biomass, 2),
-        .receive = market.Bundle.one(.food, 1),
+        .give = Bundle.one(.biomass, 2),
+        .receive = Bundle.one(.food, 1),
         .stock = 8,
     };
     try testing.expect(resolve(&w, e, &res, &q, 3) == null);
@@ -428,11 +444,11 @@ test "a bulk buy takes its units from the satchel and the payment goes into it; 
     const enc = &res.sim.encounter;
 
     // Two food at the asking rate: the satchel's food falls by two, its materials rise by the payment.
-    const full = (market.Schedule{}).satchel;
+    const full = (res_mod.market.Schedule{}).satchel;
     const food = market.buy_quote(enc, .food);
     try testing.expect(resolve(&w, e, &res, &food, 2) == null);
-    try testing.expectApproxEqAbs(full[@backingInt(Ware.food)] - 2, enc.stockOf(.food), 1e-5);
-    try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] + 2 * market.food_ask, enc.stockOf(.biomass), 1e-4);
+    try testing.expectApproxEqAbs(full[@backingInt(Ware.food)] - 2, market.stockOf(enc, .food), 1e-5);
+    try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] + 2 * res_mod.market.food_ask, market.stockOf(enc, .biomass), 1e-4);
     try testing.expectApproxEqAbs(@as(f32, 8), w.get(e, comp.InventoryFood).?.v, 1e-5);
 
     // A satchel with one food left refuses a quote for two, whole.
@@ -449,18 +465,18 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     const e = spawn_trader(&w); // 6 food, 12 materials
     const enc = &res.sim.encounter;
 
-    const full = (market.Schedule{}).satchel;
-    const bid = market.food_bid;
+    const full = (res_mod.market.Schedule{}).satchel;
+    const bid = res_mod.market.food_bid;
     const first = market.sell_quote(enc, .food);
     try testing.expect(resolve(&w, e, &res, &first, 1) == null);
     try testing.expectApproxEqAbs(12 + bid, w.get(e, comp.InventoryBiomass).?.v, 1e-5); // one food's worth
-    try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] - bid, enc.stockOf(.biomass), 1e-4); // paid out of the satchel
-    try testing.expectApproxEqAbs(full[@backingInt(Ware.food)] + 1, enc.stockOf(.food), 1e-5); // it carries the food
-    try testing.expectEqual(@as(u16, 1), enc.soldOf(.food));
+    try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] - bid, market.stockOf(enc, .biomass), 1e-4); // paid out of the satchel
+    try testing.expectApproxEqAbs(full[@backingInt(Ware.food)] + 1, market.stockOf(enc, .food), 1e-5); // it carries the food
+    try testing.expectEqual(@as(u16, 1), market.soldOf(enc, .food));
     // The same quote again: the price has not moved, two lots at once settle.
     try testing.expect(resolve(&w, e, &res, &first, 2) == null);
     try testing.expectApproxEqAbs(12 + 3 * bid, w.get(e, comp.InventoryBiomass).?.v, 1e-5);
-    try testing.expectEqual(@as(u16, 3), enc.soldOf(.food));
+    try testing.expectEqual(@as(u16, 3), market.soldOf(enc, .food));
     // More than it still wants is refused whole, though the quote's own stock allowed it.
     w.get(e, comp.InventoryFood).?.v = 10;
     enc.sold[@backingInt(Ware.food)] = market.wanted(.food) - 3;
@@ -536,4 +552,13 @@ test "the cookpot is anyone's to buy; the work gloves are the hatchet holder's" 
     capital.acquire(&w, e, &res, res.catalog.goodIndex("hatchet").?, 1);
     try testing.expect(resolve(&w, e, &res, &gloves, 1) == null);
     try testing.expect(capital.owns(&w, e, &res.catalog, "work_gloves"));
+}
+
+test "take saturates at zero and give adds to the satchel" {
+    var enc = Encounter{};
+    enc.stock[@backingInt(Ware.food)] = 3;
+    take(&enc, .food, 5); // more than held
+    try testing.expectEqual(@as(f32, 0), market.stockOf(&enc, .food));
+    give(&enc, .food, 4);
+    try testing.expectEqual(@as(f32, 4), market.stockOf(&enc, .food));
 }

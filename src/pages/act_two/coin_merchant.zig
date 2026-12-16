@@ -13,6 +13,7 @@ const comp = ha.sim.comp;
 const ledger = ha.sim.systems.ledger;
 const roster = ha.sim.roster;
 const merchant = ha.sim.systems.merchant;
+const market = ha.sim.queries.market;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 const uic = ha.ui_client;
@@ -43,7 +44,7 @@ fn heldOf(world: *const World, e: Entity, item: ledger.Item) f32 {
 }
 
 /// Lot `li`'s terms as the dialog's, at this visit's amounts (`merchant.amount`).
-fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.systems.market.MerchantVisit, li: usize, terms: []const merchant.MerchantTerm) ![]t.TradeTerm {
+fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.res.market.MerchantVisit, li: usize, terms: []const merchant.MerchantTerm) ![]t.TradeTerm {
     var out: std.ArrayList(t.TradeTerm) = .empty;
     for (terms) |term| {
         const r = (try resolve(arena, cat, term.item)) orelse continue;
@@ -69,7 +70,7 @@ fn balanceKeys(arena: std.mem.Allocator, cat: *const roster.Catalog) ![]const Re
 }
 
 /// Add a settled trade of `lots` of lot `li` to the visit's tally, by balance.
-fn tally(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.systems.market.MerchantVisit, keys: []const Resolved, ts: *TradeState, li: usize, lots: u32) !void {
+fn tally(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.res.market.MerchantVisit, keys: []const Resolved, ts: *TradeState, li: usize, lots: u32) !void {
     if (li >= merchant.lots.len) return;
     const rec = merchant.lots[li];
     const scale: f32 = @floatFromInt(lots);
@@ -99,7 +100,7 @@ pub fn coin_merchant(ctx: *UiCtx, world: *const World, e: Entity, id: []const u8
     }
     // The cart leaving closes the dialog and ends the visit's tally; a standing Exchange never
     // leaves.
-    if (!standing and !visit_now.dealable()) {
+    if (!standing and !market.merchantDealable(visit_now)) {
         ts.open = false;
         ts.visit = @splat(0);
     }

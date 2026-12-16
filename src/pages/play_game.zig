@@ -76,7 +76,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
             .status = try act_one_status.content(ctx, world, e),
             .initial_collapsed = opts.initial_collapsed,
             .surface = .{
-                .market_available = ctx.res.game.sim.encounter.dealable(),
+                .market_available = market.dealable(&ctx.res.game.sim.encounter),
                 .initial_view = opts.initial_view,
                 .initial_query = opts.initial_query,
                 .initial_sort = opts.initial_sort,
@@ -92,13 +92,13 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         focus = workspace.surface.focus;
         trade_ts = trade_owner.state(uic.UiState.TradeState);
         const strip_clicked = if (workspace.surface.market_action) |m| m.consume(.clicked) else false;
-        if ((strip_clicked or opts.open_trade) and ctx.res.game.sim.encounter.dealable()) {
+        if ((strip_clicked or opts.open_trade) and market.dealable(&ctx.res.game.sim.encounter)) {
             trade_ts.?.open = true;
         }
         if (opts.trade_mode) |mode| trade_ts.?.mode = mode;
 
         // The TradeDialog. Built last, as its own overlay root (drawn on top), only while
-        // open. Offers are built from live `market.Quote`s — buys from the passerby's satchel
+        // open. Offers are built from live `sim.res.market.Quote`s — buys from the passerby's satchel
         // wares, sells from the diminishing schedule for the player's surplus/goods — so BUY/SELL
         // tabs, stock, preview, and both `YOU GIVE` directions are authoritative, and a confirmed
         // offer is a `Barter` intent, which the handler resolves at the top of the next frame.
@@ -123,9 +123,9 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         .overlay = overlay,
     });
 }
-const market = ha.sim.systems.market;
+const market = ha.sim.queries.market;
 const barter = ha.sim.systems.barter;
-const Ware = market.Ware;
+const Ware = ha.sim.res.market.Ware;
 
 /// The passerby's wares in the order the dialog lists their balances (the AFTER rows, the
 /// visit ledger): the two stocks, then the goods.
@@ -145,7 +145,7 @@ fn wareKey(w: Ware) []const u8 {
 }
 
 /// A bundle as the dialog's terms.
-fn termsOf(arena: std.mem.Allocator, b: *const market.Bundle) ![]t.TradeTerm {
+fn termsOf(arena: std.mem.Allocator, b: *const ha.sim.res.market.Bundle) ![]t.TradeTerm {
     const out = try arena.alloc(t.TradeTerm, b.len);
     for (b.slice(), out) |line, *term| term.* = .{
         .key = wareKey(line.item),
@@ -156,7 +156,7 @@ fn termsOf(arena: std.mem.Allocator, b: *const market.Bundle) ![]t.TradeTerm {
 }
 
 /// One lot the dialog shows and the quote that backs it.
-const Backed = struct { lot: t.TradeLot, quote: market.Quote };
+const Backed = struct { lot: t.TradeLot, quote: ha.sim.res.market.Quote };
 
 const Copy = struct { lot: []const u8, effect: []const u8 = "", consequence: []const u8 = "" };
 
@@ -194,7 +194,7 @@ fn sellCopy(ware: Ware) Copy {
 }
 
 /// Build the trade dialog overlay when open: the passerby's satchel as BUY lots and the
-/// player's stocks and tools as SELL lots, each backed by a live `market.Quote`; a settlement
+/// player's stocks and tools as SELL lots, each backed by a live `sim.res.market.Quote`; a settlement
 /// writes a `Barter` intent with its lot count. Returns the dialog's overlay root (or null
 /// when closed).
 fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.UiState.TradeState) !?*Node {
@@ -285,7 +285,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
         if (f.with == .passerby and f.agent == e) ts.settled = true;
     }
     // Escape / × / LEAVE closes; so does the passerby leaving.
-    if (res.dismissed or !enc.dealable()) ts.open = false;
+    if (res.dismissed or !market.dealable(enc)) ts.open = false;
 
     return if (ts.open) res.root else null;
 }

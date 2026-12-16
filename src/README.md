@@ -380,9 +380,9 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 | `tick.metabolize` | ✓ | ✓ | ✓ | eats at the ration rate and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down on an empty larder at `starve_per_day × rate`; `FoodRanOut` once, on the frame the larder empties, and `BandCrossed` when the band moves |
 | `tick.resolve_busy` | ✓ | ✓ | ✓ | ticks work in progress at the body's pace (`Config.pace`) and dispatches its finish half at completion (`WorkDone`, `WorkLost`), then drops the `Busy` |
 | `tick.track_reach` | ✓ | | | `RecipeInReach` once when an Act I building is first both listed (`capital.listed`: built rather than standing, not the milestone, every gate passing) and affordable; the seen-set is `Sim.reach_seen`, by catalog index, so tab/filter/sort rebuilds never re-announce, falling short again does not re-arm it, and leaving the shelf (a gate's tool lost) does |
-| `passerby.passerby` | ✓ | | | advances the passerby's clock (`market.tick`), `Arrived` / `Departed`; a departure rolls its price levels (`Encounter.remember`) |
+| `passerby.passerby` | ✓ | | | advances the passerby's clock (`passerby.tick`), `Arrived` / `Departed`; a departure rolls its price levels (`passerby.remember`) |
 | `generators.generators` | ✓ | ✓ | ✓ | matures every running generator not switched off by `dt`, and collects each `auto` one that is ready |
-| `merchant.merchant` | | ✓ | | the merchant's visit clock (`market.tickMerchant`), `Arrived` / `Departed`; a departure rolls its price levels (`merchant.remember`), a return clears the lots taken (`Sim.merchant.taken`). In Act III the standing Exchange replaces the cart |
+| `merchant.merchant` | | ✓ | | the merchant's visit clock (`merchant.tickMerchant`), `Arrived` / `Departed`; a departure rolls its price levels (`merchant.remember`), a return clears the lots taken (`Sim.merchant.taken`). In Act III the standing Exchange replaces the cart |
 | `tick.mark_dead` | ✓ | ✓ | ✓ | tags `Dead` at `vigor ≤ 0`, `Died` |
 | `tick.despawn_dead` | ✓ | ✓ | ✓ | reaps them |
 | `run.detect_death` | ✓ | ✓ | ✓ | no player left: requests `game_over` |
@@ -551,13 +551,18 @@ run's from a new run's first breath, and `advance_clock` makes it the run's on t
 clock enters a new day, so a change mid-run applies from the next day onward and paused time
 changes nothing. A save keeps it (*Saves*).
 
-## Passerby and barter (`sim/systems/market.zig`, `sim/systems/barter.zig`)
+## Passerby and barter (`sim/res.zig`'s `market`, `sim/queries/market.zig`, `sim/systems/passerby.zig`, `sim/systems/barter.zig`)
+
+The passerby's state, the shapes a trade moves and the board's rates are `res.zig`'s `market`
+namespace, and what is read from them (the encounter's stock and levels, the board's prices and
+quotes, a quote's refusal) is `queries/market.zig`; both are `market` below. The passerby
+system advances the encounter, and `barter.zig` resolves a trade.
 
 **The passerby is sim state, not UI.** `market.Encounter` lives on `Sim` as a clock-driven
-machine `absent → approaching → present → departed → absent`, ticked by `market.tick` from
-the `passerby` system off the
+machine `absent → approaching → present → departed → absent`, ticked by the `passerby`
+system's `tick` off the
 sim clock (never a calendar day). Nobody comes to an actor with nothing: the system reads the
-building kinds the player has raised (`capital.buildingsOwned`) and passes them to `market.tick`,
+building kinds the player has raised (`capital.buildingsOwned`) and passes them to `tick`,
 and an absent encounter stands still — its gap does not count down — while they are fewer than
 `Schedule.camp_kinds`. A run starts with no gap left, so the passerby is seen approaching the
 tick the camp stands; a visit already under way runs its course whatever the player loses, and
@@ -568,12 +573,12 @@ makes only one of the two needs of the other between visits, and one each of the
 goods no recipe makes in Act I. The satchel is finite both ways:
 whatever the passerby hands over — the food, materials or tool a buy receives, and the payment
 for a sell — comes out of it, whatever the player hands over goes into it, and it does not
-regenerate until the next visit. `dealable()` is `phase == .present`, the only gate the UI
+regenerate until the next visit. `market.dealable` is `phase == .present`, the only gate the UI
 reads, so hiding the strip cannot change whether a passerby is here.
 
 **One transfer grammar.** A `Line{item, qty}` and a fixed-cap `Bundle` express both sides of
 any deal; a `Quote` carries the offer's stable `id`, the encounter `rev` it was captured
-under, its `Direction`, give/receive bundles and remaining `stock` in lots. `Quote.refusal` is
+under, its `Direction`, give/receive bundles and remaining `stock` in lots. `market.refusal` is
 the single revalidation everyone shares, in precedence order: `departed`, then `stale` (the
 passerby changed), then `sold_out` (no stock, or the satchel cannot hand over the receive
 side), then `unaffordable`; every refusal has player-readable copy.
@@ -599,8 +604,8 @@ Each ware carries a price level on `Encounter.level`, a tenth of the board's pri
 Merchant's `max_level`, so an actor who lives by selling the passerby one thing, visit after
 visit, is not priced out of doing it. Food's level is the one rate food and materials change
 hands at from either tab, and a tool's level scales its price and its sell-back alike, so the
-spread holds at every level. When the passerby leaves, the `passerby` system calls
-`Encounter.remember`, which rolls each level against the visit's tallies (`bought`, `sold`)
+spread holds at every level. When the passerby leaves, the `passerby` system's `remember`
+rolls each level against the visit's tallies (`bought`, `sold`)
 through `market.reprice`: lots taken of a ware raise its level with chance `1 − 0.7^lots`, a
 ware no one took lowers it with chance 0.3; lots brought to the passerby lower it and a ware
 no one brought raises it, by the same chances. The tallies count lots whoever the agent was.
@@ -617,8 +622,8 @@ both bundles: Food/Materials on the inventory components, a sold good through
 up, the lots counted on the passerby's tallies, and one `Traded{ .with = .passerby }` emitted with the materials
 moved, the good a buy `acquired` (the log reads its `copy`) and what a sell was `paid`. A failed check mutates nothing
 and returns the `Refused.Reason`, a quote's `market.Refusal` mapped onto it by name
-(`barter.reasonOf`). `market` stays world-free; `barter` is the only place a `Quote` meets an
-entity.
+(`barter.reasonOf`). The market's shapes and reads stay world-free; `barter` is the only place
+a `Quote` meets an entity.
 
 **Act I's offers.** Act I's MARKET is the neighbours view before anyone else exists, and what
 the lone actor posts there stands on the same book, `Sim.neighbours`, as `Market.act_one`: a
@@ -878,10 +883,10 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the two folders as nested structs, `sim.systems.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `views.zig` | what is derived from the game state, worked out when read: `Condition` (`ofVigor`, `crossing`, `wearied`), `Outlook` (`of`, `project`) and `Quotes` (`of`, `fill`); the readers `condition`, `outlook` and `quotes`; and `Cache`, the views worked out since the world last changed |
-| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng` |
+| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `market` namespace holds the passerby's and the merchant's shapes: the encounter, its wares, phases and schedule, bundles, quotes and refusals, the board's food rates and a trader's memory (its level bounds, the chances of a reprice, `Flow`); the merchant's visit, the lots taken in it and its price levels |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`), the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the intents and facts, `Refused.Intent` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the template audit harness's poke of one component) and `RosterChanged` (the host's report of a changed roster file) among them |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
@@ -902,10 +907,10 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `SetRation` handler |
 | `barter.zig` | the `Barter` handler and what it calls, `resolve`: the atomic resolution of a quote against the world |
-| `merchant.zig` | the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`), its visit system and the `MerchantDeal` handler |
+| `merchant.zig` | the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`), its visit system and clock (`tickMerchant`), and the `MerchantDeal` handler |
 | `exchange.zig` | the Exchange's price and its `lifecycle` (the card reads them too), and the `RaiseExchange` handler |
 | `neighbours.zig` | the neighbours' stub book (`Market`): the deterministic stand-in market Act II's MARKET view shows, and the lone actor's Act I offers on it (`Holding`, `Offers`); the reserve table (a stand-in), `heldItem`, `heldOf` and `spareOf` (an Act I holding), the `NeighbourDeal` handler that settles both sides of a deal, and the `PostOffer` handler |
-| `passerby.zig` | the passerby's update system |
+| `passerby.zig` | the passerby's update system, the encounter's clock (`tick`) and its memory of a visit (`remember`) |
 | `run.zig` | the run's lifecycle: `spawn_player`, `new_run`, `begin_run`, `detect_death` and the opening line |
 | `curtain.zig` | the act boundaries: `detect_shelter`, `cross_curtain`, `detect_exchange` |
 | `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, `swap` carrying index-keyed state to the new catalog by id |
@@ -916,8 +921,13 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `effects.zig` | the interpreter: a verb's effective terms from the catalog, the owned goods and buildings and the difficulty, and a building's price at it; the body/larder delta |
 | `ledger.zig` | where a line meets holdings: the `Resource` → inventory-component switch, good and building counts, `short`/`affords`/`pay`/`draw` |
 | `stacks.zig` | the goods an agent holds, one entity per good per holder (`comp.Stack`): `put` and `set`, `find`, `amount`, `of` (the `Held` amounts per good), `despawnHeld` and `despawnWith` |
-| `market.zig` | the passerby encounter, wares, bundles, quotes, refusals, the board's prices and a trader's memory (price levels, `reprice`); the merchant's visit clock, the lots taken in a visit and its price levels |
 | `save.zig` | a run as a ZON file: `capture`/`apply` between the world, `Sim`, the state and the `Save` shape, `write`/`read` through a caller's directory, `summary`/`peek` for a slot, `canSave` |
+
+`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster; a query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, the kernel and other queries, never a file under `systems/`.
+
+| File | Holds |
+|---|---|
+| `market.zig` | the reads of `res.zig`'s `market`: a trader's price levels (`modifier`, `priced`, `noticed`, `reprice`); the encounter's `dealable`, `stockOf`, `soldOf`, `levelOf`, `wantsLeft` and `holds`; the board's prices and quotes (`prerequisite`, `tool_price`, `wanted`, `sell_value`, `sell_lot`, `paid_in`, `buy_quote`, `sell_quote`); a quote's `refusal` and `takeable` against the encounter; and `merchantDealable` |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
 

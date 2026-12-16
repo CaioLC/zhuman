@@ -34,7 +34,7 @@ const roster = @import("../roster.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const logmod = @import("../log.zig");
-const market = @import("./market.zig");
+const market = @import("../queries/market.zig");
 const neighbours = @import("./neighbours.zig");
 const effects = @import("./effects.zig");
 const capital = @import("./capital.zig");
@@ -188,7 +188,7 @@ pub const NeighboursSave = struct {
 
 /// The passerby's encounter, its per-ware arrays as lists in `market.Ware` order.
 pub const EncounterSave = struct {
-    phase: market.Phase = .absent,
+    phase: res_mod.market.Phase = .absent,
     id: u32 = 0,
     remaining: f32 = 0,
     stock: []const f32 = &.{},
@@ -206,7 +206,7 @@ pub const SimSave = struct {
     /// The good ids whose reach bit is set.
     reach_seen: []const []const u8,
     encounter: EncounterSave,
-    merchant: market.MerchantVisit,
+    merchant: res_mod.market.MerchantVisit,
     exchange: Sim.Exchange,
     population: f32,
     neighbours: NeighboursSave,
@@ -832,9 +832,9 @@ test "a version-2 file's generator records are passed over; a capture writes non
     try testing.expectEqual(@as(u32, 0), apply(&res, &w, &old).dropped);
     try testing.expect(!w.has(0, comp.GeneratorRun));
     // Its encounter, written before the net, gloves and cookpot, loads with them at zero.
-    try testing.expectEqual(@as(f32, 20), res.sim.encounter.stockOf(.biomass));
-    try testing.expectEqual(@as(f32, 0), res.sim.encounter.stockOf(.whetstone));
-    try testing.expectEqual(@as(f32, 0), res.sim.encounter.stockOf(.cookpot));
+    try testing.expectEqual(@as(f32, 20), market.stockOf(&res.sim.encounter, .biomass));
+    try testing.expectEqual(@as(f32, 0), market.stockOf(&res.sim.encounter, .whetstone));
+    try testing.expectEqual(@as(f32, 0), market.stockOf(&res.sim.encounter, .cookpot));
 
     const text = try encode(a, &(try capture(a, &res, &w)));
     try testing.expect(std.mem.indexOf(u8, text, ".generators") == null);

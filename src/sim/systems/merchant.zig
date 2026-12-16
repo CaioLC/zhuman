@@ -1,5 +1,5 @@
 //! The Act II Coin Merchant: its lots, the update system that runs its visits on the sim clock
-//! (`market.tickMerchant`), and the handler for `MerchantDeal`. The visit, and the lots sold in
+//! (`tickMerchant`), and the handler for `MerchantDeal`. The visit, and the lots sold in
 //! it, live on `Sim.merchant`; a deal revalidates against them and moves both sides here, in one
 //! function. A refused deal changes nothing and is answered by `Refused`; one that settles emits
 //! `Traded{ .with = .merchant }`.
@@ -11,7 +11,7 @@
 const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
-const market = @import("./market.zig");
+const market = @import("../queries/market.zig");
 const ledger = @import("./ledger.zig");
 const capital = @import("./capital.zig");
 const roster = @import("../roster.zig");
@@ -21,6 +21,9 @@ const World = ecs.World;
 const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
 const Reason = events.Refused.Reason;
+const MerchantVisit = res_mod.market.MerchantVisit;
+const MerchantSchedule = res_mod.market.MerchantSchedule;
+const Event = res_mod.market.Event;
 
 // —— The merchant's lots (a stand-in) ————————————————————————————————————————————————
 // The merchant's finite lots, priced in the stub Coin and authored here in place of a stock and
@@ -67,8 +70,8 @@ pub const lots = [_]MerchantLot{
 };
 
 comptime {
-    // `Sim.merchant.taken` is sized by `market`, which stays a leaf and does not import this system.
-    std.debug.assert(lots.len == market.merchant_lot_count);
+    // `Sim.merchant.taken` is sized in `res.zig`, which does not import this system.
+    std.debug.assert(lots.len == res_mod.market.merchant_lot_count);
 }
 
 /// The item lot `i` deals in: what a BUY lot hands over, what a SELL lot takes.
@@ -92,13 +95,13 @@ pub const group_of: [lots.len]u8 = blk: {
 };
 
 /// Lot `i`'s price level this visit.
-pub fn levelOf(visit: *const market.MerchantVisit, i: usize) i8 {
+pub fn levelOf(visit: *const MerchantVisit, i: usize) i8 {
     return visit.level[group_of[i]];
 }
 
 /// What one of lot `i`'s terms moves this visit: a coin term at the lot's price level, any
 /// other as authored.
-pub fn amount(visit: *const market.MerchantVisit, i: usize, term: MerchantTerm) f32 {
+pub fn amount(visit: *const MerchantVisit, i: usize, term: MerchantTerm) f32 {
     return if (std.mem.eql(u8, term.item, "coin")) market.priced(term.n, levelOf(visit, i)) else term.n;
 }
 
@@ -114,16 +117,16 @@ pub fn effectOf(cat: *const roster.Catalog, i: usize) []const u8 {
 }
 
 /// Lot `i`'s stock left this visit.
-pub fn stockLeft(visit: *const market.MerchantVisit, i: usize) ?u32 {
+pub fn stockLeft(visit: *const MerchantVisit, i: usize) ?u32 {
     return lots[i].stock -| visit.taken[i];
 }
 
 /// The visit is over: roll each item's price level against the lots dealt of it. What agents
 /// took of its BUY lots is the flow out, what they brought to its SELL lots the flow in.
-pub fn remember(visit: *market.MerchantVisit, rng: std.Random) void {
+pub fn remember(visit: *MerchantVisit, rng: std.Random) void {
     for (0..lots.len) |g| {
         if (group_of[g] != g) continue;
-        var flow = market.Flow{ .sells = false, .buys = false };
+        var flow = res_mod.market.Flow{ .sells = false, .buys = false };
         for (lots, 0..) |lot, i| {
             if (group_of[i] != g) continue;
             if (lot.sell) {
@@ -140,6 +143,22 @@ pub fn remember(visit: *market.MerchantVisit, rng: std.Random) void {
 
 // —— The visits ————————————————————————————————————————————————————————————————————————
 
+/// Advance the merchant by `dt` seconds; a departure and a return are its `Event`s.
+fn tickMerchant(v: *MerchantVisit, dt: f32, sched: MerchantSchedule, spd: f32) Event {
+    if (v.remaining < 0) v.remaining = sched.stay_days * spd;
+    v.remaining -= dt;
+    if (v.remaining > 0) return .none;
+    if (v.present) {
+        v.present = false;
+        v.remaining = sched.away_days * spd;
+        return .departed;
+    }
+    v.present = true;
+    v.id += 1;
+    v.remaining = sched.stay_days * spd;
+    return .arrived;
+}
+
 /// Advance the merchant's visit by `dt`; a departure and a return are facts. A departure is when
 /// the merchant takes stock of the visit (`remember`); a return is a new visit with its lots
 /// restocked.
@@ -150,7 +169,7 @@ pub fn merchant(
     arrived: ecs.EventWriter(events.Arrived),
     departed: ecs.EventWriter(events.Departed),
 ) void {
-    switch (market.tickMerchant(&sim.merchant, time.dt, .{}, cfg.secs_per_day)) {
+    switch (tickMerchant(&sim.merchant, time.dt, .{}, cfg.secs_per_day)) {
         .none => {},
         .arrived => {
             sim.merchant.taken = @splat(0);
@@ -191,7 +210,7 @@ pub fn merchant_deal(
 /// and change nothing, else move both sides and mark the lots taken.
 fn deal(w: *World, res: *Resources, it: events.MerchantDeal) ?Reason {
     // A standing Exchange never leaves; the cart does.
-    if (!res.sim.exchange.standing and !res.sim.merchant.dealable()) return .departed;
+    if (!res.sim.exchange.standing and !market.merchantDealable(&res.sim.merchant)) return .departed;
     if (it.lot >= lots.len) return .unavailable;
     if (it.lots == 0) return .sold_out;
     const rec = &lots[it.lot];

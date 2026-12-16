@@ -24,7 +24,7 @@ const comp = ha.sim.comp;
 const tag = ha.sim.tag;
 const uic = ha.ui_client;
 const ecs = ha.sim.ecs;
-const market = ha.sim.systems.market;
+const market = ha.sim.queries.market;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 const Resources = ha.res.Resources;
@@ -45,7 +45,7 @@ pub const Screen = enum { act_one, act_two, gameover, act_one_end, title };
 
 /// The passerby's visit state a fixture wants reachable. `absent` leaves the market strip
 /// dormant; `present` seeds a dealable encounter with a full satchel so the trade dialog can
-/// open. Mirrors `market.Phase` but names only the two states a fixture cares to reach.
+/// open. Mirrors `sim.res.market.Phase` but names only the two states a fixture cares to reach.
 pub const Encounter = enum { absent, present };
 
 /// One owned good or building for a fixture: a record id, how many, and for a generator the
@@ -996,7 +996,7 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
     switch (spec.encounter) {
         .absent => res.game.sim.encounter = .{},
         .present => {
-            const sched = market.Schedule{};
+            const sched = ha.sim.res.market.Schedule{};
             res.game.sim.encounter = .{
                 .phase = .present,
                 .id = 1,
@@ -1388,16 +1388,16 @@ test "the default fixture leaves the spawn baseline untouched" {
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
     try testing.expectEqual(@as(f32, 0), ha.sim.systems.stacks.amount(&rig.world, e, sandals_gi));
     // No passerby.
-    try testing.expect(!rig.res.game.sim.encounter.dealable());
+    try testing.expect(!market.dealable(&rig.res.game.sim.encounter));
 }
 
 test "the passerby fixture seeds a dealable encounter with a full satchel" {
     var rig = try seedRig(find("act_one_passerby").?);
     defer freeRig(&rig);
-    try testing.expect(rig.res.game.sim.encounter.dealable());
-    const sched = market.Schedule{};
-    try testing.expectEqual(sched.satchel[@backingInt(market.Ware.food)], rig.res.game.sim.encounter.stockOf(.food));
-    try testing.expectEqual(sched.satchel[@backingInt(market.Ware.biomass)], rig.res.game.sim.encounter.stockOf(.biomass));
+    try testing.expect(market.dealable(&rig.res.game.sim.encounter));
+    const sched = ha.sim.res.market.Schedule{};
+    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.res.market.Ware.food)], market.stockOf(&rig.res.game.sim.encounter, .food));
+    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.res.market.Ware.biomass)], market.stockOf(&rig.res.game.sim.encounter, .biomass));
 }
 
 test "the low-stock fixture reaches a danger-toned scarcity state" {

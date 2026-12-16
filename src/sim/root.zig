@@ -1,8 +1,10 @@
 //! The `sim` namespace: the simulation, re-exported by the library as `ha.sim`. A caller spells
-//! the folder (`sim.systems.actions.begin`, `sim.kernel.dist`), so the call
-//! says what it reaches. `state` holds the run's states and `schedule` the systems each runs, in
-//! order, with `tick`. The folders are namespaces declared here as nested structs: `systems` (what
-//! the schedule runs, the operations it carries out, and the save) and
+//! the folder (`sim.systems.actions.begin`, `sim.queries.market.buy_quote`, `sim.kernel.dist`), so
+//! the call says what it reaches. `state` holds the run's states and `schedule` the systems each
+//! runs, in order, with `tick`. The folders are namespaces declared here as nested structs:
+//! `systems` (what the schedule runs, the operations it carries out, and the save), `queries`
+//! (the reads: each returns one answer from components, resources and the roster, and imports
+//! nothing under `systems/`) and
 //! `kernel` (the shared utilities, barebones: a kernel file imports `std` and other kernel files,
 //! nothing else of the simulation). `roster` is the authored roster: its files, its definitions,
 //! and the spawn of what an agent owns.
@@ -57,7 +59,10 @@ pub const systems = struct {
     pub const effects = @import("./systems/effects.zig");
     pub const ledger = @import("./systems/ledger.zig");
     pub const stacks = @import("./systems/stacks.zig");
-    pub const market = @import("./systems/market.zig");
+};
+
+pub const queries = struct {
+    pub const market = @import("./queries/market.zig");
 };
 
 pub const kernel = struct {
@@ -79,6 +84,7 @@ test {
     _ = state;
     _ = schedule;
     std.testing.refAllDecls(systems);
+    std.testing.refAllDecls(queries);
     std.testing.refAllDecls(kernel);
     _ = @import("./playthrough.zig");
 }

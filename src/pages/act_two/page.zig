@@ -146,7 +146,7 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
         .nav_name = "Act II surfaces",
         .focus_views = &focus_views,
         .market = if (ctx.res.game.sim.exchange.standing) .exchange else .merchant,
-        .market_available = ctx.res.game.sim.exchange.standing or ctx.res.game.sim.merchant.dealable(),
+        .market_available = ctx.res.game.sim.exchange.standing or ha.sim.queries.market.merchantDealable(&ctx.res.game.sim.merchant),
         .activity = blk: {
             const pace: f32 = if (agent) |e| (if (ha.sim.views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1) else 1;
             var act = try t.activityOf(ctx, if (agent) |e| world.get(e, comp.Busy) else null, pace);
@@ -164,7 +164,7 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
         .initial_sort = opts.initial_sort,
     });
     if (s.market_action) |m| {
-        if ((m.query().clicked or opts.open_trade) and (ctx.res.game.sim.exchange.standing or ctx.res.game.sim.merchant.dealable()))
+        if ((m.query().clicked or opts.open_trade) and (ctx.res.game.sim.exchange.standing or ha.sim.queries.market.merchantDealable(&ctx.res.game.sim.merchant)))
             trade_owner.state(uic.UiState.TradeState).open = true;
     }
     if (opts.trade_mode) |mode| trade_owner.state(uic.UiState.TradeState).mode = mode;

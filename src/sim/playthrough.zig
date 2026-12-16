@@ -30,7 +30,7 @@ const schedule = @import("./schedule.zig");
 const capital = @import("./systems/capital.zig");
 const stacks = @import("./systems/stacks.zig");
 const effects = @import("./systems/effects.zig");
-const market = @import("./systems/market.zig");
+const market = @import("./queries/market.zig");
 const res_mod = @import("./res.zig");
 const dist = @import("./kernel/dist.zig");
 
@@ -42,7 +42,7 @@ const Resources = res_mod.Resources;
 const Path = enum { generalist, fisher, woodcutter };
 
 /// A tool the passerby carries: its ware on the board and its good in the roster.
-const Tool = struct { ware: market.Ware, good: []const u8 };
+const Tool = struct { ware: res_mod.market.Ware, good: []const u8 };
 
 const rod = Tool{ .ware = .fish_hook, .good = "fish_rod" };
 const net = Tool{ .ware = .fish_net, .good = "fish_net" };
@@ -164,7 +164,7 @@ fn perEnergy(cat: *const roster.Catalog, goods: *const stacks.Held, blds: ?*cons
 fn foodPerEnergy(cat: *const roster.Catalog, goods: *const stacks.Held, blds: ?*const comp.Buildings, d: res_mod.Difficulty, path: Path, kit: Kit) f32 {
     const gathered = perEnergy(cat, goods, blds, d, if (kit.fishes()) "fish" else "forage", "food");
     if (path != .woodcutter or !kit.gloves) return gathered;
-    return @max(gathered, perEnergy(cat, goods, blds, d, "chop_wood", "biomass") / market.food_ask);
+    return @max(gathered, perEnergy(cat, goods, blds, d, "chop_wood", "biomass") / res_mod.market.food_ask);
 }
 
 /// The ration at which one more unit of food stops paying for the energy it takes to get, for
@@ -180,9 +180,9 @@ fn rationFor(cfg: *const res_mod.Config, base_rate: f32, food_per_energy: f32) f
 
 /// The ration the passerby's satchel can feed between two visits, a fifth of it left to rot.
 fn suppliedRation(cfg: *const res_mod.Config, base_rate: f32) f32 {
-    const sched = market.Schedule{};
+    const sched = res_mod.market.Schedule{};
     const cycle = sched.gap_days + sched.approach_days + sched.linger_days + sched.depart_days;
-    const food_a_day = sched.satchel[@backingInt(market.Ware.food)] * 0.8 / cycle;
+    const food_a_day = sched.satchel[@backingInt(res_mod.market.Ware.food)] * 0.8 / cycle;
     return @max(cfg.metabolism_rate_min, food_a_day / base_rate);
 }
 
@@ -245,17 +245,17 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     };
 
     const enc = &res.sim.encounter;
-    if (enc.dealable()) {
+    if (market.dealable(enc)) {
         // The tool, as soon as it can be paid for.
         if (next_tool) |tool| {
             const q = market.buy_quote(enc, tool.ware);
-            if (q.takeable(enc, food, biomass)) push(res, events.Barter{ .agent = e, .quote = q, .lots = 1 });
+            if (market.takeable(&q, enc, food, biomass)) push(res, events.Barter{ .agent = e, .quote = q, .lots = 1 });
         }
         switch (path) {
             .generalist => {},
             // The fisher sells what it holds above its own larder.
             .fisher => if (kit.fishes()) {
-                const tool_keep: f32 = if (next_tool) |tool| market.tool_price(tool.ware).food * market.modifier(market.passerby_swing) + 1 else 0;
+                const tool_keep: f32 = if (next_tool) |tool| market.tool_price(tool.ware).food * market.modifier(res_mod.market.passerby_swing) + 1 else 0;
                 const keep = @max(tool_keep, if (roofing) roof_larder + food_floor else food_floor);
                 const q = market.sell_quote(enc, .food);
                 const spare = @floor(@max(0, food - keep));
@@ -280,7 +280,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
 
     // Once the camp stands, every material saves for the path's tools before anything else is
     // built: a tool pays for itself sooner than a bed does.
-    const camp = capital.buildingsOwned(w, e, cat) >= (market.Schedule{}).camp_kinds;
+    const camp = capital.buildingsOwned(w, e, cat) >= (res_mod.market.Schedule{}).camp_kinds;
     const saving = camp and next_tool != null;
     if (!saving) {
         if (t) |b| if (quotes.builds[b]) |q| switch (q.standing) {
@@ -306,7 +306,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const work = if (selling and food < catch_cap) gather else labor;
     // Saving for a tool, the larder holds the food the tool costs once its materials are in
     // hand: held any sooner it only rots.
-    const dearest = market.modifier(market.passerby_swing);
+    const dearest = market.modifier(res_mod.market.passerby_swing);
     const tool_food: f32 = if (saving and biomass >= market.tool_price(next_tool.?.ware).biomass * dearest) market.tool_price(next_tool.?.ware).food * dearest + 1 else 0;
     // A bought larder is gathered for only when a visit is too far off.
     const floor: f32 = @max(tool_food, if (buying) bought_floor else food_floor);
@@ -319,12 +319,12 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
         // Materials in hand: fill the larder, then rest to the vigor the roof asks. A
         // woodcutter splits the wood the shortfall will cost, and with that in hand forages.
         if (food >= roof_larder) return; // resting
-        const paid_for = biomass >= roof + (roof_larder - food) * market.food_ask * dearest;
+        const paid_for = biomass >= roof + (roof_larder - food) * res_mod.market.food_ask * dearest;
         return begin(w, res, e, quotes, if (buying and !paid_for and food >= bought_floor) labor else gather);
     }
     if (food < floor) return begin(w, res, e, quotes, gather);
     // A woodcutter with its next build and its next larder paid for has wood enough: it forages.
-    if (buying and biomass >= cost + eats_a_day * bought_days * market.food_ask * dearest) return begin(w, res, e, quotes, gather);
+    if (buying and biomass >= cost + eats_a_day * bought_days * res_mod.market.food_ask * dearest) return begin(w, res, e, quotes, gather);
     begin(w, res, e, quotes, work);
 }
 
