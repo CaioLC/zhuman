@@ -4,8 +4,8 @@
 //!
 //! **Intents** say what an agent means to do. The UI writes them; a handler system reads each
 //! family and carries it out. **Facts** say what happened. Systems write them;
-//! `systems/log.zig` is the one reader that turns them into `Log` lines, and the UI reads them
-//! with its own cursor.
+//! `systems/log.zig` is the one reader that turns them into `Log` lines, and the UI and the host
+//! read them with cursors of their own.
 //!
 //! A refused intent changes nothing and is answered by `Refused`, naming the intent and the gate.
 //!
@@ -15,7 +15,9 @@
 //!
 //! The run's lifecycle is events too: `NewRun` asks for a fresh run, `RunBegun` says one began,
 //! and `ActEnded` says the player's act ended and the next is requested (`systems/run.zig`,
-//! `systems/curtain.zig`).
+//! `systems/curtain.zig`). So are its save and load: `SaveRun` and `LoadRun` ask for the run
+//! written to a save slot or replaced with the one a slot holds, and `Saved` and `Loaded` say it
+//! was (`systems/save.zig`).
 //!
 //! The host writes one: `RosterChanged`, when its watch sees an `assets/roster/` file change
 //! (`kernel/reload.zig`); `systems/reload.zig` reloads the roster.
@@ -73,10 +75,11 @@ const Receipt = struct {
     }
 };
 
-/// Every scheduled reader, one stored cursor each per event type. A handler reads its intent
-/// family under its own id; `run` reads `NewRun`; `debug` reads `DebugPoke`; `reload` reads
-/// `RosterChanged`; `holdings` reads `Deposit`; `log` reads every fact.
-pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, neighbours, run, debug, reload, holdings, log };
+/// Every reader the simulation runs, one stored cursor each per event type. A handler reads its
+/// intent family under its own id; `run` reads `NewRun`; `save` reads `SaveRun`; `load` reads
+/// `LoadRun`; `debug` reads `DebugPoke`; `reload` reads `RosterChanged`; `holdings` reads
+/// `Deposit`; `log` reads every fact.
+pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, neighbours, run, save, load, debug, reload, holdings, log };
 
 /// Every tag of `tags.zig`, by name: how an event names a good, the same across a roster reload.
 pub const Tag = std.meta.DeclEnum(tags);
@@ -124,6 +127,15 @@ pub const PostOffer = struct { agent: Entity, item: neighbours.Holding, qty: u16
 pub const SetPost = struct { agent: Entity, side: neighbours.Side, item: u8, qty: u16, price: u16 };
 /// Begin a fresh run: the current one, if any, is retired. Never refused.
 pub const NewRun = struct {};
+/// Write the run as it stands, the world, `Sim` and the state, to save slot `slot`, by its index
+/// among `res.zig`'s `saves` (`systems/save.zig`'s `save_run`). Refused when the run cannot be
+/// saved now (`queries/save.zig`'s `canSave`) or there is nowhere to save it, and when the file
+/// cannot be written.
+pub const SaveRun = struct { slot: u8 };
+/// Replace the run with the one save slot `slot` holds (`systems/save.zig`'s `load_run`). Every
+/// intent and fact written before the load is dropped with the run it named. Refused when the
+/// slot's file cannot be read, and the run stays as it was.
+pub const LoadRun = struct { slot: u8 };
 /// The developer's door: a debug-only poke that sets one thing outright, applied by
 /// `systems/debug.zig`'s `poke`. The template audit harness (`pages/debug_page.zig`) samples a
 /// template through it and the fixture harness (`pages/fixture.zig`) seeds a whole screen state.
@@ -196,11 +208,13 @@ pub const RosterChanged = struct {};
 
 /// An intent was refused and changed nothing.
 pub const Refused = struct {
-    agent: Entity,
+    /// The agent whose intent it was; null for a save or a load, which are the run's.
+    agent: ?Entity,
     intent: Intent,
     reason: Reason,
 
-    pub const Intent = enum {
+    /// The intent refused, by name; a save or a load names the slot it asked for.
+    pub const Intent = union(enum) {
         begin_labor,
         begin_build,
         cancel_build,
@@ -212,6 +226,8 @@ pub const Refused = struct {
         raise_exchange,
         merchant_deal,
         neighbour_deal,
+        save_run: u8,
+        load_run: u8,
     };
 
     /// The gate that refused. The labor, build and generator quotes' standings map onto these
@@ -252,6 +268,15 @@ pub const Refused = struct {
         already_standing,
         /// The counterparty does not accept the deal in its own valuation.
         not_wanted,
+        /// The run cannot be saved now: it is in no act or a transition is pending
+        /// (`queries/save.zig`'s `canSave`), or there is nowhere to save it (no saves folder, no
+        /// such slot).
+        cannot_save,
+        /// The save file could not be written; the slot holds what it held.
+        write_failed,
+        /// The save file could not be read: no saves folder or no such slot, no file in the
+        /// slot, or one that is not a save of a version the game reads.
+        read_failed,
     };
 };
 
@@ -335,6 +360,13 @@ pub const RunBegun = struct {};
 
 /// The player's act `act` ended and the next act is requested.
 pub const ActEnded = struct { act: GameState };
+
+/// The run was written to save slot `slot`.
+pub const Saved = struct { slot: u8 };
+
+/// The run was replaced with the one save slot `slot` held, in the state it was saved in.
+/// `dropped` counts the records that name an id the roster no longer has (`save_file.Report`).
+pub const Loaded = struct { slot: u8, dropped: u32 };
 
 /// A visitor arrived.
 pub const Arrived = struct { who: Who };

@@ -2,8 +2,8 @@
 //! the folder (`sim.systems.actions.begin`, `sim.queries.market.buy_quote`, `sim.kernel.dist`), so
 //! the call says what it reaches. `state` holds the run's states and `schedule` the systems each
 //! runs, in order, with `tick`. The folders are namespaces declared here as nested structs:
-//! `systems` (what the schedule runs, the operations it carries out, and the run made into a
-//! save and back), `queries`
+//! `systems` (what the schedule runs, the operations it carries out, and the run's save and load,
+//! which `tick` runs before the schedule's sets), `queries`
 //! (the reads: each returns one answer from components, resources and the roster, and imports
 //! nothing under `systems/`) and
 //! `kernel` (the shared utilities, barebones: a kernel file imports `std` and other kernel files,

@@ -1,4 +1,16 @@
-//! `save` — a run made into the shape of its save file (`save_file.zig`), and back.
+//! `save` — the run's save and load: the handlers of `SaveRun` and `LoadRun`, and the run made
+//! into the shape of its save file (`save_file.zig`) and back.
+//!
+//! `save_run` writes the run to the slot an intent names (`res.zig`'s `saves`), through the
+//! host's I/O, saves folder and allocator (`Resources.io`, `saves_dir`, `gpa`), and answers
+//! `Saved`. It refuses when the run cannot be saved now (`queries/save.zig`'s `canSave`) or there
+//! is nowhere to save it, and when the write fails. `load_run` reads the slot and replaces the run
+//! with it, answering `Loaded` with the records it dropped; it refuses when the file cannot be
+//! read, and the run stays as it was. A load drops every event written before it, since an intent
+//! from before names an entity of a run that is gone, and stills the tick's time, so the run
+//! begins as it was saved. Both run in `tick`, before the schedule's sets (`schedule.zig` says
+//! why). A failure is logged to the console with its error; a slot with no file in it is a
+//! warning, since the slot list shows it empty.
 //!
 //! `capture` builds a `Save` from the world, `Sim` and the state: one record per live entity, in
 //! entity order, a stack saved under its holder, each catalog index written as the roster's id.
@@ -13,9 +25,11 @@ const comp = @import("../components.zig");
 const tags = @import("../tags.zig");
 const roster = @import("../roster.zig");
 const ecs = @import("../ecs.zig");
+const events = @import("../events.zig");
 const res_mod = @import("../res.zig");
 const logmod = @import("../log.zig");
 const save_file = @import("../save_file.zig");
+const save = @import("../queries/save.zig");
 const market = @import("../queries/market.zig");
 const neighbours = @import("../queries/neighbours.zig");
 const neighbours_sys = @import("./neighbours.zig");
@@ -29,6 +43,7 @@ const World = ecs.World;
 const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
 const Sim = res_mod.Sim;
+const Reason = events.Refused.Reason;
 const Save = save_file.Save;
 const AgentSave = save_file.AgentSave;
 const SimSave = save_file.SimSave;
@@ -42,6 +57,82 @@ const version = save_file.version;
 const v4_hand_axe = save_file.v4_hand_axe;
 const actOf = save_file.actOf;
 
+/// Read `SaveRun` and write the run to each slot asked for, answering each with `Saved`, or with
+/// `Refused` when the run cannot be saved now or there is nowhere to save it (`cannot_save`), and
+/// when the file could not be written (`write_failed`).
+pub fn save_run(
+    w: *const World,
+    res: *const Resources,
+    intents: ecs.EventReader(events.SaveRun, .save),
+    saved: ecs.EventWriter(events.Saved),
+    refused: ecs.EventWriter(events.Refused),
+) void {
+    while (intents.next()) |intent| {
+        if (writeRun(w, res, intent.slot)) |reason| {
+            _ = refused.push(.{ .agent = null, .intent = .{ .save_run = intent.slot }, .reason = reason });
+        } else _ = saved.push(.{ .slot = intent.slot });
+    }
+}
+
+/// Capture the run and write it to slot `slot`: null once it is written, else why it was not.
+fn writeRun(w: *const World, res: *const Resources, slot: u8) ?Reason {
+    const io = res.io orelse return .cannot_save;
+    const dir = res.saves_dir orelse return .cannot_save;
+    const gpa = res.gpa orelse return .cannot_save;
+    if (slot >= res_mod.saves.slot_count or !save.canSave(res)) return .cannot_save;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const written = if (capture(arena.allocator(), res, w)) |s| save_file.write(io, dir, res_mod.saves.slotFile(slot), gpa, &s) else |err| err;
+    written catch |err| {
+        std.log.err("save to slot {d} failed: {s}", .{ slot + 1, @errorName(err) });
+        return .write_failed;
+    };
+    return null;
+}
+
+/// Read `LoadRun` and replace the run with the save in the slot asked for (the last, when several
+/// were), answering `Loaded`, or `Refused` when the slot's file cannot be read (`read_failed`),
+/// the run left as it was. A load drops every event written before it and stills the tick's time
+/// (`time.dt`), so nothing after it reads the run that is gone and the run begins as it was saved.
+pub fn load_run(
+    w: *World,
+    res: *Resources,
+    intents: ecs.EventReader(events.LoadRun, .load),
+    loaded: ecs.EventWriter(events.Loaded),
+    refused: ecs.EventWriter(events.Refused),
+) void {
+    var asked: ?u8 = null;
+    while (intents.next()) |intent| asked = intent.slot;
+    const slot = asked orelse return;
+    var file = readSlot(res, slot) orelse {
+        _ = refused.push(.{ .agent = null, .intent = .{ .load_run = slot }, .reason = .read_failed });
+        return;
+    };
+    defer file.deinit();
+    const report = apply(res, w, &file.save);
+    // Opening the store twice expires every event written before now; a reader's cursor stays
+    // valid by the store's own rule.
+    res.events.update();
+    res.events.update();
+    res.time.dt = 0;
+    _ = loaded.push(.{ .slot = slot, .dropped = report.dropped });
+}
+
+/// The save in slot `slot`, or null when there is none to read: no saves folder or no such slot,
+/// no file in it, or one that does not read as a save. The failure is logged.
+fn readSlot(res: *const Resources, slot: u8) ?save_file.Loaded {
+    const io = res.io orelse return null;
+    const dir = res.saves_dir orelse return null;
+    const gpa = res.gpa orelse return null;
+    if (slot >= res_mod.saves.slot_count) return null;
+    return save_file.read(io, dir, res_mod.saves.slotFile(slot), gpa) catch |err| {
+        if (err == error.FileNotFound) {
+            std.log.warn("load from slot {d}: the slot holds no save", .{slot + 1});
+        } else std.log.err("load from slot {d} failed: {s}", .{ slot + 1, @errorName(err) });
+        return null;
+    };
+}
+
 /// Whether `e` is in any storage.
 fn alive(w: *const World, e: Entity) bool {
     inline for (@typeInfo(comp).@"struct".decl_names) |name| {
@@ -54,7 +145,7 @@ fn alive(w: *const World, e: Entity) bool {
 }
 
 /// The run as a `Save`, every string and slice allocated in `arena`.
-pub fn capture(arena: Allocator, res: *const Resources, w: *const World) !Save {
+fn capture(arena: Allocator, res: *const Resources, w: *const World) !Save {
     var agents: std.ArrayList(AgentSave) = .empty;
     var e: Entity = 0;
     while (e < w.next_id) : (e += 1) {
@@ -173,7 +264,7 @@ fn holdingOf(cat: *const roster.Catalog, id: []const u8) ?res_mod.neighbours.Hol
 /// its neighbour book seeded past the curtain; set the state. The state is written
 /// directly, never requested through `States.set`: a transition would run its `on_enter`, and
 /// entering Act I begins a new run.
-pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
+fn apply(res: *Resources, w: *World, s: *const Save) Report {
     var report: Report = .{};
     const cat = &res.catalog;
     w.clear();
@@ -292,11 +383,28 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, file_versi
 
 const testing = std.testing;
 const run = @import("./run.zig");
+const ration = @import("./ration.zig");
 const encode = save_file.encode;
 const decode = save_file.decode;
 
 fn shipped() !roster.Catalog {
     return roster.load(testing.allocator, roster.shipped, null);
+}
+
+/// Resources over the shipped roster that save to and load from `dir`, the store opened.
+fn keeping(dir: std.Io.Dir) !Resources {
+    var res = Resources{ .catalog = try shipped(), .io = testing.io, .saves_dir = dir, .gpa = testing.allocator };
+    res.events.update();
+    return res;
+}
+
+/// The one live `T`, or null when there is none; more than one is an error.
+fn only(res: *const Resources, comptime T: type) !?T {
+    var cursor: u64 = 0;
+    const r = res.events.readerAt(T, &cursor);
+    const first = r.next() orelse return null;
+    if (r.next() != null) return error.MoreThanOne;
+    return first;
 }
 
 /// An Act I run with a little of everything: goods, a build in progress,
@@ -586,4 +694,107 @@ test "write then read through a directory; peek gives the act, the day and the p
     // 1234.5 game-seconds at 20 a day is day 62; Act I is one person.
     const got = save_file.peek(testing.io, tmp.dir, "slot1.zon", testing.allocator, &res.config).?;
     try testing.expectEqual(save_file.Summary{ .act = 1, .day = 62, .people = 1 }, got);
+}
+
+test "SaveRun writes the slot it names, and LoadRun reads it back into an equal run" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var res = try keeping(tmp.dir);
+    defer res.catalog.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    _ = settle(&res, &w);
+    _ = res.events.writer(events.SaveRun).push(.{ .slot = 1 });
+    ecs.run(&w, &res, save_run);
+    try testing.expectEqual(@as(?events.Saved, .{ .slot = 1 }), try only(&res, events.Saved));
+    try tmp.dir.access(testing.io, res_mod.saves.slotFile(1), .{});
+
+    var res2 = try keeping(tmp.dir);
+    defer res2.catalog.deinit();
+    var w2 = try World.init(testing.allocator);
+    defer w2.deinit();
+    _ = run.spawn_player(&w2); // what the load replaces
+    res2.states.set(.act_two);
+    _ = res2.events.writer(events.LoadRun).push(.{ .slot = 1 });
+    ecs.run(&w2, &res2, load_run);
+    try testing.expectEqual(@as(?events.Loaded, .{ .slot = 1, .dropped = 0 }), try only(&res2, events.Loaded));
+    try expectWorldsEqual(&w, &w2);
+    try expectSimsEqual(&res.sim, &res2.sim);
+    try testing.expectEqual(GameState.act_one, res2.states.current);
+    try testing.expectEqual(@as(?GameState, null), res2.states.next);
+}
+
+test "a SaveRun the run cannot take writes nothing and is refused" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var res = try keeping(tmp.dir);
+    defer res.catalog.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    _ = run.spawn_player(&w);
+    // On the title, then in an act with a transition pending.
+    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    ecs.run(&w, &res, save_run);
+    res.states = .{ .current = .act_one };
+    res.states.set(.act_two);
+    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    ecs.run(&w, &res, save_run);
+
+    var cursor: u64 = 0;
+    const refusals = res.events.readerAt(events.Refused, &cursor);
+    const refused = events.Refused{ .agent = null, .intent = .{ .save_run = 0 }, .reason = .cannot_save };
+    try testing.expectEqual(refused, refusals.next().?);
+    try testing.expectEqual(refused, refusals.next().?);
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Saved));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, res_mod.saves.slotFile(0), .{}));
+}
+
+test "a LoadRun of an empty slot is refused and leaves the run as it was" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var res = try keeping(tmp.dir);
+    defer res.catalog.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    const e = settle(&res, &w);
+    const next_id = w.next_id;
+    res.time.dt = 0.05;
+    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 2 });
+    _ = res.events.writer(events.LoadRun).push(.{ .slot = 2 });
+    ecs.run(&w, &res, load_run);
+    try testing.expectEqual(@as(?events.Refused, .{ .agent = null, .intent = .{ .load_run = 2 }, .reason = .read_failed }), try only(&res, events.Refused));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Loaded));
+    try testing.expectEqual(next_id, w.next_id);
+    try testing.expectEqual(@as(f32, 7.3), w.get(e, comp.Vigor).?.v);
+    try testing.expectEqual(@as(f32, 1234.5), res.sim.elapsed);
+    try testing.expectEqual(GameState.act_one, res.states.current);
+    try testing.expectEqual(@as(f32, 0.05), res.time.dt);
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.SetRation)); // the run's intents stand
+}
+
+test "after a load no handler reads an intent written before it" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var res = try keeping(tmp.dir);
+    defer res.catalog.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    const e = settle(&res, &w);
+    const rate = w.get(e, comp.Metabolism).?.rate;
+    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    ecs.run(&w, &res, save_run);
+
+    // An intent of the run the load replaces, naming its player by the id the loaded player
+    // takes too.
+    res.time.dt = 0.05;
+    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 2 });
+    _ = res.events.writer(events.LoadRun).push(.{ .slot = 0 });
+    ecs.run(&w, &res, load_run);
+    ecs.run(&w, &res, ration.ration);
+    try testing.expect(w.has(e, tags.Player));
+    try testing.expectEqual(rate, w.get(e, comp.Metabolism).?.rate);
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.SetRation));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Saved)); // a fact from before goes too
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.Loaded));
+    try testing.expectEqual(@as(f32, 0), res.time.dt); // and the tick spends no time
 }

@@ -1,5 +1,5 @@
-//! The schedule: every system the simulation runs, per `GameState`, in the order it runs, and
-//! `tick`, the one call the host makes per frame.
+//! The schedule: the systems the simulation runs, per `GameState`, in the order it runs, and
+//! `tick`, the one call the host makes per frame, which runs the run's save and load before them.
 //!
 //! A state's `handle` set reads the intents and runs every tick, paused or not, so an intent
 //! the UI wrote applies the next frame and a slider does not snap back while the menu is open.
@@ -22,6 +22,20 @@
 //! in every act's `handle` set after the handlers and `new_run`. The title and game over do not run
 //! it: a harness begins a run with `NewRun` and moves it to those states from Act I. Its `hold`
 //! zeroes `time.dt` after the tick has decided to run the `update` set, which runs and spends none.
+//!
+//! `save.save_run` and `save.load_run` are in no set: `tick` runs them in every state, before the
+//! pending transition and the sets, since the title's Continue loads and the session menu saves
+//! and loads over each act, the curtain and game over. A load replaces the world, `Sim` and the
+//! state, and the engine picks the transition and the sets from the state at the top of its tick,
+//! so a load inside a set would leave the rest of that set, and the `update` set of the state the
+//! tick began in, running on the loaded world. Run before them, a load drops every event written
+//! before it, so no system reads an intent naming an entity of the run that is gone, and its
+//! `Loaded` is the tick's first fact, which `log` words at the end of the loaded act's `handle`
+//! set and the host hears after the tick. It writes the state directly, so no transition of the
+//! old run applies, and zeroes `time.dt` before `tick` decides on the `update` set, so the loaded
+//! run's first tick runs its `handle` set alone and the run begins where it was saved. The save
+//! runs first, before the transition, so `canSave` sees a transition still pending and the file
+//! holds the run the last frame showed.
 
 const std = @import("std");
 const engine = @import("ecs");
@@ -42,6 +56,7 @@ const merchant = @import("./systems/merchant.zig");
 const exchange = @import("./systems/exchange.zig");
 const neighbours = @import("./systems/neighbours.zig");
 const reload = @import("./systems/reload.zig");
+const save = @import("./systems/save.zig");
 const run = @import("./systems/run.zig");
 const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
@@ -69,10 +84,13 @@ pub const schedule = engine.Schedule(GameState, .{
     .game_over = .{ .handle = .{ reload.reload, holdings.holdings, run.new_run } },
 });
 
-/// One frame of the simulation: open the frame's events, apply a pending transition, run the
-/// current state's `handle` set, and its `update` set while time passes.
+/// One frame of the simulation: open the frame's events, carry out a save and a load asked for,
+/// apply a pending transition, run the current state's `handle` set, and its `update` set while
+/// time passes.
 pub fn tick(w: *ecs.World, res: *Resources) void {
     res.events.update();
+    ecs.run(w, res, save.save_run);
+    ecs.run(w, res, save.load_run);
     schedule.tick(w, res, &res.states, res.time.dt > 0);
 }
 
@@ -153,9 +171,29 @@ test "death is detected after the dead are despawned" {
         schedule.indexOf(.act_one, .update, tick_sys.despawn_dead).?);
 }
 
+test "save_run and load_run are in no set: tick runs them, before the table" {
+    inline for (states_list) |name| {
+        inline for (@typeInfo(engine.SetKind).@"enum".field_names) |kind| {
+            const s = @field(GameState, name);
+            const k = @field(engine.SetKind, kind);
+            try testing.expectEqual(@as(?usize, null), comptime schedule.indexOf(s, k, save.save_run));
+            try testing.expectEqual(@as(?usize, null), comptime schedule.indexOf(s, k, save.load_run));
+        }
+    }
+}
+
 fn rig() !Resources {
     var res: Resources = .{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
     res.time.dt = 0.05;
+    return res;
+}
+
+/// A rig that saves to and loads from `dir`.
+fn keeping(dir: std.Io.Dir) !Resources {
+    var res = try rig();
+    res.io = testing.io;
+    res.saves_dir = dir;
+    res.gpa = testing.allocator;
     return res;
 }
 
@@ -258,6 +296,54 @@ test "paused, a handler's fact still becomes its log line before it expires" {
     tick(&w, &res);
     tick(&w, &res); // the fact has expired; nothing was read twice
     try testing.expectEqual(lines + 1, res.sim.log.count);
+}
+
+test "a load lands before the transition and the sets: the saved run, read by no intent from before, spending no time" {
+    var w = try ecs.World.init(std.testing.allocator);
+    defer w.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var res = try keeping(tmp.dir);
+    defer res.catalog.deinit();
+    newRun(&w, &res);
+    for (0..5) |_| tick(&w, &res);
+    const e = player(&w);
+    const rate = w.get(e, comp.Metabolism).?.rate;
+    const elapsed = res.sim.elapsed;
+    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    tick(&w, &res); // the save comes before this tick's update set spends its time
+    try testing.expect(res.sim.elapsed > elapsed);
+
+    // The run moves on: a transition pending, an intent naming its player, and time passing in
+    // the tick the load lands in.
+    for (0..5) |_| tick(&w, &res);
+    res.states.set(.game_over);
+    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 2 });
+    _ = res.events.writer(events.LoadRun).push(.{ .slot = 0 });
+    tick(&w, &res);
+    try testing.expect(res.states.in(.act_one));
+    try testing.expectEqual(@as(?GameState, null), res.states.next);
+    try testing.expectEqual(elapsed, res.sim.elapsed); // no update set ran
+    try testing.expectEqual(rate, w.get(player(&w), comp.Metabolism).?.rate); // the intent was not read
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.Loaded)); // for the host, after the tick
+    try testing.expectEqualStrings("Loaded slot 1.", res.sim.log.get(0).text()); // worded in the loaded act's handle set
+}
+
+test "a save comes before the transition: one asked for while a transition is pending is refused" {
+    var w = try ecs.World.init(std.testing.allocator);
+    defer w.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var res = try keeping(tmp.dir);
+    defer res.catalog.deinit();
+    newRun(&w, &res);
+    res.states.set(.act_one); // a restart, which the tick would apply before any set
+    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    tick(&w, &res);
+    var cursor: u64 = 0;
+    const refused = res.events.readerAt(events.Refused, &cursor).next().?;
+    try testing.expectEqual(events.Refused{ .agent = null, .intent = .{ .save_run = 0 }, .reason = .cannot_save }, refused);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, @import("./res.zig").saves.slotFile(0), .{}));
 }
 
 test "a new run begins at the difficulty asked for; a change mid-run waits for the next day" {

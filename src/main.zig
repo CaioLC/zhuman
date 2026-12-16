@@ -265,12 +265,12 @@ const App = struct {
         self.driver = ui_client.FrameDriver.init(&self.ui, &self.frame_arena, self.io, sdlPlatform(&self.window));
     }
 
-    /// Point the saves at the preference folder and read its slots. With no folder
-    /// `saves.dir` stays null; the game runs without saving.
+    /// Point the simulation's saves at the preference folder and read its slots. With no folder
+    /// `game.saves_dir` stays null; the game runs without saving.
     fn openSaves(self: *App) void {
         const dir = self.pref_dir orelse return;
-        self.resources.saves.dir = dir;
-        self.resources.saves.refresh(self.io, self.gpa, &self.resources.game.config);
+        self.resources.game.saves_dir = dir;
+        self.resources.saves.refresh(&self.resources.game);
     }
 
     fn deinit(self: *App) void {
@@ -432,10 +432,6 @@ pub fn main(process: std.process.Init) !void {
         // system reloads the roster (`sim/systems/reload.zig`). The startup load read the files,
         // so the watch's first look only records them.
         if (app.roster_watch.poll(app.io, real_dt)) _ = app.resources.game.events.writer(ha.sim.events.RosterChanged).push(.{});
-        // A save or a load the menu or the title asked for, here, before the tick and the build:
-        // a load replaces the world before the tick refills its derived components and the build
-        // reads it.
-        applySaveRequest(&app.resources, &app.world, app.io, app.gpa);
         // An address a link asked for opens in the system's browser.
         applyOpenUrl(&app.resources);
         // Host-layer UI transitions advance by real time and follow the reduced-motion policy
@@ -443,10 +439,13 @@ pub fn main(process: std.process.Init) !void {
         app.resources.tween.setPolicy(app.resources.motion);
         app.resources.tween.advance(real_dt);
         // 3. the simulation: the schedule's one tick (`sim/schedule.zig`). It opens the frame's
-        // events, applies a pending transition, runs the state's handlers, and its update set
-        // while simulation time passes, so the intents the last build wrote are in the world
-        // this frame's build reads.
+        // events, carries out a save or a load the last build asked for, applies a pending
+        // transition, runs the state's handlers, and its update set while simulation time passes,
+        // so the intents the last build wrote are in the world this frame's build reads.
         ha.sim.schedule.tick(&app.world, &app.resources.game);
+        // 4. what a save or a load left for the host, heard as its facts before the build reads
+        // the screen: the menu's note, the slots reread, and after a load the route and the pause.
+        hearSaves(&app.resources);
 
         // UI + Render Stage: the canonical per-frame UI lifecycle, run by the frame driver.
         // The host callbacks wrap page build, the cursor apply, the clear/present around the
@@ -475,64 +474,39 @@ fn applyOpenUrl(res: *Resources) void {
 
 // ---- Saves ------------------------------------------------------------------------------
 
-/// Apply the save or load `saves.request` holds, between frames and before the tick: a save
-/// captures the run and writes the file, a load reads the file and applies it (the file is
-/// `sim/save_file.zig`, the run made into it and back `sim/systems/save.zig`). A save is refused
-/// unless the run is in an act with no transition pending and the curtain is closed; it leaves
-/// its outcome as the menu's flash and rereads the slots. A load replaces the world, `Sim` and
-/// the state, sets the difficulty setting to the save's, routes to the game with the menu and
-/// the curtain closed and the simulation paused, forgets the log lines already announced (the
-/// log's count came back from the file), and logs that it loaded.
-fn applySaveRequest(res: *Resources, world: *ha.sim.ecs.World, io: std.Io, gpa: std.mem.Allocator) void {
-    const save = ha.sim.queries.save;
-    const save_sys = ha.sim.systems.save;
-    const save_file = ha.sim.save_file;
-    const request = res.saves.request orelse return;
-    res.saves.request = null;
+/// Hear what a save or a load the tick carried out left for the host (`sim/systems/save.zig`),
+/// with the host's own cursors (`SaveSlots.heard`). `Saved` leaves its note as the menu's flash
+/// and rereads the slots; a refused save or load leaves why. `Loaded`, the world, `Sim` and the
+/// state already replaced and the load logged, sets the difficulty setting to the save's, routes
+/// to the game with the menu and the curtain closed and the simulation paused, and forgets the
+/// log lines already announced (the log's count came back from the file).
+fn hearSaves(res: *Resources) void {
+    const events = ha.sim.events;
+    const store = &res.game.events;
     var buf: [64]u8 = undefined;
-    switch (request) {
-        .save => |i| {
-            const dir = res.saves.dir orelse return res.menu.setFlash("Cannot save now.");
-            if (i >= ha.res.SaveSlots.count or !save.canSave(&res.game) or res.curtain.open) return res.menu.setFlash("Cannot save now.");
-            var arena = std.heap.ArenaAllocator.init(gpa);
-            defer arena.deinit();
-            const written = if (save_sys.capture(arena.allocator(), &res.game, world)) |s| save_file.write(io, dir, ha.res.SaveSlots.fileName(i), gpa, &s) else |err| err;
-            written catch |err| {
-                std.log.err("save to slot {d} failed: {s}", .{ i + 1, @errorName(err) });
-                return res.menu.setFlash("Could not save.");
-            };
-            res.menu.setFlash(std.mem.print(&buf, "Saved to slot {d}.", .{i + 1}) catch "Saved.");
-            res.saves.refresh(io, gpa, &res.game.config);
-        },
-        .load => |i| {
-            const dir = res.saves.dir orelse return;
-            if (i >= ha.res.SaveSlots.count) return;
-            var loaded = save_file.read(io, dir, ha.res.SaveSlots.fileName(i), gpa) catch |err| {
-                std.log.err("load from slot {d} failed: {s}", .{ i + 1, @errorName(err) });
-                return res.menu.setFlash(std.mem.print(&buf, "Could not load slot {d}.", .{i + 1}) catch "Could not load.");
-            };
-            defer loaded.deinit();
-            const report = save_sys.apply(&res.game, world, &loaded.save);
-            // The run's difficulty is the save's; the settings panel shows it and asks for it.
-            res.settings.difficulty = res.game.sim.difficulty;
-            // Nothing written before the load is readable after it: an intent from the frame
-            // before would name an entity of the run that is gone. Opening the store twice
-            // expires every event; a reader's cursor stays valid by the store's own rule.
-            res.game.events.update();
-            res.game.events.update();
-            res.route = .game;
-            res.title = .{};
-            res.menu.open = false;
-            res.menu.screen = .menu;
-            res.menu.flash_len = 0;
-            res.curtain = .{ .heard = res.curtain.heard };
-            res.playback.paused = true;
-            res.log_heard = null;
-            const log = &res.game.sim.log;
-            log.push(.normal, std.mem.print(&buf, "Loaded slot {d}.", .{i + 1}) catch "Loaded.");
-            if (report.dropped == 1) log.push(.warn, "1 record in the save is gone from the roster.");
-            if (report.dropped > 1) log.push(.warn, std.mem.print(&buf, "{d} records in the save are gone from the roster.", .{report.dropped}) catch "Records in the save are gone from the roster.");
-        },
+    var saved = store.readerAt(events.Saved, &res.saves.heard.saved);
+    while (saved.next()) |f| {
+        res.menu.setFlash(std.mem.print(&buf, "Saved to slot {d}.", .{@as(u32, f.slot) + 1}) catch "Saved.");
+        res.saves.refresh(&res.game);
+    }
+    var refused = store.readerAt(events.Refused, &res.saves.heard.refused);
+    while (refused.next()) |f| switch (f.intent) {
+        .save_run => res.menu.setFlash(if (f.reason == .write_failed) "Could not save." else ha.res.SaveSlots.cannot_save),
+        .load_run => |i| res.menu.setFlash(std.mem.print(&buf, "Could not load slot {d}.", .{@as(u32, i) + 1}) catch "Could not load."),
+        else => {},
+    };
+    var loaded = store.readerAt(events.Loaded, &res.saves.heard.loaded);
+    while (loaded.next()) |_| {
+        // The run's difficulty is the save's; the settings panel shows it and asks for it.
+        res.settings.difficulty = res.game.sim.difficulty;
+        res.route = .game;
+        res.title = .{};
+        res.menu.open = false;
+        res.menu.screen = .menu;
+        res.menu.flash_len = 0;
+        res.curtain = .{ .heard = res.curtain.heard };
+        res.playback.paused = true;
+        res.log_heard = null;
     }
 }
 
@@ -610,8 +584,15 @@ test {
     _ = pages;
 }
 
-test "a save request writes the slot's file, and a load request restores it and routes to the game paused" {
+/// One frame's simulation and what the host hears of it: the tick, then `hearSaves`.
+fn tickAndHear(world: *ha.sim.ecs.World, res: *Resources) void {
+    ha.sim.schedule.tick(world, &res.game);
+    hearSaves(res);
+}
+
+test "the host hears a save as the menu's note and the slot it filled, and a load as the game, paused" {
     const testing = std.testing;
+    const events = ha.sim.events;
     var res = ui_client.replay.headlessResources();
     res.game.catalog = try ha.sim.roster.load(testing.allocator, ha.sim.roster.shipped, null);
     defer res.game.catalog.deinit();
@@ -619,16 +600,17 @@ test "a save request writes the slot's file, and a load request restores it and 
     defer world.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    res.saves.dir = tmp.dir;
+    res.game.io = testing.io;
+    res.game.saves_dir = tmp.dir;
+    res.game.gpa = testing.allocator;
 
     const e = ha.sim.systems.run.spawn_player(&world);
     world.get(e, ha.sim.comp.Vigor).?.v = 6.5;
     res.game.states = .{ .current = .act_one };
     res.game.sim.elapsed = 45;
     res.menu.show(&res.playback);
-    res.saves.request = .{ .save = 0 };
-    applySaveRequest(&res, &world, testing.io, testing.allocator);
-    try testing.expectEqual(@as(?ha.res.SaveSlots.Request, null), res.saves.request);
+    _ = res.game.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    tickAndHear(&world, &res);
     try tmp.dir.access(testing.io, "slot1.zon", .{});
     try testing.expectEqualStrings("Saved to slot 1.", res.menu.flash().?);
     try testing.expect(res.saves.slots[0].filled);
@@ -637,10 +619,15 @@ test "a save request writes the slot's file, and a load request restores it and 
 
     // A pending transition refuses the save.
     res.game.states.set(.act_two);
-    res.saves.request = .{ .save = 1 };
-    applySaveRequest(&res, &world, testing.io, testing.allocator);
+    _ = res.game.events.writer(events.SaveRun).push(.{ .slot = 1 });
+    tickAndHear(&world, &res);
     try testing.expectEqualStrings("Cannot save now.", res.menu.flash().?);
     try testing.expect(!res.saves.slots[1].filled);
+
+    // An empty slot does not load.
+    _ = res.game.events.writer(events.LoadRun).push(.{ .slot = 2 });
+    tickAndHear(&world, &res);
+    try testing.expectEqualStrings("Could not load slot 3.", res.menu.flash().?);
 
     // The run moves on; the load puts it back, from the title.
     world.get(e, ha.sim.comp.Vigor).?.v = 1;
@@ -649,10 +636,10 @@ test "a save request writes the slot's file, and a load request restores it and 
     res.menu.open = false;
     res.playback.paused = false;
     res.log_heard = 7;
-    _ = res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = e, .ai = 0 }); // from the run that is gone
-    res.saves.request = .{ .load = 0 };
-    applySaveRequest(&res, &world, testing.io, testing.allocator);
-    try testing.expectEqual(@as(usize, 0), res.game.events.len(ha.sim.events.BeginLabor));
+    _ = res.game.events.writer(events.BeginLabor).push(.{ .agent = e, .ai = 0 }); // from the run that is gone
+    _ = res.game.events.writer(events.LoadRun).push(.{ .slot = 0 });
+    tickAndHear(&world, &res);
+    try testing.expectEqual(@as(usize, 0), res.game.events.len(events.BeginLabor));
     try testing.expectEqual(ha.sim.GameState.act_one, res.game.states.current);
     try testing.expectEqual(@as(f32, 6.5), world.get(0, ha.sim.comp.Vigor).?.v);
     try testing.expectEqual(ha.res.Route.game, res.route);
@@ -664,6 +651,7 @@ test "a save request writes the slot's file, and a load request restores it and 
 
 test "a load sets the difficulty setting to the save's, and the settings file keeps it" {
     const testing = std.testing;
+    const events = ha.sim.events;
     var res = ui_client.replay.headlessResources();
     res.game.catalog = try ha.sim.roster.load(testing.allocator, ha.sim.roster.shipped, null);
     defer res.game.catalog.deinit();
@@ -671,19 +659,21 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
     defer world.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    res.saves.dir = tmp.dir;
+    res.game.io = testing.io;
+    res.game.saves_dir = tmp.dir;
+    res.game.gpa = testing.allocator;
     var store: ha.settings_file.Store = .init(tmp.dir, res.settings);
 
     _ = ha.sim.systems.run.spawn_player(&world);
     res.game.states = .{ .current = .act_one };
     res.game.sim.difficulty = .harsh;
-    res.saves.request = .{ .save = 0 };
-    applySaveRequest(&res, &world, testing.io, testing.allocator);
+    _ = res.game.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    tickAndHear(&world, &res);
     res.game.sim.difficulty = .temperate;
     try testing.expectEqual(ha.res.Settings.Difficulty.temperate, res.settings.difficulty);
 
-    res.saves.request = .{ .load = 0 };
-    applySaveRequest(&res, &world, testing.io, testing.allocator);
+    _ = res.game.events.writer(events.LoadRun).push(.{ .slot = 0 });
+    tickAndHear(&world, &res);
     try testing.expectEqual(ha.res.Settings.Difficulty.harsh, res.settings.difficulty);
     store.flush(testing.io, testing.allocator, res.settings);
     try testing.expectEqual(ha.res.Settings.Difficulty.harsh, ha.settings_file.read(testing.io, tmp.dir, testing.allocator).difficulty);

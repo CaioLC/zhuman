@@ -1,10 +1,10 @@
 //! The log system: the one reader that turns facts into `Log` lines. It reads every fact with
 //! the `.log` cursor and words each with the text helpers (`queries/actions.zig`,
 //! `kernel/text.zig`) and the catalog. It reads the fact types in the order the frame writes them
-//! (a transition's facts, then the handlers', then the tick's in tick order), so one agent's lines
-//! land in the order they happened. A fact no line describes (`GoodsChanged`, an upward
-//! `BandCrossed`, a build's beginning, `ActEnded`, whose curtain is the UI's) is read and passed
-//! over.
+//! (a load's, then a transition's facts, then the handlers', then the tick's in tick order), so one
+//! agent's lines land in the order they happened. A fact no line describes (`GoodsChanged`, an
+//! upward `BandCrossed`, a build's beginning, `ActEnded`, whose curtain is the UI's, `Saved`,
+//! whose note is the menu's) is read and passed over.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -19,6 +19,15 @@ const merchant = res_mod.merchant;
 /// Run last in the frame, after every writer of a fact. The world is read for the recipe a
 /// collected generator ran.
 pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void {
+    // The slot loaded, then the records the roster no longer has.
+    var loaded = ev.reader(events.Loaded, .log);
+    while (loaded.next()) |f| {
+        var buf: [64]u8 = undefined;
+        sim.log.push(.normal, std.mem.print(&buf, "Loaded slot {d}.", .{@as(u32, f.slot) + 1}) catch "Loaded.");
+        if (f.dropped == 1) sim.log.push(.warn, "1 record in the save is gone from the roster.");
+        if (f.dropped > 1) sim.log.push(.warn, std.mem.print(&buf, "{d} records in the save are gone from the roster.", .{f.dropped}) catch "Records in the save are gone from the roster.");
+    }
+
     var run_begun = ev.reader(events.RunBegun, .log);
     while (run_begun.next()) |_| sim.log.push(.dim, res_mod.opening_line);
 
@@ -154,6 +163,8 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
     while (changed.next()) |_| {}
     var ended = ev.reader(events.ActEnded, .log);
     while (ended.next()) |_| {}
+    var saved = ev.reader(events.Saved, .log);
+    while (saved.next()) |_| {}
     var refused = ev.reader(events.Refused, .log);
     while (refused.next()) |_| {}
 }
@@ -335,6 +346,22 @@ test "a broken good, a building in reach; GoodsChanged says nothing" {
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
     try expectLine(&rig, 1, .warn, "Your sandals broke.");
     try expectLine(&rig, 0, .good, "A new building is within reach: chicken coop.");
+}
+
+test "Loaded: the slot, then the records the roster no longer has; Saved says nothing" {
+    var rig = try Rig.init();
+    defer rig.deinit();
+    rig.emit(events.Saved{ .slot = 0 });
+    rig.emit(events.Loaded{ .slot = 0, .dropped = 0 });
+    rig.emit(events.Loaded{ .slot = 1, .dropped = 1 });
+    rig.emit(events.Loaded{ .slot = 2, .dropped = 3 });
+    try rig.run();
+    try testing.expectEqual(@as(usize, 5), rig.res.sim.log.count);
+    try expectLine(&rig, 4, .normal, "Loaded slot 1.");
+    try expectLine(&rig, 3, .normal, "Loaded slot 2.");
+    try expectLine(&rig, 2, .warn, "1 record in the save is gone from the roster.");
+    try expectLine(&rig, 1, .normal, "Loaded slot 3.");
+    try expectLine(&rig, 0, .warn, "3 records in the save are gone from the roster.");
 }
 
 test "RunBegun: the opening line, dim; ActEnded says nothing" {

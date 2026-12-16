@@ -135,9 +135,10 @@ pub fn ui_title(ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     if (r.changed.ui_scale_grew) growWindowForScale(ctx);
     switch (r.action) {
         .none => {},
-        // The host loads it between frames and sets the route, the menu and the pause.
+        // The next tick loads it, and the host, hearing `Loaded`, sets the route, the menu and the
+        // pause.
         .continue_game => if (latest) |i| {
-            ctx.res.saves.request = .{ .load = @intCast(i) };
+            _ = ctx.res.game.events.writer(ha.sim.events.LoadRun).push(.{ .slot = @intCast(i) });
         },
         // The arrival scene plays first (`openArrival`, once the screen has darkened); its
         // Begin starts the run (`beginRun`).

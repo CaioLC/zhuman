@@ -285,9 +285,16 @@ pub const Resources = struct {
     /// The run's state (`state.zig`): requested by the transition systems through `set`,
     /// applied by `schedule.tick`, read by the UI. Begins on the title.
     states: States = .{},
-    /// The host's I/O, through which the `reload` system re-reads the roster's files; null in a
-    /// rig built by hand, where nothing reloads.
+    /// The host's I/O, through which the `reload` system re-reads the roster's files and the save
+    /// handlers write and read the saves; null in a rig built by hand, where nothing reloads or
+    /// saves.
     io: ?std.Io = null,
+    /// The saves folder, which holds the files of `saves`; the host opens it at launch. Null when
+    /// the host has none, and in a rig built by hand: nothing saves.
+    saves_dir: ?std.Io.Dir = null,
+    /// The allocator a save or a load works in, the host's, set at launch; null in a rig built by
+    /// hand, where nothing saves.
+    gpa: ?std.mem.Allocator = null,
 
     /// A `std.Random` over `sim.prng`: call `.float(f32)`, `.boolean()`, etc. on it.
     pub fn random(self: *Resources) std.Random {
@@ -842,6 +849,20 @@ pub const neighbours = struct {
         seeded: bool = false,
     };
 
+};
+
+/// The save slots: `slot_count` files in the saves folder (`Resources.saves_dir`), one run each,
+/// as `save_file.zig` writes it. `systems/save.zig` writes and reads them (`SaveRun`, `LoadRun`);
+/// the host lists what each holds.
+pub const saves = struct {
+    pub const slot_count = 3;
+
+    const files = [slot_count][]const u8{ "slot1.zon", "slot2.zon", "slot3.zon" };
+
+    /// The file of slot `i` in the saves folder.
+    pub fn slotFile(i: usize) []const u8 {
+        return files[i];
+    }
 };
 
 test "a band is the vigor fraction against the two thresholds, and a crossing a change of band" {

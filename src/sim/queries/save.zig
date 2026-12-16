@@ -1,6 +1,5 @@
-//! The reads of the save: whether the run can be saved now (`canSave`). The host asks it before
-//! it captures the run and writes it (`main.zig`); the file is `save_file.zig`, and the run made
-//! into it and back is `systems/save.zig`.
+//! The reads of the save: whether the run can be saved now (`canSave`). `save_run` asks it before
+//! it captures the run and writes it (`systems/save.zig`); the file is `save_file.zig`.
 
 const std = @import("std");
 const res_mod = @import("../res.zig");

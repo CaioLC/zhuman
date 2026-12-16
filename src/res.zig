@@ -317,45 +317,46 @@ pub const Settings = struct {
     }
 };
 
-/// The save slots: three files in the saves folder, what each holds as the slot list shows it,
-/// and the save or load the menu or the title asked for. The host opens the folder at startup
-/// (`dir`; null means saving is unavailable) and applies `request` between frames, before the
-/// tick (`main.zig`); the file format is `sim/save_file.zig`.
+/// The save slots as the slot list shows them: what each of the saves folder's files holds
+/// (`sim.res.saves`; the folder is `game.saves_dir`, which the host opens at startup, null when
+/// saving is unavailable), and the host's cursors on the save handlers' facts. A slot click in the
+/// session menu or the title's Continue writes `SaveRun` or `LoadRun`, the tick carries it out
+/// (`sim/systems/save.zig`), and the host hears `Saved`, `Loaded` and their refusals after it
+/// (`main.zig`); the file format is `sim/save_file.zig`.
 pub const SaveSlots = struct {
-    pub const count = 3;
+    pub const count = simres.saves.slot_count;
     pub const Slot = struct {
         filled: bool = false,
         act: u8 = 1,
         day: u32 = 1,
         people: u32 = 1,
     };
-    /// A save to, or a load from, a slot index.
-    pub const Request = union(enum) { save: u8, load: u8 };
+    /// One cursor per fact the host hears, past the last one it heard.
+    pub const Heard = struct { saved: u64 = 0, loaded: u64 = 0, refused: u64 = 0 };
+
+    /// The note a save the run cannot take leaves on the menu.
+    pub const cannot_save = "Cannot save now.";
 
     slots: [count]Slot = @splat(.{}),
-    /// The saves folder; null when it could not be opened.
-    dir: ?std.Io.Dir = null,
-    /// What the menu or the title asked for this frame; the host takes it.
-    request: ?Request = null,
+    /// The host's cursors on `Saved`, `Loaded` and `Refused`.
+    heard: Heard = .{},
 
-    const names = [count][]const u8{ "slot1.zon", "slot2.zon", "slot3.zon" };
-
-    /// The file of slot `i`, in `dir`.
-    pub fn fileName(i: usize) []const u8 {
-        return names[i];
-    }
-
-    /// Read what each slot's file holds. A missing file is an empty slot; one that cannot be
-    /// read, or holds another version, is an empty slot and a warning.
-    pub fn refresh(self: *SaveSlots, io: std.Io, gpa: std.mem.Allocator, cfg: *const simres.Config) void {
-        const dir = self.dir orelse return;
-        for (&self.slots, names) |*slot, name| {
+    /// Read what each slot's file holds, through the simulation's I/O, saves folder and allocator
+    /// (`game.io`, `game.saves_dir`, `game.gpa`); with no saves folder nothing is read. A missing
+    /// file is an empty slot; one that cannot be read, or holds another version, is an empty slot
+    /// and a warning.
+    pub fn refresh(self: *SaveSlots, game: *const simres.Resources) void {
+        const io = game.io orelse return;
+        const dir = game.saves_dir orelse return;
+        const gpa = game.gpa orelse return;
+        for (&self.slots, 0..) |*slot, i| {
+            const name = simres.saves.slotFile(i);
             slot.* = .{};
             dir.access(io, name, .{}) catch |err| {
                 if (err != error.FileNotFound) std.log.warn("save {s}: {s}", .{ name, @errorName(err) });
                 continue;
             };
-            const s = savemod.peek(io, dir, name, gpa, cfg) orelse {
+            const s = savemod.peek(io, dir, name, gpa, &game.config) orelse {
                 std.log.warn("save {s} could not be read, or is of another version; the slot shows empty", .{name});
                 continue;
             };
@@ -504,7 +505,7 @@ pub const Resources = struct {
         io.random(std.mem.asBytes(&seed));
         return .{
             .platform = .{ .font = f, .renderer = r, .window = w, .icons = icons },
-            .game = .{ .sim = .{ .prng = std.Random.DefaultPrng.init(seed) }, .catalog = catalog, .io = io },
+            .game = .{ .sim = .{ .prng = std.Random.DefaultPrng.init(seed) }, .catalog = catalog, .io = io, .gpa = gpa },
             .environ = environ,
         };
     }
