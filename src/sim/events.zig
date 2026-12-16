@@ -3,9 +3,9 @@
 //! names agents, records and items by index and amounts by number, never by text.
 //!
 //! **Intents** say what an agent means to do. The UI writes them; a handler system reads each
-//! family and calls the rule that carries it out. **Facts** say what
-//! happened. Systems and the rules they call write them; `systems/log.zig` is the one reader that
-//! turns them into `Log` lines, and the UI reads them with its own cursor.
+//! family and carries it out. **Facts** say what happened. Systems write them;
+//! `systems/log.zig` is the one reader that turns them into `Log` lines, and the UI reads them
+//! with its own cursor.
 //!
 //! A refused intent changes nothing and is answered by `Refused`, naming the intent and the gate.
 //!
@@ -24,8 +24,8 @@ const ecs = @import("ecs");
 const comp = @import("./components.zig");
 const tags = @import("./tags.zig");
 const views = @import("./views.zig");
-const market = @import("./rules/market.zig");
-const neighbours = @import("./rules/neighbours.zig");
+const market = @import("./systems/market.zig");
+const neighbours = @import("./systems/neighbours.zig");
 const Band = views.Condition.Band;
 const GameState = @import("./state.zig").GameState;
 

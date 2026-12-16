@@ -4,10 +4,10 @@ const tag = @import("../tags.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
-const actions = @import("../rules/actions.zig");
-const capital = @import("../rules/capital.zig");
-const ledger = @import("../rules/ledger.zig");
-const effects = @import("../rules/effects.zig");
+const actions = @import("./actions.zig");
+const capital = @import("./capital.zig");
+const ledger = @import("./ledger.zig");
+const effects = @import("./effects.zig");
 const roster = @import("../roster.zig");
 const events = @import("../events.zig");
 const Resources = res_mod.Resources;
@@ -178,7 +178,7 @@ pub fn despawn_dead(
         dead[n] = entry[0]; // entry = .{ Entity, *Dead }; we only need the id
         n += 1;
     }
-    for (dead[0..n]) |e| @import("../rules/stacks.zig").despawnWith(w, e);
+    for (dead[0..n]) |e| @import("./stacks.zig").despawnWith(w, e);
 }
 
 /// **Eligibility transition tracking.** For each Act I building, when it is first both listed on
@@ -491,7 +491,7 @@ test "track_reach announces this act's recipes only" {
     }, null);
     defer res.catalog.deinit();
     const e = w.spawn(.{ comp.Vigor{}, comp.Buildings{}, comp.Granted{}, tag.Player{} });
-    @import("../rules/stacks.zig").set(&w, &res.catalog, e, res.catalog.goodIndex("rod").?, 1);
+    @import("./stacks.zig").set(&w, &res.catalog, e, res.catalog.goodIndex("rod").?, 1);
     ecs.run(&w, &res, track_reach);
     logged(&w, &res);
     // The hook (this act) is announced; the weir (the next act) is not.

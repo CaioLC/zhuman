@@ -5,7 +5,7 @@
 
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
-const ledger = @import("../rules/ledger.zig");
+const ledger = @import("./ledger.zig");
 const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
 

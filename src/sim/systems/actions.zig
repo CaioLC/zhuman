@@ -257,9 +257,9 @@ fn test_res() !Resources {
     };
 }
 
-/// Word the facts the rules emitted, as the frame's log system does.
+/// Word the facts emitted so far, as the frame's log system does.
 fn logged(w: *World, res: *Resources) void {
-    world.run(w, res, @import("../systems/log.zig").log);
+    world.run(w, res, @import("./log.zig").log);
 }
 
 /// An agent with `vigor` and `materials`; Forage, which has no gate, is its.

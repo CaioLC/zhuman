@@ -1,11 +1,11 @@
 //! The build handlers: `BeginBuild` intents become `capital.begin` calls and `CancelBuild`
 //! intents `capital.cancel_build` calls. A refused intent changes nothing and is answered by
-//! `Refused`; one that applies emits `WorkBegun` or `BuildCancelled` from the rule.
+//! `Refused`; one that applies emits `WorkBegun` or `BuildCancelled` from `capital`.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
-const capital = @import("../rules/capital.zig");
+const capital = @import("./capital.zig");
 const Resources = @import("../res.zig").Resources;
 
 const World = ecs.World;

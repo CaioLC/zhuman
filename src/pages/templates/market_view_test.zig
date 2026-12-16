@@ -9,7 +9,7 @@ const uic = ha.ui_client;
 const el = uic.elements;
 const style = uic.style;
 const roster = ha.sim.roster;
-const nb = ha.sim.rules.neighbours;
+const nb = ha.sim.systems.neighbours;
 const mv = @import("./market_view.zig");
 
 const testing = std.testing;

@@ -16,8 +16,8 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const roster = ha.sim.roster;
-const capital = ha.sim.rules.capital;
-const effects = ha.sim.rules.effects;
+const capital = ha.sim.systems.capital;
+const effects = ha.sim.systems.effects;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 
@@ -90,14 +90,14 @@ fn subLine(a: std.mem.Allocator, world: *const World, e: Entity, cat: *const ros
     var nbuf: [8]u8 = undefined;
     if (out.items.len > 0) {
         const gi = cat.goodIndex(out.items[0].id) orelse return "";
-        const have = fmt.fmt_amount(&nbuf, ha.sim.rules.stacks.amount(world, e, gi));
+        const have = fmt.fmt_amount(&nbuf, ha.sim.systems.stacks.amount(world, e, gi));
         const copy = cat.goods[gi].copy;
         return if (copy.len > 0) try a.print("you hold {s} \u{00B7} {s}", .{ have, copy }) else try a.print("you hold {s}", .{have});
     }
     const dom = info.dominant(out) orelse return "";
     for (std.enums.values(roster.Resource)) |r| {
         if (out.get(r) == null or !std.mem.eql(u8, r.word(), dom.word)) continue;
-        return try a.print("you hold {s} {s}", .{ fmt.fmt_amount(&nbuf, ha.sim.rules.ledger.balance(world, e, r)), dom.word });
+        return try a.print("you hold {s} {s}", .{ fmt.fmt_amount(&nbuf, ha.sim.systems.ledger.balance(world, e, r)), dom.word });
     }
     return "";
 }

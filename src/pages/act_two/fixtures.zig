@@ -15,7 +15,7 @@ const Resource = ha.sim.roster.Resource;
 /// tick. The dialog's kicker reads `MERCHANT · MARKET OPEN 2.4 DAYS`.
 pub fn merchantDaysLeft(res: *const ha.res.Resources) f32 {
     const v = res.game.sim.merchant;
-    const left = if (v.remaining < 0) (ha.sim.rules.market.MerchantSchedule{}).stay_days * res.game.config.secs_per_day else v.remaining;
+    const left = if (v.remaining < 0) (ha.sim.systems.market.MerchantSchedule{}).stay_days * res.game.config.secs_per_day else v.remaining;
     return left / res.game.config.secs_per_day;
 }
 /// The kicker's tail once the Exchange stands: the floor no longer leaves.

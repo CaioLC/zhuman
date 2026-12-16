@@ -8,7 +8,7 @@ const ha = @import("ha");
 const ecs = ha.sim.ecs;
 const comp = ha.sim.comp;
 const tag = ha.sim.tag;
-const actions = ha.sim.rules.actions;
+const actions = ha.sim.systems.actions;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 // Ui Interface
@@ -123,8 +123,8 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         .overlay = overlay,
     });
 }
-const market = ha.sim.rules.market;
-const barter = ha.sim.rules.barter;
+const market = ha.sim.systems.market;
+const barter = ha.sim.systems.barter;
 const Ware = market.Ware;
 
 /// The passerby's wares in the order the dialog lists their balances (the AFTER rows, the
@@ -212,7 +212,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
             .biomass => world.get(e, comp.InventoryBiomass).?.v,
             else => blk: {
                 const gi = cat.goodIndex(barter.goodOf(ware).?) orelse break :blk 0;
-                break :blk ha.sim.rules.stacks.amount(world, e, gi);
+                break :blk ha.sim.systems.stacks.amount(world, e, gi);
             },
         };
         b.* = .{ .key = wareKey(ware), .held = held };

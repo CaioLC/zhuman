@@ -400,7 +400,7 @@ pub fn action_tile(
     const cat = &ctx.res.game.catalog;
     const quotes = ha.sim.views.quotes(world, &ctx.res.game, e) orelse return null;
     const q = quotes.verbs[ai] orelse return null;
-    const verb = ha.sim.rules.actions.verbOf(world, e, cat, ai, ctx.res.game.sim.difficulty) orelse return null;
+    const verb = ha.sim.systems.actions.verbOf(world, e, cat, ai, ctx.res.game.sim.difficulty) orelse return null;
     const rec = cat.actions[ai];
     // One body, one act: any work in progress disables every tile; the one being
     // performed shows the underbar instead of dimming.

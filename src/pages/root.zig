@@ -8,7 +8,7 @@ const comp = ha.sim.comp;
 const tag = ha.sim.tag;
 const uic = ha.ui_client;
 const ecs = ha.sim.ecs;
-const actions = ha.sim.rules.actions;
+const actions = ha.sim.systems.actions;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 

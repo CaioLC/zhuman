@@ -15,8 +15,8 @@ const comp = @import("./components.zig");
 const res_mod = @import("./res.zig");
 const ecs = @import("./ecs.zig");
 const roster = @import("./roster.zig");
-const actions = @import("./rules/actions.zig");
-const capital = @import("./rules/capital.zig");
+const actions = @import("./systems/actions.zig");
+const capital = @import("./systems/capital.zig");
 const generators = @import("./systems/generators.zig");
 
 const World = ecs.World;
@@ -432,7 +432,7 @@ test "a cached view is worked out on the first ask and kept until the cache is c
     try testing.expect(outlook(&w, &res, w.spawn(.{})) == null); // no body, nothing to project
 }
 
-test "Quotes answers what the rules answer, slot by slot" {
+test "Quotes answers what the gates answer, slot by slot" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
@@ -447,8 +447,8 @@ test "Quotes answers what the rules answer, slot by slot" {
     });
     const bed = cat.buildingIndex("wire_snares").?;
     const fish = cat.actionIndex("fish").?;
-    @import("./rules/stacks.zig").set(&w, cat, e, cat.goodIndex("spear").?, 1);
-    @import("./rules/stacks.zig").set(&w, cat, e, cat.goodIndex("fish_rod").?, 1); // the rod opens Fish, whose bait is short
+    @import("./systems/stacks.zig").set(&w, cat, e, cat.goodIndex("spear").?, 1);
+    @import("./systems/stacks.zig").set(&w, cat, e, cat.goodIndex("fish_rod").?, 1); // the rod opens Fish, whose bait is short
     w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
 
     const got = Quotes.of(&w, &res, e).?;

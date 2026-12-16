@@ -40,7 +40,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const actions = ha.sim.rules.actions;
+const actions = ha.sim.systems.actions;
 const roster = ha.sim.roster;
 const query = @import("../query.zig");
 const World = ha.sim.ecs.World;
@@ -269,7 +269,7 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
         buf[n].out_len = joinOutput(cat, &buf[n].out_buf, &verb.output);
         n += 1;
     }
-    const holdings = ha.sim.rules.effects.holdingsOf(world, e) orelse return buf[0..n];
+    const holdings = ha.sim.systems.effects.holdingsOf(world, e) orelse return buf[0..n];
     const none = comp.Generators{};
     const gens = world.get(e, comp.Generators) orelse &none;
     for (cat.buildings, 0..) |*b, i| {
@@ -278,8 +278,8 @@ pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.si
         const bi: u16 = @intCast(i);
         buf[n] = .{ .kind = .generator, .index = bi, .id = b.id, .name = b.name, .state = "empty", .ready = false, .order = @intCast(n) };
         // The recipe it runs, on its running terms; none leaves the entry empty.
-        if (ha.sim.rules.capital.attachedOf(cat, gens, bi)) |ai| if (quotes.generators[ai]) |q| {
-            if (ha.sim.rules.capital.runningTerms(world, e, cat, d, ai)) |verb| {
+        if (ha.sim.systems.capital.attachedOf(cat, gens, bi)) |ai| if (quotes.generators[ai]) |q| {
+            if (ha.sim.systems.capital.runningTerms(world, e, cat, d, ai)) |verb| {
                 const state = generatorState(q);
                 // A generator answers to its name and to the recipe it runs.
                 const hay = std.mem.print(&buf[n].hay_buf, "{s} {s}", .{ b.name, cat.actions[ai].name }) catch "";
@@ -589,7 +589,7 @@ fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.re
 
 /// Own the goods that open the Act I verbs the actor does not start with.
 fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    for ([_][]const u8{ "hatchet", "fish_rod", "spear", "firepit" }) |id| @import("ha").sim.rules.stacks.set(w, cat, e, cat.goodIndex(id).?, 1);
+    for ([_][]const u8{ "hatchet", "fish_rod", "spear", "firepit" }) |id| @import("ha").sim.systems.stacks.set(w, cat, e, cat.goodIndex(id).?, 1);
 }
 
 /// Act I's three generators, in building order: the shack (which stands for everyone) running

@@ -24,7 +24,7 @@ const comp = ha.sim.comp;
 const tag = ha.sim.tag;
 const uic = ha.ui_client;
 const ecs = ha.sim.ecs;
-const market = ha.sim.rules.market;
+const market = ha.sim.systems.market;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 const Resources = ha.res.Resources;
@@ -1044,13 +1044,13 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
             // Use the list from balances: each id a good or a building.
             for (b.goods) |pair| {
                 if (res.game.catalog.goodIndex(pair.id)) |gi| {
-                    ha.sim.rules.stacks.set(world, &res.game.catalog, player, gi, @floatFromInt(pair.n));
+                    ha.sim.systems.stacks.set(world, &res.game.catalog, player, gi, @floatFromInt(pair.n));
                 } else if (res.game.catalog.buildingIndex(pair.id)) |bi| {
                     buildings.count[bi] = pair.n;
                 } else continue;
                 if (pair.recipe != null or pair.mode != null) if (world.get(player, comp.Generators)) |gens| {
                     const cat = &res.game.catalog;
-                    const ai = if (pair.recipe) |r| cat.actionIndex(r) else ha.sim.rules.capital.generatorOf(cat, pair.id);
+                    const ai = if (pair.recipe) |r| cat.actionIndex(r) else ha.sim.systems.capital.generatorOf(cat, pair.id);
                     if (pair.recipe != null) if (cat.buildingIndex(pair.id)) |bi| {
                         gens.attached[bi] = ai;
                     };
@@ -1061,7 +1061,7 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
             }
 
             // Apply effects and shadow typed components
-            ha.sim.rules.capital.settle(world, player, &res.game.catalog);
+            ha.sim.systems.capital.settle(world, player, &res.game.catalog);
         }
     }
     if (spec.settlement) |st| seedSettlement(res, world, player, st);
@@ -1074,8 +1074,8 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
     // seen, so `track_reach` does not announce a fixture's stock as news.
     const cat = &res.game.catalog;
     for (0..cat.buildings.len) |bi| {
-        const price = ha.sim.rules.effects.price(cat, bi, res.game.sim.difficulty);
-        if (ha.sim.rules.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.rules.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
+        const price = ha.sim.systems.effects.price(cat, bi, res.game.sim.difficulty);
+        if (ha.sim.systems.capital.listed(world, player, cat, @intCast(bi), 1) and ha.sim.systems.ledger.affords(world, player, cat, &price, 1)) res.game.sim.reach_seen[bi] = true;
     }
     // The views worked out before the seed read a world it has since set (`views.Cache`).
     res.game.cache.clear();
@@ -1103,7 +1103,7 @@ fn seedBuild(res: *Resources, world: *World, player: Entity, id: []const u8) voi
 /// the rest of `seed`, which runs every frame.
 fn seedSettlement(res: *Resources, world: *World, player: Entity, st: Settlement) void {
     for (st.stocks) |a| {
-        _ = ha.sim.rules.ledger.move(world, player, a.item, a.n - ha.sim.rules.ledger.balance(world, player, a.item));
+        _ = ha.sim.systems.ledger.move(world, player, a.item, a.n - ha.sim.systems.ledger.balance(world, player, a.item));
     }
     if (st.building) |id| seedBuild(res, world, player, id);
 }
@@ -1339,7 +1339,7 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     try testing.expectEqual(@as(f32, 31), rig.world.get(e, comp.InventoryBiomass).?.v);
 
     // Check the goods held and the buildings raised
-    const goods = ha.sim.rules.stacks.of(&rig.world, e);
+    const goods = ha.sim.systems.stacks.of(&rig.world, e);
     const buildings = rig.world.get(e, comp.Buildings).?;
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
     const hatchet_gi = rig.res.game.catalog.goodIndex("hatchet").?;
@@ -1353,7 +1353,7 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     // The owned tools open the three verbs beyond the starting two.
     const cat = &rig.res.game.catalog;
     for ([_][]const u8{ "chop_wood", "fish", "hunt" }) |verb| {
-        try testing.expect(ha.sim.rules.effects.held(cat, ha.sim.rules.effects.holdingsOf(&rig.world, e).?, cat.actionIndex(verb).?));
+        try testing.expect(ha.sim.systems.effects.held(cat, ha.sim.systems.effects.holdingsOf(&rig.world, e).?, cat.actionIndex(verb).?));
     }
 }
 
@@ -1386,7 +1386,7 @@ test "the default fixture leaves the spawn baseline untouched" {
     try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryBiomass).?.v);
     // Only the two generators are named: no tool is owned.
     const sandals_gi = rig.res.game.catalog.goodIndex("sandals").?;
-    try testing.expectEqual(@as(f32, 0), ha.sim.rules.stacks.amount(&rig.world, e, sandals_gi));
+    try testing.expectEqual(@as(f32, 0), ha.sim.systems.stacks.amount(&rig.world, e, sandals_gi));
     // No passerby.
     try testing.expect(!rig.res.game.sim.encounter.dealable());
 }

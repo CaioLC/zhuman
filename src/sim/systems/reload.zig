@@ -16,8 +16,8 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
-const capital = @import("../rules/capital.zig");
-const nb = @import("../rules/neighbours.zig");
+const capital = @import("./capital.zig");
+const nb = @import("./neighbours.zig");
 const ecs = @import("../ecs.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
@@ -209,8 +209,8 @@ test "a swap carries goods, work, the reach seen-set and the Act I offers to the
     defer res.catalog.deinit();
     const e = agent(&w);
     const a = &res.catalog;
-    @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("rod").?, 2);
-    @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
+    @import("./stacks.zig").set(&w, a, e, a.goodIndex("rod").?, 2);
+    @import("./stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
     capital.settle(&w, e, a);
     try testing.expectEqual(@as(f32, 12), w.get(e, comp.Vigor).?.max);
     w.add(e, comp.Busy{ .doing = .{ .labor = a.actionIndex("fish").? }, .total = 1, .remaining = 1, .quality = 1 });
@@ -219,7 +219,7 @@ test "a swap carries goods, work, the reach seen-set and the Act I offers to the
 
     swap(&res, &w, try roster.load(testing.allocator, .{ .recipes = actions_b, .goods = goods_b }, null));
     const b = &res.catalog;
-    const goods = @import("../rules/stacks.zig").of(&w, e);
+    const goods = @import("./stacks.zig").of(&w, e);
     try testing.expectEqual(@as(f32, 2), goods.amount[b.goodIndex("rod").?]);
     try testing.expectEqual(@as(f32, 1), goods.amount[b.goodIndex("bed").?]);
     try testing.expectEqual(@as(f32, 0), goods.amount[b.goodIndex("net").?]);
@@ -238,7 +238,7 @@ test "a record the new files drop takes its count and its work with it" {
     defer res.catalog.deinit();
     const e = agent(&w);
     const a = &res.catalog;
-    @import("../rules/stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
+    @import("./stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
     capital.settle(&w, e, a);
     w.add(e, comp.Busy{ .doing = .{ .build = a.goodIndex("bed").? }, .total = 1, .remaining = 1, .quality = 1 });
 

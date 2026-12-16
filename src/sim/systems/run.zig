@@ -63,7 +63,7 @@ pub fn new_run(intents: ecs.EventReader(events.NewRun, .run), states: *States) v
 /// clock, the log, the encounters; the prng carries over), make the difficulty the player has
 /// chosen the run's from its first breath, and emit `RunBegun`.
 pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, living: LivingPlayer, begun: ecs.EventWriter(events.RunBegun)) void {
-    if (living.get()) |entry| @import("../rules/stacks.zig").despawnWith(w, entry[0]);
+    if (living.get()) |entry| @import("./stacks.zig").despawnWith(w, entry[0]);
     _ = spawn_player(w);
     sim.reset();
     sim.difficulty = requested.difficulty;
@@ -79,7 +79,7 @@ pub fn detect_death(states: *States, living: LivingPlayer) void {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
-const effects = @import("../rules/effects.zig");
+const effects = @import("./effects.zig");
 
 test "new_run requests Act I once for several intents, and nothing without one" {
     var w = try World.init(std.testing.allocator);

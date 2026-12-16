@@ -27,10 +27,10 @@ const tag = @import("./tags.zig");
 const events = @import("./events.zig");
 const roster = @import("./roster.zig");
 const schedule = @import("./schedule.zig");
-const capital = @import("./rules/capital.zig");
-const stacks = @import("./rules/stacks.zig");
-const effects = @import("./rules/effects.zig");
-const market = @import("./rules/market.zig");
+const capital = @import("./systems/capital.zig");
+const stacks = @import("./systems/stacks.zig");
+const effects = @import("./systems/effects.zig");
+const market = @import("./systems/market.zig");
 const res_mod = @import("./res.zig");
 const dist = @import("./kernel/dist.zig");
 

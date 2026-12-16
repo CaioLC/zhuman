@@ -3,7 +3,7 @@
 //!
 //! A building is a record in `assets/roster/buildings.zon` (`roster.zig`); an agent owns it as
 //! a count on `comp.Buildings`, and a building that costs nothing stands without one. A good is
-//! a record in `assets/roster/goods.zon`, held as a stack (`rules/stacks.zig`): a verb's yield
+//! a record in `assets/roster/goods.zon`, held as a stack (`systems/stacks.zig`): a verb's yield
 //! makes it, a trade moves it. Every change of ownership *settles* the body and larder
 //! (`effects.apply`). What a good or a building does to a **verb** is never stored —
 //! `effects.verb` derives it. `quote` is the one gate calculation: the quotes view reads its
@@ -344,9 +344,9 @@ fn test_res_over(src: roster.Sources) !Resources {
     };
 }
 
-/// Word the facts the rules emitted, as the frame's log system does.
+/// Word the facts emitted so far, as the frame's log system does.
 fn logged(w: *World, res: *Resources) void {
-    world.run(w, res, @import("../systems/log.zig").log);
+    world.run(w, res, @import("./log.zig").log);
 }
 
 fn spawn_test_agent(w: *World, materials: f32) Entity {

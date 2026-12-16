@@ -11,9 +11,9 @@
 const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
-const market = @import("../rules/market.zig");
-const ledger = @import("../rules/ledger.zig");
-const capital = @import("../rules/capital.zig");
+const market = @import("./market.zig");
+const ledger = @import("./ledger.zig");
+const capital = @import("./capital.zig");
 const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
 
@@ -67,7 +67,7 @@ pub const lots = [_]MerchantLot{
 };
 
 comptime {
-    // `Sim.merchant.taken` is sized by the rule, which may not import a system.
+    // `Sim.merchant.taken` is sized by `market`, which stays a leaf and does not import this system.
     std.debug.assert(lots.len == market.merchant_lot_count);
 }
 

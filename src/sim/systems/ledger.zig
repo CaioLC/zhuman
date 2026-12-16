@@ -1,7 +1,7 @@
 //! `ledger` — where a record's amounts meet an agent's holdings.
 //!
 //! A resource is held on that resource's inventory component; a good, as a stack
-//! (`rules/stacks.zig`); a building, as a count on `comp.Buildings`. This module is the one
+//! (`systems/stacks.zig`); a building, as a count on `comp.Buildings`. This module is the one
 //! switch over `Resource` to those components, so the labor, build, generator and barter paths
 //! can check, pay and deposit a `roster.Consumes` or a `roster.Output` — its resources and its
 //! item lines — without naming a stock. An amount may be spent to exactly zero — the strict gate

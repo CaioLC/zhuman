@@ -32,9 +32,9 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const capital = ha.sim.rules.capital;
+const capital = ha.sim.systems.capital;
 const roster = ha.sim.roster;
-const ledger = ha.sim.rules.ledger;
+const ledger = ha.sim.systems.ledger;
 const query = @import("../query.zig");
 const uic = ha.ui_client;
 const el = uic.elements;
@@ -279,7 +279,7 @@ pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha
         const gi: u16 = @intCast(i);
         const quote = quotes.builds[gi] orelse continue;
         const kind = kindOf(quote, busy != null and busy.?.isBuild(gi));
-        const price = ha.sim.rules.effects.price(cat, gi, d);
+        const price = ha.sim.systems.effects.price(cat, gi, d);
         var ent = Entry{
             .gi = gi,
             .rec = rec,
@@ -452,7 +452,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const quotes = ha.sim.views.quotes(world, &ctx.res.game, e) orelse return;
     const quote = quotes.builds[gi] orelse return;
     const rec = &cat.buildings[gi];
-    const priced = ha.sim.rules.effects.price(cat, gi, ctx.res.game.sim.difficulty);
+    const priced = ha.sim.systems.effects.price(cat, gi, ctx.res.game.sim.difficulty);
     const price = &priced;
     const u = rec.unlock orelse return;
     const vigor = world.get(e, comp.Vigor).?;
@@ -668,7 +668,7 @@ fn needsPhrase(buf: []u8, lower_buf: *[48]u8, cat: *const roster.Catalog, id: []
 
 /// Whether the agent holds verb `id`, as a gate reads it.
 fn verbHeld(world: *const World, e: Entity, cat: *const roster.Catalog, id: []const u8) bool {
-    const effects = ha.sim.rules.effects;
+    const effects = ha.sim.systems.effects;
     const ai = cat.actionIndex(id) orelse return false;
     const h = effects.holdingsOf(world, e) orelse return false;
     return effects.held(cat, h, ai);

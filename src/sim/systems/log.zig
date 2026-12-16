@@ -1,5 +1,5 @@
 //! The log system: the one reader that turns facts into `Log` lines. It reads every fact with
-//! the `.log` cursor and words each with the rules' text helpers and the catalog. It reads the
+//! the `.log` cursor and words each with the systems' text helpers and the catalog. It reads the
 //! fact types in the order the frame writes them (a transition's facts, then the handlers', then
 //! the tick's in tick order), so one agent's lines land in the order they happened. A fact no
 //! line describes (`GoodsChanged`, an upward `BandCrossed`, a build's beginning, `ActEnded`, whose
@@ -9,8 +9,8 @@ const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
-const actions = @import("../rules/actions.zig");
-const capital = @import("../rules/capital.zig");
+const actions = @import("./actions.zig");
+const capital = @import("./capital.zig");
 const res_mod = @import("../res.zig");
 const roster = @import("../roster.zig");
 const merchant = @import("./merchant.zig");

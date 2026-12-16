@@ -9,8 +9,8 @@ const ecs = @import("../ecs.zig");
 const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
 const events = @import("../events.zig");
-const capital = @import("../rules/capital.zig");
-const market = @import("../rules/market.zig");
+const capital = @import("./capital.zig");
+const market = @import("./market.zig");
 const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
 

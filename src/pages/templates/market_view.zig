@@ -5,7 +5,7 @@
 //! counterparty's own valuation. INVENTORY posts the player's offers and wants at its own
 //! prices, and each post says how many would take it.
 //!
-//! The neighbours are `ha.sim.rules.neighbours` (a stand-in, `docs/roadmap.md`);
+//! The neighbours are `ha.sim.systems.neighbours` (a stand-in, `docs/roadmap.md`);
 //! the player's holdings arrive as numbers. The view edits the player's posts on the neighbour
 //! book and reports a proposed deal the neighbour accepts, which the page writes as a
 //! `NeighbourDeal` intent; the handler settles both sides.
@@ -22,7 +22,7 @@ const style = uic.style;
 const vd = style.verdict;
 const Style = style.Style;
 const El = uic.elements.El;
-const nb = ha.sim.rules.neighbours;
+const nb = ha.sim.systems.neighbours;
 const MarketState = uic.UiState.MarketState;
 
 const stepper_mod = @import("./quantity_stepper.zig");

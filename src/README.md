@@ -178,12 +178,13 @@ and the system params over that `World` and `sim.Resources`. `Query(.{…})`, `S
 `getMany` are the engine's; `run(world, res, system)` takes `*World` and `*sim.Resources`, so
 the host calls `ecs.run(&world, &res.game, system)`.
 
-**System, rule, read.** A **system** is a function the schedule calls with system params, and
-the only code that holds `*World`. A **rule** is a function a system calls (a gate, a payment, a
-deposit, an interpretation): it takes `*World` for a write and `*const World` for a read. A
-**read** is a pure function over values, or a view (`views.zig`); that is what the UI
+**Systems and reads.** A **system** is a function the schedule calls with system params, and
+the only code that holds `*World`. The operations systems carry out (a gate, a payment, a
+deposit, an interpretation) live beside them in `systems/`: an operation takes `*World` from
+the system that calls it for a write, and `*const World` for a read. A **read** is a pure
+function over values or over a `*const World`, or a view (`views.zig`); that is what the UI
 holds. The UI build takes `*const World`, reads components through the `Const` queries and the
-read rules, and writes intents; a template that writes a component does not compile, and
+reads, and writes intents; a template that writes a component does not compile, and
 `tools/boundary_check.sh` fails a page or template whose `pub fn` takes a mutable world. The one
 exception is the fixture harness, which seeds the world before the build (`pages.prepare`).
 
@@ -201,7 +202,7 @@ title, scene, fade, demo, settings, saves and view. The UI reads the simulation 
 `ctx.res.game.config`, `ctx.res.game.catalog` directly and writes intents through
 `ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a trade settled, the
 Exchange raised) as a fact, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
-re-exported by the library as `ha.sim`; a caller spells the folder (`ha.sim.rules.actions`,
+re-exported by the library as `ha.sim`; a caller spells the folder (`ha.sim.systems.actions`,
 `ha.sim.kernel.dist`). `zig build test-sim` compiles the sim files and the `ecs` package with
 no `sdl3`, `ui` or host import (root: `sim/root.zig`), so a sim file that reaches the host fails
 it.
@@ -270,7 +271,7 @@ names agents, records and items by index and amounts by number, never by text.
 `RaiseExchange`, `NeighbourDeal`, and `NewRun`, which asks for a fresh run. The UI writes them through
 `ctx.res.game.events.writer(T).push(…)` and mutates nothing; any decider writes the same
 events. A **handler** system reads one intent family and calls the
-rule it already has; a rule that refuses changes nothing and returns a `Refused.Reason`, and
+operation that carries it out; an operation that refuses changes nothing and returns a `Refused.Reason`, and
 the handler answers with `Refused{agent, intent, reason}`. The host writes one more,
 `RosterChanged`, when its watch sees an `assets/roster/` file change (*Live reload*).
 
@@ -278,7 +279,7 @@ the handler answers with `Refused{agent, intent, reason}`. The host writes one m
 `GoodBroke`, `Collected`, `BandCrossed`, `FoodRanOut`, `Died`, `GoodsChanged`,
 `RecipeInReach`, `Traded`, `ExchangeRaised`, `NeighbourSettled`, `Arrived`,
 `Departed`, `Refused`, and the run's own: `RunBegun` (a run began) and `ActEnded{act}` (the
-player's act ended and the next is requested). Systems and the rules they call write them.
+player's act ended and the next is requested). Systems write them.
 `Deposit { holder, good, amount }` says a good lands with a holder, naming the good by its tag
 (`events.Tag`, the same across a roster reload); the `holdings` system lands it.
 A receipt in a fact (`WorkBegun.paid`, `WorkDone.receipt`, `BuildCancelled.refund`) is
@@ -300,7 +301,7 @@ itself, through `events.readerAt(T, &cursor)`: the trade dialogs read `Traded` o
 `ExchangeRaised` on `ViewMemory.heard`, and `build_ui` `ActEnded` on `CurtainState.heard`.
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads every fact with
-the `.log` cursor, in the order the frame writes the types, and words each with the rules' text
+the `.log` cursor, in the order the frame writes the types, and words each with the systems' text
 helpers (`actions.spentText`, `actions.gatheredText`, `actions.goodName`, `capital.lowerName`)
 and the catalog (the roster's authored `copy`, the merchant's lot records); `RunBegun` is the
 opening line, "You wake alone. Cold. Hungry." Labor writes what it paid as it begins, from
@@ -414,10 +415,10 @@ Band crossings — "You feel weak with hunger.", "You are starving." — are `me
 `BandCrossed`, from `Config.condition(frac)`, the single definition of the ALIVE/WEARY/SPENT
 thresholds, read in `views.Condition.ofVigor` alone.
 
-## Actions and capital (`sim/rules/actions.zig`, `sim/rules/capital.zig`)
+## Actions and capital (`sim/systems/actions.zig`, `sim/systems/capital.zig`)
 
 **An agent holds goods and buildings, and everything it can do follows from them.** A good
-held is a stack: an entity of its own (`rules/stacks.zig`), `comp.Stack { good, holder, amount }`
+held is a stack: an entity of its own (`systems/stacks.zig`), `comp.Stack { good, holder, amount }`
 with a fractional amount, plus one component per resource the good's record counts toward
 (`comp.Food`, `comp.Fuel` …, each the record's amount as `v`), `comp.Decay` when the record
 decays and `comp.Wear` when it wears — the good's record is the blueprint the stack is spawned
@@ -550,7 +551,7 @@ run's from a new run's first breath, and `advance_clock` makes it the run's on t
 clock enters a new day, so a change mid-run applies from the next day onward and paused time
 changes nothing. A save keeps it (*Saves*).
 
-## Passerby and barter (`sim/rules/market.zig`, `sim/rules/barter.zig`)
+## Passerby and barter (`sim/systems/market.zig`, `sim/systems/barter.zig`)
 
 **The passerby is sim state, not UI.** `market.Encounter` lives on `Sim` as a clock-driven
 machine `absent → approaching → present → departed → absent`, ticked by `market.tick` from
@@ -877,7 +878,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.rules.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the two folders as nested structs, `sim.systems.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `views.zig` | what is derived from the game state, worked out when read: `Condition` (`ofVigor`, `crossing`, `wearied`), `Outlook` (`of`, `project`) and `Quotes` (`of`, `fill`); the readers `condition`, `outlook` and `quotes`; and `Cache`, the views worked out since the world last changed |
 | `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng` |
@@ -890,7 +891,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), and the recipes as their files write them, the `Catalog` of the two parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, the components, the tags and the engine |
 | `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the pages' intents under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
-`sim/systems/` holds the systems the schedule runs, and the save, which the host calls on the run as a whole.
+`sim/systems/` holds the systems the schedule runs, the operations they carry out (a gate, a payment, a deposit, an interpretation), and the save, which the host calls on the run as a whole. An operation that writes takes `*World` from the system that calls it. One that only reads (`capital.quote`, `capital.ownsMilestone`, `actions.holds`, `ledger.balance`, …) takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells the two apart, since `get` through a `*const World` yields `?*const T`.
 
 | File | Holds |
 |---|---|
@@ -900,29 +901,23 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `generators.zig` | the `ToggleGenerator` and `CollectGenerator` handlers, and the `generators` update system |
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `SetRation` handler |
-| `barter.zig` | the `Barter` handler |
+| `barter.zig` | the `Barter` handler and what it calls, `resolve`: the atomic resolution of a quote against the world |
 | `merchant.zig` | the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`), its visit system and the `MerchantDeal` handler |
 | `exchange.zig` | the Exchange's price and its `lifecycle` (the card reads them too), and the `RaiseExchange` handler |
-| `neighbours.zig` | the reserve table (a stand-in), `heldItem`, `heldOf` and `spareOf` (an Act I holding), the `NeighbourDeal` handler that settles both sides of a deal, and the `PostOffer` handler |
+| `neighbours.zig` | the neighbours' stub book (`Market`): the deterministic stand-in market Act II's MARKET view shows, and the lone actor's Act I offers on it (`Holding`, `Offers`); the reserve table (a stand-in), `heldItem`, `heldOf` and `spareOf` (an Act I holding), the `NeighbourDeal` handler that settles both sides of a deal, and the `PostOffer` handler |
 | `passerby.zig` | the passerby's update system |
 | `run.zig` | the run's lifecycle: `spawn_player`, `new_run`, `begin_run`, `detect_death` and the opening line |
 | `curtain.zig` | the act boundaries: `detect_shelter`, `cross_curtain`, `detect_exchange` |
 | `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, `swap` carrying index-keyed state to the new catalog by id |
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one component of an agent for the debug page; never refused, and a missing component changes nothing |
 | `log.zig` | the log system: every fact into its `Log` line |
-| `save.zig` | a run as a ZON file: `capture`/`apply` between the world, `Sim`, the state and the `Save` shape, `write`/`read` through a caller's directory, `summary`/`peek` for a slot, `canSave` |
-
-`sim/rules/` holds the functions a system calls: a gate, a payment, a deposit, an interpretation. A rule that writes takes `*World` from the system that calls it. A rule that only reads (`capital.quote`, `capital.ownsMilestone`, `actions.holds`, `ledger.balance`, …) takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells the two apart, since `get` through a `*const World` yields `?*const T`.
-
-| File | Holds |
-|---|---|
 | `actions.zig` | per-agent labor: `quote`, `begin`/`finish`, `verbOf`, `yield_factor` |
 | `capital.zig` | the build path, ownership and settling, the generator system |
 | `effects.zig` | the interpreter: a verb's effective terms from the catalog, the owned goods and buildings and the difficulty, and a building's price at it; the body/larder delta |
 | `ledger.zig` | where a line meets holdings: the `Resource` → inventory-component switch, good and building counts, `short`/`affords`/`pay`/`draw` |
-| `barter.zig` | atomic resolution of a quote against the world |
+| `stacks.zig` | the goods an agent holds, one entity per good per holder (`comp.Stack`): `put` and `set`, `find`, `amount`, `of` (the `Held` amounts per good), `despawnHeld` and `despawnWith` |
 | `market.zig` | the passerby encounter, wares, bundles, quotes, refusals, the board's prices and a trader's memory (price levels, `reprice`); the merchant's visit clock, the lots taken in a visit and its price levels |
-| `neighbours.zig` | the neighbours' stub book: the deterministic stand-in market Act II's MARKET view shows and `systems/neighbours.zig` settles with, and the lone actor's Act I offers on it (`Holding`, `spareOf`, `Offers`) |
+| `save.zig` | a run as a ZON file: `capture`/`apply` between the world, `Sim`, the state and the `Save` shape, `write`/`read` through a caller's directory, `summary`/`peek` for a slot, `canSave` |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
 

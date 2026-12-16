@@ -7,7 +7,7 @@ const std = @import("std");
 const ha = @import("ha");
 const roster = ha.sim.roster;
 const dist = ha.sim.kernel.dist;
-const Verb = ha.sim.rules.effects.Verb;
+const Verb = ha.sim.systems.effects.Verb;
 
 pub const Dominant = struct {
     band: ha.sim.kernel.dist.Stats,
@@ -49,7 +49,7 @@ pub fn dominantGood(verb: *const Verb) ?DominantGood {
 /// A good's name in a sentence (`rope bag`), or its id when the roster has no such good.
 pub fn goodWord(cat: *const roster.Catalog, id: []const u8, buf: *[48]u8) []const u8 {
     const gi = cat.goodIndex(id) orelse return id;
-    return ha.sim.rules.capital.lowerName(cat.goods[gi].name, buf);
+    return ha.sim.systems.capital.lowerName(cat.goods[gi].name, buf);
 }
 
 /// What a tile writes for a verb's yield, and the shape its curve icon draws.
@@ -99,17 +99,17 @@ test "a tile writes a verb's goods by name, a resource by its letter, at the qua
     const testing = std.testing;
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const goods = ha.sim.rules.stacks.Held{};
+    const goods = ha.sim.systems.stacks.Held{};
     var buf: [48]u8 = undefined;
 
     // Making sandals yields one pair, a fixed draw.
-    const sandals = ha.sim.rules.effects.terms(&cat, &goods, null, cat.actionIndex("make_sandals").?, .temperate);
+    const sandals = ha.sim.systems.effects.terms(&cat, &goods, null, cat.actionIndex("make_sandals").?, .temperate);
     const made = yieldOf(&cat, &buf, &sandals, 1);
     try testing.expectEqualStrings("+1 sandals", made.text);
     try testing.expectEqual(dist.Kind.fixed, made.kind);
 
     // A resource keeps its letter, and quality scales the band.
-    const traps = ha.sim.rules.effects.terms(&cat, &goods, null, cat.actionIndex("check_traps").?, .temperate);
+    const traps = ha.sim.systems.effects.terms(&cat, &goods, null, cat.actionIndex("check_traps").?, .temperate);
     try testing.expectEqualStrings("+0\u{2013}3fo", yieldOf(&cat, &buf, &traps, 1).text);
     try testing.expectEqualStrings("+0\u{2013}2fo", yieldOf(&cat, &buf, &traps, 0.5).text);
 }

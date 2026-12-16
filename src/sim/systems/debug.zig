@@ -14,7 +14,7 @@ const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const res_mod = @import("../res.zig");
-const capital = @import("../rules/capital.zig");
+const capital = @import("./capital.zig");
 const Catalog = @import("../roster.zig").Catalog;
 
 const World = ecs.World;
@@ -40,7 +40,7 @@ pub fn poke(
             stock.v = v;
         },
         .good => |g| if (w.has(it.agent, comp.Granted) and g.gi < cat.goods.len) {
-            @import("../rules/stacks.zig").set(w, cat, it.agent, g.gi, @floatFromInt(g.count));
+            @import("./stacks.zig").set(w, cat, it.agent, g.gi, @floatFromInt(g.count));
         },
         .building => |b| {
             if (!w.has(it.agent, comp.Buildings)) w.add(it.agent, comp.Buildings{});
@@ -80,7 +80,7 @@ test "a poke sets the named component, the rate clamped into the band" {
     try testing.expectEqual(comp.Vigor{ .v = 14.4, .max = 15 }, w.get(e, comp.Vigor).?.*);
     try testing.expectEqual(res.config.metabolism_rate_max, w.get(e, comp.Metabolism).?.rate);
     try testing.expectEqual(@as(f32, 31), w.get(e, comp.InventoryBiomass).?.v);
-    try testing.expectEqual(@as(f32, 3), @import("../rules/stacks.zig").amount(&w, e, 2));
+    try testing.expectEqual(@as(f32, 3), @import("./stacks.zig").amount(&w, e, 2));
     try testing.expectEqual(comp.GeneratorRun.Mode.auto, w.get(bed, comp.GeneratorRun).?.mode);
     // Read once: a second run applies nothing again.
     w.get(e, comp.InventoryFood).?.v = 1;

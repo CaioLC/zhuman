@@ -3,7 +3,7 @@ const std = @import("std");
 const comp = @import("./components.zig");
 const views = @import("./views.zig");
 const logmod = @import("./log.zig");
-const marketmod = @import("./rules/market.zig");
+const marketmod = @import("./systems/market.zig");
 const rostermod = @import("./roster.zig");
 const Events = @import("./ecs.zig").Events;
 const States = @import("./state.zig").States;
@@ -25,7 +25,7 @@ pub const Time = struct {
 
 /// How hard the land is: the multipliers on what every verb and build costs and what every
 /// verb yields. `effects.terms` and `effects.price` apply them, so every reader of a verb's
-/// terms or a good's price (the rules, the quotes, the cards) sees the same scaled numbers.
+/// terms or a good's price (the systems, the quotes, the cards) sees the same scaled numbers.
 /// The run's active difficulty is `Sim.difficulty`; `Requested.difficulty` is the one the
 /// player has chosen, which becomes active when a run begins and at each day boundary.
 pub const Difficulty = enum {
@@ -220,7 +220,7 @@ pub const Sim = struct {
     /// deterministic stand-in for the population and market model (`docs/roadmap.md`), and in
     /// Act I it holds the lone actor's offers (`Market.act_one`), which the curtain drops.
     /// Seeded on first use; cleared by `reset`.
-    neighbours: @import("./rules/neighbours.zig").Market = .{},
+    neighbours: @import("./systems/neighbours.zig").Market = .{},
 
     /// The Exchange: Act II's milestone, `standing` once it is raised (the settlement then
     /// reads as Act III). Raised by `systems/exchange.zig`. Cleared by `reset`.

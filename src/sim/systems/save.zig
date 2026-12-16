@@ -34,12 +34,12 @@ const roster = @import("../roster.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const logmod = @import("../log.zig");
-const market = @import("../rules/market.zig");
-const neighbours = @import("../rules/neighbours.zig");
-const effects = @import("../rules/effects.zig");
-const capital = @import("../rules/capital.zig");
-const ledger = @import("../rules/ledger.zig");
-const stacks = @import("../rules/stacks.zig");
+const market = @import("./market.zig");
+const neighbours = @import("./neighbours.zig");
+const effects = @import("./effects.zig");
+const capital = @import("./capital.zig");
+const ledger = @import("./ledger.zig");
+const stacks = @import("./stacks.zig");
 const GameState = @import("../state.zig").GameState;
 
 const Allocator = std.mem.Allocator;
@@ -574,7 +574,7 @@ pub fn canSave(res: *const Resources) bool {
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-const run = @import("../systems/run.zig");
+const run = @import("./run.zig");
 
 fn shipped() !roster.Catalog {
     return roster.load(testing.allocator, roster.shipped, null);

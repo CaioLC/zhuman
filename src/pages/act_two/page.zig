@@ -25,8 +25,8 @@ const ha = @import("ha");
 const comp = ha.sim.comp;
 const tag = ha.sim.tag;
 const ecs = ha.sim.ecs;
-const actions = ha.sim.rules.actions;
-const ledger = ha.sim.rules.ledger;
+const actions = ha.sim.systems.actions;
+const ledger = ha.sim.systems.ledger;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 
@@ -231,8 +231,7 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
     });
 }
 
-const nb = ha.sim.rules.neighbours;
-const neighbours = ha.sim.systems.neighbours;
+const nb = ha.sim.systems.neighbours;
 
 const exchange = ha.sim.systems.exchange;
 const held_whole = @import("../fmt.zig").held_whole;
@@ -325,11 +324,11 @@ fn costLine(a: std.mem.Allocator) ![]const u8 {
 /// `NeighbourDeal` intent, which the handler settles on both sides.
 fn market(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, initial: ?uic.UiState.MarketState) !void {
     const m = &ctx.res.game.sim.neighbours;
-    if (!m.seeded) m.seed(neighbours.people);
+    if (!m.seeded) m.seed(nb.people);
     var player = t.MarketPlayer{ .trade = "forager", .held = undefined, .reserved = undefined, .coin = ledger.balance(world, e, .coin) };
     for (0..nb.item_count) |i| {
-        player.held[i] = neighbours.heldItem(world, e, &ctx.res.game.catalog, i);
-        player.reserved[i] = @min(player.held[i], neighbours.reserve[i]);
+        player.held[i] = nb.heldItem(world, e, &ctx.res.game.catalog, i);
+        player.reserved[i] = @min(player.held[i], nb.reserve[i]);
     }
     const st = s.owner.state(uic.UiState.MarketState);
     if (initial) |seed| st.* = seed;

@@ -11,7 +11,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const ledger = ha.sim.rules.ledger;
+const ledger = ha.sim.systems.ledger;
 const roster = ha.sim.roster;
 const uic = ha.ui_client;
 const el = uic.elements;
@@ -365,7 +365,7 @@ pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Building) []con
         .vigor_ceiling => return "comfort",
         else => {},
     };
-    if (rec.effects.len > 0 or ha.sim.rules.capital.opens(cat, rec.id) != null) return "tool";
+    if (rec.effects.len > 0 or ha.sim.systems.capital.opens(cat, rec.id) != null) return "tool";
     return "good";
 }
 

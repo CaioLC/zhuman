@@ -1,10 +1,10 @@
 //! The labor handler: `BeginLabor` intents become `actions.begin` calls. A refused begin changes
-//! nothing and is answered by `Refused`; one that begins emits `WorkBegun` from the rule.
+//! nothing and is answered by `Refused`; one that begins emits `WorkBegun` from `actions.begin`.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
-const actions = @import("../rules/actions.zig");
+const actions = @import("./actions.zig");
 const Resources = @import("../res.zig").Resources;
 
 const World = ecs.World;
