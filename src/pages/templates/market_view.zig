@@ -5,10 +5,10 @@
 //! counterparty's own valuation. INVENTORY posts the player's offers and wants at its own
 //! prices, and each post says how many would take it.
 //!
-//! The neighbours are `ha.sim.systems.neighbours` (a stand-in, `docs/roadmap.md`);
-//! the player's holdings arrive as numbers. The view edits the player's posts on the neighbour
-//! book and reports a proposed deal the neighbour accepts, which the page writes as a
-//! `NeighbourDeal` intent; the handler settles both sides.
+//! The neighbours are `ha.sim.res.neighbours` (a stand-in, `docs/roadmap.md`), read through
+//! `ha.sim.queries.neighbours`; the player's holdings arrive as numbers. The view edits the
+//! player's posts on the neighbour book and reports a proposed deal the neighbour accepts, which
+//! the page writes as a `NeighbourDeal` intent; the handler settles both sides.
 //!
 //! Act I's MARKET is the same view with nobody in it (`Player.own`): no neighbours and no coin,
 //! so no PRICE column and no coin wording. Its INVENTORY lists what the lone actor holds, keyed
@@ -22,7 +22,8 @@ const style = uic.style;
 const vd = style.verdict;
 const Style = style.Style;
 const El = uic.elements.El;
-const nb = ha.sim.systems.neighbours;
+const nb = ha.sim.res.neighbours;
+const neighbours = ha.sim.queries.neighbours;
 const MarketState = uic.UiState.MarketState;
 
 const stepper_mod = @import("./quantity_stepper.zig");
@@ -41,7 +42,7 @@ const per_page: usize = 8;
 const natural_people: usize = 12;
 
 /// One thing the lone actor holds in Act I: what it is, how much is held and how much of it
-/// is spare (`nb.spareOf`).
+/// is spare (`neighbours.spareOf`).
 pub const Own = struct { item: nb.Holding, held: f32, spare: f32 };
 
 /// The player's side, as numbers by item (`nb.items`), plus coin.
@@ -122,9 +123,9 @@ fn ownShort(ctx: *uic.UiCtx, h: nb.Holding) []const u8 {
     };
 }
 
-/// `{n} offer(s) · {m} want(s)`: the market's standing total (`nb.Market.standing`).
+/// `{n} offer(s) · {m} want(s)`: the market's standing total (`neighbours.standing`).
 pub fn standingLine(a: std.mem.Allocator, m: *const nb.Market) ![]const u8 {
-    const s = m.standing();
+    const s = neighbours.standing(m);
     return a.print("{d} offer{s} \u{00b7} {d} want{s}", .{ s.offers, if (s.offers == 1) "" else "s", s.wants, if (s.wants == 1) "" else "s" });
 }
 
@@ -206,7 +207,7 @@ fn agentMatches(ctx: *uic.UiCtx, a: nb.Agent, words: []const []const u8, spares:
             }
             if (std.mem.eql(u8, key, "trade")) break :blk std.mem.startsWith(u8, @tagName(a.trade), value);
             if (std.mem.eql(u8, key, "is")) {
-                if (std.mem.eql(u8, value, "match")) break :blk nb.wantsAny(a, spares);
+                if (std.mem.eql(u8, value, "match")) break :blk neighbours.wantsAny(a, spares);
                 break :blk std.mem.startsWith(u8, @tagName(a.trade), value);
             }
             var hay: std.ArrayList(u8) = .empty;
@@ -284,7 +285,7 @@ fn youRow(parent: El, m: *const nb.Market, p: Player, words: []const []const u8)
     var buys: std.ArrayList(u8) = .empty;
     // Act I's offers carry no price.
     if (p.own) |own| for (own) |o| {
-        const qty = m.act_one.of(o.item);
+        const qty = neighbours.offerOf(&m.act_one, o.item);
         if (qty == 0) continue;
         offered += 1;
         if (sells.items.len > 0) try sells.appendSlice(ctx.arena, ", ");
@@ -352,7 +353,7 @@ pub const back_label = Style{ .ink = .dim, .on = &.{.{ .when = .hover_focus, .in
 fn personRow(parent: El, i: usize, a: nb.Agent, chosen: bool, spares: [nb.item_count]f32, words: []const []const u8) !bool {
     const ctx = parent.ctx;
     const th = ctx.res.view.theme;
-    const match = nb.wantsAny(a, spares);
+    const match = neighbours.wantsAny(a, spares);
     const lr = try listRow(parent, "person", i, 8);
     const row = lr.inner;
     const name = try ctx.arena.print("{s} {s}", .{ a.firstName(), a.lastName() });
@@ -394,8 +395,8 @@ fn goodRow(parent: El, tracks: *uic.TrackSet, m: *const nb.Market, i: usize, cho
     lr.outer.set(.{}, .{row_look});
     try row.label_fit("name", try std.ascii.allocUpperString(a, words[i]), .{ .cell_fill = .clip }, .{ Style{ .font = 13, .tracking = 0.04 }, good_name });
     const col = try row.box("col", .{ .flow = .{ .dir = .column, .cross = .start }, .gap = 2 }, .{});
-    const off = m.offered(i);
-    const want = m.wanted(i);
+    const off = neighbours.offered(m, i);
+    const want = neighbours.wanted(m, i);
     const my_sell = m.sell_posts[i].qty;
     const my_buy = m.buy_posts[i].qty;
     try run(col, "stats", 11, &.{
@@ -406,7 +407,7 @@ fn goodRow(parent: El, tracks: *uic.TrackSet, m: *const nb.Market, i: usize, cho
         .{ try a.print(" wanted \u{00b7} {d} buying", .{want.by + @intFromBool(my_buy > 0)}), th.dim },
     });
     const mine = p.spare(i);
-    if (m.evidence(i)) |ev| {
+    if (neighbours.evidence(m, i)) |ev| {
         const range = if (ev.lo == ev.hi) try a.print("{}", .{ev.lo}) else try a.print("{}\u{2013}{}", .{ ev.lo, ev.hi });
         if (mine >= 1) {
             try run(col, "meta", 11, &.{ .{ range, th.fg }, .{ try a.print(" coin \u{00b7} last {d}", .{ev.last}), th.dim }, .{ "  \u{00b7}  ", th.line2 }, .{ try a.print("you spare {d:.0}", .{mine}), th.good } });
@@ -435,7 +436,7 @@ fn ownGoodRow(parent: El, tracks: *uic.TrackSet, m: *const nb.Market, o: Own, ch
     lr.outer.set(.{}, .{row_look});
     try row.label_fit("name", try std.ascii.allocUpperString(a, name), .{ .cell_fill = .clip }, .{ Style{ .font = 13, .tracking = 0.04 }, good_name });
     const col = try row.box("col", .{ .flow = .{ .dir = .column, .cross = .start }, .gap = 2 }, .{});
-    const mine = m.act_one.of(o.item);
+    const mine = neighbours.offerOf(&m.act_one, o.item);
     try run(col, "stats", 11, &.{
         .{ try a.print("{}", .{mine}), th.fg },
         .{ try a.print(" offered \u{00b7} {d} selling", .{@intFromBool(mine > 0)}), th.dim },
@@ -502,7 +503,7 @@ fn stallRow(parent: El, tracks: *uic.TrackSet, m: *nb.Market, i: usize, selling:
         const held = try a.print("{d:.0} spare of {d:.0} held", .{ p.spare(i), p.held[i] });
         break :blk if (short.len > 0) try a.print("{s} \u{00b7} {s}", .{ held, short }) else held;
     } else blk: {
-        const off = m.offered(i);
+        const off = neighbours.offered(m, i);
         break :blk try a.print("{d} offered by {d}", .{ off.units, off.by });
     };
     // `.stall-sub` ellipsizes: the line takes the item cell's width and never widens it.
@@ -512,7 +513,7 @@ fn stallRow(parent: El, tracks: *uic.TrackSet, m: *nb.Market, i: usize, selling:
     post.qty = @intCast(try stepper_mod.quantity_stepper(qty_cell, "stepper", post.qty, 0, cap, .{ .less = "Fewer", .more = "More" }));
     const price_cell = try row.box("price", .{ .flow = .{ .dir = .row, .main = .center } }, .{});
     post.price = @intCast(try stepper_mod.quantity_stepper(price_cell, "stepper", post.price, 1, 99, .{ .less = "Lower price", .more = "Raise price" }));
-    const takers = if (selling) m.buyersFor(i, post.price) else m.sellersFor(i, post.price);
+    const takers = if (selling) neighbours.buyersFor(m, i, post.price) else neighbours.sellersFor(m, i, post.price);
     const who = try row.box("who", .{ .flow = .{ .dir = .row, .main = .end } }, .{});
     const text = if (post.qty == 0) "not posted" else try a.print("{d} {s}", .{ takers, if (selling) "would buy" else "would sell" });
     try who.label("t", text, .{Style{ .font = 10, .verdict = vd.of(post.qty > 0 and takers > 0, .met, .absent) }});
@@ -523,7 +524,7 @@ fn stallRow(parent: El, tracks: *uic.TrackSet, m: *nb.Market, i: usize, selling:
 fn ownStallRow(parent: El, tracks: *uic.TrackSet, m: *const nb.Market, o: Own) !?u16 {
     const ctx = parent.ctx;
     const a = ctx.arena;
-    const posted = m.act_one.of(o.item);
+    const posted = neighbours.offerOf(&m.act_one, o.item);
     const name = try ownWord(ctx, o.item);
     const lr = try listRow(parent, "own", o.item.key(), 6);
     lr.outer.set(.{}, .{Style{ .fill_ink = if (posted > 0) .panel else .bg }});
@@ -604,11 +605,11 @@ fn goodSlip(slip: El, m: *const nb.Market, i: usize, st: *MarketState, p: Player
     // The four cheapest selling and the four paying most; a name opens a deal with them.
     var sellers: std.ArrayList(usize) = .empty;
     var buyers: std.ArrayList(usize) = .empty;
-    for (m.people(), 0..) |n, k| {
+    for (neighbours.peopleOf(m), 0..) |n, k| {
         if (n.sells[i] > 0) try sellers.append(a, k);
         if (n.buys[i] > 0) try buyers.append(a, k);
     }
-    const people = m.people();
+    const people = neighbours.peopleOf(m);
     sortBy(sellers.items, people, i, true);
     sortBy(buyers.items, people, i, false);
     inline for (.{ .{ "sell", "CHEAPEST SELLING", true }, .{ "buy", "PAYING MOST", false } }) |side| {
@@ -730,7 +731,7 @@ fn agentSlip(slip: El, m: *const nb.Market, k: usize, st: *MarketState, p: Playe
     }
 
     // The verdict, in the neighbour's own valuation.
-    const v = nb.verdict(agent, st.give, st.take, p.spares());
+    const v = neighbours.verdict(agent, st.give, st.take, p.spares());
     const first = agent.firstName();
     const text: []const u8, const color: uic.Color, const line_color: uic.Color = switch (v) {
         .idle => .{ "Put something on both sides.", th.dim, th.line },
@@ -807,8 +808,8 @@ fn stallSlip(slip: El, m: *const nb.Market, p: Player, words: []const []const u8
     // Act I's offers: no price, so no coin.
     const moneyless = p.own != null;
     if (moneyless) {
-        sell_items += m.act_one.count();
-        sell_units += m.act_one.units();
+        sell_items += neighbours.offerCount(&m.act_one);
+        sell_units += neighbours.offerUnits(&m.act_one);
     }
     const over = !moneyless and @as(f32, @floatFromInt(committed)) > p.coin;
     const who = try slip.box("who", .{ .flow = .{ .dir = .column, .cross = .start }, .gap = 3 }, .{});
@@ -847,7 +848,7 @@ fn stallSlip(slip: El, m: *const nb.Market, p: Player, words: []const []const u8
         }
         // Act I's offered lines, keyed by holding, with no price.
         if (side[2]) if (p.own) |own| for (own) |o| {
-            const qty = m.act_one.of(o.item);
+            const qty = neighbours.offerOf(&m.act_one, o.item);
             if (qty == 0) continue;
             _ = try line(box, o.item.key(), try a.print("{s} \u{00d7}{d}", .{ try book_mod.title(a, try ownWord(ctx, o.item)), qty }), "", false);
         };
@@ -956,7 +957,7 @@ pub fn market_view(parent: El, id: []const u8, m: *nb.Market, st: *MarketState, 
     if (p.own) |own| {
         // What the lone actor holds or offers; nobody offers anything for it to want.
         for (own, 0..) |o, k| {
-            const posted = m.act_one.of(o.item);
+            const posted = neighbours.offerOf(&m.act_one, o.item);
             const in_pool = if (st.stall)
                 st.side == 0 and (o.held > 0 or posted > 0) and try stallMatches(ctx, o.item == .good, try ownWord(ctx, o.item), posted, query)
             else
@@ -967,20 +968,20 @@ pub fn market_view(parent: El, id: []const u8, m: *nb.Market, st: *MarketState, 
         const selling = st.side == 0;
         for (0..nb.item_count) |i| {
             const post = if (selling) m.sell_posts[i] else m.buy_posts[i];
-            const in_pool = if (selling) p.held[i] >= 1 or post.qty > 0 else m.offered(i).by > 0 or post.qty > 0;
+            const in_pool = if (selling) p.held[i] >= 1 or post.qty > 0 else neighbours.offered(m, i).by > 0 or post.qty > 0;
             if (in_pool and try stallMatches(ctx, i >= nb.first_crafted, words[i], post.qty, query)) try rows.append(a, i);
         }
     } else {
-        for (m.people(), 0..) |agent, k| {
+        for (neighbours.peopleOf(m), 0..) |agent, k| {
             if (!try agentMatches(ctx, agent, &words, spares, query)) continue;
             visible_people += 1;
-            if (!nb.wantsAny(agent, spares)) idle_people += 1;
+            if (!neighbours.wantsAny(agent, spares)) idle_people += 1;
             if (mode == .person) try rows.append(a, k);
         }
         if (mode == .good) {
             for (0..nb.item_count) |i| {
-                const off = m.offered(i);
-                const want = m.wanted(i);
+                const off = neighbours.offered(m, i);
+                const want = neighbours.wanted(m, i);
                 if (off.units + want.units + m.sell_posts[i].qty + m.buy_posts[i].qty > 0) try rows.append(a, i);
             }
         }
@@ -1075,7 +1076,7 @@ pub fn market_view(parent: El, id: []const u8, m: *nb.Market, st: *MarketState, 
             offered += @intFromBool(s.qty > 0);
             wanted += @intFromBool(b.qty > 0);
         }
-        if (p.own != null) offered += m.act_one.count();
+        if (p.own != null) offered += neighbours.offerCount(&m.act_one);
         try runFit(foot, "friction", 11, false, &.{
             .{ try a.print("{}", .{offered}), th.warn },
             .{ " offered \u{00b7} ", th.dim },

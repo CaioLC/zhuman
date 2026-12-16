@@ -114,7 +114,7 @@ test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer
     try testing.expect((control(&res, "More food") orelse return error.NoSuchControl).state.disabled);
     try testing.expect(!(control(&res, "More hatchet") orelse return error.NoSuchControl).state.disabled);
     try clickNamed(&r, &ui, &w, &res, "More hatchet");
-    try testing.expectEqual(@as(u16, 1), res.game.sim.neighbours.act_one.of(.{ .good = cat.goodIndex("hatchet").? }));
+    try testing.expectEqual(@as(u16, 1), ha.sim.queries.neighbours.offerOf(&res.game.sim.neighbours.act_one, .{ .good = cat.goodIndex("hatchet").? }));
     try testing.expectEqualStrings("1 offer \u{00b7} 0 wants", try mv.standingLine(arena.allocator(), &res.game.sim.neighbours));
     // Posted at the spare: it steps down, not up.
     try testing.expect((control(&res, "More hatchet") orelse return error.NoSuchControl).state.disabled);

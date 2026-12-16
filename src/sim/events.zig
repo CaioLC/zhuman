@@ -25,7 +25,7 @@ const comp = @import("./components.zig");
 const tags = @import("./tags.zig");
 const views = @import("./views.zig");
 const market = @import("./res.zig").market;
-const neighbours = @import("./systems/neighbours.zig");
+const neighbours = @import("./res.zig").neighbours;
 const Band = views.Condition.Band;
 const GameState = @import("./state.zig").GameState;
 

@@ -231,7 +231,8 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
     });
 }
 
-const nb = ha.sim.systems.neighbours;
+const nb = ha.sim.res.neighbours;
+const neighbours = ha.sim.queries.neighbours;
 
 const exchange = ha.sim.queries.exchange;
 const held_whole = @import("../fmt.zig").held_whole;
@@ -324,10 +325,9 @@ fn costLine(a: std.mem.Allocator) ![]const u8 {
 /// `NeighbourDeal` intent, which the handler settles on both sides.
 fn market(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, initial: ?uic.UiState.MarketState) !void {
     const m = &ctx.res.game.sim.neighbours;
-    if (!m.seeded) m.seed(nb.people);
     var player = t.MarketPlayer{ .trade = "forager", .held = undefined, .reserved = undefined, .coin = ledger.balance(world, e, .coin) };
     for (0..nb.item_count) |i| {
-        player.held[i] = nb.heldItem(world, e, &ctx.res.game.catalog, i);
+        player.held[i] = neighbours.heldItem(world, e, &ctx.res.game.catalog, i);
         player.reserved[i] = @min(player.held[i], nb.reserve[i]);
     }
     const st = s.owner.state(uic.UiState.MarketState);

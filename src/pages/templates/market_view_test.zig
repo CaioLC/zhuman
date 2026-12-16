@@ -9,7 +9,9 @@ const uic = ha.ui_client;
 const el = uic.elements;
 const style = uic.style;
 const roster = ha.sim.roster;
-const nb = ha.sim.systems.neighbours;
+const nb = ha.sim.res.neighbours;
+const neighbours = ha.sim.queries.neighbours;
+const neighbours_sys = ha.sim.systems.neighbours;
 const mv = @import("./market_view.zig");
 
 const testing = std.testing;
@@ -67,7 +69,7 @@ test "market: with no neighbours the view builds every mode, the player's own ro
     var driver = uic.FrameDriver.init(&ui, &arena, testing.io, .none);
     var fx = MarketFixture{ .player = .{ .trade = "", .held = @splat(0), .reserved = @splat(0), .coin = 0 } };
     fx.player.held[0] = 11;
-    fx.m.seed(0);
+    neighbours_sys.seed(&fx.m, 0);
     // A deal left open on a neighbour the book does not have closes rather than reading it.
     fx.st.pick_kind = 1;
     fx.st.pick = 3;
@@ -90,7 +92,7 @@ test "market: the header counts every standing offer and want, singular at one" 
     const a = arena.allocator();
     var m: nb.Market = .{};
     try testing.expectEqualStrings("0 offers \u{00b7} 0 wants", try mv.standingLine(a, &m));
-    _ = m.act_one.post(.{ .good = 7 }, 1, 1);
+    _ = neighbours_sys.post(&m.act_one, .{ .good = 7 }, 1, 1);
     try testing.expectEqualStrings("1 offer \u{00b7} 0 wants", try mv.standingLine(a, &m));
 }
 
@@ -109,7 +111,7 @@ const ActOneFixture = struct {
         const player = mv.Player{ .trade = "", .held = @splat(0), .reserved = @splat(0), .coin = 0, .own = self.own };
         const r = try mv.market_view(host, "market", &self.m, &self.st, player, query_owner, stall_owner);
         if (r.offer) |o| for (self.own) |h| {
-            if (std.meta.eql(h.item, o.item)) _ = self.m.act_one.post(o.item, o.qty, h.spare);
+            if (std.meta.eql(h.item, o.item)) _ = neighbours_sys.post(&self.m.act_one, o.item, o.qty, h.spare);
         };
         const out = try ctx.arena.alloc(*uic.Node, 1);
         out[0] = root.get();
@@ -154,7 +156,7 @@ test "market: Act I's INVENTORY steps a spare good's offer up, holds the rest, a
     try testing.expect((control(&res, "More sandals") orelse return error.NoSuchControl).state.disabled);
     try testing.expect((control(&res, "More materials") orelse return error.NoSuchControl).state.disabled);
     try clickNamed(&r, &ui, &res, "More hatchet");
-    try testing.expectEqual(@as(u16, 1), fx.m.act_one.of(hatchet));
+    try testing.expectEqual(@as(u16, 1), neighbours.offerOf(&fx.m.act_one, hatchet));
     try testing.expectEqualStrings("1 offer \u{00b7} 0 wants", try mv.standingLine(arena.allocator(), &fx.m));
     try testing.expect((control(&res, "More hatchet") orelse return error.NoSuchControl).state.disabled);
 

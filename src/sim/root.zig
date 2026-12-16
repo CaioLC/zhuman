@@ -72,6 +72,7 @@ pub const queries = struct {
     pub const merchant = @import("./queries/merchant.zig");
     pub const exchange = @import("./queries/exchange.zig");
     pub const barter = @import("./queries/barter.zig");
+    pub const neighbours = @import("./queries/neighbours.zig");
 };
 
 pub const kernel = struct {

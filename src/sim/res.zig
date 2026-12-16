@@ -218,8 +218,8 @@ pub const Sim = struct {
     /// The neighbours, a stand-in: Act II's MARKET view reads and trades with this
     /// deterministic stand-in for the population and market model (`docs/roadmap.md`), and in
     /// Act I it holds the lone actor's offers (`Market.act_one`), which the curtain drops.
-    /// Seeded on first use; cleared by `reset`.
-    neighbours: @import("./systems/neighbours.zig").Market = .{},
+    /// Seeded by `systems/neighbours.zig`'s `seed`; cleared by `reset`.
+    neighbours: neighbours.Market = .{},
 
     /// The Exchange: Act II's milestone, `standing` once it is raised (the settlement then
     /// reads as Act III). Raised by `systems/exchange.zig`. Cleared by `reset`.
@@ -645,6 +645,174 @@ pub const exchange = struct {
 
     /// The population the Exchange waits on: strictly more than this many people.
     pub const people_needed: f32 = 500;
+};
+
+/// The neighbours: a stand-in Act II neighbour economy behind the MARKET view (`market.html`),
+/// standing in for population, per-agent ledgers, valuation and trade evidence
+/// (`docs/roadmap.md`). The book (`Market`) is held on `Sim.neighbours`.
+///
+/// Each neighbour has a trade (what it makes, what it buys), finite stocks it sells, wants it
+/// buys, its own asking and bidding prices, and coin. The player posts sells and buys at its own
+/// prices. Items are the six resources and six Act II goods, by catalog id.
+///
+/// Before anyone else exists, the book holds the lone actor's Act I offers (`Offers`): no
+/// neighbour reads them and there is no coin, so an offer is a quantity alone, keyed by what is
+/// offered (`Holding`), since `items` holds no Act I good.
+///
+/// The reads of the book, a neighbour's valuation and its verdict on a deal among them, are
+/// `queries/neighbours.zig`; `systems/neighbours.zig` seeds the book, settles a deal on it and
+/// stands the Act I offers.
+pub const neighbours = struct {
+    /// The neighbours the book is seeded with.
+    pub const people = 24;
+
+    /// What the settlement keeps back from trade, by item (`items`): a larder floor, a little
+    /// fiber, and some biomass to build with. A stand-in (`docs/roadmap.md`). What is held beyond
+    /// it is spare, which is what a neighbour's verdict weighs.
+    pub const reserve = blk: {
+        var r: [item_count]f32 = @splat(0);
+        r[0] = 6;
+        r[1] = 2;
+        r[5] = 10;
+        break :blk r;
+    };
+
+    pub const items = [_][]const u8{
+        "food",         "fiber",      "fuel",         "metal",      "minerals",   "biomass",
+        "brick",        "pottery",    "glass",        "work_clothes", "pick_axe",   "fish_net",
+    };
+    pub const item_count = items.len;
+    /// The first crafted item; below it are resources.
+    pub const first_crafted = 6;
+    /// Index of coin in a deal bundle (after the items).
+    pub const coin = item_count;
+    pub const bundle_len = item_count + 1;
+
+    /// What an item is worth to a typical neighbour, in coin.
+    pub const base = [item_count]u16{ 4, 3, 5, 11, 7, 4, 6, 7, 14, 8, 16, 18 };
+
+    pub const Trade = enum {
+        forager,
+        fisher,
+        weaver,
+        woodcutter,
+        miner,
+        smith,
+
+        pub fn makes(self: Trade) usize {
+            return switch (self) {
+                .forager => 5,
+                .fisher => 0,
+                .weaver => 1,
+                .woodcutter => 2,
+                .miner => 4,
+                .smith => 3,
+            };
+        }
+        pub fn buys(self: Trade) []const usize {
+            return switch (self) {
+                .forager => &.{ 0, 1 },
+                .fisher => &.{ 5, 2 },
+                .weaver => &.{ 0, 5 },
+                .woodcutter => &.{ 0, 5, 3 },
+                .miner => &.{ 0, 1, 2 },
+                .smith => &.{ 4, 2, 0 },
+            };
+        }
+    };
+
+    pub const first_names = [_][]const u8{ "Mira", "Tomas", "Odd", "Hesper", "Juno", "Caspar", "Rhea", "Bram", "Linnea", "Soren", "Vesna", "Edda", "Mikal", "Thora", "Ansel", "Petra", "Dagny", "Oren", "Sable", "Lior", "Nessa", "Garrick", "Ilva", "Roth" };
+    pub const last_names = [_][]const u8{ "Halt", "Vane", "Orrick", "Bray", "Sund", "Ferrow", "Kell", "Dace", "Mord", "Lahn", "Virek", "Ost", "Crale", "Benn", "Ryne", "Thall" };
+
+    pub const max_agents = 24;
+
+    pub const Agent = struct {
+        first: u8 = 0,
+        last: u8 = 0,
+        trade: Trade = .forager,
+        /// Units it offers, by item.
+        sells: [item_count]u16 = @splat(0),
+        /// Units it wants, by item.
+        buys: [item_count]u16 = @splat(0),
+        /// Its asking price for what it sells, and its bid for what it buys, by item.
+        ask: [item_count]u16 = @splat(0),
+        bid: [item_count]u16 = @splat(0),
+        coin: u16 = 0,
+
+        pub fn firstName(self: Agent) []const u8 {
+            return first_names[self.first];
+        }
+        pub fn lastName(self: Agent) []const u8 {
+            return last_names[self.last];
+        }
+        /// What it would pay for, or take for, one unit of `item`: its bid if it buys it, else its
+        /// ask, else the base value.
+        pub fn value(self: Agent, item: usize) u16 {
+            if (self.bid[item] > 0) return self.bid[item];
+            if (self.ask[item] > 0) return self.ask[item];
+            return base[item];
+        }
+    };
+
+    pub const Post = struct { qty: u16 = 0, price: u16 = 0 };
+    pub const Evidence = struct { item: u8, coin: u16 };
+
+    /// One thing the lone actor holds in Act I and may offer: one of its two stocks, or a good by
+    /// its catalog index.
+    pub const Holding = union(enum) {
+        food,
+        biomass,
+        good: u16,
+
+        /// The holding as one number, what `Offers` and a repeated row are keyed by: food 0,
+        /// materials 1, a good its catalog index plus 2.
+        pub fn key(self: Holding) u16 {
+            return switch (self) {
+                .food => 0,
+                .biomass => 1,
+                .good => |gi| 2 + gi,
+            };
+        }
+
+        pub fn ofKey(k: u16) Holding {
+            return switch (k) {
+                0 => .food,
+                1 => .biomass,
+                else => .{ .good = k - 2 },
+            };
+        }
+
+        /// What of `held` units of `h` the lone actor may offer: the larder and the stockpile are the
+        /// body's and stay whole, and a good keeps the one unit whose effect is in use, so only a second
+        /// pair of sandals or a second hatchet is spare (the Act I holdings' spare units read the same).
+        pub fn spare(h: Holding, held: f32) f32 {
+            return switch (h) {
+                .food, .biomass => 0,
+                .good => @max(0, held - 1),
+            };
+        }
+    };
+
+    /// The lone actor's offers in Act I, a quantity per holding (`Holding.key`). No price: there is
+    /// no coin in Act I. They do not carry into Act II: the curtain empties the book and seeds the
+    /// Act II market.
+    pub const Offers = struct {
+        pub const len = 2 + rostermod.max_goods;
+        qty: [len]u16 = @splat(0),
+    };
+
+    pub const Market = struct {
+        agents: [max_agents]Agent = @splat(.{}),
+        n: u8 = 0,
+        sell_posts: [item_count]Post = @splat(.{}),
+        buy_posts: [item_count]Post = @splat(.{}),
+        /// The lone actor's Act I offers.
+        act_one: Offers = .{},
+        history: [64]Evidence = undefined,
+        history_len: u8 = 0,
+        seeded: bool = false,
+    };
+
 };
 
 test "Config.clampMetabolism bounds the rate into [min, max]" {

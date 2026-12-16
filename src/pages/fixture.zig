@@ -1065,6 +1065,9 @@ pub fn seed(res: *Resources, world: *World, player: Entity, spec: Spec) void {
         }
     }
     if (spec.settlement) |st| seedSettlement(res, world, player, st);
+    // The run is put in Act II directly, past `cross_curtain`, so the neighbour book is seeded
+    // here as the curtain seeds it; once, so the MARKET's posts and deals stand from frame to frame.
+    if (spec.screen == .act_two and !res.game.sim.neighbours.seeded) ha.sim.systems.neighbours.seed(&res.game.sim.neighbours, ha.sim.res.neighbours.people);
     // The merchant two fifths into its three-day stay, as the prototype reads (`2.4 DAYS`);
     // once, so the visit's clock runs from there.
     if (res.game.sim.merchant.remaining < 0) res.game.sim.merchant.remaining = 2.4 * res.game.config.secs_per_day;

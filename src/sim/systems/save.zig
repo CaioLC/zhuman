@@ -35,7 +35,8 @@ const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const logmod = @import("../log.zig");
 const market = @import("../queries/market.zig");
-const neighbours = @import("./neighbours.zig");
+const neighbours = @import("../queries/neighbours.zig");
+const neighbours_sys = @import("./neighbours.zig");
 const effects = @import("./effects.zig");
 const capital = @import("./capital.zig");
 const ledger = @import("./ledger.zig");
@@ -177,13 +178,13 @@ pub const OfferSave = struct { id: []const u8, qty: u16 };
 
 pub const NeighboursSave = struct {
     /// The first `Market.n` neighbours.
-    agents: []const neighbours.Agent = &.{},
-    sell_posts: [neighbours.item_count]neighbours.Post = @splat(.{}),
-    buy_posts: [neighbours.item_count]neighbours.Post = @splat(.{}),
+    agents: []const res_mod.neighbours.Agent = &.{},
+    sell_posts: [res_mod.neighbours.item_count]res_mod.neighbours.Post = @splat(.{}),
+    buy_posts: [res_mod.neighbours.item_count]res_mod.neighbours.Post = @splat(.{}),
     /// The Act I offers standing (`Market.act_one`); a file without them loads with none.
     act_one: []const OfferSave = &.{},
     /// `Market.history[0..history_len]`.
-    history: []const neighbours.Evidence = &.{},
+    history: []const res_mod.neighbours.Evidence = &.{},
     seeded: bool = false,
 };
 
@@ -317,11 +318,11 @@ fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
         .exchange = s.exchange,
         .population = s.population,
         .neighbours = .{
-            .agents = try arena.dupe(neighbours.Agent, s.neighbours.people()),
+            .agents = try arena.dupe(res_mod.neighbours.Agent, neighbours.peopleOf(&s.neighbours)),
             .sell_posts = s.neighbours.sell_posts,
             .buy_posts = s.neighbours.buy_posts,
             .act_one = try captureOffers(arena, &res.catalog, &s.neighbours.act_one),
-            .history = try arena.dupe(neighbours.Evidence, s.neighbours.history[0..s.neighbours.history_len]),
+            .history = try arena.dupe(res_mod.neighbours.Evidence, s.neighbours.history[0..s.neighbours.history_len]),
             .seeded = s.neighbours.seeded,
         },
         .log = .{ .pushed = s.log.pushed, .now = s.log.now, .lines = lines },
@@ -330,11 +331,11 @@ fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
 }
 
 /// The Act I offers standing, each keyed by its holding's id.
-fn captureOffers(arena: Allocator, cat: *const roster.Catalog, offers: *const neighbours.Offers) ![]const OfferSave {
+fn captureOffers(arena: Allocator, cat: *const roster.Catalog, offers: *const res_mod.neighbours.Offers) ![]const OfferSave {
     var list: std.ArrayList(OfferSave) = .empty;
     for (offers.qty[0..@min(offers.qty.len, 2 + cat.goods.len)], 0..) |q, k| {
         if (q == 0) continue;
-        const id = switch (neighbours.Holding.ofKey(@intCast(k))) {
+        const id = switch (res_mod.neighbours.Holding.ofKey(@intCast(k))) {
             .food => "food",
             .biomass => "biomass",
             .good => |gi| cat.goods[gi].id,
@@ -345,7 +346,7 @@ fn captureOffers(arena: Allocator, cat: *const roster.Catalog, offers: *const ne
 }
 
 /// The holding an offer record names, or null when the roster has no such good.
-fn holdingOf(cat: *const roster.Catalog, id: []const u8) ?neighbours.Holding {
+fn holdingOf(cat: *const roster.Catalog, id: []const u8) ?res_mod.neighbours.Holding {
     if (std.mem.eql(u8, id, "food")) return .food;
     if (std.mem.eql(u8, id, "biomass")) return .biomass;
     return .{ .good = cat.goodIndex(id) orelse return null };
@@ -420,8 +421,8 @@ pub const Report = struct {
 };
 
 /// Replace the run with `s`: empty the world and spawn each agent afresh, resolving every id
-/// against the roster in `res.catalog`; rebuild `Sim`, its difficulty also the one requested;
-/// set the state. The state is written
+/// against the roster in `res.catalog`; rebuild `Sim`, its difficulty also the one requested and
+/// its neighbour book seeded past the curtain; set the state. The state is written
 /// directly, never requested through `States.set`: a transition would run its `on_enter`, and
 /// entering Act I begins a new run.
 pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
@@ -434,6 +435,9 @@ pub fn apply(res: *Resources, w: *World, s: *const Save) Report {
     // host's setting follows the load.
     res.requested.difficulty = s.sim.difficulty;
     res.states = .{ .current = s.state, .next = null };
+    // Past the curtain the book has its neighbours, as the curtain leaves it: a file whose book
+    // was never seeded, written before the MARKET was first shown, loads seeded.
+    if (actOf(s.state) >= 2 and !res.sim.neighbours.seeded) neighbours_sys.seed(&res.sim.neighbours, res_mod.neighbours.people);
     return report;
 }
 
@@ -511,7 +515,7 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, file_versi
     sim.population = s.population;
     sim.difficulty = s.difficulty;
 
-    const n = @min(s.neighbours.agents.len, neighbours.max_agents);
+    const n = @min(s.neighbours.agents.len, res_mod.neighbours.max_agents);
     @memcpy(sim.neighbours.agents[0..n], s.neighbours.agents[0..n]);
     sim.neighbours.n = @intCast(n);
     sim.neighbours.sell_posts = s.neighbours.sell_posts;
@@ -601,7 +605,7 @@ fn settle(res: *Resources, w: *World) Entity {
     _ = res.random().int(u64);
     sim.reach_seen[cat.goodIndex("hatchet").?] = true;
     sim.encounter = .{ .phase = .present, .id = 3, .remaining = 17.5, .stock = .{ 1, 2.5, 3, 4, 1, 1, 1 }, .visit = .{ -1, 2.5, 0, 1, 0, 0, -1 }, .sold = .{ 2, 0, 0, 0, 0, 0, 1 }, .bought = .{ 0, 3, 1, 0, 0, 0, 0 }, .level = .{ -2, 0, 4, 1, 0, -4, 0 } };
-    _ = sim.neighbours.act_one.post(.{ .good = cat.goodIndex("sandals").? }, 1, 1);
+    _ = neighbours_sys.post(&sim.neighbours.act_one, .{ .good = cat.goodIndex("sandals").? }, 1, 1);
     sim.difficulty = .harsh;
     sim.log.now = 10;
     sim.log.push(.normal, "You wake alone. Cold. Hungry.");
@@ -645,7 +649,7 @@ fn expectSimsEqual(a: *Sim, b: *Sim) !void {
     const na = &a.neighbours;
     const nb = &b.neighbours;
     try testing.expectEqual(na.n, nb.n);
-    for (na.people(), nb.people()) |x, y| try testing.expect(std.meta.eql(x, y));
+    for (neighbours.peopleOf(na), neighbours.peopleOf(nb)) |x, y| try testing.expect(std.meta.eql(x, y));
     try testing.expect(std.meta.eql(na.sell_posts, nb.sell_posts));
     try testing.expect(std.meta.eql(na.buy_posts, nb.buy_posts));
     try testing.expectEqual(na.act_one.qty, nb.act_one.qty);
@@ -673,7 +677,7 @@ test "a run survives capture, ZON and apply exactly" {
     var w = try World.init(testing.allocator);
     defer w.deinit();
     _ = settle(&res, &w);
-    try testing.expectEqual(@as(u32, 1), res.sim.neighbours.act_one.count());
+    try testing.expectEqual(@as(u32, 1), neighbours.offerCount(&res.sim.neighbours.act_one));
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -737,8 +741,8 @@ test "an Act I run's offers survive a save by their holdings' ids; one naming a 
     var w = try World.init(testing.allocator);
     defer w.deinit();
     _ = run.spawn_player(&w);
-    _ = res.sim.neighbours.act_one.post(.{ .good = cat.goodIndex("hatchet").? }, 1, 1);
-    _ = res.sim.neighbours.act_one.post(.{ .good = cat.goodIndex("sandals").? }, 2, 2);
+    _ = neighbours_sys.post(&res.sim.neighbours.act_one, .{ .good = cat.goodIndex("hatchet").? }, 1, 1);
+    _ = neighbours_sys.post(&res.sim.neighbours.act_one, .{ .good = cat.goodIndex("sandals").? }, 2, 2);
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -753,15 +757,15 @@ test "an Act I run's offers survive a save by their holdings' ids; one naming a 
     defer w2.deinit();
     try testing.expectEqual(@as(u32, 0), apply(&res2, &w2, &back).dropped);
     try expectSimsEqual(&res.sim, &res2.sim);
-    try testing.expectEqual(@as(u32, 2), res2.sim.neighbours.standing().offers);
+    try testing.expectEqual(@as(u32, 2), neighbours.standing(&res2.sim.neighbours).offers);
 
     var gone = back;
     gone.sim.neighbours.act_one = &.{ .{ .id = "sandals", .qty = 1 }, .{ .id = "no_such_good", .qty = 1 } };
     var w3 = try World.init(testing.allocator);
     defer w3.deinit();
     try testing.expectEqual(@as(u32, 1), apply(&res2, &w3, &gone).dropped);
-    try testing.expectEqual(@as(u16, 1), res2.sim.neighbours.act_one.of(.{ .good = cat.goodIndex("sandals").? }));
-    try testing.expectEqual(@as(u32, 1), res2.sim.neighbours.act_one.count());
+    try testing.expectEqual(@as(u16, 1), neighbours.offerOf(&res2.sim.neighbours.act_one, .{ .good = cat.goodIndex("sandals").? }));
+    try testing.expectEqual(@as(u32, 1), neighbours.offerCount(&res2.sim.neighbours.act_one));
 }
 
 test "a record naming an id the roster no longer has is dropped and counted" {

@@ -17,7 +17,6 @@ const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
 const capital = @import("./capital.zig");
-const nb = @import("./neighbours.zig");
 const ecs = @import("../ecs.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
@@ -27,6 +26,7 @@ const World = world.World;
 const Entity = world.Entity;
 const Resources = res_mod.Resources;
 const Catalog = roster.Catalog;
+const Holding = res_mod.neighbours.Holding;
 
 /// Once a `RosterChanged` arrived, however many did: re-read `assets/roster/` (the shipped
 /// files where it has none) and swap the result in, or keep the catalog and log why. Nothing
@@ -139,9 +139,9 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
         moved[0] = offers.qty[0];
         moved[1] = offers.qty[1];
         for (old.goods, 0..) |g, gi| {
-            const q = offers.qty[(@as(nb.Holding, .{ .good = @intCast(gi) })).key()];
+            const q = offers.qty[(@as(Holding, .{ .good = @intCast(gi) })).key()];
             if (q == 0) continue;
-            if (cat.goodIndex(g.id)) |ni| moved[(@as(nb.Holding, .{ .good = ni })).key()] = q;
+            if (cat.goodIndex(g.id)) |ni| moved[(@as(Holding, .{ .good = ni })).key()] = q;
         }
         offers.qty = moved;
     }
@@ -215,7 +215,7 @@ test "a swap carries goods, work, the reach seen-set and the Act I offers to the
     try testing.expectEqual(@as(f32, 12), w.get(e, comp.Vigor).?.max);
     w.add(e, comp.Busy{ .doing = .{ .labor = a.actionIndex("fish").? }, .total = 1, .remaining = 1, .quality = 1 });
     res.sim.reach_seen[a.goodIndex("hut").?] = true;
-    _ = res.sim.neighbours.act_one.post(.{ .good = a.goodIndex("rod").? }, 1, 1);
+    _ = @import("./neighbours.zig").post(&res.sim.neighbours.act_one, .{ .good = a.goodIndex("rod").? }, 1, 1);
 
     swap(&res, &w, try roster.load(testing.allocator, .{ .recipes = actions_b, .goods = goods_b }, null));
     const b = &res.catalog;
@@ -227,8 +227,8 @@ test "a swap carries goods, work, the reach seen-set and the Act I offers to the
     try testing.expect(w.get(e, comp.Busy).?.isLabor(b.actionIndex("fish").?));
     try testing.expect(res.sim.reach_seen[b.goodIndex("hut").?]);
     try testing.expect(!res.sim.reach_seen[b.goodIndex("net").?]);
-    try testing.expectEqual(@as(u16, 1), res.sim.neighbours.act_one.of(.{ .good = b.goodIndex("rod").? })); // index 0 there, 3 here
-    try testing.expectEqual(@as(u32, 1), res.sim.neighbours.act_one.count());
+    try testing.expectEqual(@as(u16, 1), @import("../queries/neighbours.zig").offerOf(&res.sim.neighbours.act_one, .{ .good = b.goodIndex("rod").? })); // index 0 there, 3 here
+    try testing.expectEqual(@as(u32, 1), @import("../queries/neighbours.zig").offerCount(&res.sim.neighbours.act_one));
 }
 
 test "a record the new files drop takes its count and its work with it" {

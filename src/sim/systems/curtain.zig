@@ -11,6 +11,7 @@ const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
 const res_mod = @import("../res.zig");
 const capital = @import("../queries/capital.zig");
+const neighbours = @import("./neighbours.zig");
 const roster = @import("../roster.zig");
 const States = @import("../state.zig").States;
 
@@ -34,9 +35,10 @@ pub fn detect_shelter(
 }
 
 /// Leave the lone actor's Act I offers behind as the curtain is crossed: the book is emptied
-/// here, and the Act II market starts from its own seed on first use.
+/// here and seeded, so the Act II market opens with its neighbours.
 pub fn cross_curtain(sim: *res_mod.Sim) void {
     sim.neighbours = .{};
+    neighbours.seed(&sim.neighbours, res_mod.neighbours.people);
 }
 
 /// Request Act III once the Exchange stands, from Act II with no transition pending.

@@ -323,7 +323,7 @@ is a restart). The transitions, and who requests them:
 | Transition | Requested by | On entering |
 |---|---|---|
 | any → `act_one` | `run.new_run`, reading `NewRun`, in every state's `handle` set | `run.begin_run`: retires any living player, spawns one (`spawn_player`), `Sim.reset` (the prng carries over), the requested difficulty made the run's, `RunBegun` |
-| `act_one` → `act_two` | `curtain.detect_shelter`, the tick the player owns the Act I milestone (`capital.ownsMilestone`); it emits `ActEnded{ .act_one }` with the request, once | `curtain.cross_curtain`: the neighbour book emptied, so the Act I offers stay behind and the Act II market starts from its own seed |
+| `act_one` → `act_two` | `curtain.detect_shelter`, the tick the player owns the Act I milestone (`capital.ownsMilestone`); it emits `ActEnded{ .act_one }` with the request, once | `curtain.cross_curtain`: the neighbour book emptied and seeded (`neighbours.seed`), so the Act I offers stay behind and the Act II market opens with its neighbours |
 | `act_two` → `act_three` | `curtain.detect_exchange`, once `Sim.exchange` stands | — |
 | an act → `game_over` | `run.detect_death`, after `despawn_dead`, when no player remains | — |
 
@@ -369,7 +369,7 @@ The `handle` sets:
 | `neighbours.post_offer` | `PostOffer` | stands the offer on the book's Act I offers (`Market.act_one`) at most at the agent's spare (`neighbours.spareOf`), then holds every standing offer to the player's spare as it is now, so a good sold or lost takes its offer down; never refused |
 | `merchant.merchant_deal` | `MerchantDeal` | revalidates the lot against `Sim.merchant` (present, in stock) and the agent's holdings at the visit's coin amounts (`merchant.amount`), moves both sides, takes the stock, `Traded` |
 | `exchange.raise_exchange` | `RaiseExchange` | refuses while standing, locked (`exchange.lifecycle`: no more than 500 of `Sim.population`) or short; else pays `exchange.cost` from the ledger and stands it, `ExchangeRaised` |
-| `neighbours.neighbour_deal` | `NeighbourDeal` | seeds the stub book if unseeded; refuses an unknown neighbour, a deal the neighbour's `verdict` does not accept on the agent's spare (held less `neighbours.reserve`), or one the agent cannot pay; else settles both sides (the book's `settle`, the agent's ledger, goods and coin), `NeighbourSettled` |
+| `neighbours.neighbour_deal` | `NeighbourDeal` | seeds the stub book if unseeded; refuses an unknown neighbour, a deal the neighbour's `verdict` does not accept on the agent's spare (held less `neighbours.reserve`), or one the agent cannot pay; else settles both sides (`settle` on the book, the agent's ledger, goods and coin), `NeighbourSettled` |
 | `run.new_run` | `NewRun` | requests `act_one`; several in one tick are one request |
 
 The `update` sets, one column per act; the rows are in the order each set runs them:
@@ -635,8 +635,9 @@ which hold no Act I good, so the offers are keyed by what is offered instead. Wh
 offered is the spare (`neighbours.spareOf`): the larder and the stockpile stay whole, and a good
 keeps the one unit whose effect is in use. The
 page writes a `PostOffer`; `post_offer` caps it at the spare and holds every standing offer to
-the spare each tick. An offer counts in the market's standing total (`Market.standing`). No one
-reads the offers in Act I, and the curtain drops them (`cross_curtain` empties the book).
+the spare each tick. An offer counts in the market's standing total (`neighbours.standing`). No one
+reads the offers in Act I, and the curtain drops them (`cross_curtain` empties the book and seeds
+it anew).
 
 ## The authored roster (`sim/roster.zig`, `assets/roster/`)
 
@@ -789,7 +790,8 @@ with the quantity, a file without them loading with none and one naming a good t
 dropped and counted; the run's difficulty by name, a file without it loading as temperate, and a
 load making it the requested difficulty too, which the host copies into the settings panel; the
 log as its lines, oldest first, pushed back in order with each line's
-own time, and its count of lines ever pushed.
+own time, and its count of lines ever pushed. A run past the curtain whose file holds an
+unseeded neighbour book loads with it seeded, as the curtain leaves it.
 
 `version` guards the shape: `read` parses the version alone first and refuses one outside
 `oldest` (2) to `version` (5) (`error.UnknownVersion`); an older file made in Act II does not
@@ -888,7 +890,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.views`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `views.zig` | what is derived from the game state, worked out when read: `Condition` (`ofVigor`, `crossing`, `wearied`), `Outlook` (`of`, `project`) and `Quotes` (`of`, `fill`); the readers `condition`, `outlook` and `quotes`; and `Cache`, the views worked out since the world last changed |
-| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `market` namespace holds the passerby's and the merchant's shapes: the encounter, its wares, phases and schedule, bundles, quotes and refusals, the board's food rates and a trader's memory (its level bounds, the chances of a reprice, `Flow`); the merchant's visit, the lots taken in it and its price levels. The `merchant` namespace holds the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`): `MerchantTerm`, `MerchantLot`, `lots`, and `group_of`, the lot each item's price level is kept at; the `exchange` namespace the Exchange's price (`cost`) and the population it waits on (`people_needed`); `opening_line` is the line every run begins with |
+| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, cache }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and `cache` the views worked out since the world last changed. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (the `views.Condition` enum) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `market` namespace holds the passerby's and the merchant's shapes: the encounter, its wares, phases and schedule, bundles, quotes and refusals, the board's food rates and a trader's memory (its level bounds, the chances of a reprice, `Flow`); the merchant's visit, the lots taken in it and its price levels. The `merchant` namespace holds the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`): `MerchantTerm`, `MerchantLot`, `lots`, and `group_of`, the lot each item's price level is kept at; the `exchange` namespace the Exchange's price (`cost`) and the population it waits on (`people_needed`); the `neighbours` namespace the neighbour book (a stand-in; see `../docs/roadmap.md`): `Market`, the book `Sim.neighbours` holds, its `Agent`s with their `Trade`, `Post` and `Evidence`, the lone actor's Act I `Offers` keyed by `Holding`, the twelve `items` and their `base` values, the name tables, the neighbours seeded (`people`) and the settlement's `reserve`; `opening_line` is the line every run begins with |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`), the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the intents and facts, `Refused.Intent` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the template audit harness's poke of one component) and `RosterChanged` (the host's report of a changed roster file) among them |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
@@ -911,7 +913,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `barter.zig` | the `Barter` handler and what it calls, `resolve`: the atomic resolution of a quote against the world |
 | `merchant.zig` | the Coin Merchant's visit system, its clock (`tickMerchant`) and its memory of a visit (`remember`), and the `MerchantDeal` handler |
 | `exchange.zig` | the `RaiseExchange` handler |
-| `neighbours.zig` | the neighbours' stub book (`Market`): the deterministic stand-in market Act II's MARKET view shows, and the lone actor's Act I offers on it (`Holding`, `Offers`); the reserve table (a stand-in), `heldItem`, `heldOf` and `spareOf` (an Act I holding), the `NeighbourDeal` handler that settles both sides of a deal, and the `PostOffer` handler |
+| `neighbours.zig` | the `NeighbourDeal` handler that settles both sides of a deal, and the `PostOffer` handler; the neighbour book's writes: `seed` (the deterministic stand-in neighbours Act II's MARKET view shows), `post` (an Act I offer, at most at the spare), and a deal's `settle` on the book with the evidence it leaves (`record`) |
 | `passerby.zig` | the passerby's update system, the encounter's clock (`tick`) and its memory of a visit (`remember`) |
 | `run.zig` | the run's lifecycle: `spawn_player`, `new_run`, `begin_run` and `detect_death` |
 | `curtain.zig` | the act boundaries: `detect_shelter`, `cross_curtain`, `detect_exchange` |
@@ -939,6 +941,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `merchant.zig` | the Coin Merchant's lots against its visit: a lot's price level (`levelOf`), what one of its terms moves at it (`amount`), the effect text it shows (`effectOf`) and its stock left (`stockLeft`) |
 | `exchange.zig` | where the Exchange stands (`lifecycle`, answered as a `Lifecycle`: locked, unfunded, ready, done) and how many of its price's inputs an agent holds too little of (`shortKinds`) |
 | `barter.zig` | the reads of a passerby trade: a quote's refusal as the handler's reason (`reasonOf`), the roster good a tool `Ware` stands for (`goodOf`), and whether the passerby offers a ware to an agent (`offered`) |
+| `neighbours.zig` | the reads of `res.zig`'s `neighbours`: what an agent holds of an item or an Act I holding and its spare (`heldItem`, `heldOf`, `spareOf`); the book's neighbours (`peopleOf`), the evidence of its trades (`evidence`), how many would take a post (`buyersFor`, `sellersFor`), what neighbours offer and want (`offered`, `wanted`) and the market's `standing`; the Act I offers (`offerOf`, `offerCount`, `offerUnits`); and a neighbour's valuation of a bundle (`valueOf`), whether it wants what the player holds spare (`wantsAny`) and its `verdict` on a deal, and the `Verdict` it answers |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
 

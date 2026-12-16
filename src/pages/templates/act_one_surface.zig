@@ -23,7 +23,8 @@ const build_section_mod = @import("./build_section.zig");
 const market_view_mod = @import("./market_view.zig");
 
 const comp = ha.sim.comp;
-const nb = ha.sim.systems.neighbours;
+const nb = ha.sim.res.neighbours;
+const neighbours = ha.sim.queries.neighbours;
 
 /// The surface's views, in tab order.
 pub const View = enum(usize) { actions, build, market };
@@ -120,15 +121,15 @@ pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u
 }
 
 /// What the lone actor holds, in the INVENTORY's order: food, materials, then each good owned
-/// in the catalog's order, with its spare (`nb.spareOf`).
+/// in the catalog's order, with its spare (`neighbours.spareOf`).
 pub fn inventory(ctx: *uic.UiCtx, world: *const World, e: Entity) ![]const market_view_mod.Own {
     var list: std.ArrayList(market_view_mod.Own) = .empty;
-    for ([_]nb.Holding{ .food, .biomass }) |h| try list.append(ctx.arena, .{ .item = h, .held = nb.heldOf(world, e, h), .spare = nb.spareOf(world, e, h) });
+    for ([_]nb.Holding{ .food, .biomass }) |h| try list.append(ctx.arena, .{ .item = h, .held = neighbours.heldOf(world, e, h), .spare = neighbours.spareOf(world, e, h) });
     const goods = ha.sim.queries.stacks.of(world, e);
     for (ctx.res.game.catalog.goods, 0..) |_, gi| {
         if (!goods.has(gi)) continue;
         const h: nb.Holding = .{ .good = @intCast(gi) };
-        try list.append(ctx.arena, .{ .item = h, .held = nb.heldOf(world, e, h), .spare = nb.spareOf(world, e, h) });
+        try list.append(ctx.arena, .{ .item = h, .held = neighbours.heldOf(world, e, h), .spare = neighbours.spareOf(world, e, h) });
     }
     return list.items;
 }
