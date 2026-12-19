@@ -8,14 +8,14 @@
 //! The neighbours are `ha.sim.res.neighbours` (a stand-in, `docs/roadmap.md`), read through
 //! `ha.sim.queries.neighbours`; the player's holdings arrive as numbers. The view reads the book
 //! and reports what the player asks of it: a stepped post (`Result.post`), which the page writes
-//! as a `SetPost` intent the handler holds to the spare, and a proposed deal the neighbour
-//! accepts (`Result.settled`), which the page writes as a `NeighbourDeal` intent; the handler
+//! as a `SetPost` event the handler holds to the spare, and a proposed deal the neighbour
+//! accepts (`Result.settled`), which the page writes as a `NeighbourDeal` event; the handler
 //! settles both sides.
 //!
 //! Act I's MARKET is the same view with nobody in it (`Player.own`): no neighbours and no coin,
 //! so no PRICE column and no coin wording. Its INVENTORY lists what the lone actor holds, keyed
 //! by holding; a stepped offer is reported (`Result.offer`) and the surface writes it as a
-//! `PostOffer` intent, which the handler caps at the spare.
+//! `PostOffer` event, which the handler caps at the spare.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -82,11 +82,11 @@ pub const Offered = struct { item: nb.Holding, qty: u16 };
 pub const Posted = struct { side: nb.Side, item: u8, qty: u16, price: u16 };
 
 pub const Result = struct {
-    /// A deal proposed this frame that the neighbour accepts; the page writes it as an intent.
+    /// A deal proposed this frame that the neighbour accepts; the page writes it as an event.
     settled: ?Settled = null,
-    /// An Act I offer stepped this frame; the caller writes it as a `PostOffer` intent.
+    /// An Act I offer stepped this frame; the caller writes it as a `PostOffer` event.
     offer: ?Offered = null,
-    /// An Act II post stepped this frame; the page writes it as a `SetPost` intent.
+    /// An Act II post stepped this frame; the page writes it as a `SetPost` event.
     post: ?Posted = null,
 };
 

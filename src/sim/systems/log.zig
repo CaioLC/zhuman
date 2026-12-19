@@ -1,10 +1,10 @@
-//! The log system: the one reader that turns facts into `Log` lines. It reads every fact with
-//! the `.log` cursor and words each with the text helpers (`queries/actions.zig`,
-//! `kernel/text.zig`) and the catalog. It reads the fact types in the order the frame writes them
-//! (a load's, then a transition's facts, then the handlers', then the tick's in tick order), so one
-//! agent's lines land in the order they happened. A fact no line describes (`GoodsChanged`, an
-//! upward `BandCrossed`, a build's beginning, `ActEnded`, whose curtain is the UI's, `Saved`,
-//! whose note is the menu's) is read and passed over.
+//! The log system: the one reader that turns events into `Log` lines. It reads the events that
+//! say what happened with the `.log` cursor and words each with the text helpers
+//! (`queries/actions.zig`, `kernel/text.zig`) and the catalog. It reads the event types in the
+//! order the frame writes them (a load's, then a transition's, then the handlers', then the
+//! tick's in tick order), so one agent's lines land in the order they happened. An event no line
+//! describes (`GoodsChanged`, an upward `BandCrossed`, a build's beginning, `ActEnded`, whose
+//! curtain is the UI's, `Saved`, whose note is the menu's) is read and passed over.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -16,8 +16,8 @@ const res_mod = @import("../res.zig");
 const roster = @import("../roster.zig");
 const merchant = res_mod.merchant;
 
-/// Run last in the frame, after every writer of a fact. The world is read for the recipe a
-/// collected generator ran.
+/// Run last in the frame, after every writer of an event it reads. The world is read for the
+/// recipe a collected generator ran.
 pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void {
     // The slot loaded, then the records the roster no longer has.
     var loaded = ev.reader(events.Loaded, .log);
@@ -204,8 +204,8 @@ const Rig = struct {
         self.res.catalog.deinit();
     }
 
-    fn emit(self: *Rig, fact: anytype) void {
-        _ = self.res.events.writer(@TypeOf(fact)).push(fact);
+    fn emit(self: *Rig, ev: anytype) void {
+        _ = self.res.events.writer(@TypeOf(ev)).push(ev);
     }
 
     fn run(self: *Rig) !void {
@@ -233,7 +233,7 @@ test "WorkBegun: labor says what it paid and warns when that wearies; a build sa
     try expectLine(&rig, 2, .normal, "You spent 4.0e 1 Wood.");
     try expectLine(&rig, 1, .warn, "You feel weak. Work will yield less.");
     try expectLine(&rig, 0, .normal, "You spent 4.0e 1 Wood.");
-    try rig.run(); // each fact is worded once
+    try rig.run(); // each event is worded once
     try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
 }
 
@@ -243,7 +243,7 @@ fn expectLine(rig: *const Rig, i: usize, tone: Tone, text: []const u8) !void {
 }
 
 
-test "the body's facts: food ran out, a fall in band, death; a climb is silent" {
+test "the body's events: food ran out, a fall in band, death; a climb is silent" {
     var rig = try Rig.init();
     defer rig.deinit();
     rig.emit(events.FoodRanOut{ .agent = 0 });
@@ -314,7 +314,7 @@ test "the passerby's arrival and departure; Refused says nothing" {
     defer rig.deinit();
     rig.emit(events.Arrived{ .who = .passerby });
     rig.emit(events.Departed{ .who = .passerby });
-    rig.emit(events.Refused{ .agent = 0, .intent = .begin_build, .reason = .busy });
+    rig.emit(events.Refused{ .agent = 0, .event = .begin_build, .reason = .busy });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
     try expectLine(&rig, 1, .good, "A passerby stops, and opens a satchel of odds and ends.");

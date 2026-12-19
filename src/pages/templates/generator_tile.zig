@@ -186,7 +186,7 @@ pub const hidden_mode_ink = Style{ .ink = .dim, .on = &.{.{ .when = .hot, .ink =
 /// toggle, a pointer release or Enter/Space on its focus, is routed to the toggle and bubbles
 /// to the tile, so:
 ///
-/// - the toggle writes `ToggleGenerator` on the click and reads the mode that intent asks for
+/// - the toggle writes `ToggleGenerator` on the click and reads the mode that event asks for
 ///   (`Mode.next`) before its lifecycle publishes, so the accessible name and the label (from
 ///   the returned mode) are current on the click frame, as `tabs` and `rail` do; the handler
 ///   applies it before the next build;

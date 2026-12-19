@@ -9,8 +9,8 @@
 //! and non-empty); an unknown name lists the catalog and falls back to the first fixture. It is a
 //! developer tool — off unless explicitly requested — and never affects the shipped routes.
 //!
-//! **Seeded through intents.** The harness holds `*const World`, as every page does, and changes
-//! the simulation only by writing intents the schedule's next tick applies (`write`): `NewRun`
+//! **Seeded through events.** The harness holds `*const World`, as every page does, and changes
+//! the simulation only by writing events the schedule's next tick applies (`write`): `NewRun`
 //! begins the run (`begin_run` spawns the player, and the log opens the run with its line), a
 //! `DebugPoke` for the state moves the run to the one the screen shows, and the seed's
 //! `DebugPoke`s (`systems/debug.zig`) set the clock, the passerby, the log, the body, the goods and
@@ -24,9 +24,9 @@
 //! set; the playback still reads as it is. A developer who needs time to pass in a fixture removes
 //! the hold from `seed`.
 //!
-//! **Two halves, kept apart.** The `Spec` catalog and the intents it writes are **pure and
+//! **Two halves, kept apart.** The `Spec` catalog and the events it writes are **pure and
 //! SDL-free**: a `Spec` is deterministic data (the logical window size that drives
-//! `view.compute`, the game clock in days, the seed instructions), and the tests run its intents
+//! `view.compute`, the game clock in days, the seed instructions), and the tests run its events
 //! through the real schedule over a `World` + `sim.Resources` with no window, so the catalog's
 //! determinism is unit-tested without a font. Only `build_fixture` touches the platform, by
 //! handing the seeded world to the real page builder — exactly as `main` does. Pixel rendering
@@ -999,7 +999,7 @@ const Pokes = struct {
     }
 };
 
-/// Write this frame's intents for `spec`, which the schedule's next tick applies. With no living
+/// Write this frame's events for `spec`, which the schedule's next tick applies. With no living
 /// player on the title, `NewRun`, as the title's New game asks; once the player lives, a
 /// `DebugPoke` for the spec's state while the run stands in another with no transition pending,
 /// and the seed (`seed`) every frame. A frame's pokes still stand while the next frame writes its
@@ -1120,12 +1120,12 @@ fn logLine(line: LogLine) DebugPoke.What {
     return .{ .log_line = poke };
 }
 
-/// Build the fixture: write the frame's intents (`write`), resize the real window to the spec's
+/// Build the fixture: write the frame's events (`write`), resize the real window to the spec's
 /// base-scaled physical client size so the live prologue's metrics agree with the spec's, put the
 /// spec's view metrics back over the prologue's (the window's pixel density is not the spec's),
 /// and, once the run has reached its seeded state, set the first frame's host state and render
 /// the production page. Before `settled_frame` it renders nothing and holds the run paused.
-/// Touches the platform (window resize), so it is not unit-tested; the conversion and the intents
+/// Touches the platform (window resize), so it is not unit-tested; the conversion and the events
 /// are covered by the `physicalWindowDimension`, `metricsOf` and settled-fixture tests.
 pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !uic.Trees {
     const spec = find(name) orelse catalog[0];
@@ -1232,9 +1232,9 @@ pub fn stateOf(spec: Spec) ha.sim.GameState {
 }
 
 // =============================== Tests (pure, SDL-free) ===================================
-// The catalog and the intents it writes are deterministic data, run through the real schedule
+// The catalog and the events it writes are deterministic data, run through the real schedule
 // over a `World` + `sim.Resources` as the host runs its frames, a tick and then the build's
-// intents, with no time passing. No window, no font: the determinism contract is what is
+// events, with no time passing. No window, no font: the determinism contract is what is
 // asserted, not any pixel.
 
 const testing = std.testing;
@@ -1435,7 +1435,7 @@ test "each screen's fixture puts the run in the state that screen shows" {
     };
 }
 
-test "every fixture settles by its first frame in the state its screen shows, its intents within the events store" {
+test "every fixture settles by its first frame in the state its screen shows, its events within the events store" {
     for (catalog) |spec| {
         var rig = try seedRig(spec);
         defer freeRig(&rig);

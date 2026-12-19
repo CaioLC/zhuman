@@ -33,16 +33,16 @@
 #      the audit harness paints by design, and so are the helpers beside the pages, which build
 #      no nodes. Any hit fails the check.
 #
-#   5. The UI build holds `*const World`. A page or template reads components and writes intents
+#   5. The UI build holds `*const World`. A page or template reads components and writes events
 #      (`ctx.res.game.events.writer(T)`); a component write is a system's. A `pub fn` under
 #      `src/pages/` whose signature (from `pub fn` to the brace that opens its body) names a
 #      mutable world, `*World` not preceded by `const `, fails; the fixture harness is a page like
-#      any other and seeds the run through intents (`DebugPoke`). A private test helper may hold
+#      any other and seeds the run through events (`DebugPoke`). A private test helper may hold
 #      a mutable world; it is not reached from a build. Any hit fails the check.
 #
 #   6. The UI changes the simulation only by dispatching events. A page or template reads
 #      components, resources, queries (`ha.sim.queries`) and the views, and asks for a change by
-#      writing an intent (`ctx.res.game.events.writer(T)`); a system is the schedule's to run,
+#      writing an event (`ctx.res.game.events.writer(T)`); a system is the schedule's to run,
 #      and returns nothing for a page to read. A line of code under `src/pages/` that names
 #      `ha.sim.systems` (`sim.systems`, or an import of a file under `systems/`) fails, except
 #      in a test file (`*_test.zig`) and in a file's tests, the code after its `// ==== Tests`

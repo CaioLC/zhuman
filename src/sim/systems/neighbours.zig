@@ -58,11 +58,11 @@ pub fn post_offer(
     w: *World,
     sim: *res_mod.Sim,
     cat: *const roster.Catalog,
-    intents: ecs.EventReader(events.PostOffer, .neighbours),
+    post_offers: ecs.EventReader(events.PostOffer, .neighbours),
     player: ecs.MaybeSingle(.{ Entity, comp.Granted, ecs.With(tag.Player) }),
 ) void {
     const offers = &sim.neighbours.act_one;
-    while (intents.next()) |it| {
+    while (post_offers.next()) |it| {
         if (it.item == .good and it.item.good >= cat.goods.len) continue;
         _ = post(offers, it.item, it.qty, neighbours.spareOf(w, it.agent, it.item));
     }
@@ -77,13 +77,13 @@ pub fn post_offer(
 pub fn neighbour_deal(
     w: *World,
     res: *Resources,
-    intents: ecs.EventReader(events.NeighbourDeal, .neighbours),
+    neighbour_deals: ecs.EventReader(events.NeighbourDeal, .neighbours),
     settled: ecs.EventWriter(events.NeighbourSettled),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (neighbour_deals.next()) |it| {
         if (deal(w, res, it)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .intent = .neighbour_deal, .reason = reason });
+            _ = refused.push(.{ .agent = it.agent, .event = .neighbour_deal, .reason = reason });
         } else {
             _ = settled.push(.{ .agent = it.agent, .neighbour = it.neighbour });
         }
@@ -97,10 +97,10 @@ pub fn set_post(
     w: *const World,
     sim: *res_mod.Sim,
     cat: *const roster.Catalog,
-    intents: ecs.EventReader(events.SetPost, .neighbours),
+    set_posts: ecs.EventReader(events.SetPost, .neighbours),
 ) void {
     const m = &sim.neighbours;
-    while (intents.next()) |it| {
+    while (set_posts.next()) |it| {
         if (it.item >= item_count) continue;
         if (!m.seeded) seed(m, people);
         const spare = @max(0, neighbours.heldItem(w, it.agent, cat, it.item) - reserve[it.item]);
@@ -281,7 +281,7 @@ test "post_offer stands an Act I offer at most at the spare, and takes it down w
     try testing.expectEqual(@as(u16, 0), neighbours.offerOf(offers, .food));
     try testing.expectEqual(@as(u32, 1), neighbours.standing(&res.sim.neighbours).offers);
 
-    // The spare hatchet sold: the offer goes with it, with no intent.
+    // The spare hatchet sold: the offer goes with it, with no event.
     stacks_sys.set(&w, cat, e, hatchet, 1);
     res.events.update();
     res.events.update();

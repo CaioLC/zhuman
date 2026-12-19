@@ -11,7 +11,7 @@
 //!
 //! The page reads the player. Its stocks fill the stockline, its work
 //! the activity strip; the two browsers list the verbs it holds and the act's recipes from the
-//! catalog, and write the labor and build intents as Act I does. What no system models
+//! catalog, and write the labor and build events as Act I does. What no system models
 //! (population, coin, production and demand) comes from `fixtures.zig`.
 //!
 //! Each catalog view owns a persistent `CatalogState`, search editor and scroll offset on an
@@ -323,8 +323,8 @@ fn costLine(a: std.mem.Allocator) ![]const u8 {
 }
 
 /// MARKET: the neighbours view over the stand-in neighbour book; a stepped post is a `SetPost`
-/// intent, which the handler holds to the spare, and a deal the neighbour accepts is a
-/// `NeighbourDeal` intent, which the handler settles on both sides.
+/// event, which the handler holds to the spare, and a deal the neighbour accepts is a
+/// `NeighbourDeal` event, which the handler settles on both sides.
 fn market(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, initial: ?uic.UiState.MarketState) !void {
     const m = &ctx.res.game.sim.neighbours;
     var player = t.MarketPlayer{ .trade = "forager", .held = undefined, .reserved = undefined, .coin = ledger.balance(world, e, .coin) };

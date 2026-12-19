@@ -1,11 +1,11 @@
 //! The schedule: the systems the simulation runs, per `GameState`, in the order it runs, and
 //! `tick`, the one call the host makes per frame, which runs the run's save and load before them.
 //!
-//! A state's `handle` set reads the intents and runs every tick, paused or not, so an intent
+//! A state's `handle` set reads the events and runs every tick, paused or not, so an event
 //! the UI wrote applies the next frame and a slider does not snap back while the menu is open.
 //! Its `update` set spends time and detects what time changed, and runs only while time passes
-//! (`time.dt > 0`). `log` is last in both of an act's sets, after every writer of a fact: a fact
-//! a handler writes while the run is paused becomes its line in the same tick instead of
+//! (`time.dt > 0`). `log` is last in both of an act's sets, after every writer of an event: an
+//! event a handler writes while the run is paused becomes its line in the same tick instead of
 //! expiring unread, and its cursor makes the second run of a tick read nothing twice. The
 //! transitions are systems too: `new_run` in every `handle` set, `begin_run` entering Act I,
 //! `cross_curtain` entering Act II, and the detectors `detect_death`, `detect_shelter` and
@@ -29,8 +29,8 @@
 //! state, and the engine picks the transition and the sets from the state at the top of its tick,
 //! so a load inside a set would leave the rest of that set, and the `update` set of the state the
 //! tick began in, running on the loaded world. Run before them, a load drops every event written
-//! before it, so no system reads an intent naming an entity of the run that is gone, and its
-//! `Loaded` is the tick's first fact, which `log` words at the end of the loaded act's `handle`
+//! before it, so no system reads an event naming an entity of the run that is gone, and its
+//! `Loaded` is the tick's first event, which `log` words at the end of the loaded act's `handle`
 //! set and the host hears after the tick. It writes the state directly, so no transition of the
 //! old run applies, and zeroes `time.dt` before `tick` decides on the `update` set, so the loaded
 //! run's first tick runs its `handle` set alone and the run begins where it was saved. The save
@@ -103,7 +103,7 @@ const events = @import("./events.zig");
 const roster = @import("./roster.zig");
 const states_list = @typeInfo(GameState).@"enum".field_names;
 
-/// Whether system `f` reads an intent or fact through a scheduled reader: a handler.
+/// Whether system `f` reads an event through a scheduled reader: a handler.
 fn readsEvents(comptime f: anytype) bool {
     for (@typeInfo(@TypeOf(f)).@"fn".param_types) |PT| {
         const T = PT.?;
@@ -261,7 +261,7 @@ test "a player at vigor 0 ends the run in game over, where the clock stands stil
     try testing.expectEqual(elapsed, res.sim.elapsed);
 }
 
-test "paused, the intents apply and nothing spends time" {
+test "paused, the events apply and nothing spends time" {
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig();
@@ -276,7 +276,7 @@ test "paused, the intents apply and nothing spends time" {
     try testing.expectEqual(elapsed, res.sim.elapsed);
 }
 
-test "paused, a handler's fact still becomes its log line before it expires" {
+test "paused, a handler's event still becomes its log line before it expires" {
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig();
@@ -294,11 +294,11 @@ test "paused, a handler's fact still becomes its log line before it expires" {
     try testing.expect(w.has(e, comp.Busy));
     try testing.expectEqual(lines + 1, res.sim.log.count);
     tick(&w, &res);
-    tick(&w, &res); // the fact has expired; nothing was read twice
+    tick(&w, &res); // the event has expired; nothing was read twice
     try testing.expectEqual(lines + 1, res.sim.log.count);
 }
 
-test "a load lands before the transition and the sets: the saved run, read by no intent from before, spending no time" {
+test "a load lands before the transition and the sets: the saved run, read by no event from before, spending no time" {
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     var tmp = testing.tmpDir(.{});
@@ -314,7 +314,7 @@ test "a load lands before the transition and the sets: the saved run, read by no
     tick(&w, &res); // the save comes before this tick's update set spends its time
     try testing.expect(res.sim.elapsed > elapsed);
 
-    // The run moves on: a transition pending, an intent naming its player, and time passing in
+    // The run moves on: a transition pending, an event naming its player, and time passing in
     // the tick the load lands in.
     for (0..5) |_| tick(&w, &res);
     res.states.set(.game_over);
@@ -324,7 +324,7 @@ test "a load lands before the transition and the sets: the saved run, read by no
     try testing.expect(res.states.in(.act_one));
     try testing.expectEqual(@as(?GameState, null), res.states.next);
     try testing.expectEqual(elapsed, res.sim.elapsed); // no update set ran
-    try testing.expectEqual(rate, w.get(player(&w), comp.Metabolism).?.rate); // the intent was not read
+    try testing.expectEqual(rate, w.get(player(&w), comp.Metabolism).?.rate); // the event was not read
     try testing.expectEqual(@as(usize, 1), res.events.len(events.Loaded)); // for the host, after the tick
     try testing.expectEqualStrings("Loaded slot 1.", res.sim.log.get(0).text()); // worded in the loaded act's handle set
 }
@@ -342,7 +342,7 @@ test "a save comes before the transition: one asked for while a transition is pe
     tick(&w, &res);
     var cursor: u64 = 0;
     const refused = res.events.readerAt(events.Refused, &cursor).next().?;
-    try testing.expectEqual(events.Refused{ .agent = null, .intent = .{ .save_run = 0 }, .reason = .cannot_save }, refused);
+    try testing.expectEqual(events.Refused{ .agent = null, .event = .{ .save_run = 0 }, .reason = .cannot_save }, refused);
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, @import("./res.zig").saves.slotFile(0), .{}));
 }
 

@@ -356,7 +356,7 @@ pub const UiState = struct {
         page: u32 = 0,
         /// The settlement's frame flag for the AFTER flash (cleared once read).
         settled: bool = false,
-        /// The page's cursor into the trade facts: a settlement is read back from the event
+        /// The page's cursor into the trade events: a settlement is read back from the event
         /// store, and `settled` set when it lands.
         heard: u64 = 0,
         visit: [16]f32 = @splat(0),
@@ -386,7 +386,7 @@ pub const UiState = struct {
     };
     /// Which view a page showed last frame, so a focus view collapses the Status rail on entry
     /// only and the player may open it again while there; and the page's cursor into the
-    /// milestone facts (the Act II page opens the Exchange card once it is raised).
+    /// milestone events (the Act II page opens the Exchange card once it is raised).
     pub const ViewMemory = struct {
         last: ?usize = null,
         heard: u64 = 0,

@@ -17,11 +17,11 @@ const cost = res_mod.exchange.cost;
 pub fn raise_exchange(
     w: *World,
     sim: *res_mod.Sim,
-    intents: ecs.EventReader(events.RaiseExchange, .exchange),
+    raise_exchanges: ecs.EventReader(events.RaiseExchange, .exchange),
     raised: ecs.EventWriter(events.ExchangeRaised),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (raise_exchanges.next()) |it| {
         const reason: ?Reason = switch (exchange.lifecycle(sim.exchange.standing, sim.population, exchange.shortKinds(w, it.agent))) {
             .done => .already_standing,
             .locked => .locked,
@@ -29,7 +29,7 @@ pub fn raise_exchange(
             .ready => null,
         };
         if (reason) |r| {
-            _ = refused.push(.{ .agent = it.agent, .intent = .raise_exchange, .reason = r });
+            _ = refused.push(.{ .agent = it.agent, .event = .raise_exchange, .reason = r });
             continue;
         }
         for (cost) |c| _ = ledger_sys.move(w, it.agent, c[0], -c[1]);

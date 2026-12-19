@@ -6,7 +6,7 @@
 //! what an agent holds (`balance`, `heldItem`) and whether it can pay a `roster.Consumes` — its
 //! resources and its item lines (`short`, `shortGood`, `affords`) — without naming a stock. An
 //! amount may be spent to exactly zero — the strict gate is energy's, and energy is the body's,
-//! not the ledger's. A good's amount is fractional. `receiptOf` is a cost as the receipt a fact
+//! not the ledger's. A good's amount is fractional. `receiptOf` is a cost as the receipt an event
 //! carries, and `hasGood` says whether a receipt names a good. What moves the amounts is
 //! `systems/ledger.zig`.
 

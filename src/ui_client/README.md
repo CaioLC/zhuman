@@ -485,9 +485,9 @@ an `open` lifecycle flag) rides on an always-built zero-size node of the page, s
 frame-arena rebuild and the MARKET focus view, which hides the strip; the dialog takes that state
 by pointer rather than owning it on the transient modal box.
 Offers are built in the page from live `market.Quote`s (buys from the passerby's satchel, sells
-from the diminishing schedule), and a confirmed offer is a `Barter` intent: the handler resolves
+from the diminishing schedule), and a confirmed offer is a `Barter` event: the handler resolves
 it at the top of the next frame, and the page sets `TradeState.settled` when it reads the
-`Traded` fact back through the state's `heard` cursor.
+`Traded` event back through the state's `heard` cursor.
 
 The dialog's body is a fixed height (`trade_dialog.body_h`, 410; stacked, `narrow_body_h` 460
 with a `narrow_slip_h` 250 slip under the ledger), so the dialog never resizes as the

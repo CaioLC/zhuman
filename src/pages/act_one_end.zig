@@ -1,6 +1,6 @@
 //! The Act I curtain (`src/pages/` game content): the UI's response to `ActEnded`. By the time
 //! it shows, the world has crossed into Act II (`cross_curtain`); `build_ui` opens
-//! `CurtainState` on the fact, which pauses playback, so the world holds still while the player
+//! `CurtainState` on the event, which pauses playback, so the world holds still while the player
 //! watches. While it is open `build_ui` routes here instead of to the play screen.
 //!
 //! The curtain is a scene (`shelter.zig`): inside the shelter at the fire, the others walking

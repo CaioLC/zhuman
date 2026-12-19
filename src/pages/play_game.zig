@@ -102,7 +102,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         // open. Offers are built from live `sim.res.market.Quote`s — buys from the passerby's satchel
         // wares, sells from the diminishing schedule for the player's surplus/goods — so BUY/SELL
         // tabs, stock, preview, and both `YOU GIVE` directions are authoritative, and a confirmed
-        // offer is a `Barter` intent, which the handler resolves at the top of the next frame.
+        // offer is a `Barter` event, which the handler resolves at the top of the next frame.
         overlay = try trade_overlay(ctx, world, e, trade_ts);
 
         // A generator tile's pick opens its recipe dialog, whose state shares the trade
@@ -196,7 +196,7 @@ fn sellCopy(ware: Ware) Copy {
 
 /// Build the trade dialog overlay when open: the passerby's satchel as BUY lots and the
 /// player's stocks and tools as SELL lots, each backed by a live `sim.res.market.Quote`; a settlement
-/// writes a `Barter` intent with its lot count. Returns the dialog's overlay root (or null
+/// writes a `Barter` event with its lot count. Returns the dialog's overlay root (or null
 /// when closed).
 fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.UiState.TradeState) !?*Node {
     const ts = ts_opt orelse return null;
@@ -273,8 +273,8 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
     const meta = try a.print("{d:.1} DAYS LEFT", .{days_left});
     const res = try t.trade_dialog(ctx, "trade", .passerby, meta, book, &visit, ts);
 
-    // A settlement is a `Barter` intent; the handler resolves it next frame, and the slip
-    // flashes the new values once its `Traded` fact is read here.
+    // A settlement is a `Barter` event; the handler resolves it next frame, and the slip
+    // flashes the new values once its `Traded` event is read here.
     if (res.settle) |s| {
         for (backed.items) |b| {
             if (b.quote.id != s.id) continue;

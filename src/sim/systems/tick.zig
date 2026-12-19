@@ -66,7 +66,7 @@ pub fn update_food(
 /// on a feast starves faster than one kept on scraps. This is the drain that makes `mark_dead`
 /// fire, and the clock pressure that makes every action intentional: ration and stay weak,
 /// feast and burn the stock.
-/// The larder emptying is a fact once, on the frame it happens: `FoodRanOut`; so is a change of
+/// The larder emptying is an event once, on the frame it happens: `FoodRanOut`; so is a change of
 /// condition band, `BandCrossed`, the band before the tick's change against the band after
 /// (`Band`). Runs after `update_food` (spoilage claims its share first) and before
 /// `mark_dead` (starving to 0 dies the same frame).
@@ -187,7 +187,7 @@ pub fn despawn_dead(
 /// resources and goods), emit one `RecipeInReach` (the log's "A new recipe is within reach: {name}.").
 /// A recipe whose gate fails is absent and never announced. The seen-set is sim state
 /// (`Sim.reach_seen`, by catalog index), so it survives frames untouched by the UI — tab
-/// switches, filter/sort changes, and rebuilds cannot re-emit the fact; only this tick, on the
+/// switches, filter/sort changes, and rebuilds cannot re-emit the event; only this tick, on the
 /// actual false→true edge, does. A recipe that leaves the shelf (its gate's tool sold or broke)
 /// re-arms; one that only falls short again does not. Cleared by `Sim.reset` so a fresh run
 /// re-announces. Runs once per frame over the player.
@@ -224,7 +224,7 @@ fn test_res(dt: f32) Resources {
     return .{ .time = .{ .dt = dt } };
 }
 
-/// Word the facts the systems emitted, as the frame's log system does.
+/// Word the events the systems emitted, as the frame's log system does.
 fn logged(w: *World, res: *Resources) void {
     ecs.run(w, res, @import("./log.zig").log);
 }

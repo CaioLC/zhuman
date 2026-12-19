@@ -278,7 +278,7 @@ pub const Resources = struct {
     time: Time = .{},
     requested: Requested = .{},
     catalog: rostermod.Catalog = rostermod.Catalog.empty,
-    /// The intents and facts (`events.zig`). Written through `events.writer(T)` or an
+    /// The events (`events.zig`). Written through `events.writer(T)` or an
     /// `EventWriter(T)` param, read by the handler and log systems with their stored cursors;
     /// `update()` opens each frame.
     events: Events = .{},
@@ -444,7 +444,7 @@ pub const market = struct {
     };
 
     /// What a visit's clock did in one tick (`passerby.tick`, `merchant.tickMerchant`): the
-    /// system that ticked it turns it into an `Arrived` or `Departed` fact.
+    /// system that ticked it turns it into an `Arrived` or `Departed` event.
     pub const Event = enum { none, arrived, departed };
 
     // ============================ Typed bundles & quotes ===========================

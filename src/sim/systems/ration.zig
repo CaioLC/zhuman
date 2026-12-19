@@ -1,4 +1,4 @@
-//! The ration handler: a `SetRation` intent sets the agent's metabolism rate, clamped into the
+//! The ration handler: a `SetRation` event sets the agent's metabolism rate, clamped into the
 //! configured band by `Config.clampMetabolism`, the one place a rate is made legal. An agent with
 //! no metabolism refuses it with `Refused`.
 
@@ -13,12 +13,12 @@ const World = ecs.World;
 pub fn ration(
     w: *World,
     cfg: *const res_mod.Config,
-    intents: ecs.EventReader(events.SetRation, .ration),
+    set_rations: ecs.EventReader(events.SetRation, .ration),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (set_rations.next()) |it| {
         const met = w.get(it.agent, comp.Metabolism) orelse {
-            _ = refused.push(.{ .agent = it.agent, .intent = .set_ration, .reason = .unavailable });
+            _ = refused.push(.{ .agent = it.agent, .event = .set_ration, .reason = .unavailable });
             continue;
         };
         met.rate = cfg.clampMetabolism(it.rate);
@@ -39,10 +39,10 @@ test "ration refuses an agent with no metabolism without mutating and emits Refu
     ecs.run(&w, &res, ration);
     try testing.expect(!w.has(e, comp.Metabolism));
     var cursor: u64 = 0;
-    try testing.expectEqual(events.Refused{ .agent = e, .intent = .set_ration, .reason = .unavailable }, res.events.readerAt(events.Refused, &cursor).next().?);
+    try testing.expectEqual(events.Refused{ .agent = e, .event = .set_ration, .reason = .unavailable }, res.events.readerAt(events.Refused, &cursor).next().?);
 }
 
-test "ration sets the rate, clamped into the band, once per intent" {
+test "ration sets the rate, clamped into the band, once per event" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{};

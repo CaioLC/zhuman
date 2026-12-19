@@ -2,8 +2,8 @@
 //!
 //! The lots are the merchant's records (`sim.res.merchant.lots`) priced in the stand-in Coin
 //! at this visit's price levels, with the stock left this visit from `Sim.merchant`; the balances are the settlement's live
-//! ledger and goods. A settlement is a `MerchantDeal` intent: the handler revalidates it and
-//! moves both sides, and the dialog reads the `Traded` fact back to flash the slip and keep the
+//! ledger and goods. A settlement is a `MerchantDeal` event: the handler revalidates it and
+//! moves both sides, and the dialog reads the `Traded` event back to flash the slip and keep the
 //! visit's tally, which is display state on the page's `TradeState`.
 
 const std = @import("std");
@@ -134,7 +134,7 @@ pub fn coin_merchant(ctx: *UiCtx, world: *const World, e: Entity, id: []const u8
     const meta = if (standing) fx.exchange_meta else try a.print("MARKET OPEN {d:.1} DAYS", .{fx.merchantDaysLeft(ctx.res)});
     const res = try t.trade_dialog(ctx, id, if (standing) .exchange else .merchant, meta, book, visit, ts);
 
-    // A settlement is an intent; the handler revalidates it against the visit and the ledger.
+    // A settlement is an event; the handler revalidates it against the visit and the ledger.
     if (res.settle) |s| for (ha.sim.res.merchant.lots, 0..) |src, i| {
         if (src.id != s.id) continue;
         _ = ctx.res.game.events.writer(ha.sim.events.MerchantDeal).push(.{ .agent = e, .lot = @intCast(i), .lots = s.lots });

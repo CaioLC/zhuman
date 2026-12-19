@@ -122,7 +122,7 @@ fn test_res() !Resources {
     };
 }
 
-/// Word the facts emitted so far, as the frame's log system does.
+/// Word the events emitted so far, as the frame's log system does.
 fn logged(w: *World, res: *Resources) void {
     world.run(w, res, @import("./log.zig").log);
 }

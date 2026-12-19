@@ -11,7 +11,7 @@
 //! The panels own presentation only. Each act projects its own domain state into a `Content`
 //! (`pages/act_one/status.zig`, `pages/act_two/status.zig`); the strings are the act's and
 //! the tones and verdicts are semantic. The one world read is PLAYER's eating policy, which
-//! reads the agent's metabolism and writes the ration intent.
+//! reads the agent's metabolism and writes the ration event.
 
 const std = @import("std");
 const ha = @import("ha");

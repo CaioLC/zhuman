@@ -95,10 +95,10 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     // The curtain is the UI's response to `ActEnded`, heard with its own cursor. The world has
     // crossed into the next act; the curtain holds it still while the player reads.
     var ended = ui_ctx.res.game.events.readerAt(ha.sim.events.ActEnded, &ui_ctx.res.curtain.heard);
-    while (ended.next()) |fact| {
+    while (ended.next()) |ev| {
         // The curtain's scene starts from its first frame, and comes up out of the dark: the
         // world has already crossed, so there is no Act I screen left to fade from.
-        if (fact.act == .act_one and ui_ctx.res.curtain.show(&ui_ctx.res.playback)) {
+        if (ev.act == .act_one and ui_ctx.res.curtain.show(&ui_ctx.res.playback)) {
             ui_ctx.res.scene = .{};
             ui_ctx.res.fade.dip(ha.res.FadeState.curtain_in_s);
         }

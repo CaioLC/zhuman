@@ -1,5 +1,5 @@
-//! The build handlers: `BeginBuild` intents become `capital.begin` calls and `CancelBuild`
-//! intents `capital.cancel_build` calls. A refused intent changes nothing and is answered by
+//! The build handlers: `BeginBuild` events become `capital.begin` calls and `CancelBuild`
+//! events `capital.cancel_build` calls. A refused event changes nothing and is answered by
 //! `Refused`; one that applies emits `WorkBegun` or `BuildCancelled` from `capital`.
 
 const std = @import("std");
@@ -13,12 +13,12 @@ const World = ecs.World;
 pub fn build(
     w: *World,
     res: *Resources,
-    intents: ecs.EventReader(events.BeginBuild, .build),
+    begin_builds: ecs.EventReader(events.BeginBuild, .build),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (begin_builds.next()) |it| {
         if (capital.begin(w, it.agent, res, it.bi)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .intent = .begin_build, .reason = reason });
+            _ = refused.push(.{ .agent = it.agent, .event = .begin_build, .reason = reason });
         }
     }
 }
@@ -26,12 +26,12 @@ pub fn build(
 pub fn cancel(
     w: *World,
     res: *Resources,
-    intents: ecs.EventReader(events.CancelBuild, .build),
+    cancel_builds: ecs.EventReader(events.CancelBuild, .build),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (cancel_builds.next()) |it| {
         if (capital.cancel_build(w, it.agent, res)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .intent = .cancel_build, .reason = reason });
+            _ = refused.push(.{ .agent = it.agent, .event = .cancel_build, .reason = reason });
         }
     }
 }
@@ -73,7 +73,7 @@ test "build refuses without mutating and emits Refused" {
     try testing.expect(!w.has(e, comp.Busy));
     try testing.expectEqual(@as(f32, 1), w.get(e, comp.InventoryBiomass).?.v);
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v);
-    try testing.expectEqual(events.Refused{ .agent = e, .intent = .begin_build, .reason = .short }, only(&res, events.Refused).?);
+    try testing.expectEqual(events.Refused{ .agent = e, .event = .begin_build, .reason = .short }, only(&res, events.Refused).?);
     try testing.expect(only(&res, events.WorkBegun) == null);
 }
 
@@ -110,6 +110,6 @@ test "cancel refuses on an idle body without mutating and emits Refused" {
     _ = res.events.writer(events.CancelBuild).push(.{ .agent = e });
     ecs.run(&w, &res, cancel);
     try testing.expectEqual(@as(f32, 5), w.get(e, comp.InventoryBiomass).?.v);
-    try testing.expectEqual(events.Refused{ .agent = e, .intent = .cancel_build, .reason = .nothing_to_cancel }, only(&res, events.Refused).?);
+    try testing.expectEqual(events.Refused{ .agent = e, .event = .cancel_build, .reason = .nothing_to_cancel }, only(&res, events.Refused).?);
     try testing.expect(only(&res, events.BuildCancelled) == null);
 }

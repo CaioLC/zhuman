@@ -1,4 +1,4 @@
-//! The run's lifecycle: a `NewRun` intent requests Act I (`new_run`, in every state's `handle`
+//! The run's lifecycle: a `NewRun` event requests Act I (`new_run`, in every state's `handle`
 //! set), entering Act I begins the run (`begin_run`, its `on_enter`), and a run with no player
 //! left requests the game-over state (`detect_death`, after `despawn_dead` in each act). The
 //! player's spawn lives here, so the world is empty until a run begins.
@@ -50,8 +50,8 @@ pub fn spawn_player(world: *World) Entity {
 
 /// Read `NewRun` and request Act I. Several in one tick are one request; from Act I it is a
 /// restart. Never refused.
-pub fn new_run(intents: ecs.EventReader(events.NewRun, .run), states: *States) void {
-    while (intents.next()) |_| states.set(.act_one);
+pub fn new_run(new_runs: ecs.EventReader(events.NewRun, .run), states: *States) void {
+    while (new_runs.next()) |_| states.set(.act_one);
 }
 
 /// Begin a fresh run, entering Act I: retire any living player (a settled actor is still alive
@@ -77,7 +77,7 @@ pub fn detect_death(states: *States, living: LivingPlayer) void {
 const testing = std.testing;
 const effects = @import("../queries/effects.zig");
 
-test "new_run requests Act I once for several intents, and nothing without one" {
+test "new_run requests Act I once for several events, and nothing without one" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{};

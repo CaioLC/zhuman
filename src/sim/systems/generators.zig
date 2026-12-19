@@ -7,7 +7,7 @@
 //! recipe of the building's list swaps in and the cycle starts again) and `CollectGenerator`
 //! (a ready cycle is collected). `generators`, in the acts' `update` sets, matures every running
 //! generator that is not `off` by the frame's `dt` and collects each `auto` one that is ready.
-//! A refused intent changes nothing and is answered by `Refused`; a collection, the player's or
+//! A refused event changes nothing and is answered by `Refused`; a collection, the player's or
 //! an `auto` one, takes the recipe's energy from the holder's vigor, starts the cycle again and
 //! emits `Collected`; it pays none of the recipe's other cost and deposits none of its output
 //! (`docs/branch_roadmap.md`, ACT1-21).
@@ -34,11 +34,11 @@ const Reason = events.Refused.Reason;
 
 pub fn generators_toggle(
     w: *World,
-    intents: ecs.EventReader(events.ToggleGenerator, .generators),
+    toggle_generators: ecs.EventReader(events.ToggleGenerator, .generators),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
-        if (toggle(w, it)) |reason| _ = refused.push(.{ .agent = it.agent, .intent = .toggle_generator, .reason = reason });
+    while (toggle_generators.next()) |it| {
+        if (toggle(w, it)) |reason| _ = refused.push(.{ .agent = it.agent, .event = .toggle_generator, .reason = reason });
     }
 }
 
@@ -55,11 +55,11 @@ fn toggle(w: *World, it: events.ToggleGenerator) ?Reason {
 
 pub fn generators_attach(
     w: *World,
-    intents: ecs.EventReader(events.AttachRecipe, .generators),
+    attach_recipes: ecs.EventReader(events.AttachRecipe, .generators),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
-        if (attach(w, it)) |reason| _ = refused.push(.{ .agent = it.agent, .intent = .attach_recipe, .reason = reason });
+    while (attach_recipes.next()) |it| {
+        if (attach(w, it)) |reason| _ = refused.push(.{ .agent = it.agent, .event = .attach_recipe, .reason = reason });
     }
 }
 
@@ -83,13 +83,13 @@ pub fn generators_collect(
     cat: *const roster.Catalog,
     cfg: *const res_mod.Config,
     sim: *const res_mod.Sim,
-    intents: ecs.EventReader(events.CollectGenerator, .generators),
+    collect_generators: ecs.EventReader(events.CollectGenerator, .generators),
     collected: ecs.EventWriter(events.Collected),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (collect_generators.next()) |it| {
         if (collectIntent(w, cat, cfg, sim.difficulty, it, collected)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .intent = .collect_generator, .reason = reason });
+            _ = refused.push(.{ .agent = it.agent, .event = .collect_generator, .reason = reason });
         }
     }
 }
@@ -271,11 +271,11 @@ test "toggle moves the generator through on, auto, off, and refuses one it canno
     try testing.expect(rig.refusal() == null);
 
     rig.toggle(rig.shack); // two recipes, none attached
-    try testing.expectEqual(events.Refused{ .agent = rig.agent, .intent = .toggle_generator, .reason = .unavailable }, rig.refusal().?);
+    try testing.expectEqual(events.Refused{ .agent = rig.agent, .event = .toggle_generator, .reason = .unavailable }, rig.refusal().?);
     try testing.expect(!rig.w.has(rig.shack, comp.GeneratorRun));
 }
 
-test "a generator the agent does not hold refuses every intent and changes nothing" {
+test "a generator the agent does not hold refuses every event and changes nothing" {
     var rig: Rig = undefined;
     try rig.init();
     defer rig.deinit();

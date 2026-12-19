@@ -136,7 +136,7 @@ pub const MenuState = struct {
     }
 };
 
-/// The Act I curtain, the UI's response to `ActEnded`. The page build hears the fact with its
+/// The Act I curtain, the UI's response to `ActEnded`. The page build hears the event with its
 /// own cursor (`heard`) and opens it; opening pauses the simulation and remembers whether it
 /// was already paused, so the world, which has already crossed into the next act, holds still
 /// while the player reads. `step` is the beat on screen. Dismissing (the last beat's Continue)
@@ -144,7 +144,7 @@ pub const MenuState = struct {
 pub const CurtainState = struct {
     open: bool = false,
     restore_paused: bool = false,
-    /// The `ActEnded` cursor: past the last fact the build heard.
+    /// The `ActEnded` cursor: past the last event the build heard.
     heard: u64 = 0,
 
     /// Open and pause, remembering the prior pause state. True when this call opened it;
@@ -319,7 +319,7 @@ pub const Settings = struct {
 
 /// The save slots as the slot list shows them: what each of the saves folder's files holds
 /// (`sim.res.saves`; the folder is `game.saves_dir`, which the host opens at startup, null when
-/// saving is unavailable), and the host's cursors on the save handlers' facts. A slot click in the
+/// saving is unavailable), and the host's cursors on the save handlers' events. A slot click in the
 /// session menu or the title's Continue writes `SaveRun` or `LoadRun`, the tick carries it out
 /// (`sim/systems/save.zig`), and the host hears `Saved`, `Loaded` and their refusals after it
 /// (`main.zig`); the file format is `sim/save_file.zig`.
@@ -331,7 +331,7 @@ pub const SaveSlots = struct {
         day: u32 = 1,
         people: u32 = 1,
     };
-    /// One cursor per fact the host hears, past the last one it heard.
+    /// One cursor per event the host hears, past the last one it heard.
     pub const Heard = struct { saved: u64 = 0, loaded: u64 = 0, refused: u64 = 0 };
 
     /// The note a save the run cannot take leaves on the menu.

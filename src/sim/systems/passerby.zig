@@ -1,5 +1,5 @@
 //! The passerby: the update system that advances the Act I encounter on the sim clock
-//! (`tick`) and states each arrival and departure as a fact. A departure is when the
+//! (`tick`) and states each arrival and departure as an event. A departure is when the
 //! passerby takes stock of the visit (`remember`), on the run's own chance. The camp a
 //! visit waits on is read here, from the world: the building kinds the player has raised
 //! (`capital.buildingsOwned`), none without a player.
@@ -138,7 +138,7 @@ test "passerby emits Arrived when the encounter opens and Departed when it ends"
     const spd = res.config.secs_per_day;
     camp(&w, spawn_player(&w), &res.catalog, sched.camp_kinds);
     res.time.dt = 0.001;
-    ecs.run(&w, &res, passerby); // absent → approaching: no fact
+    ecs.run(&w, &res, passerby); // absent → approaching: no event
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Arrived));
     res.time.dt = sched.approach_days * spd;
     ecs.run(&w, &res, passerby);

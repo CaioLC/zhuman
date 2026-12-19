@@ -98,7 +98,7 @@ const MenuRig = struct {
         var cursor: u64 = 0;
         const r = self.res.game.events.readerAt(T, &cursor);
         var last: ?T = null;
-        while (r.next()) |intent| last = intent;
+        while (r.next()) |ev| last = ev;
         return last;
     }
 

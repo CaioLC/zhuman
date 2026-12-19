@@ -30,7 +30,7 @@ The resource model separates survival from accounting:
 
 **Eating is a standing policy, not an action.** `systems.metabolize` eats the larder every
 tick at `base_rate × rate`, where `comp.Metabolism.rate` is a persisted agent-local
-multiplier, `1.0` at normal, that the Eating Policy slider sets through a `SetRation` intent;
+multiplier, `1.0` at normal, that the Eating Policy slider sets through a `SetRation` event;
 `Config` owns the range and the default, the meagerest ration, which a body begins at (`sim/res.zig`, where every number of the metabolism
 lives), and `Config.clampMetabolism` is the one place a rate is made legal.
 While the larder feeds it the body regains vigor at `Config.regen(rate, quality)` a day, a
@@ -159,10 +159,10 @@ and finished, a payment, a deposit, the body's settling) live beside them in `sy
 `*const World`: a query (`queries/`: a gate, the interpreter, what an agent owns), or a view,
 the pages' own display helper worked out from the queries (`pages/views.zig`); that is what the
 UI holds. The UI build takes `*const World`, reads components
-through the `Const` queries and the reads, and writes intents; a template that writes a
+through the `Const` queries and the reads, and writes events; a template that writes a
 component does not compile, and `tools/boundary_check.sh` fails a page or template whose `pub fn`
 takes a mutable world, or whose code outside its tests names `ha.sim.systems`: the UI changes
-the simulation only by writing an intent, and a system returns nothing for it to read. The
+the simulation only by writing an event, and a system returns nothing for it to read. The
 developer's harnesses are pages like the others: the template audit harness and the fixture
 harness (`pages/fixture.zig`) set what they show through `DebugPoke` (*Events*), and the fixture
 harness begins its run with `NewRun`.
@@ -173,14 +173,14 @@ reach seen-set, the passerby, the merchant, the stub neighbours, the Exchange, t
 population stand-in and the difficulty; `reset` starts a
 fresh one), `config: Config` the tuning, `time: Time` this frame's real and simulation deltas,
 `requested: Requested` what the player has asked of the run (the difficulty, *Difficulty*),
-`catalog` the authored roster, `events` the intents and facts (*Events*, below); `hours_to_secs`
+`catalog` the authored roster, `events` the event store (*Events*, below); `hours_to_secs`
 lives beside them. Every field has a default, so
 a sim test builds `sim.Resources{}` whole. The host's `Resources` (`res.zig`) embeds it as the
 field `game` beside its own: the platform, input, the UI registries, playback, menu, route,
 title, scene, fade, demo, settings, saves and view. The UI reads the simulation through `ctx.res.game.sim`,
-`ctx.res.game.config`, `ctx.res.game.catalog` directly and writes intents through
+`ctx.res.game.config`, `ctx.res.game.catalog` directly and writes events through
 `ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a trade settled, the
-Exchange raised) as a fact, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
+Exchange raised) as an event, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
 re-exported by the library as `ha.sim`; a caller spells the folder (`ha.sim.systems.actions`,
 `ha.sim.kernel.dist`). `zig build test-sim` compiles the sim files and the `ecs` package with
 no `sdl3`, `ui` or host import (root: `sim/root.zig`), so a sim file that reaches the host fails
@@ -243,19 +243,35 @@ after (`despawn_dead` is the pattern); and an entity that can be despawned must 
 
 The simulation's event store is the engine's `Events` (see [`ecs/README.md`](ecs/README.md))
 over `sim/events.zig`, held on `sim.Resources.events`. Every event is plain fixed-size data that
-names agents, records and items by index and amounts by number, never by text.
+names agents, records and items by index and amounts by number, never by text. A system
+writes an event through an `EventWriter(T)` param and reads one through an `EventReader(T, id)`
+param; an operation a system calls takes no params and writes through `res.events.writer(T)`.
+The UI, the host and the harnesses run outside the schedule: they write through
+`ctx.res.game.events.writer(T).push(…)` and mutate nothing, and any decider writes the same
+events.
 
-**Intents** say what an agent means to do: `BeginLabor`, `BeginBuild`, `CancelBuild`,
-`ToggleGenerator`, `CollectGenerator`, `SetRation`, `Barter`, `PostOffer`, `MerchantDeal`,
-`RaiseExchange`, `NeighbourDeal`, `SetPost`, and `NewRun`, which asks for a fresh run, and
-`SaveRun{slot}` and `LoadRun{slot}`, which ask for the run written to a save slot and replaced
-with the one a slot holds (*Saves*). The UI writes them through
-`ctx.res.game.events.writer(T).push(…)` and mutates nothing; any decider writes the same
-events. A **handler** system reads one intent family and calls the
-operation that carries it out; an operation that refuses changes nothing and returns a `Refused.Reason`, and
-the handler answers with `Refused{agent, intent, reason}` (a save's or a load's names no agent,
-and its `intent` names the slot). The host writes one more,
-`RosterChanged`, when its watch sees an `assets/roster/` file change (*Live reload*). The
+`events.zig` groups them by what they are about:
+
+| Group | Events |
+|---|---|
+| the run | `NewRun`, `RunBegun`, `ActEnded{act}`, `SaveRun{slot}`, `Saved{slot}`, `LoadRun{slot}`, `Loaded{slot, dropped}`, `RosterChanged` |
+| labor and building | `BeginLabor`, `BeginBuild`, `CancelBuild`, `WorkBegun`, `WorkDone`, `WorkLost`, `BuildCancelled`, `RecipeInReach` |
+| generators | `ToggleGenerator`, `CollectGenerator`, `AttachRecipe`, `Collected` |
+| goods | `Deposit`, `GoodsChanged`, `GoodBroke` |
+| the body | `SetRation`, `BandCrossed`, `FoodRanOut`, `Died` |
+| trade | `Barter`, `PostOffer`, `SetPost`, `MerchantDeal`, `NeighbourDeal`, `Traded`, `NeighbourSettled`, `RaiseExchange`, `ExchangeRaised`, `Arrived`, `Departed` |
+| refusals | `Refused` |
+| the developer's poke | `DebugPoke` |
+
+A **handler** is a system that reads an event and carries it out, calling the operation that
+does; an operation that refuses changes nothing and returns a `Refused.Reason`, and the handler
+answers with `Refused{agent, event, reason}` (a save's or a load's names no agent, and its
+`event` names the slot). `NewRun` asks for a fresh run and `RunBegun` says one began;
+`ActEnded{act}` says the player's act ended and the next is requested. `SaveRun{slot}` and
+`LoadRun{slot}` ask for the run written to a save slot and replaced with the one a slot holds
+(*Saves*), and `Saved{slot}` and `Loaded{slot, dropped}` say it was, `dropped` counting the
+records whose id the roster no longer has. The host writes `RosterChanged` when its watch sees
+an `assets/roster/` file change (*Live reload*). The
 developer's harnesses write `DebugPoke` (`systems/debug.zig`), which sets one thing outright and
 is never refused: a component of an agent (its body and stocks, a good's or a building's count,
 what a generator runs, the work in progress), or a part of the run (its clock, log, passerby,
@@ -263,36 +279,29 @@ merchant, neighbour book, Exchange, population, the buildings seen in reach, its
 requested transition, or the tick's time, held still). Its log line carries the line's text, in a buffer as long as a log line
 may be: what the line says, not a name for a record.
 
-**Facts** say what happened: `WorkBegun`, `WorkDone`, `WorkLost`, `BuildCancelled`,
-`GoodBroke`, `Collected`, `BandCrossed`, `FoodRanOut`, `Died`, `GoodsChanged`,
-`RecipeInReach`, `Traded`, `ExchangeRaised`, `NeighbourSettled`, `Arrived`,
-`Departed`, `Refused`, and the run's own: `RunBegun` (a run began), `ActEnded{act}` (the
-player's act ended and the next is requested), `Saved{slot}` (the run written to a slot) and
-`Loaded{slot, dropped}` (the run replaced with a slot's, `dropped` counting the records whose id
-the roster no longer has). Systems write them.
 `Deposit { holder, good, amount }` says a good lands with a holder, naming the good by its tag
 (`events.Tag`, the same across a roster reload); the `holdings` system lands it.
-A receipt in a fact (`WorkBegun.paid`, `WorkDone.receipt`, `BuildCancelled.refund`) is
+A receipt in an event (`WorkBegun.paid`, `WorkDone.receipt`, `BuildCancelled.refund`) is
 `events.zig`'s `Receipt`: up to `Receipt.capacity` lines of `{ good, qty }`, a good by its index
 in the catalog's goods. It is not public, since a public struct there is an event; a file that
 builds one names it as `@FieldType(events.WorkDone, "receipt")`.
 
 **The two-tick rule.** `events.update()` opens each frame and expires what was written before
-the previous frame began. An intent the UI writes during frame N's build is read by the
-handlers of frame N+1, and gone at the top of N+2; a fact a system writes is readable for the
+the previous frame began. An event the UI writes during frame N's build is read by the
+handlers of frame N+1, and gone at the top of N+2; an event a system writes is readable for the
 rest of its frame and the next.
 
 **Reader ids.** `ReaderId` names every reader the simulation runs: `labor`, `build`, `generators`,
 `ration`, `passerby`, `barter`, `merchant`, `exchange`, `neighbours`, `run`
 (`new_run`), `save` (`save_run`), `load` (`load_run`), `debug`, `reload`, `holdings`, `log`. The store keeps one cursor per event type per id, so a handler
-reading its family sees each intent once. The UI reads facts with a `u64` cursor it keeps
+reading its event sees each one once. The UI reads events with a `u64` cursor it keeps
 itself, through `events.readerAt(T, &cursor)`: the trade dialogs read `Traded` on
 `TradeState.heard`, the Act II page
 `ExchangeRaised` on `ViewMemory.heard`, and `build_ui` `ActEnded` on `CurtainState.heard`; the
 host reads `Saved`, `Loaded` and `Refused` on `SaveSlots.heard` (*Saves*).
 
-**The log.** `systems/log.zig` is the one reader that writes `Log`. It reads every fact with
-the `.log` cursor, in the order the frame writes the types, and words each with the text helpers
+**The log.** `systems/log.zig` is the one reader that writes `Log`. It reads the events that say
+what happened with the `.log` cursor, in the order the frame writes the types, and words each with the text helpers
 (`queries/actions.zig`'s `spentText`, `gatheredText` and `goodName`, `kernel/text.zig`'s
 `lowerName`) and the catalog (the roster's authored `copy`, the merchant's lot records);
 `RunBegun` is the opening line, "You wake alone. Cold. Hungry." Labor writes what it paid as it
@@ -300,7 +309,7 @@ begins, from `WorkBegun`, "You spent 1.7e 1 Wood.", followed by the weariness wa
 toll crossed out of `alive`; and what landed as it finishes, from `WorkDone`, "You gathered 3 Berries and 2
 Fish." (dim when it reads "You gathered nothing."). `Loaded` is "Loaded slot 1.", followed by a
 warning counting the records the roster no longer has, "2 records in the save are gone from the
-roster." A fact no line describes, such as `GoodsChanged`, an upward `BandCrossed`, `ActEnded` or
+roster." An event no line describes, such as `GoodsChanged`, an upward `BandCrossed`, `ActEnded` or
 `Saved`, is passed over.
 
 ## The states and the schedule (`sim/state.zig`, `sim/schedule.zig`)
@@ -328,12 +337,12 @@ leaves Act I and the act did not end.
 before anything else of the tick reads the run a load replaces (`schedule.zig`'s header says
 why): a load drops every event written before it, writes the state directly, so no transition
 of the old run applies, and zeroes `time.dt`, so the loaded run's first tick runs its `handle`
-set alone; its `Loaded` is the tick's first fact, which `log` words at the end of the loaded
+set alone; its `Loaded` is the tick's first event, which `log` words at the end of the loaded
 act's `handle` set and the host hears after the tick. The save comes before the transition, so
 `canSave` sees one still pending. The split between the two sets is
-what pausing means: an intent applies while the menu or the curtain holds the run still, so a
+what pausing means: an event the UI writes applies while the menu or the curtain holds the run still, so a
 slider does not snap back, while nothing that spends or detects time runs. `log` closes both of
-an act's sets, so a fact a handler writes while the run is paused becomes its line in the same
+an act's sets, so an event a handler writes while the run is paused becomes its line in the same
 tick instead of expiring unread; its cursor makes the second run of a tick read nothing twice.
 `debug.poke`, the developer's door the template audit and fixture harnesses write through, runs
 in every act's `handle` set after the handlers and `new_run`; the title and game over do not run
@@ -394,7 +403,7 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 | `run.detect_death` | ✓ | ✓ | ✓ | no player left: requests `game_over` |
 | `curtain.detect_shelter` | ✓ | | | requests `act_two`, `ActEnded` |
 | `curtain.detect_exchange` | | ✓ | | requests `act_three` |
-| `log.log` | ✓ | ✓ | ✓ | turns the facts written since its last run into `Log` lines |
+| `log.log` | ✓ | ✓ | ✓ | turns the events written since its last run into `Log` lines |
 
 `title` and `game_over` have no `update` set: before a run and after it, only the save and the
 load, `reload`, `holdings` and `new_run` run.
@@ -521,7 +530,7 @@ them is its alone: never labor (`effects.held`). Its state is the generator's, n
 and the cycle's progress, one of each. A generator that lists one recipe runs it; one that
 lists several stands empty until `AttachRecipe` attaches one, and attaching another swaps it in
 and starts the cycle again, the mode unchanged. A generator starts `off`, with no
-`GeneratorRun` until the first toggle or attach adds it. The intents name the building, and a
+`GeneratorRun` until the first toggle or attach adds it. The events name the building, and a
 building the agent does not hold refuses them. `generators` matures every running generator
 that is not `off` by the frame's dt, up to the recipe's `cost.hours`, without occupying `Busy`,
 then collects each `auto` one that is ready. `quote` is the one answer to where a generator
@@ -625,7 +634,7 @@ item (`res.zig`'s `merchant.group_of`), scaling a lot's coin side (`queries/merc
 carry a per-visit `stock` as its BUY lots do.
 
 **`barter.resolve` is all-or-nothing.** The `barter` handler calls it for each `Barter`
-intent. It revalidates the quote plus give-side ownership before touching anything, then moves
+event. It revalidates the quote plus give-side ownership before touching anything, then moves
 both bundles: Food/Materials on the inventory components, a sold good through
 `capital.release` (its effect leaves with the last unit), a bought good through
 `capital.acquire` (its effect lands once; a repeat is stock), the satchel paid out and topped
@@ -826,7 +835,7 @@ slot and applies it, writing the state directly, never through `States.set`, who
 into Act I would begin a new run, and answers `Loaded` with the records it dropped, which the log
 words. A refusal is `Refused` (`cannot_save`, `write_failed`, `read_failed`), and a failure is
 logged to the console with its error (a slot with no file in it, as a warning). After the tick
-the host hears the facts on `SaveSlots.heard` (`main.zig`'s `hearSaves`): an outcome or a refusal
+the host hears the events on `SaveSlots.heard` (`main.zig`'s `hearSaves`): an outcome or a refusal
 is the menu's flash ("Saved to slot 1.", "Cannot save now.", "Could not save.", "Could not load
 slot 1."), and a save rereads the slot list (`SaveSlots.refresh`: a missing file is an empty
 slot, an unreadable one or one of another version an empty slot and a warning); a load routes to
@@ -921,12 +930,12 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its facts after the tick (`hearSaves`) |
+| `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its events after the tick (`hearSaves`) |
 | `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font`, `palette`, `tokens`, `res` (the host resources), `settings_file` and `sim` (the simulation root) |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
 | `font.zig` | `Fonts`, a lazy size → `ttf.Font` cache. One font per point size |
 | `settings_file.zig` | the settings file: its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written (see *Settings*) |
-| `res.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves` (the slot list and the host's cursors on the save handlers' facts), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
+| `res.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
 | `palette.zig` | the game's palette — the ten `Theme` roles, the terminal ground, and the six resource hues |
 | `tokens.zig` | the non-color design tokens, in logical px |
 | `ecs/` | the ECS engine package: `World(comps, tags)`, the queries, `Events`, `run`, `States`, `Schedule` (see `ecs/README.md`) |
@@ -939,14 +948,14 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the log, the reach seen-set, the passerby encounter, the merchant visit, the stubbed neighbours, the Exchange, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `market` namespace holds the passerby's and the merchant's shapes: the encounter, its wares, phases and schedule, bundles, quotes and refusals, the board's food rates and a trader's memory (its level bounds, the chances of a reprice, `Flow`); the merchant's visit, the lots taken in it and its price levels. The `merchant` namespace holds the Coin Merchant's lots (a stand-in; see `../docs/roadmap.md`): `MerchantTerm`, `MerchantLot`, `lots`, and `group_of`, the lot each item's price level is kept at; the `exchange` namespace the Exchange's price (`cost`) and the population it waits on (`people_needed`); the `neighbours` namespace the neighbour book (a stand-in; see `../docs/roadmap.md`): `Market`, the book `Sim.neighbours` holds, its `Agent`s with their `Trade`, the `Evidence` of its trades, the player's `Post`s on either `Side` and the most one names (`post_max`), the lone actor's Act I `Offers` keyed by `Holding`, the twelve `items` and their `base` values, the name tables, the neighbours seeded (`people`) and the settlement's `reserve`; the `saves` namespace the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`), the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
-| `events.zig` | the intents and facts, `Refused.Intent` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`SaveRun`, `LoadRun`, `Saved`, `Loaded`) among them |
+| `events.zig` | the events, grouped by what they are about, `Refused.Event` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`SaveRun`, `LoadRun`, `Saved`, `Loaded`) among them |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame, which runs the run's save and load before the sets |
 | `log.zig` | `Log`, a 64-entry ring buffer of toned event lines; refuses an over-long line whole. Leaf module |
 | `baselines.zig` | the fresh-agent baseline, read from the component defaults |
 | `roster.zig` | the authored roster: the definitions of the goods (the buildings among them), and the recipes as their files write them, the `Catalog` of the two parsed files (`load_*`), `check` across them, `find_*` to read one definition by its tag or its id, and `spawn_good`, which makes an owned entity from one; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, the components, the tags and the engine |
 | `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity and a `SimSave` for `Sim`, with `version`, `oldest` and `Tag`, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
-| `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the pages' intents under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
+| `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the events a page writes under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
 `sim/systems/` holds the systems the schedule runs, the operations they carry out (a verb or a build begun and finished, a payment, a deposit, the body's settling), and the run's save and load, which `tick` runs before the sets. An operation writes, and takes `*World` from the system that calls it; what it reads first, the gate it asks (`capital.quote`, `actions.quote`) and the ownership it checks (`capital.ownsMilestone`, `actions.holds`, …), is a query (`sim/queries/`, below).
 
@@ -967,7 +976,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `curtain.zig` | the act boundaries: `detect_shelter`, `cross_curtain`, `detect_exchange` |
 | `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, `swap` carrying index-keyed state to the new catalog by id |
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one thing outright for the template audit and fixture harnesses, a component of an agent or a part of the run, the state as a requested transition; never refused, and a missing component changes nothing |
-| `log.zig` | the log system: every fact into its `Log` line |
+| `log.zig` | the log system: the events that say what happened, each into its `Log` line |
 | `actions.zig` | per-agent labor: `begin`, which pays and starts a verb, and `finish`, which draws and deposits its yield |
 | `capital.zig` | the build path (`begin`, `finish`, `cancel_build`), the doors of ownership (`acquire`, `release`, `break_one`) and the settling each ends in (`settle`, `goodsMoved`) |
 | `effects.zig` | `apply`: the body and the larder settled on what the owned goods and buildings contribute, by the delta against `comp.Granted` |
@@ -975,7 +984,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `stacks.zig` | the goods an agent holds, one entity per good per holder (`comp.Stack`), and what changes them: `put` and `set`, `despawnHeld` and `despawnWith` |
 | `save.zig` | the `SaveRun` and `LoadRun` handlers, `save_run` and `load_run`, and the run and the `Save` shape of `save_file.zig` between them: `capture`, the world, `Sim` and the state as a `Save`, and `apply`, a `Save` as the run |
 
-`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` a fact carries, the `Refused.Reason` a refusal maps onto), the kernel and other queries, never a file under `systems/`.
+`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` an event carries, the `Refused.Reason` a refusal maps onto), the kernel and other queries, never a file under `systems/`.
 
 | File | Holds |
 |---|---|
@@ -1004,7 +1013,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig`, `act_one/`, `act_two/`, `templates/` | the screens (`build_ui`, which routes on the state over a `*const World`; `play_game`; `gameover`; `act_one_end`, the curtain over a world already in Act II, opened on `ActEnded`; the Act II shell in `act_two/`), the fixture harness (`fixture.zig`: named screen states it reaches through intents, `NewRun` and the `DebugPoke`s of its seed, rendering a state once the run has settled into it and holding the run's time still, so the state renders as it was set), and the template shelf |
+| `root.zig`, `act_one/`, `act_two/`, `templates/` | the screens (`build_ui`, which routes on the state over a `*const World`; `play_game`; `gameover`; `act_one_end`, the curtain over a world already in Act II, opened on `ActEnded`; the Act II shell in `act_two/`), the fixture harness (`fixture.zig`: named screen states it reaches through events, `NewRun` and the `DebugPoke`s of its seed, rendering a state once the run has settled into it and holding the run's time still, so the state renders as it was set), and the template shelf |
 | `eating.zig` | the Eating Policy math: slider value ↔ rate, the word ladder, per-act coverage/recovery |
 | `query.zig` | the catalog query parser |
 | `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`), `Quotes` (`of`, `fill`) and `Generator`, and the readers `condition` (the agent's `Band`), `outlook`, `quotes` and `generator`; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |

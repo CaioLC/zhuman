@@ -1,4 +1,4 @@
-//! The labor handler: `BeginLabor` intents become `actions.begin` calls. A refused begin changes
+//! The labor handler: `BeginLabor` events become `actions.begin` calls. A refused begin changes
 //! nothing and is answered by `Refused`; one that begins emits `WorkBegun` from `actions.begin`.
 
 const std = @import("std");
@@ -12,12 +12,12 @@ const World = ecs.World;
 pub fn labor(
     w: *World,
     res: *Resources,
-    intents: ecs.EventReader(events.BeginLabor, .labor),
+    begin_labors: ecs.EventReader(events.BeginLabor, .labor),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (begin_labors.next()) |it| {
         if (actions.begin(w, it.agent, res, it.ai)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .intent = .begin_labor, .reason = reason });
+            _ = refused.push(.{ .agent = it.agent, .event = .begin_labor, .reason = reason });
         }
     }
 }
@@ -49,7 +49,7 @@ test "labor refuses without mutating and emits Refused" {
     try testing.expectEqual(@as(usize, 0), res.events.len(events.WorkBegun));
     var cursor: u64 = 0;
     const r = res.events.readerAt(events.Refused, &cursor);
-    try testing.expectEqual(events.Refused{ .agent = e, .intent = .begin_labor, .reason = .energy }, r.next().?);
+    try testing.expectEqual(events.Refused{ .agent = e, .event = .begin_labor, .reason = .energy }, r.next().?);
     try testing.expectEqual(events.Refused.Reason.unavailable, r.next().?.reason);
 }
 
@@ -63,7 +63,7 @@ test "labor begins the work once and emits WorkBegun" {
     res.events.update();
     _ = res.events.writer(events.BeginLabor).push(.{ .agent = e, .ai = forage });
     ecs.run(&w, &res, labor);
-    ecs.run(&w, &res, labor); // the intent is consumed once
+    ecs.run(&w, &res, labor); // the event is consumed once
 
     try testing.expect(w.get(e, comp.Busy).?.isLabor(forage));
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Refused));

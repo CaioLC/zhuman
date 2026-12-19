@@ -162,8 +162,8 @@ pub fn openTitle(ctx: *uic.UiCtx) void {
     ctx.res.playback.paused = true;
 }
 
-/// Begin a new run. The schedule begins it from the intent; the route, the pause and the
-/// curtain are the host's, reset here. The curtain keeps its cursor, so a fact already heard
+/// Begin a new run. The schedule begins it from the event; the route, the pause and the
+/// curtain are the host's, reset here. The curtain keeps its cursor, so an event already heard
 /// is not heard again.
 pub fn beginRun(ctx: *uic.UiCtx) void {
     _ = ctx.res.game.events.writer(ha.sim.events.NewRun).push(.{});

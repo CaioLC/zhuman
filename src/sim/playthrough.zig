@@ -1,5 +1,5 @@
 //! A scripted Act I: the whole schedule ticked from a new run to the shelter, driven only by the
-//! intents a page writes (`BeginLabor`, `BeginBuild`, `SetRation`, `Barter`), under three simple
+//! events a page writes (`BeginLabor`, `BeginBuild`, `SetRation`, `Barter`), under three simple
 //! policies, one for each way of making a living (`Path`):
 //!
 //! - the **generalist** buys the fishing rod and the hatchet, makes its own food and its own
@@ -118,8 +118,8 @@ fn player(w: *const World) ?Entity {
     return null;
 }
 
-fn push(res: *Resources, fact: anytype) void {
-    _ = res.events.writer(@TypeOf(fact)).push(fact);
+fn push(res: *Resources, ev: anytype) void {
+    _ = res.events.writer(@TypeOf(ev)).push(ev);
 }
 
 /// What the agent holds that the policies read.
@@ -186,7 +186,7 @@ fn suppliedRation(cfg: *const res_mod.Config, base_rate: f32) f32 {
     return @max(cfg.metabolism_rate_min, food_a_day / base_rate);
 }
 
-/// One decision, between two ticks, written as the intents a page writes. It asks the gates
+/// One decision, between two ticks, written as the events a page writes. It asks the gates
 /// itself, `capital.quote` for the building it weighs and `actions.quote` for a verb it begins,
 /// and reads the band from `Config.condition`.
 fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {

@@ -441,9 +441,9 @@ pub fn main(process: std.process.Init) !void {
         // 3. the simulation: the schedule's one tick (`sim/schedule.zig`). It opens the frame's
         // events, carries out a save or a load the last build asked for, applies a pending
         // transition, runs the state's handlers, and its update set while simulation time passes,
-        // so the intents the last build wrote are in the world this frame's build reads.
+        // so the events the last build wrote are in the world this frame's build reads.
         ha.sim.schedule.tick(&app.world, &app.resources.game);
-        // 4. what a save or a load left for the host, heard as its facts before the build reads
+        // 4. what a save or a load left for the host, heard as its events before the build reads
         // the screen: the menu's note, the slots reread, and after a load the route and the pause.
         hearSaves(&app.resources);
 
@@ -490,7 +490,7 @@ fn hearSaves(res: *Resources) void {
         res.saves.refresh(&res.game);
     }
     var refused = store.readerAt(events.Refused, &res.saves.heard.refused);
-    while (refused.next()) |f| switch (f.intent) {
+    while (refused.next()) |f| switch (f.event) {
         .save_run => res.menu.setFlash(if (f.reason == .write_failed) "Could not save." else ha.res.SaveSlots.cannot_save),
         .load_run => |i| res.menu.setFlash(std.mem.print(&buf, "Could not load slot {d}.", .{@as(u32, i) + 1}) catch "Could not load."),
         else => {},

@@ -2,7 +2,7 @@
 //! and the real schedule. The page carries text, so the test opens the real font (SDL_ttf needs
 //! no window) and builds the production page; synthetic clicks go through the router onto
 //! controls' stamped geometry, found by their accessible names, and the simulation ticks between
-//! frames, so an intent the page writes is applied before the next build reads the outcome.
+//! frames, so an event the page writes is applied before the next build reads the outcome.
 
 const std = @import("std");
 const ha = @import("ha");

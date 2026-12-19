@@ -4,7 +4,7 @@
 //! what Act I's three views are.
 //!
 //! MARKET is `market_view` with nobody in it: the lone actor's own row, and its INVENTORY of what
-//! it holds (`Player.own`), where a stepped offer is a `PostOffer` intent.
+//! it holds (`Player.own`), where a stepped offer is a `PostOffer` event.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -135,7 +135,7 @@ pub fn inventory(ctx: *uic.UiCtx, world: *const World, e: Entity) ![]const marke
 }
 
 /// MARKET: the neighbours view before anyone else exists. Its offers stand on the book's
-/// Act I offers; a stepped one is a `PostOffer` intent, which the handler caps at the spare.
+/// Act I offers; a stepped one is a `PostOffer` event, which the handler caps at the spare.
 fn market(s: surface_mod.Result, world: *const World, e: Entity, initial: ?uic.UiState.MarketState) !void {
     const ctx = s.view.ctx;
     const st = s.owner.state(uic.UiState.MarketState);

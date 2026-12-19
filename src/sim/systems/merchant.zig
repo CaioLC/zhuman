@@ -71,7 +71,7 @@ fn tickMerchant(v: *MerchantVisit, dt: f32, sched: MerchantSchedule, spd: f32) E
     return .arrived;
 }
 
-/// Advance the merchant's visit by `dt`; a departure and a return are facts. A departure is when
+/// Advance the merchant's visit by `dt`; a departure and a return are events. A departure is when
 /// the merchant takes stock of the visit (`remember`); a return is a new visit with its lots
 /// restocked.
 pub fn merchant(
@@ -99,13 +99,13 @@ pub fn merchant(
 pub fn merchant_deal(
     w: *World,
     res: *Resources,
-    intents: ecs.EventReader(events.MerchantDeal, .merchant),
+    merchant_deals: ecs.EventReader(events.MerchantDeal, .merchant),
     traded: ecs.EventWriter(events.Traded),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (merchant_deals.next()) |it| {
         if (deal(w, res, it)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .intent = .merchant_deal, .reason = reason });
+            _ = refused.push(.{ .agent = it.agent, .event = .merchant_deal, .reason = reason });
         } else {
             _ = traded.push(.{
                 .agent = it.agent,

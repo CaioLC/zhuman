@@ -1,5 +1,5 @@
 //! The act boundaries. `detect_shelter`, in Act I's `update` set, requests Act II the tick the
-//! player owns the Act I milestone and emits `ActEnded` with it: the fact belongs to the
+//! player owns the Act I milestone and emits `ActEnded` with it: the event belongs to the
 //! detector, not to an `on_exit` set, because a restart also leaves Act I and the act did not
 //! end. `cross_curtain` is Act II's `on_enter`. `detect_exchange`, in Act II's `update` set,
 //! requests Act III once the Exchange stands. The curtain the player sees is the UI's response

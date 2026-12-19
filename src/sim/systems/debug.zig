@@ -1,6 +1,6 @@
 //! The debug poke handler: the developer's door. The template audit harness
 //! (`pages/debug_page.zig`) sets one component of an agent to a sample value through a `DebugPoke`
-//! intent, and the fixture harness (`pages/fixture.zig`) seeds a whole screen state through the
+//! event, and the fixture harness (`pages/fixture.zig`) seeds a whole screen state through the
 //! same door, so both hold only `*const World`. A poke is a developer's door, not a decision: it
 //! is never refused, and a poke at an agent without the component (or with no agent at all)
 //! changes nothing.
@@ -46,9 +46,9 @@ pub fn poke(
     sim: *res_mod.Sim,
     states: *States,
     time: *res_mod.Time,
-    intents: ecs.EventReader(events.DebugPoke, .debug),
+    debug_pokes: ecs.EventReader(events.DebugPoke, .debug),
 ) void {
-    while (intents.next()) |it| switch (it.what) {
+    while (debug_pokes.next()) |it| switch (it.what) {
         .food => |v| if (w.get(it.agent, comp.InventoryFood)) |food| {
             food.v = v;
         },

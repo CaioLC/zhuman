@@ -1,6 +1,6 @@
 //! `barter` — the passerby trade: the `Barter` handler and the **atomic** resolution it calls.
 //!
-//! The handler turns each `Barter` intent into a `resolve` against the passerby. A refused trade
+//! The handler turns each `Barter` event into a `resolve` against the passerby. A refused trade
 //! changes nothing and is answered by `Refused`; one that settles emits `Traded` from `resolve`.
 //!
 //! A trade either happens whole or not at all. On acceptance `resolve` revalidates the quote
@@ -8,7 +8,7 @@
 //! the player's affordability, and, for a sell, ownership of the good being given — and only then
 //! moves **both** bundles: the give side leaves the player, the receive side arrives, the
 //! passerby's finite satchel decrements, any good effect lands or leaves exactly once, and one
-//! `Traded` fact is emitted. A failed revalidation touches nothing and returns the
+//! `Traded` event is emitted. A failed revalidation touches nothing and returns the
 //! `Refused.Reason`, so a stale, departed, sold-out, or unaffordable trade rolls back by never
 //! having started.
 //!
@@ -48,12 +48,12 @@ const Reason = events.Refused.Reason;
 pub fn barter(
     w: *World,
     res: *Resources,
-    intents: ecs.EventReader(events.Barter, .barter),
+    barters: ecs.EventReader(events.Barter, .barter),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (intents.next()) |it| {
+    while (barters.next()) |it| {
         if (resolve(w, it.agent, res, &it.quote, it.lots)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .intent = .barter, .reason = reason });
+            _ = refused.push(.{ .agent = it.agent, .event = .barter, .reason = reason });
         }
     }
 }
@@ -204,7 +204,7 @@ test "barter refuses a stale quote without mutating and emits Refused" {
     try testing.expectEqual(@as(f32, 6), w.get(e, comp.InventoryFood).?.v);
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded));
     var cursor: u64 = 0;
-    try testing.expectEqual(events.Refused{ .agent = e, .intent = .barter, .reason = .stale }, res.events.readerAt(events.Refused, &cursor).next().?);
+    try testing.expectEqual(events.Refused{ .agent = e, .event = .barter, .reason = .stale }, res.events.readerAt(events.Refused, &cursor).next().?);
 }
 
 test "barter settles once and emits Traded with the passerby" {
@@ -215,7 +215,7 @@ test "barter settles once and emits Traded with the passerby" {
     const e = trader(&w);
     _ = res.events.writer(events.Barter).push(.{ .agent = e, .quote = foodQuote(1), .lots = 3 });
     ecs.run(&w, &res, barter);
-    ecs.run(&w, &res, barter); // the intent is consumed once
+    ecs.run(&w, &res, barter); // the event is consumed once
     try testing.expectApproxEqAbs(@as(f32, 6), w.get(e, comp.InventoryBiomass).?.v, 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 9), w.get(e, comp.InventoryFood).?.v, 1e-5);
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Refused));
@@ -286,7 +286,7 @@ test "a buy moves both bundles atomically and decrements the satchel" {
     try testing.expect(held(&w, e, &res, "fish"));
     // The satchel decremented.
     try testing.expectEqual(@as(f32, 0), market.stockOf(&res.sim.encounter, .fish_hook));
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.Traded)); // one fact
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.Traded)); // one event
 }
 
 test "a sell releases the good, credits materials, and passes it to the passerby" {
@@ -317,7 +317,7 @@ test "a sell releases the good, credits materials, and passes it to the passerby
     // The good left and its verb with it.
     try testing.expect(!capital.owns(&w, e, &res.catalog, "hatchet"));
     try testing.expect(!held(&w, e, &res, "chop_wood"));
-    // The passerby now carries a whetstone, and the sale is the only fact.
+    // The passerby now carries a whetstone, and the sale is the only event.
     try testing.expectEqual(@as(f32, 2), market.stockOf(&res.sim.encounter, .whetstone)); // 1 + 1
     try testing.expectEqual(@as(usize, 1), res.events.len(events.Traded));
 }
@@ -359,7 +359,7 @@ test "every refusal path rolls back — nothing moves" {
     res.sim.encounter.phase = .departed;
     try testing.expectEqual(Reason.departed, resolve(&w, e, &res, &q, 1).?);
     try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_rod"));
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded)); // never a fact for a failed trade
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded)); // never an event for a failed trade
 }
 
 test "selling a good you do not own is refused, not a panic" {
