@@ -5,17 +5,10 @@
 //! logs why, to the console in full and to the event log in one line; a load that succeeds says
 //! so in the event log.
 //!
-//! A load that succeeds is swapped in. Nothing is kept by a position in the catalog: a good or a
-//! building is its tag, a recipe its id. What the catalog gave the world is put back from the new
-//! one before the old is freed: every holding gets its new definition's `.attr` in place, keeping
-//! its entity, its tag, its `Owner` and a generator's run, so a retuned `.food` reaches what is
-//! held and a `Generator.v` points into the new catalog. A generator's attached recipe keeps its
-//! id: its slot in the new list, or none and the cycle started again when the list lacks it. A
-//! holding whose good the new files no longer define is gone, and work in progress on a recipe
-//! they lack stops, with a line in the log. The reload opens every state's `handle` set, before any
-//! other system reads the catalog and before the page build, so nothing still reads the old
-//! records when they are freed: the text caches, the semantic snapshot and the event log copy their
-//! strings, and a node tree lives one frame.
+//! A load that succeeds is swapped in: what the catalog gave the world (each holding's `.attr`, a
+//! `Generator.v`) is put back from the new catalog before the old is freed. The reload opens every
+//! state's `handle` set, before any system reads the catalog and before the page build, because
+//! nothing may still read the old records when they are freed.
 
 const std = @import("std");
 const comp = @import("../components.zig");

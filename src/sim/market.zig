@@ -1,47 +1,10 @@
 //! `market` — the shapes of trade, held on `Sim` (`res.zig`) and read and written by the
 //! passerby, barter, merchant and Exchange systems and queries.
 //!
-//! The passerby and the Coin Merchant, as authoritative **simulation** state: the encounter and
-//! the merchant's visit held on `Sim`, the typed bundles and quotes a trade moves, and the
-//! board's authored rates.
-//!
-//! Act I's only counterparty is a passerby who wanders in, lingers a while with a finite
-//! satchel, and leaves, and who comes only to an actor with a camp (`Schedule.camp_kinds`). The
-//! encounter is a clock-driven **state machine** —
-//! `absent → approaching → present → departed → absent` — living on `Sim` beside the run's other
-//! non-component state (the log, the reach-set), and advanced by the passerby system
-//! (`systems/passerby.zig`). The UI **reads** the encounter; it never infers it from a hardcoded
-//! day, so hiding the strip (STRUCTURE, a tab switch) cannot change whether a passerby is here,
-//! and the deal a player opens is the same encounter the strip reports.
-//!
-//! **Stable identity.** Each arrival bumps a monotonic `id`; a quote/offer captured mid-visit
-//! carries that id, so a barter can tell "the passerby I was dealing with" from "a different one
-//! who has since arrived" — the revision check `barter.resolve` revalidates against.
-//!
-//! **Finite inventory.** A visit refills a small satchel (per-ware amounts). Whatever the
-//! passerby hands over comes out of it — the food, materials or tool a buy receives, and the
-//! payment for a sell — and whatever the player hands over goes into it; a quote that would
-//! overdraw it is refused, and it does not regenerate until the *next* arrival — scarcity is
-//! per-encounter, not per-frame.
-//!
-//! **The spread.** The passerby values a food at `Config.food_bid` materials when an agent gives
-//! food and at `Config.food_ask` when an agent takes it, so a round trip loses a third. The
-//! fishing net is offered only to a holder of the fishing rod, and the work gloves only to a
-//! holder of the hatchet (`queries.market.prerequisite`).
-//!
-//! **Memory.** Within a visit every price is fixed and every lot finite, in both directions: the
-//! satchel bounds what the passerby hands over and `queries.market.wanted` bounds the lots of a
-//! ware it takes. Between visits it remembers what moved. Each ware carries a price `level`
-//! (`queries.market.modifier`, a tenth of the board's price a step, within `passerby_swing`
-//! steps); when the passerby leaves, `passerby.remember` rolls each level against the lots
-//! traded that visit (`queries.market.reprice`), so a ware that sold well is likely dearer on
-//! the next visit and one that sat unsold likely cheaper, never certainly. The tallies count
-//! lots whoever traded them; nothing here names the player. The Coin Merchant keeps the same
-//! memory over its lots (`merchant.Visit`).
-//!
-//! The reads of this state, the board's prices and quotes and a quote's refusal among them, are
-//! `queries/market.zig`; `barter.zig` resolves a quote atomically and `capital.zig` owns tool
-//! supersession.
+//! The passerby and the Coin Merchant as simulation state: the encounter and the merchant's visit
+//! held on `Sim`, the typed bundles and quotes a trade moves, and the board's authored rates.
+//! The UI reads the encounter from here and never infers it from a day, because the strip can be
+//! hidden while the passerby is still present. The reads are `queries/market.zig`.
 
 const std = @import("std");
 const roster = @import("./formats/roster.zig");

@@ -1,22 +1,10 @@
-//! `view` — **frame-local view metrics**. Once per frame, `build_ui`'s prologue
-//! computes a `ViewMetrics` from the window's coordinate size, its drawable pixel size (DPI),
-//! and the `900×820` design **reference**, and stores it on `Resources.View`. Everything
-//! responsive reads it: the logical→device scale (feeding `type.toDevice` and the
-//! hairline snap), the logical viewport the layout is laid out in, the centered terminal rect,
-//! and the width class that drives the `760/560/440` responsive branches.
+//! `view` — frame-local view metrics. Once per frame `build_ui`'s prologue computes a
+//! `ViewMetrics` from the window size, its drawable pixel size and the `900×820` design
+//! reference, and stores it on `Resources.View`: the logical→device scale, the logical viewport,
+//! the centered terminal rect and the width class for the `760/560/440` branches.
 //!
-//! **Two independent scales, kept apart:**
-//!   - **DPI scale** (`dpi_scale`) = drawable pixels ÷ window coordinates. It is the
-//!     crispness factor — device pixels per logical (window-coordinate) pixel — fed to
-//!     `View.scale` so text opens the font at the right device size and hairlines snap to
-//!     whole device pixels. It does **not** change layout: the layout is solved in logical
-//!     (window-coordinate) space, which is what SDL's renderer maps to pixels.
-//!   - **Responsive class** — derived from the *logical* width against the prototype's
-//!     breakpoints, so the layout branches and the framed/centered terminal
-//!     key off the design-space width, not the physical pixel count.
-//!
-//! The compute is **pure and SDL-free** (`compute(logical_w, logical_h, pixel_density)`), so
-//! the reference-fit, centering, and breakpoint math are unit-tested without a window.
+//! The DPI scale only sets crispness; layout is solved in logical window coordinates, and the
+//! width class derives from the logical width. `compute` is pure and SDL-free.
 
 const std = @import("std");
 const ui = @import("ui");

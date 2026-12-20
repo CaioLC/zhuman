@@ -1,32 +1,9 @@
-//! `type` — the **centralized, SDL-free typography contract**. One place that
-//! declares the prototype's text roles (size in *logical* px, letter-spacing in `em`,
-//! case transform), the single logical→device scale seam, and the pure tracking math both
-//! measurement and rendering run. Everything here is host policy and deterministic — no
-//! SDL, no allocation, no I/O — so the whole contract is unit-testable without a live font.
+//! `type` — the SDL-free typography contract: the text roles (size in logical px, tracking in
+//! `em`, case transform), the one logical-to-device scale seam (`toDevice`), and the tracking
+//! math. Pure and deterministic, so it is testable without a live font.
 //!
-//! **Why a module and not scattered constants:** the typography contract (prototype.css
-//! `:root`) is a *set* of coupled attributes — size + tracking + case — that must travel
-//! together and be applied at exactly one multiply point, so the DPI factor reaches every
-//! call site without any of them knowing.
-//!
-//! **The contract (confirmed against `prototypes/prototype.css`):**
-//!   - body    = 14 logical px, tracking -0.025em, no transform   (the unstyled default)
-//!   - small   = 11 logical px, tracking -0.025em, no transform
-//!   - heading = 21 logical px, tracking -0.04em,  no transform    (prototype `--h3`)
-//!   - eyebrow = 11 logical px, tracking +0.07em,  UPPERCASE       (mid of the 0.05–0.09em band)
-//!   All roles are **regular weight (400)**; no bold/italic is packaged (see `docs/fonts.md`).
-//!
-//! **Scale seam:** `toDevice(logical_px, scale)` is the *only* logical→device multiply.
-//! `scale` is the single `View.scale` field, set each frame from the view metrics' DPI
-//! factor; at DPI 1 the device px equals the logical px.
-//!
-//! **Tracking (the hard invariant):** SDL_ttf has no letter-spacing API, so tracking is
-//! host-side. `deviceTracking(em, device_px)` converts an em spacing to an **integer**
-//! device-px delta added after each glyph cluster. Rounding to whole device px keeps
-//! hairline-crisp alignment and — crucially — makes the measure and draw passes
-//! bit-identical: both add the *same* integer `dx` between the *same* clusters. The actual
-//! cluster iteration lives in `features/text.zig` (it needs the live font's per-glyph
-//! advance), but the *policy* (how many device px each gap is) is here, in one function.
+//! Tracking is rounded to whole device px (`deviceTracking`), because the measure and draw
+//! passes must add the same integer between the same glyph clusters to stay bit-identical.
 
 const std = @import("std");
 

@@ -1,40 +1,12 @@
 //! The schedule: the systems the simulation runs, per `GameState`, in the order it runs, and
-//! `tick`, the one call the host makes per frame, which runs the run's save and load before them.
+//! `tick`, the one call the host makes per frame.
 //!
-//! A state's `handle` set reads the events and runs every tick, paused or not, so an event
-//! the UI wrote applies the next frame and a slider does not snap back while the menu is open.
-//! Its `update` set spends time and detects what time changed, and runs only while time passes
-//! (`time.dt > 0`). `log` is last in both of an act's sets, after every writer of an event: an
-//! event a handler writes while the run is paused becomes its line in the same tick instead of
-//! expiring unread, and its cursor makes the second run of a tick read nothing twice. The
-//! transitions are systems too: `new_run` in every `handle` set, `begin_run` entering Act I, and
-//! the detectors `detect_death`, `detect_shelter` and `detect_exchange` late in the acts' `update`
-//! sets. Act III runs Act II's sets without the merchant's clock and the Exchange detector.
+//! A state's `handle` set runs every tick, paused or not; its `update` set runs only while time
+//! passes (`time.dt > 0`). `log` is last in both sets, after every writer of an event, so an
+//! event written while paused becomes its line in the same tick instead of expiring unread.
 //!
-//! `reload` opens every state's `handle` set: a roster the host's watch saw change
-//! (`RosterChanged`) is re-read and swapped in before any other system reads the catalog.
-//!
-//! `holdings` follows it in every `handle` set, so it runs every tick, paused or not: goods are
-//! made there, at one point in the tick, before any system reads what an agent holds.
-//!
-//! `debug.poke`, the developer's door the template audit and fixture harnesses write through, runs
-//! in every act's `handle` set after the handlers and `new_run`. The title and game over do not run
-//! it: a harness begins a run with `NewRun` and moves it to those states from Act I. Its `hold`
-//! zeroes `time.dt` after the tick has decided to run the `update` set, which runs and spends none.
-//!
-//! `save.save_run` and `save.load_run` are in no set: `tick` runs them in every state, before the
-//! pending transition and the sets, since the title's Continue loads and the session menu saves
-//! and loads over each act, the curtain and game over. A load replaces the world, `Sim` and the
-//! state, and the engine picks the transition and the sets from the state at the top of its tick,
-//! so a load inside a set would leave the rest of that set, and the `update` set of the state the
-//! tick began in, running on the loaded world. Run before them, a load drops every event written
-//! before it, so no system reads an event naming an entity of the run that is gone, and its
-//! `Loaded` is the tick's first event, which `log` words at the end of the loaded act's `handle`
-//! set and the host hears after the tick. It writes the state directly, so no transition of the
-//! old run applies, and zeroes `time.dt` before `tick` decides on the `update` set, so the loaded
-//! run's first tick runs its `handle` set alone and the run begins where it was saved. The save
-//! runs first, before the transition, so `canSave` sees a transition still pending and the file
-//! holds the run the last frame showed.
+//! `save.save_run` and `save.load_run` are in no set: `tick` runs them first in every state,
+//! because a load inside a set would leave the rest of that set running on the loaded world.
 
 const std = @import("std");
 const engine = @import("ecs");

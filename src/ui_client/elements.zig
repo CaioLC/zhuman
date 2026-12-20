@@ -1,33 +1,8 @@
-//! **Elements** — the *content* layer, plus the **`El` handle** that makes composition
-//! fluent. A content element creates a node and sets *what* is in it (a string, a texture,
-//! an svg). It returns an `El` (`{ ctx, node }`), a tiny host handle carrying `ctx` so
-//! style + placement go right onto it, at construction or after:
-//!
-//!   const header = try root.box("header", .{
-//!       .anchor = .top_left,                         // own anchor within the parent
-//!       .flow = .{ .dir = .row, .cross = .center },  // arrange children
-//!       .gap = 6,
-//!   }, .{style.panel});                              // style — declarative fragment fold
-//!   try header.label("title", "BUILD", .{style.heading});
-//!
-//! `box`/`boxi` (a `div`/`item` plus `Props` and a style spec) build a container you keep;
-//! `leaf`/`label`/`label_fit` build a node you never touch again and return nothing, so no
-//! `_ =` is needed. `set(props, spec)` is the same application onto a handle that already
-//! exists (a template's return, a row styled after its `control`). The chainable `with_*`
-//! setters are what `Props` applies through, and a chain suits a value used inline.
-//!
-//! Content leaves default their anchor to **`.relative`** (they are always children — roots
-//! come from `el.root`, which stays `.top_left`), so flowed layout is the zero-config case.
-//! **Placement is set straight onto the node** via `with_layout` (own anchor) / `with_flow`
-//! (how children arrange — direction/wrap/reverse/main/cross) / `with_gap`/`with_size`/
-//! `with_overflow` (no "Placement" partial folding over the engine's values); **style** is
-//! the fragment fold (`with_style` → `style.apply`). The two stay cleanly separate.
-//!
-//! Why a handle and not `*Node` methods: applying a `font` re-measures the text (needs the
-//! font backend on `ctx`), and the engine `Node` is deliberately ctx-agnostic. `El` is the
-//! layer's lingua franca: parents are taken as `El` and the template shelf returns `El`
-//! too, so a template's output feeds the next call's input with no unwrapping. Drop to the
-//! raw node with `.get()` (for geometry reads, or handing roots to the render walk).
+//! The content layer and the `El` handle (`{ ctx, node }`). A content element creates a node and
+//! sets what is in it (a string, a texture, an svg); style and placement go onto the returned
+//! `El`. The handle carries `ctx` because applying a `font` re-measures the text, and the engine
+//! `Node` is ctx-agnostic. Parents are taken as `El` and the template shelf returns `El`.
+//! Content leaves default their anchor to `.relative`; roots come from `el.root`.
 
 const std = @import("std");
 const sdl = @import("sdl3");

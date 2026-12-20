@@ -4,20 +4,10 @@
 //! activation, roving movement, and dismissal reach every control and return focus correctly
 //! **without a pointer**.
 //!
-//! **Why a model, not the live page.** A production frame's node tree needs the platform font to
-//! measure text (see `test_ui.zig`), so a keyboard journey over the real page cannot run SDL-free.
-//! What a journey actually exercises is the host interaction state machine — the focus registry,
-//! the semantic-command mapping, and the engine's event stage — all of which are pure. So a
-//! journey stamps the controls the production screen registers (by the same stable keys and in the
-//! same Tab order) and scripts the keyboard over them through the one routing policy
-//! (`route.Router.routeCommand`) that production (`main.zig`/`frame.Driver`) and the full-frame
-//! headless `replay.Replay` also use — no routing logic is duplicated here.
-//!
-//! **The frame contract.** Focus traversal reads the *last completed* frame's registered order
-//! (the engine's double-buffered focus registry), so a journey step that changes which controls
-//! exist re-registers them and ends the frame before the next command traverses — exactly the
-//! build→event-stage cadence `main.zig` runs. `Scene` encapsulates that cadence so a journey reads
-//! as "register these controls, then press these keys".
+//! A journey stamps a model of the production controls (same keys, same Tab order) rather than
+//! the live page, because a real frame needs the platform font to measure text and cannot run
+//! SDL-free. Focus traversal reads the last completed frame's registered order, so `Scene`
+//! re-registers controls and ends the frame before the next command.
 
 const std = @import("std");
 const input = @import("input.zig");

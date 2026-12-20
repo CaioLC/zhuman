@@ -1,22 +1,12 @@
 //! `geometry_tess` — the **pure, SDL-free tessellation** behind the `geometry` feature. It
 //! turns high-level shapes (a convex polygon, a thick polyline) into an indexed triangle
-//! mesh: a flat vertex list plus `u16` indices, three per triangle. It
-//! touches no SDL, no allocator, and no I/O — the caller hands it fixed-capacity slices and
-//! it reports overflow rather than allocating — so the geometry math (fan triangulation,
-//! miter joins, caps) is unit-tested deterministically without a graphics context, the same
-//! discipline `wrap.zig` uses for line breaking.
+//! mesh: a flat vertex list plus `u16` indices, three per triangle. It touches no SDL, no
+//! allocator and no I/O: the caller hands it fixed-capacity slices and it reports overflow, so the
+//! geometry math is unit-tested without a graphics context.
 //!
-//! **Coordinates are the caller's.** The routines are unit-agnostic: `features/geometry.zig`
-//! feeds them **node-local unit-square** points (0..1 on each axis) so a
-//! shape survives resize/zoom, and maps the emitted vertices to device px at draw. Tests
-//! feed whatever coordinates make the assertion clearest. Color is a plain rgba byte quad
-//! here (the feature converts to SDL's float `FColor` at draw), keeping this module free of
-//! the host `Color`/SDL types.
-//!
-//! **Why indexed triangles:** SDL's `renderGeometry` takes a vertex array + optional index
-//! array, drawing one triangle per index triple. A convex polygon fan and a polyline strip
-//! both reuse shared vertices, so indices keep the vertex count minimal and are the shape
-//! the feature forwards directly.
+//! The routines are unit-agnostic; `features/geometry.zig` feeds them node-local unit-square
+//! points. Color is a plain rgba byte quad, which keeps this module free of the host `Color`/SDL
+//! types.
 
 const std = @import("std");
 

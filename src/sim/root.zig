@@ -1,23 +1,11 @@
 //! The `sim` namespace: the simulation, re-exported by the library as `ha.sim`. A caller spells
-//! the folder (`sim.systems.actions.begin`, `sim.queries.market.buy_quote`, `sim.kernel.dist`), so
-//! the call says what it reaches. `state` holds the run's states and `schedule` the systems each
-//! runs, in order, with `tick`. The folders are namespaces declared here as nested structs:
-//! `systems` (what the schedule runs, the operations it carries out, and the run's save and load,
-//! which `tick` runs before the schedule's sets), `queries`
-//! (the reads: each returns one answer from components, resources and the roster, and imports
-//! nothing under `systems/`),
-//! `kernel` (the shared utilities, barebones: a kernel file imports `std`, third-party packages
-//! and other kernel files, nothing else of the simulation) and `formats` (the files the run reads
-//! and writes: `roster`, the authored roster with its definitions and the spawn of what an agent
-//! owns; `save_file`, the save file's shape, its write and its read; and `config`, the game's
-//! knobs, the player's `Settings` with the settings file and the simulation's `Config`).
+//! the folder (`sim.systems.actions.begin`, `sim.queries.market.buy_quote`), so the call says what
+//! it reaches. `state` holds the run's states and `schedule` the systems each runs, with `tick`.
+//! The folders `systems`, `queries`, `kernel` and `formats` are declared here as nested structs.
 //!
-//! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
-//! That module is given only `ecs` and the roster files, so a sim file that imports
-//! `ui_client/`, the host `host.zig` or `sdl3` fails the step. The `test` block names every file,
-//! because Zig analyses a file only when something references it, except the files it cannot
-//! compile: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, so the library root
-//! (`src/root.zig`) names them.
+//! It is the root of `test-sim`, which compiles with no UI host and no SDL. The `test` block names
+//! every file, because Zig analyses a file only when referenced, except `kernel/font.zig` and
+//! `kernel/assets.zig`, which import `sdl3` and are named by the library root (`src/root.zig`).
 
 const std = @import("std");
 

@@ -1,21 +1,11 @@
 //! `run`: build a system's arguments from its parameter types, then call it.
 //!
-//! A system declares its needs as parameter types:
-//!     fn step(time: *const Time, state: *State, q: Query(*World, .{ Pos, Vel })) void
+//! A system declares its needs as parameter types, for example
+//! `fn step(time: *const Time, q: Query(*World, .{ Pos, Vel })) void`. `run(world, res, step)`
+//! builds each parameter at comptime from the world or from `res`.
 //!
-//! `run(world, res, step)` introspects the function at comptime and builds each parameter from
-//! the world or the resources struct `res` points at. A parameter may be:
-//!
-//!  - the world pointer `run` was given (or its `*const` form), for structural changes;
-//!  - the whole resources pointer, `*R` or `*const R`;
-//!  - one **resource group**: any struct-typed field of `R`, as `*T` or `*const T`;
-//!  - a `Query`, `Single` or `MaybeSingle`, built over the world;
-//!  - an event `Writer(T)` or `Reader(T, id)` (`events.zig`), built over the one group of `R`
-//!    whose type is that param's event store.
-//!
-//! Naming groups is preferred to taking the whole resources struct: the signature then states
-//! the system's reach and the compiler holds it to that, and `*const` against `*` says whether
-//! it reads or writes.
+//! Prefer naming resource groups to taking the whole resources struct: the signature then states
+//! the system's reach, and `*const` against `*` says whether it reads or writes.
 
 const std = @import("std");
 const query = @import("./query.zig");

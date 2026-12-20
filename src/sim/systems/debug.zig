@@ -1,26 +1,8 @@
 //! The debug poke handler: the developer's door. The template audit harness
 //! (`pages/debug_page.zig`) sets one component of an agent to a sample value through a `DebugPoke`
 //! event, and the fixture harness (`pages/fixture.zig`) seeds a whole screen state through the
-//! same door, so both hold only `*const World`. A poke is a developer's door, not a decision: it
-//! is never refused, and a poke at an agent without the component (or with no agent at all)
-//! changes nothing.
-//!
-//! `rate` is clamped into the configured band by `Config.clampMetabolism`, as `SetRation` is;
-//! `good` sets the agent's amount of one good or building (`systems/stacks.zig`'s `set`, which
-//! spawns it from its definition the first time), and only an agent, an entity carrying
-//! `Holdings`, takes one. `generator_mode` and `attach` set the mode and the attached recipe of
-//! one of the agent's generators, as the toggle's cycle and an attach would leave them, adding
-//! its `GeneratorRun` when it has none; `attach` names the recipe by its slot in the building's
-//! `Generator.v`. `busy` replaces the work in progress with the recipe named, its total the
-//! recipe's hours; `reach_seen` marks seen, by the building's tag, what `track_reach` would
-//! announce of the agent's listed buildings now.
-//!
-//! The run's variants set `Sim`: the clock (`day`, the log's `now` with it), the log (`clear_log`,
-//! then `log_line`, each line stamped at its own time and the log's clock left as it was), the
-//! passerby (`present` visit 1, with `market.Schedule`'s full satchel), the merchant, the Exchange
-//! and the population; `state` requests a transition, as a detector does. `hold` zeroes the tick's
-//! `time.dt`: the `update` set still runs, as `schedule.tick` decided at the top of the tick, and
-//! spends no time.
+//! same door, so both hold only `*const World`. A poke is never refused, and a poke at an agent
+//! without the component (or with no agent at all) changes nothing.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");

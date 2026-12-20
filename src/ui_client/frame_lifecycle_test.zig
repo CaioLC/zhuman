@@ -1,30 +1,9 @@
 //! The frame lifecycle, locked as an SDL-free integration test.
 //!
-//! The host drives the engine in one fixed order per frame (`frame.Driver.step`, which the
-//! SDL loop and the headless tests both call):
-//!
-//!   1. event stage    route pointer edges as they arrive (`route.Router`) against the
-//!                     geometry stamped by the PREVIOUS frame; then the frame-level pass
-//!                     (`Router.routeFrame`): republish held/dragging/captured, dispatch
-//!                     key events as commands, feed text to the focused editor, mark hover
-//!   2. beginFrame     engine frame counter, paint-order list and focus build buffer; the
-//!                     host cursor/command/semantic registries open their build; the arena
-//!                     resets and last frame's tree dies
-//!   3. rebuild        a fresh tree through `El`; controls run the host protocol (query,
-//!                     focus registration, control-state and semantic publication)
-//!   4. layout+stamp   `set_global_pos_measured` (with the driver's text measurer), then
-//!                     `stamp_rects` per root in list order, which is the frame's paint order
-//!   5. draw           the render walk paints the roots in that same order
-//!   6. endFrame       prune untouched pool slots, repair focus and pointer capture, clear
-//!                     transient flags, swap the command and semantic registries
-//!
-//! `Harness` runs that order over a headless `Resources` (no window, no font, no renderer).
-//! Its positive path is the real loop: pointer and key input go through `route.Router`,
-//! and `Harness.frame` is one `frame.Driver.step`. It also exposes the driver's phases one
-//! at a time, so a probe can read state between two of them and the negative tests can run
-//! one phase out of place and assert the wrong-order outcome. `Scene` is the test's
-//! `build_ui`. A reordered host loop fails a named test here instead of silently disabling
-//! hit testing.
+//! `Harness` runs `frame.Driver.step` over a headless `Resources` (no window, no font, no
+//! renderer) and exposes the phases one at a time, so the negative tests can run one out of
+//! place and assert the wrong-order outcome. A reordered host loop fails a named test here
+//! instead of silently disabling hit testing.
 
 const std = @import("std");
 const ui = @import("ui");

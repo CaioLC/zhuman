@@ -1,22 +1,9 @@
 //! The **feature interface** and registry. A *feature* is one kind of thing a node can
-//! be — text, a fill, an image, an svg — expressed as a single module that co-locates
-//! its whole surface:
+//! be — text, a fill, an image, an svg — as one module declaring `name`, `Payload` and `draw`
+//! (required) and `State` and `attach` (optional).
 //!
-//!   - `pub const name`     — the `RenderData` field that carries its payload (required)
-//!   - `pub const Payload`  — that field's type (required); `?Color`, `?Sprite`, …
-//!   - `pub fn draw`        — paint one laid-out node given its (unwrapped) payload (required)
-//!   - `pub const State`    — a pooled, `node.key`-addressed persistent state (optional)
-//!   - `pub fn attach`      — the build-time mixin: measure + size + set payload/state (optional)
-//!
-//! This is the mechanism/policy seam drawn *through* a feature: `State` is engine
-//! caching (declared in `ctx_binding.UiState`, stored/keyed/evicted by `src/ui/cache.zig`);
-//! `Payload`/`attach`/`draw` are host policy (they touch the font, the renderer, the
-//! backend). Adding a feature is one module here + one `list` entry + one matching
-//! `RenderData` field; the draw walk and pools follow. `RenderData` is hand-written, and
-//! `assertFeature` fails the build if it drifts from the list.
-//!
-//! Overflow/clip is deliberately **not** a feature — it's `Layout.overflow` (geometry the
-//! render walk *and* hit-testing read), not a paint aspect. See `src/ui/features/layout.zig`.
+//! `RenderData` is hand-written and `assertFeature` fails the build if it drifts from `list`, so
+//! a new feature needs a module, a `list` entry and a matching `RenderData` field.
 
 const std = @import("std");
 const cb = @import("../ctx_binding.zig");

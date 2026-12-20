@@ -1,25 +1,8 @@
 //! `barter` — the passerby trade: the `Barter` handler and the **atomic** resolution it calls.
 //!
-//! The handler turns each `Barter` event into a `resolve` against the passerby. A refused trade
-//! changes nothing and is answered by `Refused`; one that settles emits `Traded` from `resolve`.
-//!
-//! A trade either happens whole or not at all. On acceptance `resolve` revalidates the quote
-//! against live state — the encounter revision (still the same passerby?), the passerby's stock,
-//! the agent's affordability, and, for a sell, ownership of the good being given — and only then
-//! moves **both** bundles: the give side leaves the agent, the receive side arrives, the
-//! passerby's finite satchel decrements, and one `Traded` event is emitted. A failed
-//! revalidation touches nothing and returns the `Refused.Reason`, so a stale, departed,
-//! sold-out, or unaffordable trade rolls back by never having started.
-//!
-//! This module bridges the `market` contracts (the shapes in `market.zig`, the reads in
-//! `queries/market.zig`) to the world: they stay UI- and world-free, and `barter` is the one
-//! place that applies a `Quote` to an agent, its lines moving between the agent and the
-//! passerby's satchel (`take`, `give`). The give side is paid from the agent's goods
-//! (`ledger_sys.pay`): food and materials as stockpiles, across the goods that count toward them,
-//! and a tool by its tag. A tool bought is owned through `capital.acquire`; food and materials
-//! handed to the agent are the trade's stockpile side, which is unbuilt (CAT-04). What a trade
-//! reads before it moves anything, a refusal's reason, the good a tool ware stands for and whether
-//! a ware is offered, is `queries/barter.zig`.
+//! A trade happens whole or not at all: `resolve` revalidates the quote against live state and
+//! only then moves both bundles, so a refused trade changes nothing. `barter` is the one place
+//! that applies a `market` `Quote` to an agent; `market` and `queries/market.zig` stay world-free.
 
 const std = @import("std");
 const comp = @import("../components.zig");

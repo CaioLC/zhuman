@@ -1,22 +1,10 @@
-//! `rail` — the **collapsible STATUS side rail** (SETTLEMENT and PLAYER, which holds the eating policy, in
-//! every act; its restore label reads `STATUS`). Fills the shell's
-//! `regions.rail`: an expanded panel (width `tokens.rail.expanded`, 252) the caller fills with
-//! the `status` column, or a narrow collapsed strip (width
-//! `tokens.rail.collapsed`, 36) showing a **vertical restore affordance** — a chevron above the
-//! rail's label set 90° counter-clockwise (the `.vertical` text fit), reading bottom-to-top.
+//! `rail` — the collapsible STATUS side rail (SETTLEMENT and PLAYER) that fills the shell's
+//! `regions.rail`: an expanded panel the caller fills with the `status` column, or a narrow
+//! collapsed strip with a vertical restore affordance.
 //!
-//! **One toggle, synchronized everything.** The rail's collapsed/expanded bit lives in a keyed
-//! `RailState` pool (survives the frame-arena rebuild by `node.key`). One stable toggle control
-//! owns interaction in both states: the expanded 24×26 collapse button becomes the collapsed
-//! 36×124 restore button, while its label, focus, and hit target follow the same state each
-//! frame. Distinct rails carry distinct ids, so **each view's rail keeps its own collapse
-//! memory** for free; a **focus view's rail** (MARKET) passes `force_collapsed`, which
-//! overwrites *its own* state to collapsed every entry while leaving the other keys untouched.
-//!
-//! **The width animates (120ms, host tween).** The rail asks the host tween registry to
-//! ride toward the target width over `tokens.dur_rail_s`, keyed by the rail node; `value(key,
-//! target)` drives the node's fixed width, so an interrupted toggle reverses smoothly and a
-//! first appearance simply sits at its target. Reduced motion snaps (the registry's policy).
+//! The collapsed bit lives in a keyed `RailState` pool, so each rail id keeps its own collapse
+//! memory; a focus view's rail (MARKET) passes `force_collapsed`. The width eases toward its
+//! target through the host tween registry over `tokens.dur_rail_s`.
 
 const std = @import("std");
 const ha = @import("ha");

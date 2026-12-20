@@ -1,23 +1,11 @@
 //! `brightness` — one linear multiply of every pixel the frame has painted, as a single
 //! full-window fill after the render walk and before present. The host passes a factor `k`
-//! (1 = the frame as painted) and this module turns it into one blended rect:
+//! (1 = the frame as painted) and this module turns it into one blended rect: `k > 1` lifts under
+//! a custom blend mode, `k < 1` dims under SDL's modulate mode, and `k == 1` draws nothing.
 //!
-//!   - `k > 1` lifts: a fill of colour `k - 1` under a custom blend mode whose colour equation
-//!     is `dst = dst + dst * src` (source factor DST_COLOR, destination factor ONE, ADD), so
-//!     each channel becomes `dst * k`, clamped at white by the 8-bit target;
-//!   - `k < 1` dims: a fill of colour `k` under SDL's modulate mode (`dst = dst * src`);
-//!   - `k == 1` draws nothing, so the frame is bit-identical to the walk's own.
-//!
-//! Alpha is left as painted in both modes. Because the pass runs on the finished back buffer,
-//! it reaches everything the walk drew — text, lines, fills, gradients, meshes, textures and
-//! the clear colour — with no paint feature knowing about it, and anything that reads the
-//! window afterwards (a PrintWindow capture) sees the multiplied frame. A colour cached in a
-//! texture (the text compositor's render target) is untouched until it reaches the window,
-//! so the multiply applies exactly once.
-//!
-//! A backend that cannot compose the lift's blend mode refuses `SDL_SetRenderDrawBlendMode`;
-//! `apply` then draws nothing and reports `error.Unsupported`, and the frame shows at its
-//! painted brightness.
+//! The pass runs on the finished back buffer, so it multiplies everything the walk drew exactly
+//! once and no paint feature knows about it. A backend that refuses the lift's blend mode makes
+//! `apply` draw nothing and report `error.Unsupported`.
 
 const std = @import("std");
 const sdl = @import("sdl3");

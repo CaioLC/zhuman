@@ -1,38 +1,13 @@
 //! `save_file` — a saved run: the shape of its file, and the file written and read as ZON.
 //!
-//! A run is the world, `Sim` and the state, and a `Save` holds those three, as ZON: written by
-//! `std.zon.stringify.serializeArbitraryDepth` (`encode`) and read by `std.zon.parse.fromSlice`. One record per live
-//! entity that is no holding (`AgentSave`), in entity order; entity ids are not saved. The plain
-//! components are saved as they are (`plain`). What an agent holds, its food and its materials
-//! among it, is saved under it (`AgentSave.goods`): each good or building by its tag's name with
-//! its amount, a generator with its run, and nothing its definition's `.attr` sets, which a load
-//! spawns again from the roster. The work in progress names its recipe by id. So a save survives
-//! a roster edit. `Holdings` is not saved.
+//! A `Save` holds the world, `Sim` and the state as ZON, one `AgentSave` record per live entity
+//! that is no holding. Goods, buildings and work are saved by name or recipe id, so a save
+//! survives a roster edit.
 //!
-//! A component this file does not name is a compile error (the `comptime` block below), and
-//! so is a field of `Sim` it does not name, so neither can be forgotten silently. Every tag an
-//! agent carries is saved by name through `Tag`.
-//!
-//! `Sim` is saved field by field: the prng's state; the reach seen-set as the buildings' tag names;
-//! the log as its lines, oldest first, each with its own time; the run's difficulty by name, which
-//! a file without it loads as temperate. An older file's neighbour book (`SimSave.neighbours`) is
-//! passed over and never written. The merchant's
-//! visit is saved as it is: its array indexes a static table in code, not the roster, so a
-//! change to that table is a change of `version`. The encounter's per-ware arrays are saved as
-//! lists in `market.Ware` order, so a ware appended to the end reads as zero from a file written
-//! before it.
-//!
-//! An older file's fields the run no longer has are read and passed over, never written: an
-//! agent's balances (`food`, `biomass` … `coin`) and what its goods gave its body (`granted`), its
-//! own verbs, its buildings kept apart from its goods, and its generator records. Its goods,
-//! buildings, reach entries and work name records by the ids the roster had then, which a load
-//! matches like any other name.
-//!
-//! `version` guards the shape: `read` refuses a file whose version is not between `oldest` and
-//! `version` (`error.UnknownVersion`) before it parses the rest. A write goes to a temporary
-//! file that is renamed over the slot (`std.Io.Dir.createFileAtomic`), so a failed write leaves
-//! the slot as it was. File IO goes through the `std.Io.Dir` the caller passes, and reaches no
-//! world: `systems/save.zig` makes the run a `Save` (`capture`) and a `Save` the run (`apply`).
+//! A component or `Sim` field this file does not name is a compile error, so neither is forgotten.
+//! The merchant's visit indexes a static table in code, so a change to that table is a change of
+//! `version`. File IO goes through the `std.Io.Dir` the caller passes; `systems/save.zig` makes
+//! the run a `Save` and a `Save` the run.
 
 const std = @import("std");
 const comp = @import("../components.zig");

@@ -1,25 +1,13 @@
-//! Host input routing — the policy that turns the frame input model (`input.zig`) into
-//! engine interaction flags, focus moves, and editor mutations. SDL-free: the desktop
-//! loop translates SDL events into `Resources.input` and calls the `Router` as each event
-//! arrives, and a replay script (`replay.zig`) drives the same entry points without a
-//! window, so one routing policy serves both.
+//! Host input routing: turns the frame input model (`input.zig`) into engine interaction flags,
+//! focus moves and editor mutations. SDL-free, so the desktop loop and a replay script
+//! (`replay.zig`) drive the same `Router` entry points.
 //!
-//! The router owns three things the engine deliberately does not: `PointerActivation`
-//! (press → one `.clicked` on a matching release, suppressed by drag/cancel/mismatch),
-//! keyboard `Command` dispatch (traversal, roving movement, activation, Escape
-//! precedence, slash search, editing into the registered text owner), and the resize
-//! ghost guard (`geometry_stale`). Everything it marks goes through the engine's
-//! capture-aware, paint-ordered `markTarget`/`markKey`, so overlays occlude by construction.
+//! The router owns what the engine does not: `PointerActivation`, keyboard `Command` dispatch,
+//! and the resize ghost guard (`geometry_stale`). Clipboard and text-input services come through
+//! the injectable `Platform` vtable; `Platform.none` is the inert default for headless tests.
 //!
-//! Platform services the routing needs — the clipboard and ending the platform text-input
-//! session — are reached through `Platform`, an injectable vtable; `Platform.none` is the
-//! inert default a headless test uses.
-//!
-//! The field→editor seam and the modal search guard follow the host policy: the
-//! focused editor is resolved through the command registry's `editorKeyOf` indirection (a
-//! field may delegate its model to an always-built owner key), and the slash search
-//! shortcut is suppressed while an Escape owner (an open modal) traps focus, so `/` can
-//! never jump focus to a catalog field behind the trap.
+//! The slash search shortcut is suppressed while an Escape owner (an open modal) traps focus,
+//! so `/` never jumps focus to a field behind the trap.
 
 const std = @import("std");
 const cb = @import("ctx_binding.zig");

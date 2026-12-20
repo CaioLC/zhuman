@@ -1,25 +1,9 @@
-//! `tween` — a small **host-layer transition/tween state** for the prototype's
-//! few *functional* transitions: the rail column/gap collapse (`120ms`), a stock token's
-//! read overlay (`120ms`), and the board's opacity/stroke changes (`100–110ms`). It is a
-//! deliberately tiny **value provider**, not a general timeline engine and not a node feature:
-//! a consumer keys a scalar tween by a **stable node/domain id** (a `u64`, the same stable-key
-//! discipline the interaction/focus/semantic registries use — so a tween survives reorder,
-//! filter, and rebuild), advances all tweens once per frame by the frame `dt`, and reads the
-//! current interpolated value to feed into a size, gap, opacity, or font px.
+//! `tween` — a small host-layer value provider for the few functional transitions. A consumer
+//! keys a scalar tween by a stable `u64` node or domain id, advances all tweens once per frame by
+//! `dt`, and reads the interpolated value. `retarget` redirects a tween from its current value.
+//! Every start routes through `motion.Policy`, so reduced motion reports the end value at once.
 //!
-//! **Interrupt / reverse cleanly:** `retarget(id, to, duration)` redirects an existing tween
-//! toward a new target **from its current value**, not from its original start — so reversing
-//! a half-open rail glides back from where it is instead of snapping to the far end
-//! and re-animating. A brand-new id starts at its `to` (nothing to animate from yet) or from
-//! an explicit `start` via `from`.
-//!
-//! **Obeys reduced motion:** every start routes through the `motion.Policy` — when
-//! reduced motion is on, a tween reports its **end value immediately** (the transition snaps),
-//! while the functional end state is always reached. The policy is the single gate for
-//! exactly this.
-//!
-//! Pure and SDL-free: fixed-capacity, no allocator, deterministic — unit-tested without a
-//! renderer or a clock (the caller supplies `dt`).
+//! Pure and SDL-free: fixed-capacity, no allocator; the caller supplies `dt`.
 
 const std = @import("std");
 const motion = @import("./motion.zig");

@@ -1,29 +1,12 @@
 //! `text_cache` — the **pure, SDL-free seam** for rendered-text texture caching.
 //!
-//! The cache holds **one composite white texture per `TextState`** — for **every** variant
-//! (single-line, tracked, wrapped, clip, ellipsis, and the tracked combinations) — in the
-//! node's pooled `State` (as the `svg` feature does) and re-rasterizes **only** when a
-//! render-affecting input changes. No variant re-rasterizes on a cache hit, so an unchanged
-//! label costs a blit, not a rasterize + upload + free per frame.
+//! The SDL-free seam of rendered-text caching: one white composite texture per `TextState`,
+//! kept in the node's pooled `State` and re-rasterized only when a render-affecting input
+//! changes. Holds the cache key, the hit/miss decision and the backend interface that
+//! `text.zig` backs with the live renderer and tests back with a fake.
 //!
-//! This module owns the parts that need **no SDL**: the cache **key** (every input that
-//! affects pixels), the **decision** (hit / miss-and-reupload / abandon-after-reset), and
-//! the **backend interface** (`rasterize`/`destroy` + a `generation` source) that
-//! `text.zig` backs with the live font+renderer and tests back with a counter-tallying
-//! fake. Keeping the key/decision/lifecycle here — away from the renderer — is what makes
-//! the whole cache lifecycle (hit, miss, invalidation, failure, reset, prune, reuse,
-//! growth, deinit) unit-testable **deterministically and SDL-free**, matching the project's
-//! `wrap.zig` fake-measurer and `Pool` tally-counter test culture.
-//!
-//! **Color strategy (tint-on-blit):** color is deliberately **not** a key dimension. The
-//! glyphs are rasterized **white** and tinted at blit time via SDL `setColorMod`/
-//! `setAlphaMod` — the `svg.draw` model — so a hover/focus recolor reuses the same cached
-//! texture and never churns the cache. The strategy is fixed, so the RGBA never enters
-//! the key.
-//!
-//! **The generic/host boundary:** this is `ui_client` host policy. The generic engine
-//! (`src/ui`) is typography/texture-unaware; the `Pool` eviction hook (`cache.zig`) frees a
-//! resource-owning state through its `deinit`.
+//! Color is not part of the key, because glyphs are rasterized white and tinted at blit time,
+//! so a hover or focus recolor reuses the cached texture.
 
 const std = @import("std");
 

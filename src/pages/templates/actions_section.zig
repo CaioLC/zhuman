@@ -1,42 +1,8 @@
-//! `actions_section` — the ACTIONS pane, the same template on every act: the heading with the
-//! act's kind counts as two toggles, one search field, a toolbar with the hidden-tile summary
-//! and the sort chips, and the held verbs then the held generators in two growing columns (one
-//! at the compact breakpoint). A verb is an `action_tile`, a generator a `generator_tile`, and
-//! both stand at the tile height (`action_tile.height`). Only the content differs per act
-//! (`Shelf`: which verbs and generators, the subtitle); the behavior is one. A verb is a recipe the agent does by hand (`effects.held`: never one a
-//! generator runs or one that raises a building); a generator is a building the agent holds whose
-//! `Generator` lists recipes.
-//!
-//! **Sort chips.** `SORT DEFAULT · STATE · NAME · COST · TIME` (`cc.sort_chips`, the catalog
-//! state's `sort`/`dir`): a chip pressed first sorts by its key in its natural direction, and
-//! pressed again flips it. `DEFAULT` is the authored order, the verbs then the generators in
-//! authored verb order, and descending its reverse; `STATE` ranks ready, then working or
-//! accumulating, then short, then off, ready first; `NAME`, `COST` (the entry's energy) and
-//! `TIME` (its hours) ascend. Equal keys fall back to the name, A to Z in either direction. A
-//! blank query lists every entry, the ones that cannot run now dimmed; the shared `query` parser
-//! answers `type:` with `verb` or `generator`, `in:`/`out:` from a verb's lines (a generator's
-//! are its recipe's, per cycle: a good by its name or by a stockpile it counts toward, so
-//! `out:food` and `out:berries` both find Forage), `state:` from the standing (a verb: ready, busy, short; a
-//! generator: ready, accumulating, off, short, empty) and free text from the name (a
-//! generator's and its recipe's). Each entry keeps the answer it was listed with: a verb's
-//! (`views.labor`, `actions.Quote`: its terms and its standing) and a generator's
-//! (`views.generator`, `generators.Quote`), null while it stands empty; a running generator's
-//! lines are its recipe's terms (`effects.terms`). A pick on a generator's tile is the pane's
-//! `Pane.pick`, for the page to open the recipe dialog.
-//!
-//! **Kind toggles.** The eyebrow `{n} VERBS · {m} GENERATORS` is two toggles: pressing one shows
-//! that kind alone, pressing it again shows every kind. The kind lives in the catalog state's
-//! `kind` (`Show`), beside the view's query.
-//!
-//! **Hidden tiles.** Every tile carries a `hide` corner at its top right; pressing it adds the
-//! entry to the view's hidden set (`CatalogState.hidden`, by the entry's `id`: a verb by its
-//! recipe's id, a generator by its building's tag) and it leaves the grid. A hidden generator keeps
-//! running; it is only out of sight. The summary is one toggle, `{n} hidden out of {N} →`, `N`
-//! every entry of the pane: pressed, it opens the hidden view (`show_hidden`), which lists only
-//! the hidden entries, dashed and dim with an `unhide` corner, under `← {n} hidden out of {N} ·
-//! unhide all`; pressed again, it returns. With nothing hidden it is inert and only counts, and
-//! a hidden view whose set empties falls back to the full grid; `unhide all` empties the set
-//! and returns to the full grid. The kind, the query and the sort apply in either view.
+//! `actions_section` — the ACTIONS pane, the same template on every act: kind toggles, a search
+//! field, a hidden-tile summary with sort chips, and the held verbs then the held generators in
+//! a grid of `action_tile`s and `generator_tile`s. Only the content differs per act (`Shelf`).
+//! A verb is a recipe the agent does by hand (`effects.held`); a generator is a building the
+//! agent holds whose `Generator` lists recipes.
 
 const std = @import("std");
 const ha = @import("ha");

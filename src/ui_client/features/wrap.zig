@@ -1,29 +1,10 @@
-//! `wrap` — the host-side, **pure** line-breaking routine behind constrained multiline
-//! text. It is the *single source of truth* both `text.attach` (build-time
-//! measurement) and `text.draw` (per-line render) run, so the reserved layout box always
-//! matches the glyphs that get drawn — the same "measure and draw read one source"
-//! invariant the single-line path pins, extended to N lines.
+//! `wrap` — the pure line-breaking routine behind constrained multiline text. `text.attach`
+//! (measurement) and `text.draw` (render) both run it, so the reserved box matches the glyphs drawn.
+//! `wrapLines` takes a `Measurer`, so it is testable without a font. It does no clipping or
+//! ellipsis; it only decides where lines break for a given width.
 //!
-//! **Why a separate module, and why parameterized by a `Measurer`:** the generic engine
-//! `src/ui` must stay callback-free and typography-unaware; wrapping is host policy that
-//! needs font metrics. Rather than reach into SDL here (which would make the routine
-//! untestable without a live font + renderer), `wrapLines` takes a small `Measurer`
-//! interface — `width(bytes)` and `prefixBytes(bytes, max_w)` — that the `text` feature
-//! backs with the real `sdl.ttf.Font` and tests back with a deterministic fake (e.g.
-//! 1px/byte). The routine itself does no allocation and no I/O: it walks the bytes once
-//! and yields byte-spans through an inline callback, so both callers get identical breaks
-//! from identical inputs.
-//!
-//! **Why host-driven breaks instead of SDL's own wrapper:** `TTF_GetStringSizeWrapped` /
-//! `renderTextSolidWrapped` exist, but SDL owns the break points, does not guarantee its
-//! measured line count equals what a separate render produces byte-for-byte, and its
-//! over-long-word handling is not the deterministic UTF-8-safe hard-break needed here.
-//! Driving the breaks here — greedy word wrap with a `measureString`-backed
-//! hard-break fallback — is what lets "renders exactly the measured lines" be a guarantee
-//! rather than a hope.
-//!
-//! This module does **no** clipping/ellipsis (that is the overflow cell) and **no** typography
-//! changes; it only decides where lines break for a given width.
+//! The breaks are host-driven rather than SDL's wrapper, because SDL owns its break points and
+//! does not guarantee its measured line count equals what a separate render produces.
 
 const std = @import("std");
 

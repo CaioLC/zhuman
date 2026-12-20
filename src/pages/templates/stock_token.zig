@@ -1,42 +1,13 @@
 //! `stock_token` and `stockline` — the header's stock summary as reusable tokens whose
 //! **footprint never changes**.
 //!
-//! A **StockToken** rests as a two-letter **abbreviation** with its truncated value (`FO: 3`,
-//! `VI: 14/15`): a **dim** label beside the value in its tone or verdict colour, so the number
-//! reads louder than its label and severity reads in the colour. That resting form is the
-//! token's only footprint in the flow, hovered or not, so its neighbours, the `|` separators and
-//! the line wraps never move.
+//! A **StockToken** rests as a two-letter abbreviation and a truncated value (`FO: 3`); hovered
+//! or focused, it is read as a full-label overlay drawn out of the flow, so the resting
+//! footprint, and with it the neighbours and line wraps, never moves.
 //!
-//! While hovered or focused the token is **read**: its **read form** — the full label in capitals,
-//! in `fg`, and the held amount floored to a tenth and always printed with one decimal, so it never
-//! shows more than is held (`FOOD: 11.6`, `MATERIALS: 31.0`, `VIGOR: 14.2/15`; a ceiling after the
-//! slash prints whole unless fractional)
-//! — is drawn as an **overlay** out of the flow, at the line's size (`lineType`: 17px, 15px
-//! stacked). Its box is opaque `bg`, its text's width plus 4px on each side, and runs from the
-//! token's top to its bottom. Its text sits on the token's resting baseline and starts at the token's left edge; when that
-//! would carry the box past the stockline's right edge, the overlay ends at the token's right
-//! edge instead (`readLeft`). The overlay is painted after every token of its line and takes no
-//! pointer, so the resting tokens are the only hit targets: sweeping along the line hands the
-//! read from token to token, a covered token included.
-//!
-//! Every other token or separator of the line whose box the overlay's box overlaps, or comes
-//! within 4px of horizontally, sharing more than half a pixel vertically (`covered`), is not
-//! painted while the overlay is open, keeping its footprint; the rest paint exactly as at rest.
-//! The header hides the run context's items the same way (`Line.cover`), which happens only
-//! where a stacked line is narrower than a read form. The overlay opens and closes over
-//! `tokens.dur_stock_token_s` (120ms) eased out: its alpha and a left-to-right reveal of its
-//! width, with the covered parts fading out over the same time; reduced motion snaps it.
-//!
-//! A token rests at the line size, so its overlay differs from rest only by the longer label and
-//! the detailed value.
-//!
-//! The **stockline** is a row of tokens separated by dim `|` dividers; its **order and
-//! membership come from the act descriptor** the caller passes (`&.[_]Stock{...}`), so a page
-//! lists its own tokens (Vigor/Food/Materials) without the template hard-coding them.
-//!
-//! Placing the overlay and finding what it covers reads the line's prior-frame geometry (the
-//! line, its tokens and its separators are stamped): a token's resting box is the same every
-//! frame, so last frame's rects are this frame's.
+//! The **stockline** is a row of tokens separated by `|` dividers; the act descriptor the caller
+//! passes sets their order and membership. The overlay's placement and what it covers read the
+//! line's prior-frame geometry, because a token's resting box is the same every frame.
 
 const std = @import("std");
 const ha = @import("ha");

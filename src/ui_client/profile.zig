@@ -1,20 +1,9 @@
 //! Host-side frame capture — the development baseline the UI layer is measured against.
 //!
-//! One capture pairs the engine's `FrameProfiler` (the five-pass timings: intrinsic sizing,
-//! relative/grow resolution, placement, stamping, drawing) with the state counts the engine
-//! never aggregates: the arena tree size across every root, the interaction slots alive this
-//! frame, and the live and persistent slot counts of every `UiState` pool. Both halves
-//! accumulate average and maximum over the same report window and reset together, so one
-//! report describes one window. The host loop records once per frame after the draw pass and
-//! logs the report every `window` frames.
-//!
-//! The capture is a development switch. It runs only when `HA_UI_PROFILE` is truthy (read once,
-//! on the first recorded frame) and exists only in builds where `std.log.info` is compiled in:
-//! a release build carries neither the counting nor the lines.
-//!
-//! "Live" means touched this frame — a slot the build acquired or retained — so the count is the
-//! same whether it is read before or after `endFrame` prunes. "Slots" is the pool's backing
-//! storage, holes included: the number that must stay bounded as the tree churns.
+//! One capture pairs the engine's `FrameProfiler` timings with the state counts the engine never
+//! aggregates (tree size, interaction slots, `UiState` pool slots), averaged and maximised over
+//! one report window. It runs only when `HA_UI_PROFILE` is truthy and only where `std.log.info`
+//! is compiled in.
 
 const std = @import("std");
 const ui = @import("ui");

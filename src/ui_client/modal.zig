@@ -1,23 +1,14 @@
 //! `modal` — the modal shell: a fullscreen scrim that is its **own root** behind a centered,
 //! bordered box the caller fills. The page lists the root last in the frame's root list, so it
-//! draws over everything. Because independent roots are stamped in draw order, the queried
-//! scrim is the topmost target outside the box while the box and its controls win inside it:
-//! hover, press, release, wheel and completed clicks cannot reach the covered screen, and no
-//! caller-side `modal_open` guards exist.
+//! draws over everything and input cannot reach the covered screen.
 //!
-//! Dismiss is caller policy. The shell registers its root as the current topmost Escape
-//! target, which receives transient `.dismissed`; callers may also inspect outside pointer
-//! activation. After building the dialog's descendants, consume `.clicked` on the box; a
-//! subsequent `.clicked` on the root is then an outside activation (the game's modal template
-//! packages this as `dismissed`).
+//! Dismiss is caller policy. The shell registers its root as the topmost Escape target
+//! (transient `.dismissed`); after building the dialog, consume `.clicked` on the box, and a
+//! later `.clicked` on the root is an outside activation.
 //!
-//! **Focus.** The shell opens a focus trap (`ctx.beginFocusScope`) before the
-//! caller's dialog focusables are built, so Tab/Shift+Tab cycle only within the dialog while
-//! it is open; nothing the scrim covers is Tab-reachable. The shell also sees the open edge:
-//! a pooled `ModalState` on its root, pruned once the dialog stops building, records the key
-//! focused when the dialog first builds (`opener`) and reports `first_open`. The caller's
-//! end-of-dialog step uses both — initial focus to its primary control on the open frame,
-//! focus back to the opener on the closing frame (the game's `modal.dismissed`).
+//! **Focus.** The shell opens a focus trap (`ctx.beginFocusScope`) before the dialog's focusables
+//! are built, and a pooled `ModalState` records the key focused at open (`opener`) and reports
+//! `first_open`.
 
 const cb = @import("./ctx_binding.zig");
 const el = @import("./elements.zig");

@@ -1,20 +1,12 @@
 //! `geometry` feature — untextured colored triangles and thick polylines, backed by SDL's
-//! `renderGeometry`. A *variable-length* feature: a mesh has a variable vertex/index count,
-//! so the coordinates live in a pooled `GeometryState` (declared in `ctx_binding.UiState`,
-//! like every feature state) and the `RenderData` payload carries only the per-mesh draw
-//! parameters (an opacity multiplier).
+//! `renderGeometry`. A variable-length feature: the coordinates live in a pooled `GeometryState`
+//! (declared in `ctx_binding.UiState`) and the `RenderData` payload carries only the per-mesh
+//! opacity.
 //!
-//! The mesh is built by the **pure, SDL-free** `geometry_tess.zig` (a convex-polygon fan, a
-//! thick polyline with miter joins and butt/square caps) into node-local **unit-square**
-//! coordinates — (0,0) is the node's top-left, (1,1) its bottom-right — so a shape survives
-//! resize and zoom without recomputing. `attach` runs the tessellator once at build; `draw` maps the stored unit vertices to device px through the
-//! node's laid-out box, converts each per-vertex `Color` (u8) to SDL's float `FColor` with
-//! the mesh opacity folded into alpha, and submits one `renderGeometry` call. The render
-//! walk's `.blend` baseline makes vertex alpha composite; the walk's clip stack
-//! crops the triangles like any other paint.
-//!
-//! This is the primitive shared by hex bodies/rails/markers, distribution curves, slider
-//! diamonds, and diagonal indicators.
+//! The mesh is built by the SDL-free `geometry_tess.zig` into node-local unit-square coordinates,
+//! (0,0) the node's top-left and (1,1) its bottom-right, so a shape survives resize and zoom.
+//! `attach` tessellates once at build; `draw` maps the vertices to device px through the node's
+//! laid-out box and submits one `renderGeometry` call.
 
 const std = @import("std");
 const sdl = @import("sdl3");

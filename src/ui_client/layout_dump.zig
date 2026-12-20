@@ -1,22 +1,10 @@
-//! `layout_dump` — a text dump of one laid-out frame: every node of every root in paint
-//! order, indented by depth, with its stable key, its box and inherited clip in logical px, its
-//! render features, its interaction and focus state, and the semantic node published for it.
-//! It is the tool for diagnosing an overlap or a clipping fault without a screenshot, and for
-//! checking that a hidden or locked control is neither in Tab order nor hittable.
+//! `layout_dump` — a text dump of one laid-out frame, one line per node in paint order, with its
+//! key, box, clip, features, interaction state and semantic node. It diagnoses overlap and
+//! clipping faults without a screenshot.
 //!
-//! A development switch: `HA_LAYOUT_DUMP=<path>` writes the dump once, on frame
-//! `HA_LAYOUT_DUMP_FRAME` (default 30, after a fixture has settled). The host calls `write`
-//! from the frame driver's `sample` hook, after layout, stamping and drawing and before
-//! `endFrame`, so the geometry, the focus registry and the semantic table are all this frame's.
-//!
-//! One line per node:
-//!
-//!     <indent><id>[<index>] #<key> <x>,<y> <w>x<h> [clip <x>,<y> <w>x<h>] [clips] <features>
-//!         [tab|tab-off] [focused] [ring] [hover] [selected] [disabled] [pass] [role "<name>"]
-//!
-//! `clip` is the clip the node paints and hits under (its ancestors'), `clips` says the node
-//! crops its own subtree, and a `hidden` mark means the clip leaves none of the box visible.
-//! A text node's string follows its features in quotes, cut at 40 bytes.
+//! `HA_LAYOUT_DUMP=<path>` writes it once, on frame `HA_LAYOUT_DUMP_FRAME` (default 30). The host
+//! calls `write` from the frame driver's `sample` hook, after layout, stamping and drawing and
+//! before `endFrame`, so the geometry, focus registry and semantic table are all this frame's.
 
 const std = @import("std");
 const ui = @import("ui");

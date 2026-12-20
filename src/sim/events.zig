@@ -3,31 +3,12 @@
 //! an agent by its entity, a good or a building by its tag (`ecs.Tag`), a recipe by its id held
 //! inline (`kernel/text.zig`'s `Id`), and an amount by number.
 //!
-//! A system writes an event through an `EventWriter(T)` param, or through `events.writer(T)` in an
-//! operation it calls, and reads one through an `EventReader(T, id)` param, with the cursor the
-//! store keeps for `id`. The UI, the host and the developer's harnesses run outside the schedule:
-//! they write through `events.writer(T)` and read with cursors of their own (`events.readerAt`).
-//! `systems/log.zig` turns the events it words into `Log` lines.
+//! A system writes an event through an `EventWriter(T)` param and reads one through an
+//! `EventReader(T, id)` param. The UI, the host and the developer's harnesses run outside the
+//! schedule: they write through `events.writer(T)` and read with cursors of their own.
 //!
-//! An event a system cannot carry out changes nothing and is answered by `Refused`, which names the
-//! event and the gate.
-//!
-//! `Receipt` is the shape three events carry for what moved (`WorkBegun.paid`, `WorkDone.receipt`,
-//! `BuildCancelled.refund`). It is not public, because a public struct here is an event; a file
-//! that builds one names it through an event, `@FieldType(events.WorkDone, "receipt")`.
-//!
-//! The run's lifecycle is events too: `NewRun` asks for a fresh run, `RunBegun` says one began,
-//! and `ActEnded` says the player's act ended and the next is requested (`systems/run.zig`,
-//! `systems/curtain.zig`). So are its save and load: `SaveRun` and `LoadRun` ask for the run
-//! written to a save slot or replaced with the one a slot holds, and `Saved` and `Loaded` say it
-//! was (`systems/save.zig`).
-//!
-//! The host writes one: `RosterChanged`, when its watch sees an `assets/roster/` file change
-//! (`kernel/reload.zig`); `systems/reload.zig` reloads the roster.
-//!
-//! The developer's harnesses write one: `DebugPoke`, which sets a thing outright
-//! (`systems/debug.zig`). Its log line carries the line's text in a fixed-size buffer: that is
-//! what the line says, not a name for a record.
+//! `Receipt` is not public, because a public struct here is an event; a file that builds one names
+//! it through an event, `@FieldType(events.WorkDone, "receipt")`.
 
 const ecs = @import("ecs");
 const comp = @import("./components.zig");

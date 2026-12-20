@@ -1,34 +1,10 @@
 //! `build_list` — the BUILD pane's searched, sorted table of the recipes that raise a building,
-//! over the **live catalog**, shared by every act. Only the content differs between acts
-//! (`Shelf`: which recipes are its rows, the subtitle, the milestone card's copy); the behavior
-//! is one.
+//! shared by every act. `Shelf` carries what differs between acts: its rows, the subtitle and the
+//! milestone card's copy.
 //!
-//! It is built from the shared catalog surface: a `catalog_controls` search field and a
-//! count-only summary driving `capital_row`s filtered by the one `query` parser. The axis
-//! belongs to the player: type to search, or click a column header (RECIPE, COST, TIME, STATE)
-//! to sort on it — again to flip the direction — with the arrow on the column in force.
-//!
-//! **What the list shows.** With no query the list shows the act's complete shelf, including
-//! owned and unaffordable rows, which stay visible and disabled instead of disappearing. A shelf
-//! with `gates_hide` (Act I's) lists a recipe only while every gate of its `gates` passes
-//! (`capital.listed`), so a recipe whose gate fails is absent; without it, gated rows are listed
-//! disabled. Search only narrows that shelf. A **build in progress is
-//! always visible and pinned to the top** (you need the way out). The summary reports the
-//! shelf's authored total; the milestone remains outside it because it is the act goal rather
-//! than an ordinary recipe.
-//!
-//! **Build lifecycle:** starting a ready/owned row writes `BeginBuild`, which the build handler
-//! pays through `capital.begin`; the live `Busy` row renders its own progress/time and a cancel
-//! corner that writes `CancelBuild` (`capital.cancel_build`, the refund path); completion is the
-//! simulation's — no UI-local timers.
-//!
-//! **Milestone:** the building that ends the act (`comp.Milestone`) is not a row. It is a
-//! `milestone_goal` pinned
-//! below the list, **outside** the filter/sort, because it is how the act ends rather than an
-//! item in it. Its stage and every requirement recompute from authoritative state each frame
-//! (`milestoneStage`): raising it is a build like any recipe's, so while the actor builds it
-//! the card reads `building` with the build's time left and progress, and while other work holds
-//! the hands with everything on hand it reads `busy`.
+//! A build in progress is always visible and pinned to the top, so the player keeps the way out.
+//! The building that ends the act (`comp.Milestone`) is not a row: a `milestone_goal` is pinned
+//! below the list, outside the filter and sort. Completion is the simulation's; no UI timers.
 
 const std = @import("std");
 const ha = @import("ha");

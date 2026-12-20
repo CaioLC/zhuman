@@ -1,26 +1,11 @@
 //! `save` — the run's save and load: the handlers of `SaveRun` and `LoadRun`, and the run made
 //! into the shape of its save file (`save_file.zig`) and back.
 //!
-//! `save_run` writes the run to the slot a `SaveRun` names (`res.zig`'s `saves`), through the
-//! host's I/O, saves folder and allocator (`Resources.io`, `saves_dir`, `gpa`), and answers
-//! `Saved`. It refuses when the run cannot be saved now (`queries/save.zig`'s `canSave`) or there
-//! is nowhere to save it, and when the write fails. `load_run` reads the slot and replaces the run
-//! with it, answering `Loaded` with the records it dropped; it refuses when the file cannot be
-//! read, and the run stays as it was. A load drops every event written before it, since an event
-//! from before names an entity of a run that is gone, and stills the tick's time, so the run
-//! begins as it was saved. Both run in `tick`, before the schedule's sets (`schedule.zig` says
-//! why). A failure is logged to the console with its error; a slot with no file in it is a
-//! warning, since the slot list shows it empty.
+//! `save_run` and `load_run` handle `SaveRun` and `LoadRun`; `capture` and `apply` turn the run
+//! into a `Save` and back. They run in `tick`, before the schedule's sets.
 //!
-//! `capture` builds a `Save` from the world, `Sim` and the state: one record per live entity that
-//! is no holding, in entity order, and under each agent what it holds, by its good's tag name,
-//! with a generator's run, its attached recipe by id. `apply` replaces the run with one: it
-//! empties the world and spawns each record afresh, so the entities take fresh ids, and spawns
-//! each holding from the roster it finds (`roster.spawn_good`), its amount the one saved; an agent
-//! gets an empty `Holdings`, which the `holdings` system fills before anything reads it. A record
-//! naming a name or an id the roster no longer has is dropped and counted (`Report.dropped`). The
-//! prng's state comes back, so a load carries the run's luck as `Sim.reset` does, and the log's
-//! lines are pushed back in order, each then stamped with its own time.
+//! A load drops every event written before it, because those name entities of a run that is
+//! gone. A record naming a name or an id the roster no longer has is dropped and counted.
 
 const std = @import("std");
 const comp = @import("../components.zig");

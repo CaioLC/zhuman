@@ -6,24 +6,12 @@
 //! a pointer anywhere inside it is a compile error naming it, so an event cannot outlive an
 //! arena it points into.
 //!
-//! **Nothing is silently lost.** A ring holds `capacity` events. A push into a full ring is
-//! refused: `push` returns false and the ring counts it in `dropped`.
+//! **Nothing is silently lost.** A push into a full ring returns false and counts in `dropped`.
 //!
-//! **The two-tick lifetime.** Every event gets the store's next monotonic id. The store keeps
-//! `tick_start`, the id the current tick began at, and `expire_before`. `update()`, once at the
-//! top of each tick, sets `expire_before = tick_start` and `tick_start = next_id`, then drops
-//! every entry with `id < expire_before`. An event written during tick N, or between N and N+1
-//! (where the UI writes), has `id >= tick_start(N)`: the update opening N+1 keeps it, because it
-//! expires only what came before N, and the update opening N+2 drops it. So it is readable
-//! through tick N+1 and gone at the top of N+2, wherever in the tick its writer and its reader
-//! run.
+//! **Two-tick lifetime.** An event written in tick N, or between N and N+1 (where the UI writes),
+//! is readable through tick N+1 and dropped by `update()` at the top of N+2.
 //!
-//! **Cursors.** A reader yields the live events with `id >= cursor` in id order, advancing the
-//! cursor past each as it yields it, so a reader that stops early resumes where it stopped and a
-//! reader that runs every tick sees each event exactly once. A scheduled reader's cursor lives in
-//! the store, one per event type per `ReaderId`; a reader outside the schedule (the UI) keeps its
-//! own `u64` and reads through `readerAt`. A cursor older than everything live simply starts at
-//! the oldest live event.
+//! **Cursors.** A scheduled reader's cursor lives in the store; the UI keeps its own (`readerAt`).
 
 const std = @import("std");
 const ParamKind = @import("./query.zig").ParamKind;

@@ -1,34 +1,11 @@
 //! The authoritative host-side single-line text editor model.
 //!
-//! This is *policy*, owned by `ui_client`: the generic engine in `src/ui` knows nothing
-//! about carets, selections, UTF-8 validation, or a maximum query length. A `LineEditor`
-//! holds one control's persisted buffer plus the caret/anchor that describe the current
-//! selection, and every mutation is a method here so the rules live in one place and can
-//! be tested deterministically without SDL, a window, or a live frame.
+//! `LineEditor` holds one control's buffer plus its caret and anchor; every editing rule is a
+//! method here, so the engine in `src/ui` knows nothing of carets or selections.
 //!
-//! Boundaries:
-//!   * `ui_client` (this file) owns the model and every editing rule.
-//!   * `command.zig` maps SDL keys to a semantic `Command`; it never touches a buffer.
-//!   * `main.zig` only routes platform events and the SDL clipboard into these methods.
-//!   * `text_input` reads the model to render text, caret, selection, placeholder,
-//!     focus-visible chrome, and the clear affordance.
-//!
-//! Text model:
-//!   * The buffer is always valid UTF-8 (enforced on every insertion/paste).
-//!   * "Single-line" means no line breaks or other C0/C1/DEL control codepoints; such text
-//!     is *refused as a whole*, never silently stripped, so a paste is all-or-nothing.
-//!   * The caret and anchor are byte offsets that always sit on UTF-8 codepoint
-//!     boundaries. `caret == anchor` means no selection; otherwise the selection is the
-//!     half-open byte range `[min(caret,anchor), max(caret,anchor))`.
-//!   * `max_query_bytes` is the explicit, documented capacity. Any insertion or paste that
-//!     would exceed it (after replacing the current selection) is refused as a whole and
-//!     raises `refused`, rather than truncating to a partial codepoint or silently
-//!     dropping the tail.
-//!
-//! `refused` is a visible, non-silent signal: it latches true on any rejected edit and is
-//! cleared by the next accepted mutation (or an explicit `clearRefusal`). The host/widget
-//! surfaces it (e.g. a shake/blink or a status hint) so the user learns the edit did not
-//! take, instead of a change appearing to vanish.
+//! The buffer is always valid UTF-8 and single-line, and the caret and anchor sit on codepoint
+//! boundaries. An edit that is invalid or would exceed `max_query_bytes` is refused as a whole
+//! and latches `refused` until the next accepted edit or `clearRefusal`.
 
 const std = @import("std");
 const unicode = std.unicode;

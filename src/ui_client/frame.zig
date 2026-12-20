@@ -1,28 +1,8 @@
 //! The host frame driver — the per-frame UI phase sequence as one function that the SDL
-//! loop and the headless tests both call:
+//! loop and the headless tests both call.
 //!
-//! ```text
-//! route this frame's recorded input against prior stamped geometry   (Router.routeFrame)
-//!         ↓
-//! beginFrame · cursor/command/semantic registries open · frame arena reset
-//!         ↓
-//! build (host-supplied)
-//!         ↓
-//! layout (profiled per root) · stamp geometry and paint order · geometry fresh
-//!         ↓
-//! draw (only with a presenting host) · hand the five-pass sample to the host · present
-//!         ↓
-//! endFrame (prune) · registries publish · accessibility bridge polls
-//! ```
-//!
-//! Per-event pointer routing is *not* here: events route as they arrive, in order, through
-//! `Router` — the SDL loop and `replay.zig` both do that before calling `step`. The
-//! simulation tick is not here either; it runs between the event stage and `step`, and
-//! reads nothing the step mutates.
-//!
-//! Headless means no `present`: the trees are built, laid out, and stamped — so hit
-//! testing, focus, registries, and pools behave exactly as on the desktop — but nothing
-//! paints and no renderer is touched.
+//! Per-event pointer routing and the simulation tick are not here; both run before `step`.
+//! Headless means no `present`: trees are built, laid out and stamped, but nothing paints.
 
 const std = @import("std");
 const ui = @import("ui");

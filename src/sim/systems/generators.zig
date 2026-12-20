@@ -1,19 +1,9 @@
 //! Generators: a building an agent holds whose `Generator` lists recipes runs one of them on its
 //! own, beside whatever work occupies its holder's body. Its state is the generator's, not the
-//! recipe's: one `GeneratorRun` on the building holds the recipe attached, by its place in
-//! `Generator.v`, the mode and the cycle's progress.
-//!
-//! The handlers read `ToggleGenerator` (the next mode: on, auto, off, on), `AttachRecipe` (a
-//! recipe of the building's list swaps in and the cycle starts again) and `CollectGenerator`
-//! (a ready cycle is collected). `generators`, in the acts' `update` sets, matures every running
-//! generator that is not `off` by the frame's `dt` and collects each `auto` one that is ready.
-//! A refused event changes nothing and is answered by `Refused`; a collection, the player's or
-//! an `auto` one, takes the recipe's energy from the holder's vigor, starts the cycle again and
-//! emits `Collected`; it pays none of the recipe's other cost and deposits none of its output
-//! (`docs/branch_roadmap.md`, ACT1-21).
-//!
-//! Who holds a generator, what it runs and where it stands are read in `queries/generators.zig`
-//! (`holderOf`, `running`, `quote`); the collect handler asks the quote again at apply time.
+//! recipe's: one `GeneratorRun` on the building holds the attached recipe, the mode and the
+//! cycle's progress. The handlers for `ToggleGenerator`, `AttachRecipe` and `CollectGenerator`
+//! and the `generators` system that matures and auto-collects live here; reads are in
+//! `queries/generators.zig`.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");

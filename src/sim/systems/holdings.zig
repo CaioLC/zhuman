@@ -2,21 +2,10 @@
 //! `handle` set, right after `reload`, so it runs every tick, paused or not, before any system
 //! reads what an agent holds.
 //!
-//! It lands the `Deposit`s written since it last ran: each adds to the holder's entity for its
-//! good, or spawns that entity (`roster.spawn_good`), so a holder has one entity per good. Then it
-//! rebuilds each agent's `Holdings` from the owned entities that hold something. Between two runs,
-//! a system that pays writes `Owner.amount` in place, so a holding only shrinks within a tick; a
-//! good spent to nothing stays listed at zero, which a reader takes as not held, until the next
-//! run leaves it out. What is gained lands at the next run.
-//!
-//! A good spent to nothing is not despawned: it stays its holder's entity for that good, at zero,
-//! and the next deposit of the good lands on it, because the engine does not reuse an entity id
-//! and a good despawned and spawned again would spend one each time. A holder spends one id per
-//! good it has ever held.
-//!
-//! A good enters a holder's list here and leaves it here, so this is where its first unit arrives
-//! and its last unit goes. A holder that carries no `Holdings` (an agent carries one from its
-//! spawn) is in no list, though its goods still land.
+//! It lands the `Deposit`s written since it last ran, each onto the holder's entity for that
+//! good (spawned on first use), then rebuilds each agent's `Holdings` from the entities that
+//! hold something. A good spent to nothing stays at zero rather than despawning, because the
+//! engine does not reuse entity ids and respawning would spend one each time.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");

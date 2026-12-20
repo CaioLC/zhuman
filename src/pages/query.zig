@@ -1,26 +1,11 @@
 //! `query` — the **one catalog query parser**, shared by every catalog view (ACTIONS,
-//! BUILD, and the trade/recipe lists). It parses a search string **once** into a bounded set of
-//! terms and then matches each row against them **without allocating per row** — the terms are
-//! slices into the original query bytes, and matching is pure `[]const u8` comparison.
+//! BUILD, and the trade/recipe lists). It parses a search string once into a bounded set of
+//! terms that are slices of the query bytes, and matches rows without allocating.
 //!
-//! Grammar (a compact, prototype-faithful search language):
-//!   - **whitespace-separated terms**, all of which must match (AND across terms);
-//!   - **quoted phrases** — `"root cellar"` is one term whose value contains the space; an
-//!     unterminated quote runs to end-of-string (malformed-but-usable, never an error);
-//!   - **leading negation** — `-fish` (or `-type:tool`) requires the term to *not* match;
-//!   - **wildcard** — a bare `*` matches everything (an empty/space value also matches);
-//!   - **`field:value`** — restrict a term to one field; unknown fields fall back to free text;
-//!   - **comma-OR values** — `type:tool,food` matches tool OR food;
-//!   - **case-insensitive** throughout (ASCII lower-fold on compare, no allocation).
-//! A term with no field is **free text**, matched against the row's whole presentation
-//! **haystack** (substring, case-insensitive).
-//!
-//! **Fields are shared by every catalog**: `in`/`out`/`type`/`state`/`is`.
-//! Aliases collapse synonyms to one field: `input→in`, `output→out`,
-//! `kind→type`, `status→state`, and the value alias `built→owned`. Two cross-field rules the
-//! prototype relies on: **`state:in-reach`** means *ready or reach ≥ 0.5*, and **`is:`** matches
-//! *either* the state or the type. Those semantics live in the row provider (below), so the
-//! parser stays a pure tokenizer and the catalog supplies the field values.
+//! Terms are whitespace-separated and all must match; `"quoted phrases"`, a leading `-` to
+//! negate, a bare `*`, `field:value` with comma-OR values, and ASCII case-folding are
+//! supported. A term with no field is free text against the row's haystack. What a field
+//! value means lives in the row provider, so the parser stays a pure tokenizer.
 
 const std = @import("std");
 

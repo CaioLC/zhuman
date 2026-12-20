@@ -1,53 +1,9 @@
-//! Host-side accessibility bridge — the deterministic seam between the
-//! semantic model and a platform (Windows UI Automation) provider.
+//! Host-side accessibility bridge: it reads the published `SemanticRegistry.snapshot()` and
+//! drains the `AnnouncementChannel` into a `Provider`, the seam where a platform provider slots in.
+//! It never re-derives a semantic fact, and `src/ui/` stays unaware of it.
 //!
-//! ## What this is, and what it is honestly *not*
-//!
-//! This bridge **consumes** the already-published `SemanticRegistry.snapshot()` and drains
-//! the `AnnouncementChannel`; it is never a second source of truth and never re-derives a
-//! semantic fact. It runs host-side only — `src/ui/` stays generic and accessibility-
-//! unaware, and no simulation system reads or writes it. Its job is to (a) report, honestly,
-//! which accessibility guarantees this desktop build actually ships, and (b) hold a narrow,
-//! testable insertion seam (`Provider`) where a Windows UIA provider slots in without
-//! touching the engine or the semantics source.
-//!
-//! ### The screen-reader limitation (recorded, not worked around)
-//!
-//! A live Windows UI Automation tree would require a UIA provider that answers the
-//! `WM_GETOBJECT` window message. Receiving that message means intercepting the SDL-owned
-//! window's `WndProc` — and `zig-sdl3` 0.2.3 does **not** expose `SDL_SetWindowsMessageHook`
-//! (it is commented out in the binding's `system.zig`, which implements only the X11 event
-//! hook). The only ways to get `WM_GETOBJECT` would be hand-rolled `WndProc` subclassing on
-//! the native `HWND` or forking the vendored SDL binding, and both are exactly the risky,
-//! policy-leaking dependencies this slice forbids. There is also no accessibility
-//! abstraction in SDL3 on Windows to build on. So this build does **not** export a
-//! screen-reader tree, and `Capabilities.screen_reader_export` is `false`. We do not claim
-//! HTML/ARIA parity that the platform cannot give.
-//!
-//! ### What this build *does* ship (and this bridge verifies is plumbed)
-//!
-//!   * Full keyboard operation — `command.zig` + focus routing.
-//!   * Visible focus — focus-visible chrome on every focusable control.
-//!   * Non-color state cues — outline/shape state projections, never color alone.
-//!   * Live-announcement plumbing — `AnnouncementChannel`; this bridge is the reader that
-//!     drains it through a generation cursor and forwards each new message to the active
-//!     `Provider` sink (a no-op by default).
-//!
-//! ## Lifecycle
-//!
-//! Deterministic and allocation-free, mirroring `command.Registry`/`SemanticRegistry`:
-//!
-//!   * `init(provider)` — install a provider (default: `NoopProvider`), status `.active`.
-//!   * `poll(snapshot, channel)` — once per frame, after the registry/channel are published:
-//!     forward the current snapshot to the provider, then forward every announcement newer
-//!     than the last-spoken cursor and `drainThrough` it. Copies announcement bytes into
-//!     owned storage — it never holds a borrowed snapshot/arena string across frames.
-//!   * `deinit()` — release the provider, status `.inactive`.
-//!
-//! The bridge borrows the snapshot slice only for the duration of a single `poll` call
-//! (the provider reads it synchronously); the one thing it *retains* across calls, the last
-//! spoken announcement, is copied into a fixed `OwnedText` buffer, so no frame-arena or
-//! channel-owned pointer is ever held.
+//! No screen-reader tree is exported (`Capabilities.screen_reader_export` is `false`), because
+//! `zig-sdl3` does not expose `SDL_SetWindowsMessageHook`, so `WM_GETOBJECT` cannot be answered.
 
 const std = @import("std");
 const semantics = @import("semantics.zig");

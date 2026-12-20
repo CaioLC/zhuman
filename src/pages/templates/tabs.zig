@@ -1,27 +1,14 @@
 //! `tabs` template — a row of text chips switching which content the caller builds:
 //! the active label wears fg + its outline, inactive ones sit dim; any chip lifts to accent
 //! on hover/held/focus (the active tab included, mirroring `button`).
-//! Body-sized on purpose — tabs are navigation chrome, not content; they should read as
-//! the top edge of the panel they switch, not compete with it (the caller left-aligns
-//! the strip over the content for the classic tab silhouette). Returns the active index;
-//! the *caller* branches on it and builds that tab's subtree — the template owns only
-//! the strip. The selection persists in the strip node's own pooled `TabsState` (the
-//! `ScrollState` pattern), so it survives the frame-arena reset without touching
-//! `Resources`. A click lands before the chrome reads the selection, so the switch
-//! renders the same frame.
+//! Returns the active index; the *caller* branches on it and builds that tab's subtree. The
+//! selection persists in the strip node's own pooled `TabsState`, so it survives the
+//! frame-arena reset.
 //!
-//! **The view-switching contract** (both acts' surface nav, the trade dialog's BUY/SELL):
-//!
-//!   - **Exactly one tab is selected and the strip is one Tab stop.** Members register under
-//!     the strip's roving group, so Tab reaches "the tabs" once and the arrows move within them;
-//!     Enter/Space activate through the shared `.clicked` path.
-//!   - **Inactive views are not built, but their state persists.** The caller builds only the
-//!     active view's subtree, so nothing in a hidden view is focusable. A view's pooled state
-//!     (collapse, query/sort, the search editor) lives on an always-built owner and is passed
-//!     down as a state pointer, so the view restores exactly where it was
-//!     (`src/ui_client/README.md`, "Who owns a template's state").
-//!   - **A tab strip is never a shell region.** It renders into the nav row heading the surface
-//!     it switches (`act_one_surface`).
+//! Exactly one tab is selected and the strip is one Tab stop (members register under the strip's
+//! roving group). Inactive views are not built, so a view's pooled state lives on an
+//! always-built owner and is passed down as a state pointer. A tab strip is never a shell
+//! region: it renders into the nav row heading the surface it switches.
 
 const std = @import("std");
 const ha = @import("ha");

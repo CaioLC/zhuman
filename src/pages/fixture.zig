@@ -1,36 +1,12 @@
-//! `fixture` — a **development-only deterministic fixture harness**. Where `debug_page` audits
-//! one *template* at a time against the prototype, this seeds one *named screen state* — a
-//! deterministic window size, game clock, catalogs, balances, and a seeded domain snapshot — and
-//! then renders it through the **production page** (`ui_playgame`). It is a reproducible way to
-//! reach "ACTIONS with a build running at the 760 width class" or "the trade dialog open
-//! against a present passerby" without playing the game to that state.
+//! `fixture` — a development-only harness that seeds one named screen state (window size, game
+//! clock, balances, a domain snapshot) and renders it through the production page. Reached with
+//! `HA_FIXTURE=<name>`; an unknown name lists the catalog and falls back to the first fixture.
 //!
-//! Reached by setting `HA_FIXTURE=<name>` before launch (`build_ui` routes here when it is set
-//! and non-empty); an unknown name lists the catalog and falls back to the first fixture. It is a
-//! developer tool — off unless explicitly requested — and never affects the shipped routes.
+//! The harness holds `*const World` and seeds only by writing events (`NewRun`, `DebugPoke`). The
+//! seed's `hold` zeroes each tick's time, so every frame renders the seed as set.
 //!
-//! **Seeded through events.** The harness holds `*const World`, as every page does, and changes
-//! the simulation only by writing events the schedule's next tick applies (`write`): `NewRun`
-//! begins the run (`begin_run` spawns the player, and the log opens the run with its line), a
-//! `DebugPoke` for the state moves the run to the spec's, and the seed's
-//! `DebugPoke`s (`systems/debug.zig`) set the clock, the passerby, the log, the body, the goods and
-//! the rest every frame, so the seeded values stay pinned whatever a handler does to them.
-//! The curtain, the menu, the view, the playback and the window are the host's, and the build sets
-//! them directly. The run reaches its seeded state on frame `settled_frame`, the screen's first:
-//! the frames before it render nothing and hold the run paused.
-//!
-//! **A fixture holds its run's time still.** The seed's `hold` zeroes each tick's time, so the
-//! `update` set that runs after the pokes spends none and every frame renders the seed as it was
-//! set; the playback still reads as it is. A developer who needs time to pass in a fixture removes
-//! the hold from `seed`.
-//!
-//! **Two halves, kept apart.** The `Spec` catalog and the events it writes are **pure and
-//! SDL-free**: a `Spec` is deterministic data (the logical window size that drives
-//! `view.compute`, the game clock in days, the seed instructions), and the tests run its events
-//! through the real schedule over a `World` + `sim.Resources` with no window, so the catalog's
-//! determinism is unit-tested without a font. Only `build_fixture` touches the platform, by
-//! handing the seeded world to the real page builder — exactly as `main` does. Pixel rendering
-//! therefore stays out of the tested surface: the tests assert input and layout, not pixels.
+//! The `Spec` catalog and its events are pure and SDL-free, so the tests run them through the real
+//! schedule with no window; only `build_fixture` touches the platform.
 
 const std = @import("std");
 const ha = @import("ha");

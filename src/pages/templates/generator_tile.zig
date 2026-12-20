@@ -1,20 +1,12 @@
 //! `generator_tile` — one generator the agent holds, as an action-like tile named for the
 //! building and the recipe it runs, `FarmBed [Tend garden]`: the cycle's cost, duration and
-//! yield, the underbar filling while it accumulates, and a mode corner in the lower right that
-//! cycles the generator on (accumulates and waits to be collected), auto (collects itself) and
-//! off (paused, progress kept). A generator that lists several recipes and runs none reads
-//! `Shack [EMPTY]`: its metrics line counts and names what it could make, and it has no underbar
-//! and no mode corner.
+//! yield, the underbar filling while it accumulates, and a mode corner that cycles the generator
+//! on, auto and off. A generator that lists several recipes and runs none reads `Shack [EMPTY]`,
+//! with no underbar and no mode corner.
 //!
 //! A click on the ready tile writes `CollectGenerator`; a click on the corner writes
-//! `ToggleGenerator` and never collects. A click on the `[recipe]` slot of a generator with
-//! several recipes, or anywhere on an empty one, asks for the recipe dialog (`Generated.pick`);
-//! a generator with one recipe names it and offers no choice. Readiness and progress are the
-//! generator's answer (`views.generator`, `generators.Quote`), cost and output the running
-//! recipe's terms at the run's difficulty (`effects.terms`). The tile stands at verb height
-//! (`action_tile.height`); its underbar, its mode corner and its lit body say its state. In
-//! a catalog that hides entries the tile carries the hide corner at its top right
-//! (`action_tile.Hide`), and a hidden tile dims its mode corner with the rest.
+//! `ToggleGenerator` and never collects; a click on the `[recipe]` slot, or anywhere on an empty
+//! generator, asks for the recipe dialog (`Generated.pick`).
 
 const std = @import("std");
 const ha = @import("ha");

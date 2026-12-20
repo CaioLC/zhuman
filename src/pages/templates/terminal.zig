@@ -1,25 +1,12 @@
 //! `terminal` — the **centered terminal workspace shell**. Every screen builds
-//! inside it. It reads the frame's `ViewMetrics` and composes the outer chrome:
+//! inside it. It reads the frame's `ViewMetrics` and composes the outer chrome: framed (logical
+//! width > 760) as a centered, clipped `metrics.terminal` box on the terminal ground, or
+//! full-window (≤760) with no ground, shadow, border or cap.
 //!
-//!   - **Framed** (logical width > 760): the window is filled with the near-black terminal
-//!     **ground** (`#090806`), and the terminal itself is a `metrics.terminal`-sized box —
-//!     capped at the `900×820` reference and centered — with a soft drop shadow,
-//!     a hairline border, its own `bg` fill, and **clipped** internals. The screen fills the
-//!     returned inner box, so nothing spills past the terminal edge.
-//!   - **Full-window** (≤760): the terminal *is* the window — no ground, no shadow, no border,
-//!     no cap. The returned box is the whole window.
-//!
-//! The shell returns the **inner content box** (an `El`) for the screen to lay out into, plus
-//! the terminal rect it occupies, so a screen positions against the terminal, not the window.
-//! Coordinates are device px: `metrics.terminal` is logical, so it is scaled by the
-//! frame `scale` here, once.
-//!
-//! **`shell`** extends this into the one region skeleton every screen composes into:
-//! a screen passes a `ShellOptions` descriptor (act identity, responsive padding, and which
-//! optional regions it wants) and gets a `Regions` struct of `El` handles — always `header`
-//! and `body`, plus optional `market`/`activity`/`footer` — laid out in the
-//! one arrangement, so no screen hand-builds that graph. Overlay roots stay the
-//! screen's own top-layer roots, outside the clipped terminal box.
+//! It returns the inner content box (an `El`) and the terminal rect, in device px.
+//! `shell` extends this into the one region skeleton every screen composes into (`ShellOptions`
+//! in, `Regions` of `El` handles out). Overlay roots stay the screen's own top-layer roots,
+//! outside the clipped terminal box.
 
 const std = @import("std");
 const ha = @import("ha");

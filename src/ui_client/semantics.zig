@@ -1,36 +1,13 @@
 //! Host-side semantic model for interactive nodes/templates.
 //!
-//! This is the presentation-side accessibility source that the platform bridge
-//! reads from — it is **not** a second source of truth. Labels and values come from
-//! authoritative widget/domain facts, and the interaction state carried here must match the
-//! same `ControlState`/focus owners a control already publishes through `publishControlState`
-//! (see `ctx_binding.zig`). The generic engine (`src/ui/`) never sees any of this; it stays
-//! simulation- and accessibility-unaware. Everything lives host-side, keyed by the same
-//! stable `node.key` the interaction and command registries use.
+//! The accessibility source the platform bridge reads, not a second source of truth: its state
+//! must match what a control already publishes through `publishControlState`. Keyed by the
+//! same `node.key` as the interaction registry, and invisible to `src/ui/`.
 //!
-//! Two bounded, allocation-free structures:
-//!
-//!   * `SemanticRegistry` — a fixed, **double-buffered** table built in UI/control paint
-//!     order each frame and published after build/end-frame. A completed snapshot from the
-//!     *prior* build is exposed without ever borrowing this frame's arena strings: every
-//!     label/value is copied into fixed owned storage on the node, so a reader (the bridge)
-//!     may hold the prior snapshot across the arena reset. Overflow (too many nodes) and
-//!     per-field truncation are **refused explicitly** — never silently dropped or cut —
-//!     via flags a reader can inspect. Duplicate keys within one build update the existing
-//!     entry in place, preserving first-seen order (deterministic).
-//!
-//!   * `AnnouncementChannel` — a bounded polite live-region queue of owned announcement
-//!     text with a monotonic generation counter. Consecutive unchanged messages are
-//!     de-duplicated (the live-region contract: don't re-announce what's already stated),
-//!     and overflow past capacity is refused explicitly rather than overwriting. This is
-//!     presentation plumbing only: nothing here drives the simulation.
-//!
-//! The `build*`/`describe*` helpers at the bottom turn authoritative widget/domain facts
-//! into `SemanticNode`s for the current stock/game controls (button, icon button, action
-//! tile, build row, cancel/goal, tabs, ration choices, the build sort/show/tier radio-like
-//! groups and the built checkbox, text input, progress bar, and the modal/dialog shell).
-//! No production board/search/modal consumer exists, so these describe the real controls
-//! that do exist and do not invent game content.
+//! Holds `SemanticRegistry` (a double-buffered, allocation-free table of `SemanticNode`s) and
+//! `AnnouncementChannel` (a bounded live-region queue), plus the `build*`/`describe*` helpers
+//! that turn widget facts into nodes. Overflow and truncation are refused explicitly, never
+//! silent.
 
 const std = @import("std");
 

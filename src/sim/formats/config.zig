@@ -7,23 +7,11 @@
 //! - `Config`, the simulation's tuning, which the systems and the queries read through
 //!   `Resources.config`. No file holds it.
 //!
-//! The settings file is `settings.zon`, in the per-user preference folder the saves share
-//! (`SDL_GetPrefPath`).
+//! The settings file is `settings.zon`, in the per-user preference folder the saves share. Each
+//! field is read on its own, so a bad field keeps its default and the good ones still load.
 //!
-//! The file is ZON, one field per setting and a `version`, written by
-//! `std.zon.stringify.serialize` and read field by field: the text is parsed once
-//! (`std.zig.Ast` + `std.zig.ZonGen`) and each field is read on its own (`std.zon.parse.fromZoir`),
-//! so a bad field keeps its default and the good ones still load. An unknown field is ignored;
-//! a value of the wrong type, an enum name this build does not have, or a brightness off its
-//! range or its 5-step grid keeps that field's default; text that is not ZON keeps every
-//! default. What was wrong is logged once, and nothing is written until the settings change.
-//!
-//! `Store` writes the settings when they have changed and then held still for `settle_s` of
-//! real time, so a drag of BRIGHTNESS over many frames is one write, and on quit if a change
-//! is still waiting (`flush`). A write goes to a temporary file renamed over the old one
-//! (`std.Io.Dir.createFileAtomic`), so a failed write leaves the file as it was; it is logged
-//! and the game goes on. With no folder (`Store.dir` null) the settings hold for the session
-//! and nothing is written.
+//! `Store` writes the settings once they have held still for `settle_s`, and on quit (`flush`),
+//! through a temporary file renamed over the old one.
 
 const std = @import("std");
 const Band = @import("../res.zig").Band;

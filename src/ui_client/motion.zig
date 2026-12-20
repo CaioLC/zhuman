@@ -1,29 +1,8 @@
-//! Host-side reduced-motion policy — the deterministic seam that decides whether
-//! *optional* UI transitions animate or **snap** to their end state, while functional
-//! progress, state changes, pointer/focus feedback, and the simulation always remain visible.
-//!
-//! ## What this is, and what it is not
-//!
-//! This is a one-bit presentation policy (`reduced_motion`), off by default, resolved **once
-//! at host init** and then projected onto `View.reduced_motion` each build/frame. It is host-side only:
-//! `src/ui/` stays generic and motion-unaware, and no simulation system reads or writes it.
-//! It deliberately does **not** touch determinate progress indicators (the action-tile
-//! underbar, the eating-policy slider position), the day/clock readouts, or any state/focus
-//! cue: those are *functional* and remain visible regardless of the policy. It only gates
-//! *decorative* time-varying visuals (none ships), and provides the `snap` gate the tween
-//! registry routes every optional transition through.
-//!
-//! ## Opt-in
-//!
-//! Motion is on unless someone asks otherwise. The policy is `reduced_motion` only when the
-//! environment variable `HA_REDUCED_MOTION` says so (or a fixture sets the bit); the
-//! operating system's animation setting is not consulted, because turning window animations
-//! off in the OS is not a request for a game to hold still.
-//!
-//! The override parser (`parseOverride`) is case-insensitive and total: `1/true/yes/on` →
-//! `true`, `0/false/no/off` → `false`, and **anything else — including empty or missing —
-//! is ignored** (`null`), which leaves motion on. It never panics on garbage input, which is
-//! the property the tests pin.
+//! Host-side reduced-motion policy: a one-bit `reduced_motion`, resolved once at host init and
+//! projected onto `View.reduced_motion` each frame. It gates optional transitions (they snap to
+//! their end state) and never functional progress, state or focus cues.
+//! Motion is on unless `HA_REDUCED_MOTION` says otherwise; the OS animation setting is not
+//! consulted, because turning off window animations is not a request for a game to hold still.
 
 const std = @import("std");
 

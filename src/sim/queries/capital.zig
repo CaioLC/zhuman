@@ -5,15 +5,9 @@
 //! it (`roster.raises`, `roster.raised_by`); that recipe holds its cost and its gates, so a build
 //! is named by its raising recipe. A building no recipe raises (the Shack) stands for everyone.
 //!
-//! `quote` is the one gate calculation: the BUILD row reads its answer, a decider asks it for a
-//! building it weighs, and `begin` asks it again at apply time. The gates beside the price are the
-//! recipe's `any`/`all`, naming goods, buildings and recipes (`effects.gatesMet`, the verbs' own
-//! gate reading). The affordability gates are asymmetric on purpose: energy is strict (vigor may
-//! never reach zero), a stockpile may be spent to exactly zero.
-//!
-//! What an agent owns: a building's units (`buildingCount`, one standing per unit held), the
-//! kinds raised (`buildingsOwned`), a good or a building by its tag (`owns`), the building that
-//! ends an act (`ownsMilestone`); and the verb a good or a building opens (`opens`).
+//! `quote` is the one gate calculation, read by the BUILD row, the deciders and `begin`. The
+//! affordability gates are asymmetric on purpose: energy is strict (vigor may never reach zero),
+//! a stockpile may be spent to exactly zero.
 
 const std = @import("std");
 const comp = @import("../components.zig");

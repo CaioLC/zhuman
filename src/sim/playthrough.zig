@@ -1,26 +1,9 @@
 //! A scripted Act I: the whole schedule ticked from a new run to the shelter, driven only by the
-//! events a page writes (`BeginLabor`, `BeginBuild`, `AttachRecipe`, `ToggleGenerator`,
-//! `CollectGenerator`, `SetRation`, `Barter`), under three simple policies, one for each way of
-//! making a living (`Path`):
+//! events a page writes, under three policies, one per way of making a living (`Path`): the
+//! generalist, the fisher and the woodcutter. Deterministic, since the run's prng is seeded.
 //!
-//! - the **generalist** buys the fishing rod and the hatchet, makes its own food and its own
-//!   materials, and trades with the passerby for nothing but tools;
-//! - the **fisher** buys the rod and then the net, fishes beyond what it eats and sells the
-//!   surplus for the materials it builds with;
-//! - the **woodcutter** buys the hatchet and then the work gloves, and with the gloves splits
-//!   wood beyond what it builds with and buys its food.
-//!
-//! All three build a camp bare-handed first (no passerby comes before it), save for their tools,
-//! raise the same buildings and make the same goods on the Shack in the same order, eat the ration
-//! their food's price supports, and leave the other generators uncollected. A policy reads its
-//! food and its materials as stockpiles, each the total of the goods that count toward it.
-//! Deterministic — the run's prng is seeded.
-//!
-//! The test measures rather than judges: it plays each path on every seed up to a cap of
-//! simulated days and prints, per path, how many runs stood the shelter and on which day
-//! (mean, min, max), how many died and on which day, and how many reached the cap. How long the
-//! act takes is balance, read from that table; the test fails only when the script itself
-//! breaks.
+//! The test measures rather than judges: it plays each path on every seed up to a cap of simulated
+//! days and prints the outcomes per path. It fails only when the script itself breaks.
 
 const std = @import("std");
 const ecs = @import("./ecs.zig");

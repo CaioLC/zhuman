@@ -2,21 +2,9 @@
 //! the prototype's soft drop shadows (`box-shadow: 0 16px 80px #000a`, dialog `0 18px 80px
 //! #000d`, popup `0 4px 14px #0008`) are approximated by a small **bounded stack of
 //! translucent black rectangles** — each a little larger and more offset than the last, with
-//! low alpha, so they build up a soft penumbra under a box without a real gaussian. The
-//! look is deliberately **understated**: flat black translucency, no rounded corners, no
-//! gloss, no glow.
-//!
-//! Two pieces:
-//!   - `layers(Spec)` — the **pure**, SDL-free layer math (offsets, spreads, alphas). It is
-//!     unit-tested without a renderer; the layout/paint is a thin emitter on top.
-//!   - `drop` / `backdrop` — `El` emitters. `drop` places the layers as absolutely-anchored
-//!     fill rects *inside* a target's parent, sized to the target's box and painted **before**
-//!     it (call `drop` before building the box, so the shadow is under it). `backdrop` is the
-//!     modal scrim: one fullscreen translucent fill.
-//!
-//! Colors are the host `Color` (SDL's) — a shadow is flat black at a per-layer alpha, a
-//! backdrop is the near-black terminal ground at the prototype's `0xd9` alpha. The
-//! `.blend` baseline is what makes every one of these translucent layers composite.
+//! low alpha, so they build up a soft penumbra under a box without a real gaussian.
+//! `layers(Spec)` is the pure, SDL-free layer math; `drop` and `backdrop` are the `El` emitters.
+//! Call `drop` before building the box, because the shadow must paint under it.
 
 const std = @import("std");
 const cb = @import("./ctx_binding.zig");

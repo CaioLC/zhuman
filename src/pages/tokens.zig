@@ -1,20 +1,10 @@
 //! `tokens` — the game's **design tokens, encoded once**. The one place for the non-color
-//! layout scalars: page padding, the common gap ladder, the hairline width, the
-//! control-height ladder, and a re-export of the typography sizes (`ui_client.type`) and
-//! functional-transition durations (`ui_client.tween`). Colors live where a color *role*
-//! belongs: the foundation roles in `ui_client/theme.zig` (`Theme`, incl. the `good` role)
-//! and the game's values + resource/sector hues in `palette.zig`. So a
-//! call site cites `tokens.pad_page` / `tokens.gap.group` / `tokens.control.h_std` /
-//! `type.heading` / `tween.rail_s` instead of a bare literal, and every number has
-//! exactly one definition.
+//! layout scalars: page padding, the gap ladder, the hairline width, the control-height
+//! ladder, and re-exports of the typography sizes and tween durations. Colors live in
+//! `ui_client/theme.zig` and `palette.zig`.
 //!
-//! **All scalars here are *logical* px / seconds** — the pre-scale authoring units. The one
-//! logical→device multiply is `ui_client.type.toDevice` (fonts) / `view.dp` (geometry) /
-//! `paint.hairline` (borders); nothing here is pre-multiplied, so a token is stable across
-//! DPI and the responsive scale is applied downstream exactly once.
-//!
-//! A **leaf, data-only** module: no SDL, no engine, no allocation — just named constants —
-//! that the screens and templates import by path.
+//! All scalars are logical px or seconds, never pre-multiplied, because the logical-to-device
+//! scale is applied downstream exactly once.
 
 const typ = @import("ha").ui_client.typography;
 const tween = @import("ha").ui_client.tween;
