@@ -51,9 +51,9 @@ missed, so the appetite the policy sets is also how fast the body starves. Becau
 take vigor to zero — **starvation is the only path to death**.
 
 **Starting values live on the components.** `Vigor` and `Metabolism` carry field defaults,
-`spawn_agent` spawns them default-valued, and `baselines.zig` *reads* those defaults
-(`(comp.Vigor{}).max`) as the canonical ceiling baseline, a value that cannot drift from the
-spawn. The food a run begins with is goods, `run.start_food`, which `begin_run` deposits.
+`spawn_agent` spawns them default-valued, so the spawn and the defaults are one source: the
+ceiling a fresh agent starts at is `(comp.Vigor{}).max`. The food a run begins with is goods,
+`run.start_food`, which `begin_run` deposits.
 
 **The band is worked out where it is read, and never stored.** `sim.Band` (`res.zig`) is how
 tired an agent is, `alive`, `weary` or `spent`: the vigor fraction against the two thresholds,
@@ -988,7 +988,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.baselines`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, the reach seen-set (`std.EnumSet` of the buildings' tags), the passerby encounter, the merchant visit, the Exchange, `population`, a stand-in (see `../docs/branch_roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
 | `market.zig` | the shapes of trade, held on `Sim` and read and written by the passerby, barter, merchant and Exchange systems and queries: a trader's memory (its level bounds `max_level` and `passerby_swing`, the chances of a reprice, `Flow`); the passerby's encounter (`Phase`, `Ware`, `Encounter`, `Schedule`) and what a visit's clock did (`Event`); the transfer grammar (`Item`, `Line`, `Bundle`, `Direction`, `Refusal`, `Quote`) and the board's food rates (`food_ask`, `food_bid`); the Coin Merchant (`merchant.Visit`, `merchant.Schedule`, and its stand-in lots: `merchant.Lot`, each term a `roster.ItemAmount`, `merchant.lots` and `merchant.group_of`, the lot each item's price level is kept at); and the Exchange (`exchange.State`, its price `exchange.cost`, a `roster.Cost`, and the population it waits on, `exchange.people_needed`). Imports `std` and the roster |
@@ -996,7 +996,6 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `events.zig` | the events, grouped by what they are about, `Refused.Event` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`SaveRun`, `LoadRun`, `Saved`, `Loaded`) among them; and the private `Receipt`, the goods three events say moved |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame, which runs the run's save and load before the sets |
-| `baselines.zig` | the fresh-agent baseline, read from the component defaults |
 | `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the events a page writes under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
 `sim/systems/` holds the systems the schedule runs, the operations they carry out (a verb or a build begun and finished, a payment, a deposit, the body's settling), and the run's save and load, which `tick` runs before the sets. An operation writes, and takes `*World` from the system that calls it; what it reads first, the gate it asks (`capital.quote`, `actions.quote`) and the ownership it checks (`capital.ownsMilestone`, `actions.holds`, …), is a query (`sim/queries/`, below).

@@ -23,9 +23,9 @@ const LivingPlayer = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player)
 pub const start_food: struct { good: ecs.Tag, amount: f32 } = .{ .good = .Berries, .amount = 20 };
 
 fn spawn_agent(world: *World) Entity {
-    // Spawn from the components' authoritative default baselines (see `baselines.zig`)
-    // rather than repeating literals — `Vigor{}` is rested at the ceiling, `Metabolism{}` eats
-    // continuously at the meagerest ration — so the starting state has exactly one source.
+    // Spawn from the components' field defaults rather than repeating literals — `Vigor{}` is
+    // rested at the ceiling, `Metabolism{}` eats continuously at the meagerest ration — so the
+    // starting state has exactly one source.
     return world.spawn(.{
         comp.Vigor{}, // rested at the ceiling (10/10)
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)

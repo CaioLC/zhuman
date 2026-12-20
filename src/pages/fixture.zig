@@ -968,7 +968,7 @@ test "the default fixture leaves the spawn baseline untouched" {
     // No body balance named: rested spawn vigor (10/10), the run's start food alone toward FOOD,
     // and no good that counts toward MATERIALS.
     const start = ha.sim.systems.run.start_food;
-    try testing.expectEqual(ha.sim.baselines.vigor_ceiling, rig.world.get(e, comp.Vigor).?.v);
+    try testing.expectEqual((comp.Vigor{}).max, rig.world.get(e, comp.Vigor).?.v);
     try testing.expectEqual(start.amount, holdings.amount(&rig.world, e, start.good));
     try testing.expectEqual(holdings.total(&rig.world, e, comp.Food), start.amount * rig.world.get(holdings.find(&rig.world, e, start.good).?, comp.Food).?.v);
     try testing.expectEqual(@as(f32, 0), holdings.total(&rig.world, e, comp.Biomass));
