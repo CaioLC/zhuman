@@ -147,33 +147,26 @@ fn deal(w: *World, res: *Resources, it: events.MerchantDeal) ?Reason {
     if (ledger.short(w, it.agent, cat, &price, scale)) return .unaffordable;
     for (rec.price) |term| switch (kindOf(cat, term.name) orelse continue) {
         .building => |t| if (holdings.amount(w, it.agent, t) < term.n * scale) return .unaffordable,
-        // The trade's coin side is unbuilt (ACT2-02: the market rework).
-        .coin => if (ledger.balance(w, it.agent, term.name) < amount(&res.sim.merchant, it.lot, term) * scale) return .unaffordable,
+        // No one holds coin (ACT2-02).
+        .coin => if (amount(&res.sim.merchant, it.lot, term) * scale > 0) return .unaffordable,
         .stockpile, .good => {},
     };
 
     const paid = ledger_sys.pay(w, it.agent, cat, &price, scale);
     if (ledger.hasGood(&paid)) capital.goodsMoved(w, it.agent, res);
-    for (rec.price) |term| switch (kindOf(cat, term.name) orelse continue) {
-        // The trade's coin side is unbuilt (ACT2-02: the market rework).
-        .coin => _ = ledger_sys.move(w, it.agent, term.name, -amount(&res.sim.merchant, it.lot, term) * scale),
-        .stockpile, .good, .building => {},
-    };
     receive(w, it.agent, res, it.lot, rec.receive, scale);
     res.sim.merchant.taken[it.lot] +|= @intCast(@min(it.lots, std.math.maxInt(u16)));
     return null;
 }
 
 /// Hand agent `e` the receive side of lot `li` at `scale` lots: a good it owns from then on
-/// (`capital.acquire`); a building moves nothing.
+/// (`capital.acquire`); a building moves nothing, and a stockpile or coin lands nowhere (ACT2-02).
 fn receive(w: *World, e: Entity, res: *Resources, li: usize, terms: []const roster.ItemAmount, scale: f32) void {
     for (terms) |term| {
         const n = amount(&res.sim.merchant, li, term) * scale;
         switch (kindOf(&res.catalog, term.name) orelse continue) {
             .good => |t| capital.acquire(w, e, res, t, @intFromFloat(@round(n))),
-            .building => {},
-            // The trade's stockpile side is unbuilt (ACT2-02: the market rework).
-            .stockpile, .coin => _ = ledger_sys.move(w, e, term.name, n),
+            .building, .stockpile, .coin => {},
         }
     }
 }

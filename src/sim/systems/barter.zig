@@ -131,16 +131,11 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
         give(enc, line.item, line.qty); // the passerby now carries it
     }
 
-    // Receive side arrives to the agent.
+    // Receive side arrives to the agent: the goods it buys. A stockpile handed over lands
+    // nowhere (ACT2-02).
     for (q.receive.slice()) |line| {
         switch (line.item) {
-            // The trade's stockpile side is unbuilt (ACT2-02: the market rework).
-            .food => w.get(e, comp.InventoryFood).?.v += line.qty,
-            .biomass => {
-                // The trade's stockpile side is unbuilt (ACT2-02: the market rework).
-                w.get(e, comp.InventoryBiomass).?.v += line.qty;
-                biomass_moved += line.qty;
-            },
+            .food, .biomass => {},
             .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot => {
                 // Buying a good: own it (a repeat is stock, the same rule a build follows).
                 const t = goodOf(line.item).?;
