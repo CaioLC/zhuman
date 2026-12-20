@@ -24,6 +24,7 @@ const p_arrival = @import("./arrival.zig").ui_arrival;
 const p_thanks = @import("./thanks.zig").ui_thanks;
 const fixture = @import("./fixture.zig");
 const t = @import("./templates/root.zig");
+pub const palette = @import("./palette.zig");
 
 /// Grow the window to fit the reference view at a UI scale; the host calls it at launch for
 /// the scale the settings file holds, before the window is shown (`title.growWindow`).
@@ -53,9 +54,7 @@ fn arrive(ctx: *uic.UiCtx, next: ha.host.Transition) void {
 }
 
 fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
-    ui_ctx.res.view.theme = ha.palette.theme;
-    ui_ctx.res.view.ground = ha.palette.ground;
-    ui_ctx.res.view.resources = ha.palette.resources;
+    ui_ctx.res.view.theme = palette.theme;
     // Project the init-resolved reduced-motion policy onto this frame's view.
     // Probed once at init; here we only copy the bit so optional transitions can gate on it.
     ui_ctx.res.view.reduced_motion = ui_ctx.res.motion.reduced_motion;
@@ -188,6 +187,8 @@ fn fixtureRequested(res: *const ha.host.Resources) ?[]const u8 {
 
 test {
     _ = @import("./templates/root.zig");
+    _ = palette;
+    _ = @import("./tokens.zig");
     _ = @import("./fmt.zig");
     _ = @import("./eating.zig");
     _ = @import("./query.zig");

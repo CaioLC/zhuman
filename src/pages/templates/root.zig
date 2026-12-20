@@ -1,5 +1,5 @@
 //! The game's **template shelf** — heavy, pre-styled compositions built on the `ui_client`
-//! foundation (elements + style) and themed from `res.view.theme` (the palette `ha.palette`
+//! foundation (elements + style) and themed from `res.view.theme` (the palette `pages/palette.zig`
 //! installs). Like `ui_client/features/`, this barrel re-exports one module per template. It
 //! is game content (it reads `res.view.theme` art direction), so it lives under `pages/`, not
 //! on the `ha` library surface. Screen builders import it as `@import("./templates/root.zig")`.

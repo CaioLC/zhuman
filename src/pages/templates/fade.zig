@@ -15,7 +15,7 @@ const Style = uic.style.Style;
 pub fn fade(ctx: *uic.UiCtx, level: f32) !?*uic.Node {
     if (level <= 0) return null;
     const root = try el.root(ctx, "fade");
-    root.set(.{ .anchor = .top_left }, .{Style{ .fill = ctx.res.view.ground }});
+    root.set(.{ .anchor = .top_left }, .{Style{ .fill = ctx.res.view.theme.ground }});
     _ = root.with_opacity(ease(level));
     return root.get();
 }

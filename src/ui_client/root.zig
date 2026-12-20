@@ -54,8 +54,8 @@ pub const style = @import("./style.zig");
 pub const typography = @import("./type.zig");
 /// The content layer — pure content leaves (`text`/`image`/`svg`) + the `el` sugar.
 pub const elements = @import("./elements.zig");
-/// The color vocabulary — `Color`, the blend math, and `Theme`'s ten roles with plain
-/// neutral defaults. A game installs its own values (`ha.palette`) onto `res.view.theme`;
+/// The color vocabulary — `Color`, the blend math, and `Theme`'s eleven roles with plain
+/// neutral defaults. A game installs its own values (`src/pages/palette.zig`) onto `res.view.theme`;
 /// this layer only ever names the roles.
 pub const theme = @import("./theme.zig");
 
@@ -172,7 +172,7 @@ pub const ControlState = ctx_binding.ControlState;
 pub const publishControlState = ctx_binding.publishControlState;
 pub const Node = ctx_binding.Node;
 pub const Color = ctx_binding.Color; // the host color type (SDL's), carried on RenderData
-pub const Theme = theme.Theme; // the ten paint roles (neutral defaults; a game overrides)
+pub const Theme = theme.Theme; // the eleven paint roles (neutral defaults; a game overrides)
 pub const mix = theme.mix; // per-channel color blend
 pub const rgb = theme.rgb; // opaque RGB shorthand
 pub const UiState = ctx_binding.UiState;

@@ -95,7 +95,7 @@ screenshot of each fixture is read against the matching prototype reference abov
 Dark-only terminal, square corners, regular-weight monospace, tight density, one-pixel lines, the
 accent/warn/danger/good role usage, no unapproved rounded cards. Evidenced across every `act_one_*`
 fixture — the grammar is global, so any capture shows a violation. The role colors
-come from one theme (`src/palette.zig` → `res.view.theme`); hairlines snap through `paint.hairline`.
+come from one theme (`src/pages/palette.zig` → `res.view.theme`); hairlines snap through `paint.hairline`.
 
 ### Focus and disabled states
 Every interactive control shows a focus-visible outline; disabled controls use line2/dim + reduced

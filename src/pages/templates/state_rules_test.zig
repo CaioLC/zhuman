@@ -80,7 +80,7 @@ const Target = enum { owner, child };
 const OldFn = fn (Facts, Interaction) Want;
 
 /// A control owner (marked as `control` marks it) and a label under it, over the default theme,
-/// whose ten roles are ten distinct colours.
+/// whose eleven roles are eleven distinct colours.
 const Rig = struct {
     res: ha.host.Resources,
     arena: std.heap.ArenaAllocator,

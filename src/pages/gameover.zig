@@ -3,6 +3,7 @@
 //! the fresh run (`systems/run.zig`).
 
 const ha = @import("ha");
+const tokens = @import("./tokens.zig");
 
 const uic = ha.ui_client;
 const World = ha.sim.ecs.World;
@@ -15,8 +16,8 @@ pub fn ui_gameover(ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     const regions = try t.shell(ctx, .{
         .id = "over",
         .act = .act_one,
-        .page_pad = ha.tokens.pad_page,
-        .section_gap = ha.tokens.gap.section,
+        .page_pad = tokens.pad_page,
+        .section_gap = tokens.gap.section,
         // A curtain centred in the window; it never scrolls.
         .scroll = false,
     });

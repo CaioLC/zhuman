@@ -5,10 +5,11 @@
 //!
 //! One palette, and `build_ui` installs it by assigning `theme` onto `res.view.theme`:
 //! a dim amber terminal — near-black grounds, warm greys for ink, an ochre accent, and
-//! `warn`/`danger` kept off that ramp so a severity still reads as a severity.
+//! `warn`/`danger` kept off that ramp so a severity still reads as a severity. Nothing else
+//! of it lives on `Resources`: a template that wants a colour outside the theme reads it here.
 
 const std = @import("std");
-const uitheme = @import("./ui_client/theme.zig");
+const uitheme = @import("ha").ui_client.theme;
 
 const rgb = uitheme.rgb;
 
@@ -25,19 +26,12 @@ pub const theme = Theme{
     .warn = rgb(215, 170, 76),
     .danger = rgb(210, 86, 66),
     .good = rgb(143, 155, 115), // #8f9b73 — a desaturated olive that reads positive on the amber ramp
+    .ground = rgb(9, 8, 6), // #090806 — the window around the framed terminal, a notch below `bg` (#0e0c09)
 };
-
-/// The terminal **ground** — the near-black `#090806` the framed terminal floats on, one
-/// notch darker than the terminal's own `bg` (`#0e0c09`). Art direction, so it lives in the
-/// game palette rather than the generic `Theme` (it is not a widget role — no foundation
-/// widget paints from it); the terminal shell (`pages/templates/terminal.zig`) reads it from
-/// here via `View`.
-pub const ground = rgb(9, 8, 6);
 
 /// The six resource/sector colors — Food, Fiber, Fuel, Metal, Minerals, Biomass. These are
 /// **game content**, not foundation `Theme` roles: the engine has no notion of a "resource",
-/// so they are a fixed record authored here and carried on `View` for the HUD/legend to
-/// sample.
+/// so they are a fixed record authored here, for a template to sample by name.
 pub const ResourceColors = struct {
     food: uitheme.Color = rgb(217, 121, 102), // #d97966
     fiber: uitheme.Color = rgb(91, 159, 196), // #5b9fc4
@@ -47,7 +41,7 @@ pub const ResourceColors = struct {
     biomass: uitheme.Color = rgb(120, 162, 118), // #78a276
 };
 
-/// The one resource-color record installed on `View` each frame alongside `theme`.
+/// The resource colors as authored.
 pub const resources = ResourceColors{};
 
 test "the palette overrides every default role" {

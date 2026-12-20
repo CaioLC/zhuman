@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
+const tokens = @import("../tokens.zig");
 
 const comp = ha.sim.comp;
 const uic = ha.ui_client;
@@ -90,12 +91,12 @@ pub fn announceLog(ctx: *UiCtx) void {
 /// Open the page: the shell with the log footer, at the width class's padding.
 pub fn act_page(ctx: *UiCtx, opts: Options) !ActPage {
     const compact = ctx.res.view.metrics.width_class.atMost(.w560);
-    const page_pad: f32 = if (compact) ha.tokens.pad_page_compact else ha.tokens.pad_page;
+    const page_pad: f32 = if (compact) tokens.pad_page_compact else tokens.pad_page;
     const regions = try terminal_mod.shell(ctx, .{
         .id = opts.id,
         .act = opts.act,
         .page_pad = page_pad,
-        .section_gap = ha.tokens.gap.section,
+        .section_gap = tokens.gap.section,
         // `finish` appends the footer last, when the page knows whether its view keeps it.
         .footer = false,
     });

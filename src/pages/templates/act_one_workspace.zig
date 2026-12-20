@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
+const tokens = @import("../tokens.zig");
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 
@@ -85,8 +86,8 @@ pub fn act_one_workspace(parent: El, world: *const World, e: Entity, id: []const
     // The width and gap move together, matching the page grid's collapsed state rather than
     // letting the content jump after the rail's 120ms width transition.
     const gap_target = targetGap(built_rail.collapsed);
-    ctx.res.tween.retarget(workspace.get().key, gap_target, ha.tokens.dur_rail_s);
-    workspace.set(.{ .gap = if (stack) ha.tokens.gap.section else ctx.res.tween.value(workspace.get().key, gap_target) }, .{});
+    ctx.res.tween.retarget(workspace.get().key, gap_target, tokens.dur_rail_s);
+    workspace.set(.{ .gap = if (stack) tokens.gap.section else ctx.res.tween.value(workspace.get().key, gap_target) }, .{});
 
     return .{ .el = workspace, .rail = built_rail, .surface = surface };
 }

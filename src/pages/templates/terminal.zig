@@ -23,6 +23,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
+const tokens = @import("../tokens.zig");
 
 const uic = ha.ui_client;
 const el = uic.elements;
@@ -58,7 +59,7 @@ pub fn grow_h(ctx: *UiCtx) uic.SizeRule {
 
 /// The logical width a stacked page's regions span: the window less the page insets.
 pub fn stackedWidth(ctx: *UiCtx) f32 {
-    const pad: f32 = if (ctx.res.view.metrics.width_class.atMost(.w560)) ha.tokens.pad_page_compact else ha.tokens.pad_page;
+    const pad: f32 = if (ctx.res.view.metrics.width_class.atMost(.w560)) tokens.pad_page_compact else tokens.pad_page;
     return ctx.res.view.metrics.terminal.w - 2 * pad - @import("./scroll_view.zig").scrollbar_w;
 }
 
@@ -84,7 +85,7 @@ pub fn terminal(ctx: *UiCtx, id: []const u8) !Shell {
 pub fn terminal_with(ctx: *UiCtx, id: []const u8, opts: TerminalOptions) !Shell {
     const m = ctx.res.view.metrics;
     const th = ctx.res.view.theme;
-    const ground = ctx.res.view.ground;
+    const ground = th.ground;
     const scale = ctx.res.view.scale;
 
     const root = try el.root(ctx, id);

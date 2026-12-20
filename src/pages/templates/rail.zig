@@ -20,6 +20,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
+const tokens = @import("../tokens.zig");
 
 const uic = ha.ui_client;
 const el = uic.elements;
@@ -95,8 +96,8 @@ pub fn rail(parent: El, opts: RailOptions) !Rail {
 
     // Width animates between the shared rail tokens. Clipping belongs to this width-bearing
     // container, so expanded content cannot leak across the shrinking rail during the tween.
-    const target: f32 = if (st.collapsed) ha.tokens.rail.collapsed else ha.tokens.rail.expanded;
-    ctx.res.tween.retarget(box.get().key, target, ha.tokens.dur_rail_s);
+    const target: f32 = if (st.collapsed) tokens.rail.collapsed else tokens.rail.expanded;
+    ctx.res.tween.retarget(box.get().key, target, tokens.dur_rail_s);
     const w = ctx.res.tween.value(box.get().key, target);
     // Stacked (≤760), the expanded rail spans the page above the surface.
     const stack = @import("./terminal.zig").stacked(ctx);
@@ -133,7 +134,7 @@ pub fn rail(parent: El, opts: RailOptions) !Rail {
         .w = if (stack) .{ .pct_of_parent = 1.0 } else .{ .fixed = w },
         .h = if (stack) .fit_children else .{ .pct_of_parent = 1.0 }, .overflow = .clip,
     }, .{});
-    body.set(.{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children, .flow = .{ .dir = .column }, .gap = ha.tokens.gap.stack }, .{});
+    body.set(.{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children, .flow = .{ .dir = .column }, .gap = tokens.gap.stack }, .{});
 
     // CSS counterpart: `.holdings-toggle` — a 24x26 box at the expanded panel's upper-right.
     // Its chevron is independently centered in both axes against the box's definite height.
@@ -157,18 +158,18 @@ const tween = uic.tween;
 
 /// The rail's target width for a collapse state — the single mapping `rail` uses.
 fn targetWidth(collapsed: bool) f32 {
-    return if (collapsed) ha.tokens.rail.collapsed else ha.tokens.rail.expanded;
+    return if (collapsed) tokens.rail.collapsed else tokens.rail.expanded;
 }
 
 test "rail target width is the collapsed/expanded token, never a bare literal" {
     try testing.expectEqual(@as(f32, 36), targetWidth(true));
     try testing.expectEqual(@as(f32, 252), targetWidth(false));
-    try testing.expectEqual(ha.tokens.rail.collapsed, targetWidth(true));
-    try testing.expectEqual(ha.tokens.rail.expanded, targetWidth(false));
+    try testing.expectEqual(tokens.rail.collapsed, targetWidth(true));
+    try testing.expectEqual(tokens.rail.expanded, targetWidth(false));
 }
 
 test "rail toggle boxes mirror the prototype dimensions" {
-    try testing.expectEqual(ha.tokens.rail.collapsed, restore_width);
+    try testing.expectEqual(tokens.rail.collapsed, restore_width);
     try testing.expectEqual(@as(f32, 124), restore_content_height + restore_pad_top + restore_pad_bottom);
     try testing.expectEqual(@as(f32, 24), collapse_width);
     try testing.expectEqual(@as(f32, 26), collapse_height);
@@ -177,7 +178,7 @@ test "rail toggle boxes mirror the prototype dimensions" {
 test "rail width rides the tween between the token widths and lands on target" {
     var reg: tween.Registry = .{};
     const key: u64 = 0x5a11;
-    const dur = ha.tokens.dur_rail_s;
+    const dur = tokens.dur_rail_s;
 
     // First appearance expanded: no animation, sits at the target.
     reg.retarget(key, targetWidth(false), dur);
@@ -196,8 +197,8 @@ test "reduced motion snaps the rail width instantly (no transition)" {
     var reg: tween.Registry = .{};
     reg.setPolicy(.{ .reduced_motion = true });
     const key: u64 = 0x5a12;
-    reg.retarget(key, targetWidth(false), ha.tokens.dur_rail_s);
-    reg.retarget(key, targetWidth(true), ha.tokens.dur_rail_s);
+    reg.retarget(key, targetWidth(false), tokens.dur_rail_s);
+    reg.retarget(key, targetWidth(true), tokens.dur_rail_s);
     // Snapped: already at collapsed with no advance.
     try testing.expectApproxEqAbs(@as(f32, 36), reg.value(key, targetWidth(true)), 1e-3);
 }

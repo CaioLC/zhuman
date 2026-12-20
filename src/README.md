@@ -968,22 +968,20 @@ message is refused as a whole: the entry stores the visible `overflow_marker` an
 `refused`, never a cut or mid-codepoint prefix, and `push` stays `void` because the refusal is
 observable on the stored entry.
 
-`tokens.zig` is the leaf of design tokens — page padding, the gap ladder, the hairline, the
+`pages/tokens.zig` is the leaf of design tokens — page padding, the gap ladder, the hairline, the
 control-height and rail-width ladders — in logical px, with the typography sizes and
 transition durations re-exported from `ui_client` so every finalized number has one home.
 
 ## Module map
 
-`src/` is the host: the program, its resources, the library root and the test roots, with the game's palette and design tokens. `palette.zig` and `tokens.zig` live here rather than in `pages/` because they import `ui_client/` by relative path and the host `host.zig` carries the palette's resource hues: a file under `pages/` belongs to the executable module, and one file cannot sit in two modules.
+`src/` is the host: the program, its resources, the library root and the test roots.
 
 | File | Holds |
 |---|---|
 | `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its events after the tick (`hearSaves`) |
-| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `palette`, `tokens`, `host` (the host resources), `settings_file` (from `sim/formats/`) and `sim` (the simulation root). It names the three files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` or the host |
+| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `host` (the host resources), `settings_file` (from `sim/formats/`) and `sim` (the simulation root). It names the three files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` or the host |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
 | `host.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
-| `palette.zig` | the game's palette — the ten `Theme` roles, the terminal ground, and the six resource hues |
-| `tokens.zig` | the non-color design tokens, in logical px |
 | `ecs/` | the ECS engine package: `World(comps, tags)`, the queries, `Events`, `run`, `States`, `Schedule` (see `ecs/README.md`) |
 
 `sim/` is the simulation: its root, the schema, the resources a system may reach, and the ECS bound to them.
@@ -1068,6 +1066,8 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `root.zig`, `act_one/`, `templates/` | the screens (`build_ui`, which routes on the state over a `*const World`; `play_game`, the play page every act shows; `gameover`; `act_one_end`, the curtain over a world already in Act II, opened on `ActEnded`), the fixture harness (`fixture.zig`: named screen states it reaches through events, `NewRun` and the `DebugPoke`s of its seed, rendering a state once the run has settled into it and holding the run's time still, so the state renders as it was set), and the template shelf |
 | `eating.zig` | the Eating Policy math: slider value ↔ rate within the config's `Range`, and the word ladder |
 | `query.zig` | the catalog query parser |
+| `palette.zig` | the game's palette: its `Theme`, a colour for each of the eleven roles with the window's ground among them, which `build_ui` installs on `res.view.theme`, and the six resource hues, which only this file holds |
+| `tokens.zig` | the non-color design tokens, in logical px |
 | `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `Band`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
 
 Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`host.zig`), `ui_client/` or SDL but three files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, and `formats/settings_file.zig` imports `host.zig`. `sim/root.zig` names none of the three, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.

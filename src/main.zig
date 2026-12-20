@@ -207,7 +207,7 @@ const App = struct {
             .world = undefined,
             .frame_arena = undefined,
             .ui = undefined,
-            .platform_cursors = ui_client.PlatformCursors.init(ha.palette.theme),
+            .platform_cursors = ui_client.PlatformCursors.init(pages.palette.theme),
             .pref_dir = pref_dir,
             .settings_file = settings_store,
             .fullscreen_at_launch = settings.window == .fullscreen,

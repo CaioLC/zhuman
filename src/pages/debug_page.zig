@@ -14,6 +14,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
+const tokens = @import("./tokens.zig");
 
 const comp = ha.sim.comp;
 const tag = ha.sim.tag;
@@ -208,7 +209,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "rail")) {
         // Production supplies a definite page-grid rail region. Mirror it here so one
         // interactive instance can be inspected in both states via its own toggle.
-        const demo = try stage.box("rail_demo", .{ .w = .{ .fixed = ha.tokens.rail.expanded }, .h = .{ .fixed = 300 } }, .{});
+        const demo = try stage.box("rail_demo", .{ .w = .{ .fixed = tokens.rail.expanded }, .h = .{ .fixed = 300 } }, .{});
         const r = try t.rail(demo, .{ .id = "rail", .label = "STATUS" });
         if (r.body) |rb| _ = try rb.text("rb", "rail body");
     } else if (eq(name, "status")) {
@@ -220,7 +221,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             poke(ctx, a[0], .{ .vigor = .{ .v = 14.4, .max = 15 } });
             poke(ctx, a[0], .{ .rate = 0.5 });
 
-            const demo = try stage.box("status_demo", .{ .w = .{ .fixed = ha.tokens.rail.expanded }, .h = .{ .fixed = 400 } }, .{});
+            const demo = try stage.box("status_demo", .{ .w = .{ .fixed = tokens.rail.expanded }, .h = .{ .fixed = 400 } }, .{});
             const r = try t.rail(demo, .{ .id = "status_rail", .label = "STATUS" });
             if (r.body) |body| _ = try t.status(body, world, a[0], "content", try act_one_status.content(ctx, world, a[0]));
         } else {
@@ -341,8 +342,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             const regions = try t.shell_content(demo, demo, .{
                 .id = "act_one_page",
                 .act = .act_one,
-                .page_pad = ha.tokens.pad_page,
-                .section_gap = ha.tokens.gap.section,
+                .page_pad = tokens.pad_page,
+                .section_gap = tokens.gap.section,
                 .footer = true,
             });
             const stocks = [_]t.Stock{
@@ -373,7 +374,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             feed.push(.normal, "You finish a second Hatchet. One is effect; one is stock.");
             feed.push(.normal, "Someone is walking the shoreline. Their pack carries made goods.");
             if (regions.footer) |footer| {
-                try t.log_view(footer, "feed", &feed, 900 - 2 * ha.tokens.pad_page, 4);
+                try t.log_view(footer, "feed", &feed, 900 - 2 * tokens.pad_page, 4);
             }
 
             // Match production's overlay lifecycle: the workspace owns placement of the TRADE

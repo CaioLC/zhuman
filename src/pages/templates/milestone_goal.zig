@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
+const tokens = @import("../tokens.zig");
 
 const uic = ha.ui_client;
 const el = uic.elements;
@@ -211,7 +212,7 @@ pub fn milestone_goal(parent: El, id: []const u8, goal: Goal) !Result {
 
     const affordance = try disclosure_content.box("affordance", .{
         .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row, .cross = .center },
-        .gap = ha.tokens.gap.inline_,
+        .gap = tokens.gap.inline_,
     }, .{});
     try affordance.label("word", if (disclosure_state.expanded) "close" else "details", .{style.fine_print});
     try affordance.label("arrow", if (disclosure_state.expanded) "\u{2191}" else "\u{2193}", .{style.fine_print});

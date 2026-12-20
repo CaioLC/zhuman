@@ -3,7 +3,7 @@
 //! control-height ladder, and a re-export of the typography sizes (`ui_client.type`) and
 //! functional-transition durations (`ui_client.tween`). Colors live where a color *role*
 //! belongs: the foundation roles in `ui_client/theme.zig` (`Theme`, incl. the `good` role)
-//! and the game's values + resource/sector hues + terminal ground in `palette.zig`. So a
+//! and the game's values + resource/sector hues in `palette.zig`. So a
 //! call site cites `tokens.pad_page` / `tokens.gap.group` / `tokens.control.h_std` /
 //! `type.heading` / `tween.rail_s` instead of a bare literal, and every number has
 //! exactly one definition.
@@ -14,10 +14,10 @@
 //! DPI and the responsive scale is applied downstream exactly once.
 //!
 //! A **leaf, data-only** module: no SDL, no engine, no allocation — just named constants —
-//! so it is free to import from any tier (templates, screens, `res`).
+//! that the screens and templates import by path.
 
-const typ = @import("./ui_client/type.zig");
-const tween = @import("./ui_client/tween.zig");
+const typ = @import("ha").ui_client.typography;
+const tween = @import("ha").ui_client.tween;
 
 // —— Typography sizes (re-exported; authored in `ui_client/type.zig`) ————————————————————
 // The typography contract (size + tracking + case, coupled) lives in `type.zig`. The sizes

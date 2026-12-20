@@ -32,16 +32,17 @@ The foundation owns the **roles** a widget paints from; the game owns the **valu
 `text` and `svg` may default a node's ink to `res.view.theme.fg` without reaching upward —
 `Theme` is this layer's own type, with its own defaults.
 
-**Design tokens are encoded once.** Colors split by *where a role belongs*: the ten
-foundation roles are on `Theme` (`bg`/`panel`/`line`/`line2`/`dim`/`fg`/`acc`/`warn`/`danger`
-and **`good`** — success/gain, the semantic counterpart to `danger`), and
-the game's finalized values live in `src/palette.zig`. Colors the engine has no concept of stay
-out of `Theme`: the terminal **ground** and the six **resource/sector** hues (Food/Fiber/Fuel/
-Metal/Minerals/Biomass) are game content in `palette.zig`, carried on `View` (`view.ground`,
-`view.resources`) and installed each frame by `build_ui`. The non-color scalars — page padding,
+**Design tokens are encoded once.** Colors split by *where a role belongs*: the eleven
+foundation roles are on `Theme` (`bg`/`panel`/`line`/`line2`/`dim`/`fg`/`acc`/`warn`/`danger`,
+**`good`** — success/gain, the semantic counterpart to `danger` — and **`ground`**, what the
+window shows around a framed surface and a modal's scrim is made of), and the game's finalized
+values live in `src/pages/palette.zig`, which `build_ui` installs each frame as
+`res.view.theme`; nothing else of the palette is on `Resources`. Colors the engine has no
+concept of stay out of `Theme`: the six **resource/sector** hues (Food/Fiber/Fuel/
+Metal/Minerals/Biomass) are game content that only `palette.zig` holds. The non-color scalars — page padding,
 the gap ladder, the hairline width, the control-height ladder, the rail widths, and re-exports
 of the typography sizes (`ui_client/type.zig`) and functional-transition durations
-(`ui_client/tween.zig`) — are named once in `src/tokens.zig`, so a call site cites
+(`ui_client/tween.zig`) — are named once in `src/pages/tokens.zig`, so a call site cites
 `tokens.pad_page` / `tokens.gap.section` / `tokens.control.h_std` rather than a bare literal.
 All token scalars are *logical* px/seconds; the one logical→device multiply stays downstream
 (`type.toDevice` / `view.dp` / `paint.hairline`).
@@ -220,7 +221,7 @@ double arrow for horizontal-resize). The art is line work drawn the way the game
 box: a dark body, a 1px line, and a 1px dark halo so the line parts from a light ground.
 A map names palette roles, not colours (`#` the theme's `bg`, `o` its `fg`, `g` its
 `acc`), and `PlatformCursors.init(theme)` resolves them against the theme the host passes
-in (`ha.palette.theme`) into RGBA at compile time. The line is cream except where gold
+in (`pages.palette.theme`) into RGBA at compile time. The line is cream except where gold
 means something: the closed hand is gold because it is pressed, and the I-beam is gold so
 it parts from the cream text it sits over. `PlatformCursors` builds each with
 `SDL_CreateColorCursor`, attaching the nearest-neighbour 64×64 doubling as the surface's
@@ -1040,15 +1041,15 @@ meter's segments, the window ground in `terminal.zig`).
 
 ## Color: roles here, values in the game (`theme.zig`)
 
-`Theme` is ten named roles — `bg`, `panel`, `line`, `line2`, `dim`, `fg`, `acc`, `warn`,
-`danger`, `good` — and **every one is defaulted**, to a plain greyscale plus four conventional
+`Theme` is eleven named roles — `bg`, `panel`, `line`, `line2`, `dim`, `fg`, `acc`, `warn`,
+`danger`, `good`, `ground` — and **every one is defaulted**, to a plain greyscale plus four conventional
 semantic hues. That default exists so the layer is complete on its own: a content leaf
 needs ink, and requiring a palette before anything renders would make an unstyled node
 invisible. The defaults are deliberately not anyone's visual identity, so a screen that
 forgets to install a palette looks unfinished rather than subtly wrong.
 
 A game supplies values by assigning a whole `Theme` onto `res.view.theme`; this layer
-never learns those palettes exist. Here that is `ha.palette` (`src/palette.zig`), whose
+never learns those palettes exist. Here that is `src/pages/palette.zig`, whose
 `theme` values are art direction and live outside this folder.
 Templates name `uic.Theme` / `uic.Color` for the *types* and read the live values off
 `ctx.res.view.theme`, or name a role (`Style{ .ink = .dim }`, `theme.Role`) that `style.resolve`

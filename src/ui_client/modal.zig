@@ -48,7 +48,7 @@ pub fn modal(ctx: *UiCtx, id: []const u8, title: []const u8) !Modal {
     // scrim is the terminal ground at 85% (`.terminal-dialog::backdrop`), so the covered
     // screen stays visible, receded, behind the dialog.
     const root = try el.root(ctx, id);
-    const ground = ctx.res.view.ground;
+    const ground = th.ground;
     _ = root.with_style(.{Style{ .fill = .{ .r = ground.r, .g = ground.g, .b = ground.b, .a = 0xd9 } }});
     _ = root.track(); // fullscreen scrim: a queried root structurally blocks lower trees
     ctx.res.commands.registerEscape(root.get().key);

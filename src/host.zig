@@ -381,21 +381,12 @@ pub const Input = @import("./ui_client/input.zig").Input;
 /// and nothing outside the UI reads it. State that must survive a frame belongs in a
 /// `Ctx` pool; state the sim writes belongs in `Sim`.
 pub const View = struct {
-    /// This frame's palette — `build_ui` installs one over the foundation's neutral
+    /// This frame's theme — `build_ui` installs the game's over the foundation's neutral
     /// defaults.
     theme: thememod.Theme = .{},
     /// The role each verdict paints with (`ui_client/verdict.zig`). The foundation's table is
     /// the default; a game replaces it here the way it replaces `theme`.
     verdicts: @import("./ui_client/verdict.zig").Roles = .{},
-    /// This frame's terminal **ground** — the near-black the framed terminal floats on
-    /// (art direction, not a foundation `Theme` role; installed from `palette.ground` by
-    /// `build_ui`). Defaults to the terminal `bg` so a view built before the prologue runs
-    /// still has a sane, non-clashing value.
-    ground: thememod.Color = .{ .r = 14, .g = 12, .b = 9, .a = 255 },
-    /// This frame's six resource/sector colors (Food/Fiber/Fuel/Metal/Minerals/Biomass) —
-    /// game content, not `Theme` roles. Installed from `palette.resources` by
-    /// `build_ui`; the HUD/legend samples a hue by name.
-    resources: @import("./palette.zig").ResourceColors = .{},
     /// This frame's reduced-motion policy, projected from `Resources.motion`
     /// in `build_ui`'s prologue. When `true`, *optional/decorative* transitions must snap
     /// to their end state (via `ui_client.MotionPolicy.snap`/`.phase`); functional progress

@@ -1,10 +1,10 @@
 //! The foundation's color vocabulary: the `Color` type, the blend math, and `Theme` —
-//! ten named roles every widget paints from.
+//! eleven named roles every widget paints from.
 //!
 //! **The roles are foundation; the values are art direction.** A UI layer needs a
 //! default ink or an unstyled text leaf would be invisible, so `Theme` carries a plain
 //! neutral palette and the content leaves paint from it. A game overrides those values
-//! (see `src/palette.zig`) by assigning a whole `Theme` onto `res.view.theme`; nothing
+//! (see `src/pages/palette.zig`) by assigning a whole `Theme` onto `res.view.theme`; nothing
 //! here knows those palettes exist.
 //!
 //! A **leaf module** on purpose — it imports only `sdl3`, never the engine or
@@ -32,7 +32,7 @@ pub fn rgb(r: u8, g: u8, b: u8) Color {
     return .{ .r = r, .g = g, .b = b, .a = 255 };
 }
 
-/// The ten roles a widget paints from. Defaults are a deliberately plain greyscale plus
+/// The eleven roles a widget paints from. Defaults are a deliberately plain greyscale plus
 /// four conventional semantic hues — enough to render the whole foundation legibly with
 /// no game attached, and obviously *not* anyone's visual identity, so a screen that
 /// forgets to install a palette looks unfinished rather than subtly wrong.
@@ -59,10 +59,13 @@ pub const Theme = struct {
     /// The semantic counterpart to `danger`, so a positive value reads as a
     /// success rather than borrowing the accent. Default is a plain conventional green.
     good: Color = rgb(120, 170, 110),
+    /// What the window shows around a framed surface narrower than it, one notch darker than
+    /// `bg`; a modal's scrim is this at partial alpha.
+    ground: Color = rgb(10, 10, 10),
 };
 
 /// A theme role by name — one tag per `Theme` field (`bg`, `panel`, `line`, `line2`, `dim`,
-/// `fg`, `acc`, `warn`, `danger`, `good`), derived from the struct so the two cannot drift.
+/// `fg`, `acc`, `warn`, `danger`, `good`, `ground`), derived from the struct so the two cannot drift.
 /// A style names a role and resolves it against the live theme at apply time (`color`).
 pub const Role = std.meta.FieldEnum(Theme);
 

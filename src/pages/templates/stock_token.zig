@@ -40,6 +40,7 @@
 
 const std = @import("std");
 const ha = @import("ha");
+const tokens = @import("../tokens.zig");
 
 const uic = ha.ui_client;
 const el = uic.elements;
@@ -209,7 +210,7 @@ fn readProgress(box: El, reveal: bool) f32 {
         const was: f32 = if (mem.shown) 1 else 0;
         mem.from = mem.from + (was - mem.from) * easeOut(reg.value(key, 1));
         mem.shown = reveal;
-        reg.from(key, 0, 1, ha.tokens.dur_stock_token_s);
+        reg.from(key, 0, 1, tokens.dur_stock_token_s);
     }
     const clock = reg.value(key, 1);
     if (clock >= 1) reg.release(key);
@@ -309,7 +310,7 @@ fn line(parent: El, id: []const u8, count: usize, fill: anytype) !Line {
             const clip = try anchor.box("clip", .{ .anchor = .top_left, .overflow = .clip, .opacity = open }, .{});
             const back = try clip.box("back", .{ .anchor = .top_left }, .{Style{ .fill_ink = .bg }});
             const row = try clip.box("text", .{
-                .anchor = .top_left, .flow = .{ .dir = .row, .cross = .center }, .gap = ha.tokens.gap.inline_, .w = .fit_children, .h = .fit_children,
+                .anchor = .top_left, .flow = .{ .dir = .row, .cross = .center }, .gap = tokens.gap.inline_, .w = .fit_children, .h = .fit_children,
             }, .{});
             const ext = try fill.read(row, i);
             const width = pad + ext.w + pad;
@@ -362,7 +363,7 @@ const Texts = struct {
 
     fn resting(self: Texts, box: El, i: usize) !void {
         const s = self.stocks[i];
-        box.set(.{ .flow = .{ .dir = .row, .cross = .center }, .gap = ha.tokens.gap.inline_, .w = .fit_children, .h = .fit_children }, .{});
+        box.set(.{ .flow = .{ .dir = .row, .cross = .center }, .gap = tokens.gap.inline_, .w = .fit_children, .h = .fit_children }, .{});
         var lbuf: [64]u8 = undefined;
         const label = std.mem.print(&lbuf, "{s}:", .{s.abbrev}) catch s.abbrev;
         var vbuf: [64]u8 = undefined;
@@ -652,7 +653,7 @@ test "stockline: reading a token moves no token; its overlay hides what it cover
     // Hover token 0: the overlay starts closed and opens over the tween's duration.
     try T.hover(&r, rest[0].x + 10, rest[0].y + 6);
     for (0..3) |i| try std.testing.expectEqual(@as(f32, 1), fx.tok_alpha[i]);
-    rig.res.tween.advance(ha.tokens.dur_stock_token_s / 2);
+    rig.res.tween.advance(tokens.dur_stock_token_s / 2);
     try r.frame(&.{});
     const half = fx.read_alpha[0] orelse return error.NoOverlay;
     try std.testing.expect(half > 0.5 and half < 1); // eased out: past halfway at half time
