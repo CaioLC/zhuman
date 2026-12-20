@@ -118,102 +118,12 @@ pub const Outlook = struct {
     }
 };
 
-/// What each of the agent's verbs and recipes would answer right now, through `actions.quote`
-/// and `capital.quote`, so a tile and a BUILD row read one answer. It holds the standings and the per-item numbers, not the terms: a
-/// verb's effective terms stay the pure read `actions.verbOf`. Every slot is indexed by the
-/// record's catalog index. The handlers do not read it: `begin` asks the rule again at apply
-/// time, and the rule is the authority.
-pub const Quotes = struct {
-    /// Why a verb cannot begin right now, or `ready` (`actions.Standing`).
-    pub const VerbStanding = actions.Standing;
-    /// Why a build cannot begin right now, or `ready`, in precedence order (`capital.Standing`).
-    pub const BuildStanding = capital.Standing;
-
-    /// `short`: the first resource the effective verb consumes that the agent cannot pay.
-    pub const Verb = struct {
-        standing: VerbStanding,
-        short: ?roster.Resource = null,
-        /// The yield multiplier a begin right now would lock.
-        quality: f32,
-
-        pub fn ready(self: Verb) bool {
-            return self.standing == .ready;
-        }
-    };
-
-    /// `short`: the first resource the record consumes that the agent cannot pay.
-    pub const Build = struct {
-        standing: BuildStanding,
-        short: ?roster.Resource = null,
-        /// Units already owned.
-        count: u32,
-        /// How close the build cost is to affordable: the smallest held/needed over its
-        /// resources, 1 when it names none.
-        reach: f32,
-
-        pub fn ready(self: Build) bool {
-            return self.standing == .ready;
-        }
-    };
-
-    /// By verb index; null: the agent does not hold the verb.
-    verbs: [roster.max_actions]?Verb = @splat(null),
-    /// By building index; null: not buildable, or the agent has no holdings.
-    builds: [roster.max_buildings]?Build = @splat(null),
-
-    /// Agent `e`'s quotes at the run's difficulty, or null when it has no vigor.
-    pub fn of(w: *const World, res: *const Resources, e: Entity) ?Quotes {
-        if (!w.has(e, comp.Vigor)) return null;
-        var out: Quotes = undefined;
-        fill(w, e, &res.catalog, res.config, res.sim.difficulty, &out);
-        return out;
-    }
-
-    /// Write every slot of agent `e`'s quotes at difficulty `d`: the verbs the catalog has, then
-    /// its buildings; every slot past the catalog's records is null.
-    pub fn fill(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: res_mod.Difficulty, out: *Quotes) void {
-        out.* = .{};
-        for (0..cat.actions.len) |i| {
-            const ai: u16 = @intCast(i);
-            const vq = actions.quote(w, e, cat, cfg, d, ai) orelse continue;
-            out.verbs[i] = .{
-                .standing = vq.standing,
-                .short = vq.short,
-                .quality = vq.quality,
-            };
-        }
-        for (0..cat.buildings.len) |i| {
-            const bi: u16 = @intCast(i);
-            if (capital.quote(w, e, cat, d, bi)) |bq| out.builds[i] = .{
-                .standing = bq.standing,
-                .short = bq.short,
-                .count = bq.count,
-                .reach = bq.reach,
-            };
-        }
-    }
-};
-
-/// Where one generator's cycle stands for its holder (`generators.quote`, the authority the
-/// collect handler asks again): the recipe it runs, by its place in the building's
-/// `Generator.v`, the standing, and the cycle.
-pub const Generator = struct {
-    slot: u8,
-    standing: generators.Standing,
-    /// Game-seconds accumulated toward the cycle, and the cycle's length.
-    progress: f32,
-    total: f32,
-
-    pub fn ready(self: Generator) bool {
-        return self.standing == .ready;
-    }
-
-    /// How far through its cycle, in [0, 1].
-    pub fn fraction(self: Generator) f32 {
-        if (self.total <= 0) return 1;
-        return @min(@max(self.progress / self.total, 0), 1);
-    }
-};
+/// How far through its cycle generator answer `q` stands, in [0, 1]: the underbar a charging
+/// generator's tile fills to.
+pub fn cycleFraction(q: generators.Quote) f32 {
+    if (q.total <= 0) return 1;
+    return @min(@max(q.progress / q.total, 0), 1);
+}
 
 /// Agent `e`'s condition band (`res.Band`), or null when it has no vigor.
 pub fn condition(w: *const World, res: *const Resources, e: Entity) ?Band {
@@ -226,16 +136,25 @@ pub fn outlook(w: *const World, res: *const Resources, e: Entity) ?Outlook {
     return Outlook.of(w, &res.config, e);
 }
 
-/// Generator `building`'s view at the run's difficulty, or null when it runs no recipe
-/// (`generators.quote`).
-pub fn generator(w: *const World, res: *const Resources, building: Entity) ?Generator {
-    const q = generators.quote(w, &res.catalog, &res.config, res.sim.difficulty, building) orelse return null;
-    return .{ .slot = q.slot, .standing = q.standing, .progress = q.progress, .total = q.total };
+/// What verb `r` by hand would answer for agent `e` right now, at the run's config and difficulty
+/// (`actions.quote`): its terms, its standing and the quality a begin would lock. Null when the
+/// agent does not hold it, or it is a generator's or a building's recipe.
+pub fn labor(w: *const World, res: *const Resources, e: Entity, r: *const roster.Recipe) ?actions.Quote {
+    return actions.quote(w, e, &res.catalog, res.config, res.sim.difficulty, r);
 }
 
-/// Agent `e`'s quotes at the run's difficulty (`Quotes.of`).
-pub fn quotes(w: *const World, res: *const Resources, e: Entity) ?Quotes {
-    return Quotes.of(w, res, e);
+/// What raising a building with recipe `r` would answer for agent `e` right now, at the run's
+/// difficulty (`capital.quote`): the building, the price, the units held, the standing and the
+/// reach. Null when `r` raises no building.
+pub fn build(w: *const World, res: *const Resources, e: Entity, r: *const roster.Recipe) ?capital.Quote {
+    return capital.quote(w, e, &res.catalog, res.sim.difficulty, r);
+}
+
+/// Where generator `building` stands for its holder right now, at the run's difficulty
+/// (`generators.quote`): the recipe it runs, the standing and the cycle. Null when no agent holds
+/// it or it runs no recipe.
+pub fn generator(w: *const World, res: *const Resources, building: Entity) ?generators.Quote {
+    return generators.quote(w, &res.catalog, &res.config, res.sim.difficulty, building);
 }
 
 // ============================ Tests =====================================================

@@ -15,28 +15,28 @@
 const std = @import("std");
 
 /// The rates at the slider's ends; `1.0×` sits at the midpoint.
-pub const Band = struct {
+pub const Range = struct {
     min: f32,
     max: f32,
 
-    /// The band a config owns: its `metabolism_rate_min` and `metabolism_rate_max`.
-    pub fn of(cfg: anytype) Band {
+    /// The range a config owns: its `metabolism_rate_min` and `metabolism_rate_max`.
+    pub fn of(cfg: anytype) Range {
         return .{ .min = cfg.metabolism_rate_min, .max = cfg.metabolism_rate_max };
     }
 };
 
 /// The eating rate for a slider value in `0..100`: geometric from `band.min` to `1.0×` up to
 /// the midpoint and from `1.0×` to `band.max` above it. Clamped to the value domain, so the
-/// result is always within the band.
-pub fn rate(value: f32, band: Band) f32 {
+/// result is always within the range.
+pub fn rate(value: f32, band: Range) f32 {
     const v = std.math.clamp(value, 0, 100);
     if (v <= 50) return band.min * std.math.pow(f32, 1.0 / band.min, v / 50.0);
     return std.math.pow(f32, band.max, (v - 50.0) / 50.0);
 }
 
 /// Map a persisted metabolism multiplier back onto the `0..100` slider domain: the exact
-/// inverse of `rate`, clamped to the band.
-pub fn valueFromRate(r: f32, band: Band) f32 {
+/// inverse of `rate`, clamped to the range.
+pub fn valueFromRate(r: f32, band: Range) f32 {
     const clamped = std.math.clamp(r, band.min, band.max);
     if (clamped <= 1.0) return 50.0 * @log(clamped / band.min) / @log(1.0 / band.min);
     return 50.0 + 50.0 * @log(clamped) / @log(band.max);
@@ -51,25 +51,6 @@ pub fn word(value: f32) []const u8 {
     if (value <= 72) return "hearty";
     if (value <= 88) return "generous";
     return "lavish";
-}
-
-/// The per-act base coverage/recovery constants the projections divide by `rate`.
-pub const Config = struct {
-    base_coverage: f32,
-    base_recovery: f32,
-
-    pub const act_one: Config = .{ .base_coverage = 5.2, .base_recovery = 0.224 };
-    pub const act_two: Config = .{ .base_coverage = 10.3, .base_recovery = 0.448 };
-};
-
-/// Days the larder covers at this rate: `baseCoverage / rate` (more eating ⇒ less coverage).
-pub fn coverage(cfg: Config, r: f32) f32 {
-    return cfg.base_coverage / r;
-}
-
-/// Days to recover at this rate: `max(0.1, baseRecovery / rate)` (floored, one-decimal display).
-pub fn recovery(cfg: Config, r: f32) f32 {
-    return @max(0.1, cfg.base_recovery / r);
 }
 
 // ============================ Tests =====================================================

@@ -25,8 +25,6 @@ const ha = @import("ha");
 const comp = ha.sim.comp;
 const tag = ha.sim.tag;
 const ecs = ha.sim.ecs;
-const actions = ha.sim.queries.actions;
-const ledger = ha.sim.queries.ledger;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 
@@ -42,7 +40,7 @@ const views = @import("../views.zig");
 /// Act II's ACTIONS content — the same pane as Act I's: the settlement's verbs, then the
 /// generators of both acts it owns (the settlement keeps what the household planted).
 const actions_shelf = t.ActionsShelf{
-    .act = 2,
+    .act = .act_two,
     .subtitle = "Work available to you.",
     // Twenty-odd verbs: the compact tile keeps the catalog scannable above the fold.
     .density = .compact,
@@ -52,7 +50,7 @@ const actions_shelf = t.ActionsShelf{
 /// condition is the population. Its orders run to three
 /// materials (`36me 24fu 20mi`), so its COST lane is wide and WHAT CHANGES gives the width up.
 const build_shelf = t.BuildShelf{
-    .act = 2,
+    .act = .act_two,
     .subtitle = "Recipes available to you.",
     .widths = .{ .cost = 112, .effect = 140 - t.build_scroll_gutter },
     // The Act I goods the settlement owns stay buildable: another unit is stock to sell.
@@ -61,24 +59,11 @@ const build_shelf = t.BuildShelf{
 const a2_status = @import("./status.zig");
 const coin_merchant = @import("./coin_merchant.zig").coin_merchant;
 
-/// The surface's views, in tab order.
-pub const View = enum(usize) { actions, build, market };
-const view_labels = [_][]const u8{ "ACTIONS", "BUILD", "MARKET" };
-/// MARKET owns the whole surface: no strips, no log, the Status rail collapsed.
-const focus_views = [_]usize{@intFromEnum(View.market)};
+/// The surface's views, in tab order (the shared surface's).
+pub const View = t.SurfaceView;
 /// Each view keys its own rail, so each remembers its collapse.
 const rail_ids = [_][]const u8{ "a2_rail_actions", "a2_rail_build", "a2_rail_market" };
 
-/// The stocks the stockline reads from the ledger, in its order after Vigor. Biomass follows
-/// food, so it holds the slot Act I's materials hold.
-const ledger_stocks = [_]ha.sim.roster.Resource{
-    .food,
-    .biomass,
-    .fiber,
-    .fuel,
-    .metal,
-    .minerals,
-};
 
 /// What a caller may ask of the page beyond the world.
 pub const Options = struct {
@@ -89,8 +74,6 @@ pub const Options = struct {
     initial_collapsed: ?bool = null,
     /// Open the merchant dialog on this frame (a fixture's first frame).
     open_trade: bool = false,
-    /// Seed the MARKET view's state on this frame (a fixture's first frame).
-    market: ?uic.UiState.MarketState = null,
     /// Open the Exchange card's details on this frame (a fixture's first frame).
     exchange_open: bool = false,
     /// Seed the active view's search and sort, and the merchant dialog's tab (a fixture's
@@ -112,17 +95,18 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
     // --- header: VI..CO, then the runline (Act II, day) --------------------------------------
     // Vigor and the stocks are the player's. The population and the energy rate are the
     // rail's SETTLEMENT lines, not header items.
-    var stocks: [2 + ledger_stocks.len]t.Stock = undefined;
+    var stocks: [2 + t.cost_stockpiles.len]t.Stock = undefined;
     var n: usize = 0;
     if (agent) |e| {
         const vigor = world.get(e, comp.Vigor).?;
         stocks[n] = t.vigorStock("VI", vigor, views.condition(world, &ctx.res.game, e));
         n += 1;
-        for (ledger_stocks) |resource| {
-            const amount = ledger.balance(world, e, resource);
+        // Every stockpile in `roster.Cost`'s order: materials follow food, the slot Act I's hold.
+        inline for (t.cost_stockpiles) |field| {
+            const amount = a2_status.held(world, e, field);
             stocks[n] = .{
-                .abbrev = resource.abbrev(),
-                .full = resource.name(),
+                .abbrev = t.stockpile(field).abbrev,
+                .full = t.stockpile(field).label,
                 .value = amount,
                 .verdict = uic.style.verdict.when(amount <= 0, .low),
             };
@@ -130,10 +114,10 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
         }
     }
     stocks[n] = .{
-        .abbrev = ha.sim.roster.Resource.coin.abbrev(),
-        .full = ha.sim.roster.Resource.coin.name(),
-        .value = if (agent) |e| ledger.balance(world, e, .coin) else 0,
-        .tone = .accent,
+        .abbrev = t.stockpile("coin").abbrev,
+        .full = t.stockpile("coin").label,
+        .value = if (agent) |e| a2_status.held(world, e, "coin") else 0,
+        .tone = .acc,
     };
     n += 1;
 
@@ -143,9 +127,9 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
 
     // --- the body: the shared act surface, then the active view ----------------------------
     const s = try t.act_surface(regions.body, "a2_surface", .{
-        .labels = &view_labels,
+        .labels = &t.surface_view_labels,
         .nav_name = "Act II surfaces",
-        .focus_views = &focus_views,
+        .focus_views = &t.surface_focus_views,
         .market = if (ctx.res.game.sim.exchange.standing) .exchange else .merchant,
         .market_available = ctx.res.game.sim.exchange.standing or ha.sim.queries.market.merchantDealable(&ctx.res.game.sim.merchant),
         .activity = blk: {
@@ -213,7 +197,7 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
             _ = try t.build_section(s.view, world, e, "a2_build", shelf, s.catalog, s.owner, s.scroll);
             if (raised) _ = ctx.res.game.events.writer(ha.sim.events.RaiseExchange).push(.{ .agent = e });
         },
-        .market => try market(ctx, world, e, s, opts.market),
+        .market => try market(ctx, world, e, s),
     } else {
         _ = try t.empty_state(s.view, "a2_nobody", "No settlement", "There is no one here to act.");
     }
@@ -232,9 +216,6 @@ pub fn ui_act_two(ctx: *UiCtx, world: *const World, opts: Options) !uic.Trees {
     });
 }
 
-const nb = ha.sim.res.neighbours;
-const neighbours = ha.sim.queries.neighbours;
-
 const exchange = ha.sim.queries.exchange;
 const held_whole = @import("../fmt.zig").held_whole;
 
@@ -250,30 +231,35 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
     const a = ctx.arena;
     const standing = ctx.res.game.sim.exchange.standing;
     const people = population(ctx);
-    const people_met = people > ha.sim.res.exchange.people_needed;
+    const people_met = people > ha.sim.market.exchange.people_needed;
     var short_kinds: u32 = 0;
     var short: std.ArrayList(u8) = .empty;
     var reqs: std.ArrayList(t.MilestoneRequirement) = .empty;
     try reqs.append(a, .{ .label = "POPULATION", .value = try a.print("{}/501", .{@as(u32, @intFromFloat(people))}), .met = people_met or standing });
-    for (ha.sim.res.exchange.cost) |c| {
-        const have = ledger.balance(world, e, c[0]);
-        const word = c[0].word();
-        if (have < c[1]) {
-            short_kinds += 1;
-            if (short.items.len > 0) try short.appendSlice(a, " \u{00b7} ");
-            try short.appendSlice(a, try a.print("{} {s}", .{ @as(u32, @intFromFloat(c[1] - @floor(have))), word }));
+    // Each stockpile the price spends, the total of the goods that count toward it.
+    const cost = ha.sim.market.exchange.cost;
+    inline for (exchange_lines) |field| {
+        const need = @field(cost, field);
+        if (need > 0) {
+            const have = a2_status.held(world, e, field);
+            const word = t.stockpile(field).word;
+            if (have < need) {
+                short_kinds += 1;
+                if (short.items.len > 0) try short.appendSlice(a, " \u{00b7} ");
+                try short.appendSlice(a, try a.print("{} {s}", .{ @as(u32, @intFromFloat(need - @floor(have))), word }));
+            }
+            try reqs.append(a, .{
+                .label = try std.ascii.allocUpperString(a, word),
+                .value = if (standing) try a.print("{} paid", .{@as(u32, @intFromFloat(need))}) else try a.print("{}/{}", .{ held_whole(have), @as(u32, @intFromFloat(need)) }),
+                .met = standing or have >= need,
+            });
         }
-        try reqs.append(a, .{
-            .label = try std.ascii.allocUpperString(a, word),
-            .value = if (standing) try a.print("{} paid", .{@as(u32, @intFromFloat(c[1]))}) else try a.print("{}/{}", .{ held_whole(have), @as(u32, @intFromFloat(c[1])) }),
-            .met = standing or have >= c[1],
-        });
     }
     // The Exchange stands the frame its raise is read (`raise_exchange`), with no build in
     // between, so its lifecycle is the card's stages without `busy` or `building`.
     const ex = exchange.lifecycle(standing, people, short_kinds);
-    const state: t.MilestoneLifecycle = switch (ex) {
-        inline else => |l| @field(t.MilestoneLifecycle, @tagName(l)),
+    const state: t.MilestoneStage = switch (ex) {
+        inline else => |l| @field(t.MilestoneStage, @tagName(l)),
     };
     const people_n: u32 = @intFromFloat(people);
     return .{
@@ -313,34 +299,36 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
     };
 }
 
+/// The stockpiles the Exchange's price spends, in the prototype's order (`act-ii.html`:
+/// materials, minerals, metal). A stockpile the price spends that this leaves out fails the build.
+const exchange_lines = blk: {
+    const order = [_][]const u8{ "biomass", "minerals", "metal" };
+    for (t.cost_stockpiles) |field| if (@field(ha.sim.market.exchange.cost, field) > 0) {
+        for (order) |o| {
+            if (std.mem.eql(u8, o, field)) break;
+        } else @compileError("the Exchange's price spends " ++ field ++ ", which exchange_lines leaves out");
+    };
+    break :blk order;
+};
+
 /// The Exchange's cost line, `80ma 40mi 24me · 18d`: the order in the act's two-letter codes,
 /// as the Shelter card prints its own, then the days.
 fn costLine(a: std.mem.Allocator) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
-    for (ha.sim.res.exchange.cost) |c| try out.appendSlice(a, try a.print("{}{s} ", .{ @as(u32, @intFromFloat(c[1])), c[0].letter() }));
+    inline for (exchange_lines) |field| {
+        const n = @field(ha.sim.market.exchange.cost, field);
+        if (n > 0) try out.appendSlice(a, try a.print("{}{s} ", .{ @as(u32, @intFromFloat(n)), t.stockpile(field).letter }));
+    }
     try out.appendSlice(a, "\u{00b7} 18d");
     return out.items;
 }
 
-/// MARKET: the neighbours view over the stand-in neighbour book; a stepped post is a `SetPost`
-/// event, which the handler holds to the spare, and a deal the neighbour accepts is a
-/// `NeighbourDeal` event, which the handler settles on both sides.
-fn market(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface, initial: ?uic.UiState.MarketState) !void {
-    const m = &ctx.res.game.sim.neighbours;
-    var player = t.MarketPlayer{ .trade = "forager", .held = undefined, .reserved = undefined, .coin = ledger.balance(world, e, .coin) };
-    for (0..nb.item_count) |i| {
-        player.held[i] = neighbours.heldItem(world, e, &ctx.res.game.catalog, i);
-        player.reserved[i] = @min(player.held[i], nb.reserve[i]);
-    }
-    const st = s.owner.state(uic.UiState.MarketState);
-    if (initial) |seed| st.* = seed;
-    const stall_owner = try s.owner.div("stall_query");
+/// MARKET: what the settlement holds, its page kept on the surface's owner.
+fn market(ctx: *UiCtx, world: *const World, e: Entity, s: t.ActSurface) !void {
     // Stacked (≤760) the page scrolls as one, so the view gets a definite height of its own.
     const host = if (t.stacked(ctx)) blk: {
         const box = try s.view.box("a2_market_box", .{ .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = 640 } }, .{});
         break :blk box;
     } else s.view;
-    const r = try t.market_view(host, "a2_market", m, st, player, s.owner, stall_owner);
-    if (r.post) |post| _ = ctx.res.game.events.writer(ha.sim.events.SetPost).push(.{ .agent = e, .side = post.side, .item = post.item, .qty = post.qty, .price = post.price });
-    if (r.settled) |deal| _ = ctx.res.game.events.writer(ha.sim.events.NeighbourDeal).push(.{ .agent = e, .neighbour = deal.neighbour, .give = deal.give, .take = deal.take });
+    try t.market_view(host, world, e, "a2_market", s.owner.state(uic.UiState.MarketState));
 }

@@ -24,7 +24,7 @@ const log_view_mod = @import("./log_view.zig");
 
 pub const Options = struct {
     id: []const u8,
-    act: terminal_mod.Act,
+    act: comp.Milestone.Act,
     /// A shell rail region (Act II's Status rail); Act I's workspace carries its own rail.
     rail: bool = false,
 };
@@ -122,7 +122,7 @@ pub fn vigorStock(abbrev: []const u8, vigor: *const comp.Vigor, band: ?ha.sim.re
         .value = vigor.v,
         .max = vigor.max,
         .tone = switch (band orelse .alive) {
-            .alive => .normal,
+            .alive => .fg,
             .weary => .warn,
             .spent => .danger,
         },

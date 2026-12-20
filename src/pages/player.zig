@@ -7,10 +7,8 @@ const ha = @import("ha");
 
 const uic = ha.ui_client;
 const vd = uic.style.verdict;
-const World = ha.sim.ecs.World;
-const Entity = ha.sim.ecs.Entity;
 
-const t = @import("./templates/root.zig");
+const t =@import("./templates/root.zig");
 const Line = t.StatusLine;
 const views = @import("./views.zig");
 

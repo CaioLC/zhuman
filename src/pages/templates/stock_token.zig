@@ -53,10 +53,6 @@ const UiCtx = uic.UiCtx;
 const El = el.El;
 const Rect = uic.Rect;
 
-/// Semantic tone for the numeric value. The resting label is dim in every state. `accent` is
-/// the medium of exchange (`.stock-value.accent` on Coin).
-pub const Tone = enum { normal, warn, danger, accent };
-
 /// A compact line's resting type size and token gap, logical px.
 const compact_font: f32 = 10;
 const compact_gap: f32 = 4;
@@ -89,7 +85,9 @@ pub const Stock = struct {
     full: []const u8,
     value: f32,
     max: ?f32 = null,
-    tone: Tone = .normal,
+    /// The value's role; the resting label is dim in every state. `acc` is the medium of
+    /// exchange (`.stock-value.accent` on Coin).
+    tone: style.ThemeRole = .fg,
     /// What the value means (`low` for a stock at zero); when set it paints the value instead
     /// of `tone`.
     verdict: ?style.Verdict = null,
@@ -391,7 +389,7 @@ const Texts = struct {
         var vbuf: [64]u8 = undefined;
         try box.label("l", label, .{ lineType(box.ctx), self.restingSize(), style.muted });
         const val = (try box.text("v", formatStock(&vbuf, s, false)))
-            .with_style(.{ lineType(box.ctx), self.restingSize(), style.tone(s.tone), Style{ .verdict = s.verdict } });
+            .with_style(.{ lineType(box.ctx), self.restingSize(), style.ink(s.tone), Style{ .verdict = s.verdict } });
         box.get().size.baseline = val.get().size.baseline; // baseline-align the wrapper like its label
     }
 
@@ -410,7 +408,7 @@ const Texts = struct {
         const face = readType(row.ctx, self.compact);
         const lbl = (try row.text("l", label)).with_style(.{ face, Style{ .ink = .fg } });
         const val = (try row.text("v", formatStock(&vbuf, s, true)))
-            .with_style(.{ face, style.tone(s.tone), Style{ .verdict = s.verdict } });
+            .with_style(.{ face, style.ink(s.tone), Style{ .verdict = s.verdict } });
         const ls = lbl.get().size;
         const vs = val.get().size;
         return .{ .w = ls.data_width + row.get().layout.gap + vs.data_width, .h = @max(ls.data_height, vs.data_height), .descent = vs.baseline };

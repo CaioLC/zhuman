@@ -28,11 +28,11 @@ const DisclosureState = uic.UiState.DisclosureState;
 /// Where the milestone stands: `locked` until its standing conditions hold, `unfunded` while an
 /// input is short, `busy` when everything is on hand but the hands are on other work, `ready`
 /// to build, `building` while the build is under way, then `done`.
-pub const Lifecycle = enum { locked, unfunded, busy, ready, building, done };
+pub const Stage = enum { locked, unfunded, busy, ready, building, done };
 pub const Presentation = struct { readiness: []const u8 };
 
-/// The readiness word each lifecycle shows. Callers may provide a more specific phrase.
-pub fn presentationOf(state: Lifecycle) Presentation {
+/// The readiness word each stage shows. Callers may provide a more specific phrase.
+pub fn presentationOf(state: Stage) Presentation {
     return switch (state) {
         .locked => .{ .readiness = "locked" },
         .unfunded => .{ .readiness = "inputs short" },
@@ -58,7 +58,7 @@ pub const Look = struct {
 /// CTA), or accent with no lift (the building one).
 const Cta = enum { dim, lift, accent };
 
-fn lifecycleLook(comptime tone: style.ThemeRole, comptime cta: Cta, comptime done: bool) Look {
+fn stageLook(comptime tone: style.ThemeRole, comptime cta: Cta, comptime done: bool) Look {
     const lift: []const style.Rule = if (cta == .lift) &.{.{ .when = .hover_focus, .ink = .acc }} else &.{};
     const outline_lift: []const style.Rule = if (cta == .lift) &.{.{ .when = .hover_focus, .outline_ink = .acc }} else &.{};
     const rest: style.ThemeRole = switch (cta) {
@@ -80,18 +80,18 @@ fn lifecycleLook(comptime tone: style.ThemeRole, comptime cta: Cta, comptime don
     };
 }
 
-/// Every lifecycle's inks, following the vetted CSS: locked/unfunded/busy use the danger rail
+/// Every stage's inks, following the vetted CSS: locked/unfunded/busy use the danger rail
 /// and an 8% wash, ready/done the good rail and an 11% wash, building the accent rail and a 10%
 /// wash. Only a ready card's CTA is an enabled control, and it lifts to accent on hover or
 /// focus; a building card's rests accent without a lift; the others rest dim. A done card's
 /// kicker reads `met`.
-pub const looks = std.EnumArray(Lifecycle, Look).init(.{
-    .locked = lifecycleLook(.danger, .dim, false),
-    .unfunded = lifecycleLook(.danger, .dim, false),
-    .busy = lifecycleLook(.danger, .dim, false),
-    .ready = lifecycleLook(.good, .lift, false),
-    .building = lifecycleLook(.acc, .accent, false),
-    .done = lifecycleLook(.good, .dim, true),
+pub const looks = std.EnumArray(Stage, Look).init(.{
+    .locked = stageLook(.danger, .dim, false),
+    .unfunded = stageLook(.danger, .dim, false),
+    .busy = stageLook(.danger, .dim, false),
+    .ready = stageLook(.good, .lift, false),
+    .building = stageLook(.acc, .accent, false),
+    .done = stageLook(.good, .dim, true),
 });
 
 fn alpha(c: Color, a: u8) Color {
@@ -107,7 +107,7 @@ pub const Requirement = struct {
 };
 
 pub const Goal = struct {
-    state: Lifecycle,
+    state: Stage,
     title: []const u8,
     /// Compact summary shown in the collapsed bar (for example `materials 31/60`).
     summary: []const u8,
@@ -126,7 +126,8 @@ pub const Goal = struct {
     expand: ?bool = null,
 };
 
-pub const Milestone = struct {
+/// What the card reports for a frame: the ready CTA's click, and whether its details are open.
+pub const Result = struct {
     clicked: bool,
     expanded: bool,
 };
@@ -149,7 +150,7 @@ const detail_wrap_w: f32 = 560;
 
 /// Build one Shelter/Exchange milestone. The disclosure row and CTA are separate hit targets;
 /// only a `.ready` CTA reports `clicked`. A `.building` CTA speaks its progress as its value.
-pub fn milestone_goal(parent: El, id: []const u8, goal: Goal) !Milestone {
+pub fn milestone_goal(parent: El, id: []const u8, goal: Goal) !Result {
     const ctx = parent.ctx;
     const pres = presentationOf(goal.state);
     const look = looks.get(goal.state);

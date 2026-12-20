@@ -25,7 +25,6 @@ const UiCtx = uic.UiCtx;
 const El = el.El;
 
 const info = @import("./action_info.zig");
-const views = @import("../views.zig");
 
 /// Curve icon edge, in px — sized to ride beside body text.
 const icon_px: f32 = 14;
@@ -391,47 +390,28 @@ pub fn action_tile(
     parent: El,
     world: *const World,
     e: Entity,
-    quotes: *const views.Quotes,
+    recipe: *const ha.sim.roster.Recipe,
+    q: ha.sim.queries.actions.Quote,
     pace: f32,
-    ai: u16,
-    id: []const u8,
     density: Density,
     hide: Hide,
-) !?Tile {
-    const ctx = parent.ctx;
-    const cat = &ctx.res.game.catalog;
-    const q = quotes.verbs[ai] orelse return null;
-    const verb = ha.sim.queries.actions.verbOf(world, e, cat, ai, ctx.res.game.sim.difficulty) orelse return null;
-    const rec = cat.actions[ai];
+) !Tile {
     // One body, one act: any work in progress disables every tile; the one being
     // performed shows the underbar instead of dimming.
     const busy = world.get(e, comp.Busy);
-    const running = busy != null and busy.?.isLabor(ai);
+    const running = busy != null and busy.?.isLabor(recipe.id);
     const progress: ?f32 = if (running) 1.0 - busy.?.remaining / busy.?.total else null;
     // The same gates `begin` applies: strict energy, payable inputs, a free body.
     const can = q.ready();
 
-    // Price segment: `−{energy}e` then every resource it spends (e.g. Hunt's `−1m`), all
-    // *before* the middot; the duration is the trailing segment after it. Amounts use
-    // `fmt_amount` (one decimal only when fractional), so Forage reads `−1.7e` while
-    // Scavenge reads `−2e` (metric style).
-    const fmt = @import("../fmt.zig");
-    var cbuf: [40]u8 = undefined;
-    var cw = std.Io.Writer.fixed(&cbuf);
-    {
-        var ebuf: [8]u8 = undefined;
-        cw.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.consumes.energy)}) catch {};
-    }
-    for (std.enums.values(ha.sim.roster.Resource)) |r| {
-        const n = verb.consumes.get(r);
-        if (n <= 0) continue;
-        var nbuf: [8]u8 = undefined;
-        cw.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), r.letter() }) catch {};
-    }
-    const cost_txt = cw.buffered();
+    // Price segment: `−{energy}e`, then every stockpile and good it spends (Fish's `−0.2ma`),
+    // all *before* the middot; the duration is the trailing segment after it. Amounts read one
+    // decimal only when fractional, so Forage reads `−1.7e` while Scavenge reads `−2e`.
+    var cbuf: [64]u8 = undefined;
+    const cost_txt = info.costText(&cbuf, &q.verb.cost);
     var dbuf: [12]u8 = undefined;
     // The hours it takes now: the authored hours at the pace the body's ration keeps.
-    const duration_txt = std.mem.print(&dbuf, "{d:.0}h", .{verb.consumes.hours / pace}) catch "?";
+    const duration_txt = std.mem.print(&dbuf, "{d:.0}h", .{q.verb.cost.hours / pace}) catch "?";
 
     // The tile keeps one two-line anatomy: name, then metrics. Running state shows in the
     // ActivityStrip and the progress underbar, affordability in the disabled chrome; a
@@ -443,9 +423,9 @@ pub fn action_tile(
     // threshold) — the promise is exactly what a click right now would pay. It names the good
     // the verb yields most (`+1–2 Berries`).
     var ybuf: [48]u8 = undefined;
-    const yield = info.yieldOf(cat, &ybuf, &verb, q.quality);
+    const yield = info.yieldOf(&ybuf, &q.verb, q.quality);
 
-    return try tile(parent, id, rec.name, null, state_txt, cost_txt, duration_txt, yield.kind, yield.text, can, progress, density, hide);
+    return try tile(parent, recipe.id, recipe.name, null, state_txt, cost_txt, duration_txt, yield.kind, yield.text, can, progress, density, hide);
 }
 
 test "running action retains existing focus without becoming a new tab stop" {

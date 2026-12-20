@@ -10,47 +10,41 @@ const roster = ha.sim.roster;
 const dist = ha.sim.kernel.dist;
 const Verb = ha.sim.queries.effects.Verb;
 
-pub const Dominant = struct {
-    band: ha.sim.kernel.dist.Stats,
-    kind: ha.sim.kernel.dist.Kind,
-    /// The resource's two-letter unit (`fo`, `ma`).
-    letter: []const u8,
-    /// "food"/"materials" — the teaching card's spelled-out form.
-    word: []const u8,
-};
+const copy = @import("./copy.zig");
+const fmt = @import("../fmt.zig");
 
-/// The dominant yield of a verb's effective terms, by mean — the one a compact presentation
-/// shows. Null when the verb draws nothing at completion.
-pub fn dominant(output: *const roster.Output) ?Dominant {
-    var best: ?Dominant = null;
-    for (std.enums.values(roster.Resource)) |r| {
-        const d = output.get(r) orelse continue;
-        const band = ha.sim.kernel.dist.stats(d.asDist());
-        if (best == null or band.mean > best.?.band.mean) {
-            best = .{ .band = band, .kind = d.kind(), .letter = r.letter(), .word = r.word() };
+/// What one run of `cost` pays, in the tile's metrics: the energy, then every stockpile it spends
+/// by its letter, then every good by its name (`−2e −0.3fo`, `−2e −2 Corn`).
+pub fn costText(buf: []u8, cost: *const roster.Cost) []const u8 {
+    var wr = std.Io.Writer.fixed(buf);
+    var ebuf: [8]u8 = undefined;
+    wr.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, cost.energy)}) catch {};
+    inline for (copy.cost_stockpiles) |field| {
+        const n = @field(cost, field);
+        if (n > 0) {
+            var nbuf: [8]u8 = undefined;
+            wr.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), copy.stockpile(field).letter }) catch {};
         }
     }
-    return best;
+    for (cost.items) |it| {
+        var nbuf: [8]u8 = undefined;
+        wr.print(" \u{2212}{s} {s}", .{ fmt.fmt_amount(&nbuf, it.n), it.name }) catch {};
+    }
+    return wr.buffered();
 }
 
-/// The good a verb's terms yield the most of, by mean, its draw moved by the goods the agent
-/// holds (`Verb.items`). Null when it yields no good.
-pub const DominantGood = struct { band: dist.Stats, kind: dist.Kind, id: []const u8 };
+/// The good a verb's terms yield the most of, by mean, its draw scaled by the verb's yield. Null
+/// when it yields nothing.
+pub const DominantGood = struct { band: dist.Stats, kind: dist.Kind, name: []const u8 };
 
 pub fn dominantGood(verb: *const Verb) ?DominantGood {
     var best: ?DominantGood = null;
     for (verb.output.items) |it| {
-        const d = verb.items.of(it.draw);
-        const band = dist.stats(d.asDist());
-        if (best == null or band.mean > best.?.band.mean) best = .{ .band = band, .kind = d.kind(), .id = it.id };
+        const d = it.draw.scaledBy(verb.yield);
+        const band = dist.stats(d);
+        if (best == null or band.mean > best.?.band.mean) best = .{ .band = band, .kind = d, .name = it.name };
     }
     return best;
-}
-
-/// A good's name in a sentence (`rope bag`), or its id when the roster has no such good.
-pub fn goodWord(cat: *const roster.Catalog, id: []const u8, buf: *[48]u8) []const u8 {
-    const gi = cat.goodIndex(id) orelse return id;
-    return ha.sim.kernel.text.lowerName(cat.goods[gi].name, buf);
 }
 
 /// What a tile writes for a verb's yield, and the shape its curve icon draws.
@@ -60,29 +54,21 @@ pub const Yield = struct {
 };
 
 /// What one run of `verb` draws, at `quality` (the labor quality a begin locks in; 1 for a
-/// generator's collection): the dominant resource's p10–p90 band with its letter (`+1–2fo`);
-/// else the good it yields the most of, by name (`+1 sandals`, `+3–7 flour`); else the vigor it
-/// restores (`+1.5v`); else `+0`.
-pub fn yieldOf(cat: *const roster.Catalog, buf: []u8, verb: *const Verb, quality: f32) Yield {
-    if (dominant(&verb.output)) |dom| return .{ .kind = dom.kind, .text = bandText(buf, dom.band, quality, dom.letter, "") };
-    if (dominantGood(verb)) |g| {
-        var wbuf: [48]u8 = undefined;
-        return .{ .kind = g.kind, .text = bandText(buf, g.band, quality, "", goodWord(cat, g.id, &wbuf)) };
-    }
-    if (verb.output.vigor > 0) return .{ .text = std.mem.print(buf, "+{d:.1}v", .{verb.output.vigor}) catch "+?v" };
-    return .{ .text = "+0" };
+/// generator's collection): the p10–p90 band of the good it yields the most of, by name
+/// (`+1 Sandals`, `+3–7 Flour`); else `+0`.
+pub fn yieldOf(buf: []u8, verb: *const Verb, quality: f32) Yield {
+    const g = dominantGood(verb) orelse return .{ .text = "+0" };
+    return .{ .kind = g.kind, .text = bandText(buf, g.band, quality, g.name) };
 }
 
-/// `+lo–hi` (or `+n` where they meet) of a p10–p90 band at `quality`, then a resource's letter
-/// or a good's word.
-fn bandText(buf: []u8, b: dist.Stats, quality: f32, letter: []const u8, word: []const u8) []const u8 {
+/// `+lo–hi name` (or `+n name` where they meet) of a p10–p90 band at `quality`.
+fn bandText(buf: []u8, b: dist.Stats, quality: f32, name: []const u8) []const u8 {
     const lo = @round(b.p10 * quality);
     const hi = @round(b.p90 * quality);
-    const sep: []const u8 = if (word.len > 0) " " else "";
     return if (lo == hi)
-        std.mem.print(buf, "+{d:.0}{s}{s}{s}", .{ hi, letter, sep, word }) catch "+?"
+        std.mem.print(buf, "+{d:.0} {s}", .{ hi, name }) catch "+?"
     else
-        std.mem.print(buf, "+{d:.0}\u{2013}{d:.0}{s}{s}{s}", .{ lo, hi, letter, sep, word }) catch "+?";
+        std.mem.print(buf, "+{d:.0}\u{2013}{d:.0} {s}", .{ lo, hi, name }) catch "+?";
 }
 
 /// The tiny curve icon for a distribution shape — a tile's one-glance risk profile.

@@ -35,8 +35,6 @@ pub const Options = struct {
     initial_sort: ?uic.UiState.CatalogState = null,
     milestone_open: bool = false,
     trade_mode: ?usize = null,
-    /// Seed the MARKET view's state (a fixture's first frame).
-    market: ?uic.UiState.MarketState = null,
 };
 
 /// Build the page. Returns its roots in draw order: the shell, then the open dialog's root (the
@@ -54,20 +52,20 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
     var focus = false; // a focus view (MARKET) drops the log
     var header_stocks: [3]t.Stock = undefined;
     var header_stock_count: usize = 0;
-    const q = ecs.ConstMaybeSingle(.{
-        Entity, comp.Vigor, comp.InventoryFood, comp.InventoryBiomass, ecs.With(tag.Player),
-    }){ .world = world };
+    const q = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
     if (q.get()) |a| {
-        const e, const vigor, const food, const biomass = a;
+        const e, const vigor = a;
         // The stockline is a row of StockTokens whose order/membership is this act's
         // descriptor. Act I lists Vigor/Food/Materials, each stockpile the total of the goods
         // that count toward it; each token shows a two-letter abbrev
         // (full label on hover/focus), tints danger on a low/zero value, and owns compact versus
         // detailed number formatting.
+        const food = holdings.total(world, e, comp.Food);
+        const materials = holdings.total(world, e, comp.Biomass);
         header_stocks = .{
             t.vigorStock("VI", vigor, views.condition(world, &ctx.res.game, e)),
-            .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = food.v, .verdict = uic.style.verdict.when(food.v <= 0, .low) },
-            .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = biomass.v },
+            .{ .abbrev = t.stockpile("food").abbrev, .full = t.stockpile("food").label, .value = food, .verdict = uic.style.verdict.when(food <= 0, .low) },
+            .{ .abbrev = t.stockpile("biomass").abbrev, .full = t.stockpile("biomass").label, .value = materials },
         };
         header_stock_count = header_stocks.len;
 
@@ -83,7 +81,6 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
                 .initial_query = opts.initial_query,
                 .initial_sort = opts.initial_sort,
                 .milestone_open = opts.milestone_open,
-                .market_state = opts.market,
                 .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1),
             },
         });
@@ -111,8 +108,8 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         // other.
         const recipes = trade_owner.state(uic.UiState.RecipeState);
         if (workspace.surface.pick_recipe) |bi| recipes.* = .{ .open = true, .bi = bi };
-        if (opts.open_recipes) |id| if (ctx.res.game.catalog.buildingIndex(id)) |bi| {
-            recipes.* = .{ .open = true, .bi = bi };
+        if (opts.open_recipes) |name| if (ha.sim.roster.find_good_named(&ctx.res.game.catalog, name)) |g| if (g.tag(tag.Building)) {
+            recipes.* = .{ .open = true, .bi = @intFromEnum(ha.sim.roster.tag_of(g)) };
         };
         if (overlay == null) overlay = try t.recipe_overlay(ctx, world, e, recipes);
     }
@@ -127,7 +124,8 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
 }
 const market = ha.sim.queries.market;
 const barter = ha.sim.queries.barter;
-const Ware = ha.sim.res.market.Ware;
+const holdings = ha.sim.queries.holdings;
+const Ware = ha.sim.market.Ware;
 
 /// The passerby's wares in the order the dialog lists their balances (the AFTER rows, the
 /// visit ledger): the two stockpiles, then the goods.
@@ -136,8 +134,8 @@ const ware_order = [_]Ware{ .food, .biomass, .fish_hook, .whetstone, .fish_net, 
 /// The player's word for a ware (`food`, `materials`, `fishing rod`, `hatchet`).
 fn wareKey(w: Ware) []const u8 {
     return switch (w) {
-        .food => ha.sim.roster.Resource.food.word(),
-        .biomass => ha.sim.roster.Resource.biomass.word(),
+        .food => t.stockpile("food").word,
+        .biomass => t.stockpile("biomass").word,
         .fish_hook => "fishing rod",
         .whetstone => "hatchet",
         .fish_net => "fishing net",
@@ -147,7 +145,7 @@ fn wareKey(w: Ware) []const u8 {
 }
 
 /// A bundle as the dialog's terms.
-fn termsOf(arena: std.mem.Allocator, b: *const ha.sim.res.market.Bundle) ![]t.TradeTerm {
+fn termsOf(arena: std.mem.Allocator, b: *const ha.sim.market.Bundle) ![]t.TradeTerm {
     const out = try arena.alloc(t.TradeTerm, b.len);
     for (b.slice(), out) |line, *term| term.* = .{
         .key = wareKey(line.item),
@@ -158,7 +156,7 @@ fn termsOf(arena: std.mem.Allocator, b: *const ha.sim.res.market.Bundle) ![]t.Tr
 }
 
 /// One lot the dialog shows and the quote that backs it.
-const Backed = struct { lot: t.TradeLot, quote: ha.sim.res.market.Quote };
+const Backed = struct { lot: t.TradeLot, quote: ha.sim.market.Quote };
 
 const Copy = struct { lot: []const u8, effect: []const u8 = "", consequence: []const u8 = "" };
 
@@ -178,7 +176,7 @@ fn buyCopy(ware: Ware) Copy {
 
 /// A BUY lot's effect: a good's roster `copy`, a stockpile's own note.
 fn buyEffect(cat: *const ha.sim.roster.Catalog, ware: Ware) []const u8 {
-    if (barter.goodOf(ware)) |id| if (cat.goodIndex(id)) |gi| if (cat.goods[gi].copy.len > 0) return cat.goods[gi].copy;
+    if (barter.goodOf(ware)) |good| if (ha.sim.roster.find_good_named(cat, @tagName(good))) |g| if (g.copy) |c| if (c.len > 0) return c;
     return buyCopy(ware).effect;
 }
 
@@ -211,12 +209,9 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
     var balances: [ware_order.len]t.TradeBalance = undefined;
     for (ware_order, &balances) |ware, *b| {
         const held: f32 = switch (ware) {
-            .food => world.get(e, comp.InventoryFood).?.v,
-            .biomass => world.get(e, comp.InventoryBiomass).?.v,
-            else => blk: {
-                const gi = cat.goodIndex(barter.goodOf(ware).?) orelse break :blk 0;
-                break :blk ha.sim.queries.stacks.amount(world, e, gi);
-            },
+            .food => holdings.total(world, e, comp.Food),
+            .biomass => holdings.total(world, e, comp.Biomass),
+            else => holdings.amount(world, e, barter.goodOf(ware).?),
         };
         b.* = .{ .key = wareKey(ware), .held = held };
     }
@@ -262,8 +257,8 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
         .lots = lots,
         .balances = &balances,
         .notation = .{ .abbrev = &.{
-            .{ .key = ha.sim.roster.Resource.food.word(), .letter = ha.sim.roster.Resource.food.letter() },
-            .{ .key = ha.sim.roster.Resource.biomass.word(), .letter = ha.sim.roster.Resource.biomass.letter() },
+            .{ .key = t.stockpile("food").word, .letter = t.stockpile("food").letter },
+            .{ .key = t.stockpile("biomass").word, .letter = t.stockpile("biomass").letter },
         } },
     };
 

@@ -11,7 +11,8 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const ledger = ha.sim.queries.ledger;
+const capital = ha.sim.queries.capital;
+const holdings = ha.sim.queries.holdings;
 const roster = ha.sim.roster;
 const uic = ha.ui_client;
 const el = uic.elements;
@@ -23,9 +24,8 @@ const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 const Color = uic.Color;
 
-const info = @import("./action_info.zig");
 const table = @import("./table.zig");
-const views = @import("../views.zig");
+const copy = @import("./copy.zig");
 
 /// The table's lanes, in order. The header and every row iterate this one array, so their
 /// lanes cannot drift apart. `hidden_at` is the widest width class at which the lane is
@@ -299,47 +299,51 @@ fn name_cell(parent: El, id: []const u8, text: []const u8, secondary: []const u8
     return box;
 }
 
-/// The first verb, good or building a building's gates name (its `any` list first, then
-/// `all`), in the player's words.
-fn needsName(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 {
-    const req = &rec.input.requires;
-    for ([_][]const []const u8{ req.any, req.all }) |list| for (list) |id| {
-        if (cat.action(id)) |a| return a.name;
-        if (cat.good(id)) |g| return g.name;
-        if (cat.building(id)) |b| return b.name;
+/// The first entry recipe `r`'s gates name (its `any` list first, then `all`), in the player's
+/// words: a recipe by its name, a good or a building by its tag as written.
+fn needsName(cat: *const roster.Catalog, r: *const roster.Recipe) []const u8 {
+    const g = r.gates orelse return "a tool";
+    for ([_][]const []const u8{ g.any, g.all }) |list| for (list) |id| {
+        if (roster.find_recipe(cat, id)) |rec| return rec.name;
+        return id;
     };
     return "a tool";
 }
 
-/// `24fu 36me 20mi` — the resources the build spends, in `Resource` order, the COST cell's
-/// lead. "" when the recipe spends none.
-fn orderText(buf: []u8, price: *const roster.Consumes) []const u8 {
+/// `24fu 36me 20mi` — the stockpiles the build spends, in `roster.Cost` order, then its goods
+/// (`2 Corn`): the COST cell's lead. "" when the recipe spends neither.
+fn orderText(buf: []u8, price: *const roster.Cost) []const u8 {
     var cw = std.Io.Writer.fixed(buf);
     var first = true;
-    for (std.enums.values(roster.Resource)) |r| {
-        const n = price.get(r);
-        if (n <= 0) continue;
-        cw.print("{s}{d:.0}{s}", .{ if (first) "" else " ", n, r.letter() }) catch {};
+    inline for (copy.cost_stockpiles) |field| {
+        const n = @field(price, field);
+        if (n > 0) {
+            cw.print("{s}{d:.0}{s}", .{ if (first) "" else " ", n, copy.stockpile(field).letter }) catch {};
+            first = false;
+        }
+    }
+    for (price.items) |it| {
+        cw.print("{s}{d:.0} {s}", .{ if (first) "" else " ", it.n, it.name }) catch {};
         first = false;
     }
     return cw.buffered();
 }
 
 /// `10e` — the energy, the COST cell's tail.
-fn energyText(buf: []u8, price: *const roster.Consumes) []const u8 {
+fn energyText(buf: []u8, price: *const roster.Cost) []const u8 {
     return std.mem.print(buf, "{d:.0}e", .{price.energy}) catch "?";
 }
 
 /// The authored build cost's length in characters — what an act's COST width must hold
 /// (`Widths.costFits`).
-pub fn orderChars(rec: *const roster.Building) usize {
+pub fn orderChars(r: *const roster.Recipe) usize {
     var buf: [64]u8 = undefined;
-    return orderText(&buf, &rec.input.consumes).len;
+    return orderText(&buf, &r.cost).len;
 }
 
-/// The COST cell: the order then its energy on one line (`12m 4e`, the prototype's
+/// The COST cell: the order then its energy on one line (`12ma 4e`, the prototype's
 /// `.recipe-cost`), elided at the lane width when a long Act II order outruns it.
-fn cost_cell(parent: El, id: []const u8, price: *const roster.Consumes, ink: Style) !El {
+fn cost_cell(parent: El, id: []const u8, price: *const roster.Cost, ink: Style) !El {
     var obuf: [48]u8 = undefined;
     var ebuf: [12]u8 = undefined;
     var lbuf: [64]u8 = undefined;
@@ -352,22 +356,33 @@ fn cost_cell(parent: El, id: []const u8, price: *const roster.Consumes, ink: Sty
     return cell(parent, id, line, ink, false);
 }
 
-/// The word a recipe's row names its kind with, under the name and for `type:` — what the
-/// building *does*, read from its record: a generator runs a cycle, a shelter houses, storage keeps
-/// food, comfort raises the vigor ceiling, and a tool opens or tunes a verb.
-pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Building) []const u8 {
-    if (rec.isGenerator()) return "generator";
-    if (rec.capacity > 0) return "shelter";
-    for (rec.effects) |fx| switch (fx) {
-        .spoil_scale, .food_quality => return "storage",
-        else => {},
-    };
-    for (rec.effects) |fx| switch (fx) {
-        .vigor_ceiling => return "comfort",
-        else => {},
-    };
-    if (rec.effects.len > 0 or ha.sim.queries.capital.opens(cat, rec.id) != null) return "tool";
-    return "good";
+/// The word a row names its building's kind with, under the name and for `type:` — what the
+/// building *does*, read from its record: a generator runs recipes, a milestone ends an act, a
+/// tool opens a verb (`capital.opens`), and any other is a building.
+pub fn recipeType(cat: *const roster.Catalog, building: *const roster.GoodDef) []const u8 {
+    if (building.component(comp.Generator) != null) return "generator";
+    if (building.component(comp.Milestone) != null) return "milestone";
+    if (capital.opens(cat, roster.tag_of(building)) != null) return "tool";
+    return "building";
+}
+
+/// How far the first line of `price` stands for the agent: `31/48ma` for a stockpile (the total
+/// of the goods that count toward it, `holdings.total`), `1/2 Corn` for a good. "" when it spends
+/// neither.
+fn reachText(buf: []u8, world: *const World, e: Entity, price: *const roster.Cost) []const u8 {
+    inline for (copy.cost_stockpiles) |field| {
+        const n = @field(price, field);
+        if (n > 0) {
+            const have = holdings.total(world, e, @field(comp, ha.sim.kernel.text.pascal(field)));
+            return std.mem.print(buf, "{d:.0}/{d:.0}{s}", .{ @floor(have), n, copy.stockpile(field).letter }) catch "?";
+        }
+    }
+    if (price.items.len > 0) {
+        const it = price.items[0];
+        const have: f32 = if (std.meta.stringToEnum(ha.sim.ecs.Tag, it.name)) |t| holdings.amount(world, e, t) else 0;
+        return std.mem.print(buf, "{d:.0}/{d:.0} {s}", .{ @floor(have), it.n, it.name }) catch "?";
+    }
+    return "";
 }
 
 /// One row over `q`, what raising a building with its recipe would answer
@@ -382,9 +397,7 @@ pub fn capital_row(
     world: *const World,
     e: Entity,
     set: *uic.TrackSet,
-    rec: *const roster.Building,
-    price: *const roster.Consumes,
-    q: views.Quotes.Build,
+    q: capital.Quote,
     pace: f32,
     kind: Kind,
 ) !Row {
@@ -392,6 +405,8 @@ pub fn capital_row(
     const th = ctx.res.view.theme;
     const cat = &ctx.res.game.catalog;
 
+    const rec = q.recipe;
+    const price = &q.price;
     // Keyed by the recipe's id: the row's identity across re-sorts, filters and a reloaded
     // roster that moves it to another index.
     // One hairline above each row (`.build-row { border-top }`), then the row.
@@ -413,19 +428,19 @@ pub fn capital_row(
         .in_tracks = set,
     }, .{ style.pad_sym(row_pad_x, 6), Style{ .on = &.{.{ .when = .hot, .fill_ink = .panel }} } }); // the row is enabled only when ready
 
-    // Name + the recipe's kind under it (`generator`, `tool`…), the row's type sub-label.
-    place(try name_cell(row, "nm", rec.name, recipeType(cat, rec), look.name), .recipe, 1);
+    // Name + the building's kind under it (`generator`, `tool`…), the row's type sub-label.
+    place(try name_cell(row, "nm", rec.name, recipeType(cat, q.building), look.name), .recipe, 1);
 
     place(try cost_cell(row, "co", price, look.ink), .cost, 1);
 
     if (col(.time).visible(ctx)) {
         var dbuf: [16]u8 = undefined;
-        const days_txt = std.mem.print(&dbuf, "{d:.1}d", .{rec.input.consumes.hours / 24.0 / pace}) catch "?";
+        const days_txt = std.mem.print(&dbuf, "{d:.1}d", .{price.hours / 24.0 / pace}) catch "?";
         place(try cell(row, "dy", days_txt, look.ink, false), .time, 1);
     }
 
     if (col(.effect).visible(ctx)) {
-        place(try cell(row, "sa", rec.copy, look.effect, false), .effect, 1);
+        place(try cell(row, "sa", q.building.copy orelse "", look.effect, false), .effect, 1);
     }
 
     // --- state column: readiness, reach/materials, ownership, or live progress ------------
@@ -463,17 +478,10 @@ pub fn capital_row(
             try state_in.label("time", txt, .{ row_type, style.ink(.fg) });
         },
         .reach => {
-            // How far the first resource of the cost is: `31/48m`.
-            var rbuf: [24]u8 = undefined;
-            var txt: []const u8 = "";
-            for (std.enums.values(roster.Resource)) |r| {
-                const n = price.get(r);
-                if (n <= 0) continue;
-                txt = std.mem.print(&rbuf, "{d:.0}/{d:.0}{s}", .{ ledger.balance(world, e, r), n, r.letter() }) catch "?";
-                break;
-            }
+            // How far the first line of the cost is: `31/48ma`.
+            var rbuf: [40]u8 = undefined;
             try reach_meter(state_in, "meter", q.reach, th.line2);
-            try state_in.label("biomass", txt, .{ row_type, look.ink });
+            try state_in.label("biomass", reachText(&rbuf, world, e, price), .{ row_type, look.ink });
         },
     }
 

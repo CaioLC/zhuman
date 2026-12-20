@@ -18,8 +18,11 @@ const comp = ha.sim.comp;
 const roster = ha.sim.roster;
 const capital = ha.sim.queries.capital;
 const effects = ha.sim.queries.effects;
+const generators = ha.sim.queries.generators;
+const holdings = ha.sim.queries.holdings;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
+const Tag = ha.sim.ecs.Tag;
 
 const uic = ha.ui_client;
 const style = uic.style;
@@ -31,9 +34,9 @@ const RecipeState = uic.UiState.RecipeState;
 const modal_mod = @import("./modal.zig");
 const frame_mod = @import("./dialog_frame.zig");
 const button_mod = @import("./button.zig");
-const generator_tile = @import("./generator_tile.zig");
 const info = @import("./action_info.zig");
 const fmt = @import("../fmt.zig");
+const views = @import("../views.zig");
 
 /// `.recipe-dialog`: 640px.
 pub const width: f32 = 640;
@@ -49,11 +52,11 @@ const tracks = [_]uic.Track{
     .{ .basis = .{ .px = 92 } },
 };
 
-const note = "One recipe runs at a time. The one you switch from stops where it stands and keeps its progress.";
+const note = "One recipe runs at a time. Switching to another starts its cycle again.";
 
 pub const Result = struct {
-    /// The recipe a row's click chose this frame, by action index.
-    pick: ?u16 = null,
+    /// The recipe a row's click chose this frame, by its place in the building's `Generator.v`.
+    pick: ?u8 = null,
     /// The dialog closed this frame: a pick, ×, CLOSE or Escape.
     dismissed: bool = false,
     /// The dialog's own root, for the page to list after its shell.
@@ -83,44 +86,32 @@ fn headRow(parent: El, set: *uic.TrackSet) !void {
     try corner.label("t", "STANDS", .{s});
 }
 
-/// What the player holds of what recipe `ai` makes, and that good's own line:
+/// What the player holds of the first good recipe `r` makes, and that good's own line:
 /// `you hold 0 · Raises your vigor ceiling by one.`
-fn subLine(a: std.mem.Allocator, world: *const World, e: Entity, cat: *const roster.Catalog, ai: u16) ![]const u8 {
-    const out = &cat.actions[ai].output;
+fn subLine(a: std.mem.Allocator, world: *const World, e: Entity, cat: *const roster.Catalog, r: *const roster.Recipe) ![]const u8 {
+    if (r.output.items.len == 0) return "";
+    const g = roster.find_good_named(cat, r.output.items[0].name) orelse return "";
     var nbuf: [8]u8 = undefined;
-    if (out.items.len > 0) {
-        const gi = cat.goodIndex(out.items[0].id) orelse return "";
-        const have = fmt.fmt_amount(&nbuf, ha.sim.queries.stacks.amount(world, e, gi));
-        const copy = cat.goods[gi].copy;
-        return if (copy.len > 0) try a.print("you hold {s} \u{00B7} {s}", .{ have, copy }) else try a.print("you hold {s}", .{have});
-    }
-    const dom = info.dominant(out) orelse return "";
-    for (std.enums.values(roster.Resource)) |r| {
-        if (out.get(r) == null or !std.mem.eql(u8, r.word(), dom.word)) continue;
-        return try a.print("you hold {s} {s}", .{ fmt.fmt_amount(&nbuf, ha.sim.queries.ledger.balance(world, e, r)), dom.word });
-    }
-    return "";
+    const have = fmt.fmt_amount(&nbuf, holdings.amount(world, e, roster.tag_of(g)));
+    const line = g.copy orelse "";
+    return if (line.len > 0) try a.print("you hold {s} \u{00B7} {s}", .{ have, line }) else try a.print("you hold {s}", .{have});
 }
 
 /// A recipe's corner: `● running`, with its progress once it has some, or nothing.
 fn standing(a: std.mem.Allocator, running: bool, progress: f32) ![]const u8 {
+    if (!running) return "";
     const pct = @floor(std.math.clamp(progress, 0, 1) * 100);
-    if (running) return if (progress > 0 and progress < 1) try a.print("\u{25CF} running \u{00B7} {d:.0}%", .{pct}) else "\u{25CF} running";
-    return if (progress > 0) try a.print("kept {d:.0}%", .{pct}) else "";
+    return if (progress > 0 and progress < 1) try a.print("\u{25CF} running \u{00B7} {d:.0}%", .{pct}) else "\u{25CF} running";
 }
 
-/// One recipe row (`.ledger-row`), keyed by the recipe's id. Returns its click and key.
-fn recipeRow(parent: El, world: *const World, e: Entity, set: *uic.TrackSet, ai: u16, running: bool) !struct { clicked: bool, key: u64 } {
+/// One recipe row (`.ledger-row`), keyed by the recipe's id; `progress` is the generator's cycle
+/// (0..1) when `running`. Returns its click and key.
+fn recipeRow(parent: El, world: *const World, e: Entity, set: *uic.TrackSet, rec: *const roster.Recipe, running: bool, progress: f32) !struct { clicked: bool, key: u64 } {
     const ctx = parent.ctx;
     const a = ctx.arena;
     const cat = &ctx.res.game.catalog;
-    const rec = &cat.actions[ai];
-    const h = effects.holdingsOf(world, e).?;
-    const open = effects.gatesMet(cat, h, &rec.input.requires);
-    const verb = effects.terms(cat, &h.goods, h.buildings, ai, ctx.res.game.sim.difficulty);
-    const gens = world.get(e, comp.Generators);
-    const total = ha.sim.res.hours_to_secs(verb.consumes.hours, ctx.res.game.config.secs_per_day);
-    const progress: f32 = if (gens) |g| (if (total > 0) g.progress[ai] / total else 0) else 0;
+    const open = capital.gatesMet(world, e, cat, rec);
+    const verb = effects.terms(rec, ctx.res.game.sim.difficulty);
     const corner_text = if (open) try standing(a, running, progress) else "locked";
 
     const row = try parent.box(rec.id, .{
@@ -134,14 +125,14 @@ fn recipeRow(parent: El, world: *const World, e: Entity, set: *uic.TrackSet, ai:
         .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start }, .gap = 1,
     }, .{});
     try item.label_fit("name", rec.name, .{ .cell_fill = .ellipsis }, .{if (open) name_ink else Style{ .font = 13, .ink = .dim }});
-    try item.label_fit("sub", try subLine(a, world, e, cat, ai), .{ .cell_fill = .ellipsis }, .{style.caption_faint});
+    try item.label_fit("sub", try subLine(a, world, e, cat, rec), .{ .cell_fill = .ellipsis }, .{style.caption_faint});
 
     var cost_buf: [64]u8 = undefined;
-    const cost = generator_tile.cycleCost(cat, &cost_buf, &verb);
-    try row.label_fit("cycle", try a.print("{s} \u{00B7} {d:.0}h", .{ cost, verb.consumes.hours }), .{ .cell_fill = .clip }, .{Style{ .font = 12, .ink = if (open) .fg else .dim }});
+    const cost = info.costText(&cost_buf, &verb.cost);
+    try row.label_fit("cycle", try a.print("{s} \u{00B7} {d:.0}h", .{ cost, verb.cost.hours }), .{ .cell_fill = .clip }, .{Style{ .font = 12, .ink = if (open) .fg else .dim }});
 
     var yield_buf: [48]u8 = undefined;
-    const yield = info.yieldOf(cat, &yield_buf, &verb, 1);
+    const yield = info.yieldOf(&yield_buf, &verb, 1);
     const cell = try row.box("yield", .{ .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row, .cross = .center }, .gap = 6 }, .{});
     (try cell.svg("kind", info.kind_icon(yield.kind), icon_px)).set(.{}, .{Style{ .tint_ink = .dim }});
     try cell.label("t", yield.text, .{Style{ .font = 12, .ink = if (open) .fg else .dim }});
@@ -152,21 +143,34 @@ fn recipeRow(parent: El, world: *const World, e: Entity, set: *uic.TrackSet, ai:
     return .{ .clicked = open and q.clicked, .key = row.get().key };
 }
 
-/// The dialog for generator `bi`, which the agent holds and which lists several recipes. Opens
+/// The generator `def` defines, its building `building`, and the place in its `Generator.v` it
+/// runs: what the dialog reads of it.
+const Held = struct { def: *const roster.GoodDef, gen: comp.Generator, building: Entity, running: ?u8 };
+
+/// The generator `st` names, when agent `e` holds it and it lists several recipes; else null.
+fn heldOf(world: *const World, e: Entity, cat: *const roster.Catalog, st: *const RecipeState) ?Held {
+    const t = std.enums.fromInt(Tag, st.bi) orelse return null;
+    const def = roster.find_good_named(cat, @tagName(t)) orelse return null;
+    const gen = def.component(comp.Generator) orelse return null;
+    if (gen.v.len < 2) return null;
+    const building = holdings.find(world, e, t) orelse return null;
+    if (generators.holderOf(world, building) != e) return null;
+    const run: comp.GeneratorRun = if (world.get(building, comp.GeneratorRun)) |r| r.* else .{};
+    return .{ .def = def, .gen = gen, .building = building, .running = generators.running(&gen, run) };
+}
+
+/// The dialog for generator `held`, which the agent holds and which lists several recipes. Opens
 /// focused on the recipe running, else on the first.
-pub fn recipe_dialog(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity, bi: u16) !Result {
+fn recipe_dialog_of(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity, held: Held) !Result {
     const a = ctx.arena;
     const cat = &ctx.res.game.catalog;
-    const b = &cat.buildings[bi];
-    const none = comp.Generators{};
-    const attached = capital.attachedOf(cat, world.get(e, comp.Generators) orelse &none, bi);
+    const progress: f32 = if (views.generator(world, &ctx.res.game, held.building)) |q| views.cycleFraction(q) else 0;
 
-    var lower: [48]u8 = undefined;
     const frame = try frame_mod.dialog_frame(ctx, .{
         .id = id,
         .width = @min(width, ctx.res.view.metrics.terminal.w - 28),
-        .kicker = try a.print("GENERATOR \u{00B7} {s} \u{00B7} {d} RECIPES", .{ try std.ascii.allocUpperString(a, b.name), b.recipes.len }),
-        .title = try a.print("What should the {s} make?", .{ha.sim.kernel.text.lowerName(b.name, &lower)}),
+        .kicker = try a.print("GENERATOR \u{00B7} {s} \u{00B7} {d} RECIPES", .{ try std.ascii.allocUpperString(a, held.def.name), held.gen.v.len }),
+        .title = try a.print("What should the {s} make?", .{held.def.name}),
     });
 
     // The rows paint their own ground, so the ledger stands 1px inside the dialog's outline.
@@ -177,16 +181,17 @@ pub fn recipe_dialog(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity
     ledger.set(.{ .tracks = set }, .{});
     try headRow(ledger, set);
 
-    var pick: ?u16 = null;
+    var pick: ?u8 = null;
     var focus: ?u64 = null;
     var first: ?u64 = null;
-    for (b.recipes) |rid| {
-        const ai = cat.actionIndex(rid) orelse continue;
-        const running = attached == ai;
-        const r = try recipeRow(ledger, world, e, set, ai, running);
+    for (held.gen.v, 0..) |rid, i| {
+        const rec = roster.find_recipe(cat, rid) orelse continue;
+        const slot: u8 = @intCast(i);
+        const running = held.running == slot;
+        const r = try recipeRow(ledger, world, e, set, rec, running, if (running) progress else 0);
         if (first == null) first = r.key;
         if (running) focus = r.key;
-        if (r.clicked) pick = ai;
+        if (r.clicked) pick = slot;
     }
 
     try frame_mod.dialog_note(frame.footer, "note", note, 360);
@@ -199,25 +204,28 @@ pub fn recipe_dialog(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity
     };
 }
 
+/// The dialog for the generator `st` names, which agent `e` holds and which lists several
+/// recipes; null when it does not stand so. Opens focused on the recipe running, else on the
+/// first.
+pub fn recipe_dialog(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity, st: *const RecipeState) !?Result {
+    const held = heldOf(world, e, &ctx.res.game.catalog, st) orelse return null;
+    return try recipe_dialog_of(ctx, id, world, e, held);
+}
+
 /// The dialog while `st` is open: it builds over the page for the generator `st` names, writes
 /// `AttachRecipe` for a recipe other than the one running, and closes on a pick, ×, CLOSE or
 /// Escape. A generator the agent no longer holds, or one with nothing to choose, closes it.
 /// Returns the dialog's root while it stays open, for the page to list after its shell.
 pub fn recipe_overlay(ctx: *UiCtx, world: *const World, e: Entity, st: *RecipeState) !?*uic.Node {
     if (!st.open) return null;
-    const cat = &ctx.res.game.catalog;
-    const holds = st.bi < cat.buildings.len and cat.buildings[st.bi].recipes.len > 1 and
-        if (effects.holdingsOf(world, e)) |h| h.hasBuilding(cat, st.bi) else false;
-    if (!holds) {
+    const held = heldOf(world, e, &ctx.res.game.catalog, st) orelse {
         st.* = .{};
         return null;
-    }
-    const res = try recipe_dialog(ctx, "recipes", world, e, st.bi);
-    if (res.pick) |ai| {
-        const none = comp.Generators{};
-        if (capital.attachedOf(cat, world.get(e, comp.Generators) orelse &none, st.bi) != ai)
-            _ = ctx.res.game.events.writer(ha.sim.events.AttachRecipe).push(.{ .agent = e, .bi = st.bi, .ai = ai });
-    }
+    };
+    const res = try recipe_dialog_of(ctx, "recipes", world, e, held);
+    if (res.pick) |slot| if (held.running != slot) {
+        _ = ctx.res.game.events.writer(ha.sim.events.AttachRecipe).push(.{ .agent = e, .building = held.building, .slot = slot });
+    };
     if (res.dismissed) st.* = .{};
     return if (st.open) res.root else null;
 }

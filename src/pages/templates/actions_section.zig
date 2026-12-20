@@ -44,11 +44,17 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const actions = ha.sim.queries.actions;
+const effects = ha.sim.queries.effects;
+const generators = ha.sim.queries.generators;
+const holdings = ha.sim.queries.holdings;
 const roster = ha.sim.roster;
+const res_mod = ha.sim.res;
 const query = @import("../query.zig");
 const views = @import("../views.zig");
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
+const Tag = ha.sim.ecs.Tag;
+const Act = comp.Milestone.Act;
 
 const uic = ha.ui_client;
 const el = uic.elements;
@@ -63,39 +69,38 @@ const scroll_view_mod = @import("./scroll_view.zig");
 const cc = @import("./catalog_controls.zig");
 const browser = @import("./browser.zig");
 const copy = @import("./copy.zig");
+const pascal = ha.sim.kernel.text.pascal;
 
 const section_gap: f32 = 12;
 const grid_gap: f32 = 10;
 /// The compact catalog packs its tiles tighter (the prototype's `.act-two .action-grid`).
 const compact_grid_gap: f32 = 6;
-/// The most verbs one frame lists.
-const max_verbs = 64;
-/// The most entries one frame lists: the verbs, then the generators by building.
-const max_entries = max_verbs + roster.max_buildings;
 
 /// One act's ACTIONS content.
 pub const Shelf = struct {
-    act: u8,
+    act: Act,
     subtitle: []const u8,
     /// The tiles' type scale: Act II's long catalog lists its tiles compact.
     density: action_tile_mod.Density = .regular,
 
-    /// Whether verb `ai` is one of this shelf's labor verbs: no generator runs it, of this act.
-    pub fn holds(self: Shelf, cat: *const roster.Catalog, ai: usize) bool {
-        return cat.runBy(ai) == null and cat.actionAct(ai) == self.act;
+    /// Whether recipe `r` is one of this shelf's verbs by hand: no generator runs it, it raises
+    /// no building, and it opens in this act (`roster.act_of_recipe`).
+    pub fn holds(self: Shelf, cat: *const roster.Catalog, r: *const roster.Recipe) bool {
+        return roster.generator_of(cat, r.id) == null and roster.raises(cat, r) == null and roster.act_of_recipe(cat, r) == self.act;
     }
 
-    /// Whether building `bi` is one of this shelf's generators: a building that runs recipes,
-    /// of this act or an earlier one (the settlement keeps what the household built).
-    pub fn holdsGenerator(self: Shelf, cat: *const roster.Catalog, bi: usize) bool {
-        return cat.buildings[bi].isGenerator() and cat.buildingAct(bi) <= self.act;
+    /// Whether the building `g` defines is one of this shelf's generators: one whose `Generator`
+    /// lists recipes, of this act or an earlier one (the settlement keeps what the household
+    /// built).
+    pub fn holdsGenerator(self: Shelf, cat: *const roster.Catalog, g: *const roster.GoodDef) bool {
+        return g.component(comp.Generator) != null and @intFromEnum(roster.act_of_good(cat, g)) <= @intFromEnum(self.act);
     }
 };
 
 /// The labor verbs the act authors.
 pub fn authoredTotal(cat: *const roster.Catalog, shelf: Shelf) usize {
     var n: usize = 0;
-    for (0..cat.actions.len) |ai| n += @intFromBool(shelf.holds(cat, ai));
+    for (cat.recipes) |*r| n += @intFromBool(shelf.holds(cat, r));
     return n;
 }
 
@@ -123,13 +128,21 @@ pub const Show = enum(u8) {
     }
 };
 
-/// One entry this frame, a held verb or a held generator: its kind and catalog index, its id
-/// and name, its standing, what it sorts by, and its line items joined for `in:`/`out:`.
+/// What an entry is, with the answer it was listed with.
+pub const Of = union(Kind) {
+    /// A verb by hand: its recipe and what it answers (`views.labor`, `actions.Quote`).
+    verb: struct { recipe: *const roster.Recipe, quote: actions.Quote },
+    /// A generator the agent holds: its building's definition and the agent's entity of it, and
+    /// where it stands (`views.generator`, `generators.Quote`), null while it runs no recipe.
+    generator: struct { def: *const roster.GoodDef, building: Entity, quote: ?generators.Quote },
+};
+
+/// One entry this frame, a held verb or a held generator: what it is (`Of`), its key and name,
+/// its standing, what it sorts by, and its line items joined for `in:`/`out:`.
 pub const Entry = struct {
-    kind: Kind,
-    /// The entry's index: a verb's in `cat.actions`, a generator's in `cat.buildings`.
-    index: u16,
-    /// The tile's key: the verb's id, or the generator building's.
+    of: Of,
+    /// The tile's key and the name the view's hidden set (`CatalogState.hidden`) holds it by:
+    /// the verb's recipe id, or the generator building's tag as written.
     id: []const u8,
     /// What `NAME` sorts by: the verb's name, or the generator's.
     name: []const u8,
@@ -153,6 +166,9 @@ pub const Entry = struct {
     out_buf: [128]u8 = undefined,
     out_len: usize = 0,
 
+    pub fn kind(self: *const Entry) Kind {
+        return self.of;
+    }
     fn ins(self: *const Entry) []const u8 {
         return self.in_buf[0..self.in_len];
     }
@@ -182,48 +198,64 @@ fn verbState(s: actions.Standing) []const u8 {
 }
 
 /// The word a generator's `state:` answers with, in the prototype's words: a charging cycle is
-/// accumulating, and vigor or inputs it cannot pay read as short. One that runs no recipe is
-/// `empty`.
-fn generatorState(q: views.Quotes.Generator) []const u8 {
+/// accumulating, and vigor it cannot pay reads as short. One that runs no recipe is `empty`.
+fn generatorState(q: generators.Quote) []const u8 {
     return switch (q.standing) {
         .ready => "ready",
         .charging => "accumulating",
         .off => "off",
-        .energy, .short => "short",
+        .energy => "short",
     };
 }
 
+/// The stockpiles a line names or counts toward, one bit per field of `copy.cost_stockpiles`.
+const Groups = std.StaticBitSet(copy.cost_stockpiles.len);
+
+/// The stockpiles the good named `name` counts toward: each whose component its definition sets
+/// (`comp.Food` for food).
+fn groupsOf(cat: *const roster.Catalog, name: []const u8) Groups {
+    var gs: Groups = .empty;
+    const g = roster.find_good_named(cat, name) orelse return gs;
+    inline for (copy.cost_stockpiles, 0..) |field, i| {
+        if (g.component(@field(comp, pascal(field)))) |per| {
+            if (per.v > 0) gs.set(i);
+        }
+    }
+    return gs;
+}
+
 /// What a verb spends, for `in:` (`joinLine`); returns the length written.
-fn joinRequires(cat: *const roster.Catalog, out: []u8, req: *const roster.Consumes) usize {
-    var moved: std.EnumSet(roster.Resource) = .empty;
-    for (std.enums.values(roster.Resource)) |r| if (req.get(r) > 0) moved.insert(r);
-    return joinLine(cat, out, moved, req.items);
+fn joinRequires(cat: *const roster.Catalog, out: []u8, cost: *const roster.Cost) usize {
+    var groups: Groups = .empty;
+    inline for (copy.cost_stockpiles, 0..) |field, i| {
+        if (@field(cost, field) > 0) groups.set(i);
+    }
+    for (cost.items) |it| groups.setUnion(groupsOf(cat, it.name));
+    return joinLine(out, groups, cost.items);
 }
 
 /// What a verb yields, for `out:` (`joinLine`); returns the length written.
 fn joinOutput(cat: *const roster.Catalog, out: []u8, o: *const roster.Output) usize {
-    var moved: std.EnumSet(roster.Resource) = .empty;
-    for (std.enums.values(roster.Resource)) |r| if (o.get(r) != null) moved.insert(r);
-    return joinLine(cat, out, moved, o.items);
+    var groups: Groups = .empty;
+    for (o.items) |it| groups.setUnion(groupsOf(cat, it.name));
+    return joinLine(out, groups, o.items);
 }
 
-/// One side of a verb's lines, space-separated into `out`: the resources it moves and the ones
-/// its goods count toward, each by its id and the word the player reads where they differ
+/// One side of a verb's lines, space-separated into `out`: the stockpiles it moves and the ones
+/// its goods count toward, each by its field and the word the player reads where they differ
 /// (`biomass materials`), then each good by its name. So `out:food` finds a verb that yields
 /// berries, and `out:berries` finds it too. Returns the length written; a line that overflows
 /// `out` keeps the words that fit.
-fn joinLine(cat: *const roster.Catalog, out: []u8, moved: std.EnumSet(roster.Resource), items: anytype) usize {
-    var groups = moved;
-    for (items) |it| if (cat.goodIndex(it.id)) |gi| {
-        for (std.enums.values(roster.Resource)) |r| if (cat.goods[gi].get(r) > 0) groups.insert(r);
-    };
+fn joinLine(out: []u8, groups: Groups, items: anytype) usize {
     var w = std.Io.Writer.fixed(out);
-    var rs = groups.iterator();
-    while (rs.next()) |r| {
-        joinWord(&w, @tagName(r)) catch break;
-        if (!std.mem.eql(u8, r.word(), @tagName(r))) joinWord(&w, r.word()) catch break;
+    inline for (copy.cost_stockpiles, 0..) |field, i| {
+        if (groups.isSet(i)) {
+            joinWord(&w, field) catch return w.buffered().len;
+            const word = copy.stockpile(field).word;
+            if (!std.mem.eql(u8, word, field)) joinWord(&w, word) catch return w.buffered().len;
+        }
     }
-    for (items) |it| joinWord(&w, if (cat.goodIndex(it.id)) |gi| cat.goods[gi].name else it.id) catch break;
+    for (items) |it| joinWord(&w, it.name) catch break;
     return w.buffered().len;
 }
 
@@ -240,7 +272,7 @@ const ActionRow = struct {
             .in => self.e.ins(),
             .out => self.e.outs(),
             .state => self.e.state,
-            .type => @tagName(self.e.kind),
+            .type => @tagName(self.e.kind()),
             else => "",
         };
     }
@@ -252,81 +284,67 @@ const ActionRow = struct {
     }
 };
 
-/// Every entry of the shelf: the verbs `quotes`, the agent's, answers for in authored order,
-/// then the generators it holds in authored order — each on the terms of the recipe it runs at
-/// difficulty `d` (the run's, `Sim.difficulty`), or `empty` when it runs none. Pure over world,
-/// catalog and quotes.
-pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, quotes: *const views.Quotes, shelf: Shelf, buf: []Entry) []Entry {
+/// Every entry of the shelf for agent `e` at config `cfg` and difficulty `d` (the run's): the
+/// verbs it holds, each with its answer (`actions.quote`), in authored order, then the generators
+/// it holds in authored order, each with where it stands (`generators.quote`), on the terms of the
+/// recipe it runs, or `empty` when it runs none. Pure over world and catalog.
+pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, cfg: res_mod.Config, d: res_mod.Difficulty, shelf: Shelf, buf: []Entry) []Entry {
     var n: usize = 0;
-    for (cat.actions, 0..) |*rec, i| {
-        if (!shelf.holds(cat, i)) continue;
+    for (cat.recipes) |*r| {
+        if (!shelf.holds(cat, r)) continue;
         if (n == buf.len) break;
-        const ai: u16 = @intCast(i);
-        const q = quotes.verbs[ai] orelse continue;
-        const verb = actions.verbOf(world, e, cat, ai, d) orelse continue;
+        const q = actions.quote(world, e, cat, cfg, d, r) orelse continue;
         const state = verbState(q.standing);
         buf[n] = .{
-            .kind = .verb, .index = ai, .id = rec.id, .name = rec.name, .state = state, .ready = q.standing == .ready,
-            .order = @intCast(n), .energy = verb.consumes.energy, .hours = verb.consumes.hours, .rank = stateRank(state),
+            .of = .{ .verb = .{ .recipe = r, .quote = q } }, .id = r.id, .name = r.name, .state = state,
+            .ready = q.ready(), .order = @intCast(n), .energy = q.verb.cost.energy, .hours = q.verb.cost.hours, .rank = stateRank(state),
         };
-        buf[n].in_len = joinRequires(cat, &buf[n].in_buf, &verb.consumes);
-        buf[n].out_len = joinOutput(cat, &buf[n].out_buf, &verb.output);
+        buf[n].in_len = joinRequires(cat, &buf[n].in_buf, &q.verb.cost);
+        buf[n].out_len = joinOutput(cat, &buf[n].out_buf, &q.verb.output);
         n += 1;
     }
-    const holdings = ha.sim.queries.effects.holdingsOf(world, e) orelse return buf[0..n];
-    const none = comp.Generators{};
-    const gens = world.get(e, comp.Generators) orelse &none;
-    for (cat.buildings, 0..) |*b, i| {
-        if (!shelf.holdsGenerator(cat, i) or !holdings.hasBuilding(cat, i)) continue;
+    for (cat.goods) |*g| {
+        if (!shelf.holdsGenerator(cat, g)) continue;
+        const tag = roster.tag_of(g);
+        const building = holdings.find(world, e, tag) orelse continue;
+        if (generators.holderOf(world, building) != e) continue;
         if (n == buf.len) break;
-        const bi: u16 = @intCast(i);
-        buf[n] = .{ .kind = .generator, .index = bi, .id = b.id, .name = b.name, .state = "empty", .ready = false, .order = @intCast(n) };
-        // The recipe it runs, on its running terms; none leaves the entry empty.
-        if (ha.sim.queries.capital.attachedOf(cat, gens, bi)) |ai| if (quotes.generators[ai]) |q| {
-            if (ha.sim.queries.capital.runningTerms(world, e, cat, d, ai)) |verb| {
-                const state = generatorState(q);
-                // A generator answers to its name and to the recipe it runs.
-                const hay = std.mem.print(&buf[n].hay_buf, "{s} {s}", .{ b.name, cat.actions[ai].name }) catch "";
-                buf[n].hay_len = hay.len;
-                buf[n].state = state;
-                buf[n].ready = q.ready();
-                buf[n].energy = verb.consumes.energy;
-                buf[n].hours = verb.consumes.hours;
-                buf[n].rank = stateRank(state);
-                buf[n].in_len = joinRequires(cat, &buf[n].in_buf, &verb.consumes);
-                buf[n].out_len = joinOutput(cat, &buf[n].out_buf, &verb.output);
-            }
+        const q = generators.quote(world, cat, &cfg, d, building);
+        buf[n] = .{
+            .of = .{ .generator = .{ .def = g, .building = building, .quote = q } }, .id = g.name,
+            .name = g.name, .state = "empty", .ready = false, .order = @intCast(n),
         };
+        // The recipe it runs, on its terms; none leaves the entry empty.
+        if (q) |gq| {
+            const terms = effects.terms(gq.recipe, d);
+            const state = generatorState(gq);
+            // A generator answers to its name and to the recipe it runs.
+            const hay = std.mem.print(&buf[n].hay_buf, "{s} {s}", .{ g.name, gq.recipe.name }) catch "";
+            buf[n].hay_len = hay.len;
+            buf[n].state = state;
+            buf[n].ready = gq.ready();
+            buf[n].energy = terms.cost.energy;
+            buf[n].hours = terms.cost.hours;
+            buf[n].rank = stateRank(state);
+            buf[n].in_len = joinRequires(cat, &buf[n].in_buf, &terms.cost);
+            buf[n].out_len = joinOutput(cat, &buf[n].out_buf, &terms.output);
+        }
         n += 1;
     }
     return buf[0..n];
 }
 
-/// The hidden set's number for an entry: a verb's action index, a generator's building index
-/// after every action's.
-pub fn slot(ent: *const Entry) usize {
-    return switch (ent.kind) {
-        .verb => ent.index,
-        .generator => roster.max_actions + @as(usize, ent.index),
-    };
-}
-
-/// The hidden set's number for the verb or generator building `id`, as `slot` numbers its
-/// entry; null when the catalog holds no such record.
-pub fn slotOf(cat: *const roster.Catalog, id: []const u8) ?usize {
-    if (cat.actionIndex(id)) |ai| return ai;
-    if (cat.buildingIndex(id)) |bi| return roster.max_actions + @as(usize, bi);
+/// The name the view's hidden set holds an entry by, as `Entry.id` names it: `id` when it is a
+/// recipe's id or a building's tag as written, else null.
+pub fn keyOf(cat: *const roster.Catalog, id: []const u8) ?[]const u8 {
+    if (roster.find_recipe(cat, id)) |r| return r.id;
+    if (roster.find_good_named(cat, id)) |g| if (g.tag(ha.sim.tag.Building)) return g.name;
     return null;
-}
-
-comptime {
-    std.debug.assert(max_verbs >= roster.max_actions);
-    std.debug.assert(roster.max_actions + roster.max_buildings <= CatalogState.max_hidden);
 }
 
 /// Whether the view's hidden set holds `ent`.
 pub fn isHidden(st: *const CatalogState, ent: *const Entry) bool {
-    return st.hidden.isSet(slot(ent));
+    return st.hidden.isSet(ent.id);
 }
 
 /// How many of `list` the view hides.
@@ -338,7 +356,7 @@ pub fn hiddenCount(list: []const Entry, st: *const CatalogState) usize {
 
 /// Hide `ent`, or unhide it when it is hidden; an entry the set cannot hold stays shown.
 pub fn toggleHidden(st: *CatalogState, ent: *const Entry) void {
-    st.hidden.toggle(slot(ent));
+    st.hidden.toggle(ent.id);
 }
 
 /// Empty the hidden set and return to the full grid.
@@ -368,7 +386,7 @@ pub fn filter(list: []Entry, query_text: []const u8, show: Show) []Entry {
     const q = query.parse(query_text);
     var n: usize = 0;
     for (list) |ent| {
-        if (show.admits(ent.kind) and query.matches(&q, ActionRow{ .e = &ent })) {
+        if (show.admits(ent.kind()) and query.matches(&q, ActionRow{ .e = &ent })) {
             list[n] = ent;
             n += 1;
         }
@@ -461,7 +479,7 @@ fn unhideAllButton(parent: El) !bool {
 /// The heading's eyebrow, `{n} VERBS · {m} GENERATORS`, into the heading's top row.
 fn kindToggles(top: El, list: []const Entry, st: *CatalogState) !void {
     var verbs: usize = 0;
-    for (list) |ent| verbs += @intFromBool(ent.kind == .verb);
+    for (list) |*ent| verbs += @intFromBool(ent.kind() == .verb);
     const row = try top.box("count", .{ .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row, .cross = .center } }, .{});
     var vbuf: [16]u8 = undefined;
     var gbuf: [24]u8 = undefined;
@@ -496,12 +514,12 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
     }, .{});
     const st = catalog_state orelse section.state(CatalogState);
 
-    // The agent's quotes and the pace its body works at, worked out once for every tile.
-    const quotes = views.quotes(world, &ctx.res.game, e);
+    // The pace the agent's body works at, worked out once for every tile; each entry keeps its
+    // answer.
     const pace: f32 = if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1;
     // The heading counts each kind the actor holds — the same set the summary counts against.
-    var buf: [max_entries]Entry = undefined;
-    const all = if (quotes) |*q| held(world, e, cat, ctx.res.game.sim.difficulty, q, shelf, &buf) else buf[0..0];
+    const buf = try ctx.arena.alloc(Entry, cat.recipes.len + cat.goods.len);
+    const all = held(world, e, cat, ctx.res.game.config, ctx.res.game.sim.difficulty, shelf, buf);
     const heading = try browser.browser_heading_bare(section, "heading", "ACTIONS", shelf.subtitle);
     try kindToggles(heading.top, all, st);
 
@@ -552,15 +570,16 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
     // a re-sort or a query.
     for (shown, 0..) |*ent, pos| {
         const lane = grid.lanes[pos % 2];
-        const tile: ?action_tile_mod.Tile = switch (ent.kind) {
-            .generator => if (try generator_tile.generatorTile(lane, world, e, &quotes.?, ent.index, shelf.density, hide)) |g| blk: {
-                if (g.pick) pick = ent.index;
-                break :blk g.tile;
+        const tile: ?action_tile_mod.Tile = switch (ent.of) {
+            .generator => |g| if (try generator_tile.generatorTile(lane, world, e, g.def, g.building, g.quote, shelf.density, hide)) |gt| blk: {
+                if (gt.pick) pick = @intFromEnum(roster.tag_of(g.def));
+                break :blk gt.tile;
             } else null,
-            .verb => if (try action_tile_mod.action_tile(lane, world, e, &quotes.?, pace, ent.index, ent.id, shelf.density, hide)) |tl| blk: {
-                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = e, .ai = ent.index });
+            .verb => |v| blk: {
+                const tl = try action_tile_mod.action_tile(lane, world, e, v.recipe, v.quote, pace, shelf.density, hide);
+                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = e, .recipe = roster.id_of(v.recipe) });
                 break :blk tl;
-            } else null,
+            },
         };
         if (tile) |tl| {
             action_tile_mod.place(tl, shelf.density);
@@ -573,18 +592,19 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-const act_one_test = Shelf{ .act = 1, .subtitle = "" };
+const stacks_sys = ha.sim.systems.stacks;
+const act_one_test = Shelf{ .act = .act_one, .subtitle = "" };
 
-/// A lone actor with a stocked larder and materials, holding the verbs with no gate and no goods.
-fn actor(w: *World) Entity {
-    const e = w.spawn(.{
-        comp.Vigor{ .v = 15, .max = 15 },
-        comp.InventoryFood{ .v = 20, .quality = 1, .spoils = 0 },
-        comp.InventoryBiomass{ .v = 30 },
-        comp.Buildings{},
-        comp.Generators{},
-        comp.Granted{},
-    });
+/// The most entries a test lists.
+const max_entries = 256;
+
+/// A lone actor with a stocked larder (berries) and materials (wood), holding the shack, which
+/// the run grants, and the verbs with no gate.
+fn actor(w: *World, cat: *const roster.Catalog) Entity {
+    const e = w.spawn(.{ comp.Vigor{ .v = 15, .max = 15 }, comp.Metabolism{}, comp.Holdings{} });
+    stacks_sys.set(w, cat, e, .Berries, 100); // 20 food
+    stacks_sys.set(w, cat, e, .Wood, 30); // 30 materials
+    stacks_sys.set(w, cat, e, .Shack, 1);
     return e;
 }
 

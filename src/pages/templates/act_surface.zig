@@ -31,6 +31,13 @@ const activity_to_section: f32 = 14;
 /// The most views a surface carries.
 pub const max_views = 5;
 
+/// The views every act's surface shows, in tab order.
+pub const View = enum(usize) { actions, build, market };
+/// The tab labels, one per `View`.
+pub const view_labels = [_][]const u8{ "ACTIONS", "BUILD", "MARKET" };
+/// MARKET owns the whole surface: no strips, no log, the Status rail collapsed on entry.
+pub const focus_views = [_]usize{@intFromEnum(View.market)};
+
 /// What the activity strip shows: the actor's work state, its subject, and time left.
 pub const Activity = struct {
     state: market_strip_mod.ActivityState,

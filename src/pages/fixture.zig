@@ -56,21 +56,17 @@ const t = @import("./templates/root.zig");
 /// the Act II shared-shell catalogs; `title` is the title screen with its attract loop pinned.
 pub const Screen = enum { act_one, act_two, gameover, act_one_end, title };
 
-/// The passerby's visit state a fixture wants reachable. `absent` leaves the market strip
-/// dormant; `present` seeds a dealable encounter with a full satchel so the trade dialog can
-/// open. Mirrors `sim.res.market.Phase` but names only the two states a fixture cares to reach.
-pub const Encounter = enum { absent, present };
+/// One owned good or building for a fixture: its tag (`.FishingRod`), how many, and for a
+/// generator the recipe attached, by id (null keeps the run's: its only one, or none), and the
+/// mode its corner shows, seeded every frame like the count (null leaves the run's mode).
+pub const Owned = struct { good: ecs.Tag, n: u32, mode: ?comp.GeneratorRun.Mode = null, recipe: ?[]const u8 = null };
 
-/// One owned good or building for a fixture: a record id, how many, and for a generator the
-/// recipe attached (null keeps the run's: its only one, or none) and the mode its corner shows,
-/// seeded every frame like the count (null leaves the run's mode).
-pub const Owned = struct { id: []const u8, n: u32, mode: ?comp.Generators.Mode = null, recipe: ?[]const u8 = null };
-
-/// Owning the hatchet, fishing rod and spear puts all five body-occupying verbs on ACTIONS.
-const five_verbs = [_]Owned{
-    .{ .id = "hatchet", .n = 1 },
-    .{ .id = "fish_rod", .n = 1 },
-    .{ .id = "spear", .n = 1 },
+/// Owning the hatchet, fishing rod and spear opens Split wood, Fish and Hunt beside the verbs no
+/// gate holds.
+const verb_tools = [_]Owned{
+    .{ .good = .Hatchet, .n = 1 },
+    .{ .good = .FishingRod, .n = 1 },
+    .{ .good = .Spear, .n = 1 },
 };
 
 /// A deterministic actor balance sheet. Each field seeds the player to an exact value every
@@ -79,10 +75,11 @@ const five_verbs = [_]Owned{
 pub const Balances = struct {
     /// Vigor current / ceiling. Null keeps the rested spawn baseline (10/10).
     vigor: ?struct { v: f32, max: f32 } = null,
-    /// Larder units. Null keeps the thin perishable spawn larder.
-    food: ?f32 = null,
-    /// Stockpiled Biomass (displayed as Materials in Act I). Null keeps the empty stockpile.
-    biomass: ?f32 = null,
+    /// The FOOD stockpile, seeded as the goods that count toward it (`stockpile_goods`). Null
+    /// seeds none.
+    food: ?u32 = null,
+    /// The MATERIALS stockpile (`biomass`), seeded the same way. Null seeds none.
+    biomass: ?u32 = null,
     /// Metabolism rate multiplier (eating policy). Null keeps the spawn's rate.
     metabolism: ?f32 = null,
     /// Owned goods and buildings, each by its tag. What they open follows from the catalog, so a
@@ -116,14 +113,16 @@ pub const Spec = struct {
     /// The game clock, in whole in-game days. Fixes the header's day counter deterministically
     /// (the production page derives the day from `sim.elapsed`).
     day: u32 = 1,
-    /// The passerby's visit state this fixture seeds.
-    encounter: Encounter = .absent,
+    /// The passerby's visit state this fixture seeds: `absent` leaves the market strip dormant;
+    /// `present` seeds a dealable encounter with a full satchel so the trade dialog can open.
+    encounter: DebugPoke.Encounter = .absent,
     /// The actor's exact holdings/vigor/larder for this fixture.
     balances: Balances = .{},
     /// The Act II settlement the actor is seeded into, if the fixture is past the curtain.
     settlement: ?Settlement = null,
-    /// Event-log history, oldest first. Empty keeps the run's own log.
-    log: []const LogLine = &.{},
+    /// Event-log history, oldest first, each line stamped at its in-game day (from 1) and hour.
+    /// Empty keeps the run's own log.
+    log: []const DebugPoke.LogLine = &.{},
     /// Open on the first frame with the Status rail collapsed.
     rail_collapsed: bool = false,
     /// Open on the first frame with the Status rail expanded, even on a focus view.
@@ -145,12 +144,10 @@ pub const Spec = struct {
     /// The title screen's screen and the attract loop's pinned time (`screen = .title`).
     title_screen: ha.res.TitleScreen = .menu,
     attract_s: f32 = 6,
-    /// The MARKET view's state on the first frame (Act I's `view = 2`, Act II's `view = 3`).
-    market: ?uic.UiState.MarketState = null,
     /// The Exchange on the first frame (standing or not), the settlement's population
     /// (`Sim.population`; null keeps the stand-in), and whether the Exchange card opens with
     /// the details showing (`screen = .act_two`, `view = 1`).
-    exchange: ha.sim.Sim.Exchange = .{},
+    exchange: ha.sim.market.exchange.State = .{},
     population: ?f32 = null,
     exchange_open: bool = false,
     /// The active catalog's search text and sort on the first frame (ACTIONS or BUILD).
@@ -178,11 +175,21 @@ pub const Spec = struct {
     merchant_away: bool = false,
 };
 
-/// One seeded event-log line, stamped at in-game `day` (from 1) and `hour` of that day.
-pub const LogLine = struct { day: u32 = 1, hour: f32 = 0, tone: ha.sim.log.Tone = .normal, text: []const u8 };
+/// One stockpile amount for a fixture's stocks: the stockpile by its `roster.Cost` field name
+/// (`"fuel"`), seeded as the goods that count toward it (`stockpile_goods`).
+pub const Amount = struct { stockpile: []const u8, n: u32 };
 
-/// One resource amount for a fixture's stocks.
-pub const Amount = struct { item: ha.sim.roster.Resource, n: f32 };
+/// The good a fixture seeds each stockpile as, by its `roster.Cost` field name: one whose unit
+/// counts one toward it, and for fuel, which no such good counts toward, Charcoal at five. A
+/// stockpile amount is a whole number of its good.
+const stockpile_goods = [_]struct { []const u8, ecs.Tag }{
+    .{ "food", .Corn },
+    .{ "biomass", .Wood },
+    .{ "fiber", .Flax },
+    .{ "fuel", .Charcoal },
+    .{ "metal", .IronOre },
+    .{ "minerals", .Stone },
+};
 
 /// An Act II settlement: the exact stocks it holds, and the build going up, by its raising
 /// recipe's id, if any. Owned goods and the body come from `Balances` as in Act I. Coin is no
@@ -195,70 +202,57 @@ pub const Settlement = struct {
 /// The settlement the Act II fixtures show: thin stocks, and a granary going up.
 const settlement = Settlement{
     .stocks = &.{
-        .{ .item = .fiber, .n = 9 },
-        .{ .item = .fuel, .n = 14 },
-        .{ .item = .metal, .n = 7 },
-        .{ .item = .minerals, .n = 3 },
-        .{ .item = .biomass, .n = 31 },
-        .{ .item = .coin, .n = 42 },
+        .{ .stockpile = "fiber", .n = 9 },
+        .{ .stockpile = "fuel", .n = 15 },
+        .{ .stockpile = "metal", .n = 7 },
+        .{ .stockpile = "minerals", .n = 3 },
+        .{ .stockpile = "biomass", .n = 31 },
     },
-    .building = "granary",
+    .building = "make_granary",
 };
 
 /// The settlement on the Exchange's threshold: stocks that cover the Exchange's price.
 const exchange_settlement = Settlement{
     .stocks = &.{
-        .{ .item = .fiber, .n = 9 },
-        .{ .item = .fuel, .n = 14 },
-        .{ .item = .metal, .n = 30 },
-        .{ .item = .minerals, .n = 44 },
-        .{ .item = .biomass, .n = 96 },
-        .{ .item = .coin, .n = 42 },
+        .{ .stockpile = "fiber", .n = 9 },
+        .{ .stockpile = "fuel", .n = 15 },
+        .{ .stockpile = "metal", .n = 30 },
+        .{ .stockpile = "minerals", .n = 44 },
+        .{ .stockpile = "biomass", .n = 96 },
     },
 };
 
-/// The settlement down to 4 coin: what the merchant's coin refusals read against.
-const poor_settlement = Settlement{
-    .stocks = &.{
-        .{ .item = .fiber, .n = 9 },
-        .{ .item = .fuel, .n = 14 },
-        .{ .item = .metal, .n = 7 },
-        .{ .item = .minerals, .n = 3 },
-        .{ .item = .biomass, .n = 31 },
-        .{ .item = .coin, .n = 4 },
-    },
-};
-
-/// Act I goods of five buildable kinds, the rope bag and leaf bed among them: the Shelter's
-/// gate and its GOODS condition met.
+/// Act I goods and buildings with the Shelter's gates among them: the firepit, the rope bag and
+/// the leaf bed.
 const shelter_goods = [_]Owned{
-    .{ .id = "sandals", .n = 1 },
-    .{ .id = "rope_bag", .n = 1 },
-    .{ .id = "root_cellar", .n = 1 },
-    .{ .id = "leaf_bed", .n = 1 },
-    .{ .id = "wire_snares", .n = 1 },
+    .{ .good = .Sandals, .n = 1 },
+    .{ .good = .Firepit, .n = 1 },
+    .{ .good = .RopeBag, .n = 1 },
+    .{ .good = .LeafBed, .n = 1 },
+    .{ .good = .WireSnares, .n = 1 },
 };
 
 /// The lone actor the Act I MARKET shows: food and materials stocked as corn and wood, two pairs
 /// of sandals, two hatchets and a leaf bed, and three buildings, which MARKET does not list.
 const act_one_market_balances = Balances{
     .vigor = .{ .v = 14, .max = 15 },
-    .food = 11.6,
+    .food = 12,
     .biomass = 31,
     .goods = &.{
-        .{ .id = "sandals", .n = 2 },
-        .{ .id = "hatchet", .n = 2 },
-        .{ .id = "wire_snares", .n = 1 },
-        .{ .id = "farm_bed", .n = 1 },
-        .{ .id = "root_cellar", .n = 1 },
-        .{ .id = "leaf_bed", .n = 1 },
+        .{ .good = .Sandals, .n = 2 },
+        .{ .good = .Hatchet, .n = 2 },
+        .{ .good = .WireSnares, .n = 1 },
+        .{ .good = .FarmBed, .n = 1 },
+        .{ .good = .RootCellar, .n = 1 },
+        .{ .good = .LeafBed, .n = 1 },
     },
 };
 
 /// Act I's generators: the shack empty, the snares on, the farm bed on auto.
 const act_one_generators = [_]Owned{
-    .{ .id = "wire_snares", .n = 1, .mode = .on },
-    .{ .id = "farm_bed", .n = 1, .mode = .auto },
+    .{ .good = .Shack, .n = 1 },
+    .{ .good = .WireSnares, .n = 1, .mode = .on },
+    .{ .good = .FarmBed, .n = 1, .mode = .auto },
 };
 
 /// The settlement's body and buildings: the firepit and the forge, each opening a recipe.
@@ -266,21 +260,8 @@ const settlement_balances = Balances{
     .vigor = .{ .v = 6, .max = 15 },
     .food = 22,
     .goods = &.{
-        .{ .id = "firepit", .n = 1 },
-        .{ .id = "forge", .n = 1 },
-    },
-};
-
-/// The settlement's balances plus two made goods a neighbour trades in, so the INVENTORY rows
-/// show a good's short effect beside its spare.
-const market_stall_balances = Balances{
-    .vigor = settlement_balances.vigor,
-    .food = settlement_balances.food,
-    .goods = &.{
-        .{ .id = "firepit", .n = 1 },
-        .{ .id = "forge", .n = 1 },
-        .{ .id = "fish_net", .n = 2 },
-        .{ .id = "work_clothes", .n = 3 },
+        .{ .good = .Firepit, .n = 1 },
+        .{ .good = .Forge, .n = 1 },
     },
 };
 
@@ -290,12 +271,11 @@ const settlement_generator_balances = Balances{
     .vigor = .{ .v = 6, .max = 15 },
     .food = 22,
     .goods = &.{
-        .{ .id = "firepit", .n = 1 },
-        .{ .id = "forge", .n = 1 },
-        .{ .id = "lean_to", .n = 1 },
-        .{ .id = "wire_snares", .n = 1, .mode = .on },
-        .{ .id = "farm_bed", .n = 1, .mode = .auto },
-        .{ .id = "garden_bed_two", .n = 1, .mode = .off },
+        .{ .good = .Firepit, .n = 1 },
+        .{ .good = .Forge, .n = 1 },
+        .{ .good = .WireSnares, .n = 1, .mode = .on },
+        .{ .good = .FarmBed, .n = 1, .mode = .auto },
+        .{ .good = .Coop, .n = 1, .mode = .off },
     },
 };
 
@@ -306,36 +286,36 @@ const settlement_generator_balances = Balances{
 pub const catalog = [_]Spec{
     .{
         .name = "act_one_default",
-        .about = "Act I at the 900x820 reference: rested actor, empty stockpile, no passerby, the snares and an auto garden bed.",
+        .about = "Act I at the 900x820 reference: rested actor, empty stockpile, no passerby, the empty shack, the snares and an auto farm bed.",
         .day = 1,
         .balances = .{ .goods = &act_one_generators },
     },
     .{
         .name = "act_one_working",
-        .about = "Act I mid-run: representative holdings, materials toward Shelter, all five verbs, a scrollable log.",
+        .about = "Act I mid-run: representative holdings, materials toward Shelter, the verbs the hatchet, rod and spear open, a scrollable log.",
         .day = 19,
         .log = &.{
-            .{ .day = 1, .hour = 0, .text = "You wake alone. Cold. Hungry." },
-            .{ .day = 1, .hour = 9, .text = "You return with 3 food." },
-            .{ .day = 3, .hour = 14.5, .text = "You finish a pair of Sandals." },
-            .{ .day = 6, .hour = 21, .tone = .warn, .text = "You feel weak." },
-            .{ .day = 11, .hour = 7.25, .text = "You return with 4 materials." },
-            .{ .day = 14, .hour = 16, .tone = .good, .text = "The Root cellar slows what the larder loses." },
-            .{ .day = 18, .hour = 11.75, .text = "You finish a second Hatchet. One is effect; one is stock." },
-            .{ .day = 19, .hour = 0, .text = "Someone is walking the shoreline. Their pack carries made goods." },
+            .of(1, 0, .normal, "You wake alone. Cold. Hungry."),
+            .of(1, 9, .normal, "You return with 3 food."),
+            .of(3, 14.5, .normal, "You finish a pair of Sandals."),
+            .of(6, 21, .warn, "You feel weak."),
+            .of(11, 7.25, .normal, "You return with 4 materials."),
+            .of(14, 16, .good, "The Root cellar slows what the larder loses."),
+            .of(18, 11.75, .normal, "You finish a second Hatchet. One is effect; one is stock."),
+            .of(19, 0, .normal, "Someone is walking the shoreline. Their pack carries made goods."),
         },
         .balances = .{
             .vigor = .{ .v = 14, .max = 15 },
-            .food = 11.6,
+            .food = 12,
             .biomass = 31,
             .goods = &.{
-                .{ .id = "sandals", .n = 2 },
-                .{ .id = "hatchet", .n = 2 },
-                .{ .id = "root_cellar", .n = 1 },
-                .{ .id = "leaf_bed", .n = 1 },
-                .{ .id = "fish_rod", .n = 1 },
-                .{ .id = "wire_snares", .n = 1 },
-                .{ .id = "spear", .n = 1 },
+                .{ .good = .Sandals, .n = 2 },
+                .{ .good = .Hatchet, .n = 2 },
+                .{ .good = .RootCellar, .n = 1 },
+                .{ .good = .LeafBed, .n = 1 },
+                .{ .good = .FishingRod, .n = 1 },
+                .{ .good = .WireSnares, .n = 1 },
+                .{ .good = .Spear, .n = 1 },
             },
         },
     },
@@ -372,13 +352,13 @@ pub const catalog = [_]Spec{
         .day = 12,
         .encounter = .present,
         .balances = .{
-            .food = 11.6,
+            .food = 12,
             .biomass = 31,
             .goods = &.{
-                .{ .id = "sandals", .n = 2 },
-                .{ .id = "hatchet", .n = 2 },
-                .{ .id = "fish_rod", .n = 1 },
-                .{ .id = "wire_snares", .n = 1 },
+                .{ .good = .Sandals, .n = 2 },
+                .{ .good = .Hatchet, .n = 2 },
+                .{ .good = .FishingRod, .n = 1 },
+                .{ .good = .WireSnares, .n = 1 },
             },
         },
     },
@@ -388,7 +368,7 @@ pub const catalog = [_]Spec{
         .window_w = 760,
         .window_h = 900,
         .day = 19,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_w560",
@@ -396,7 +376,7 @@ pub const catalog = [_]Spec{
         .window_w = 560,
         .window_h = 900,
         .day = 19,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_w440",
@@ -404,14 +384,14 @@ pub const catalog = [_]Spec{
         .window_w = 440,
         .window_h = 900,
         .day = 19,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_hidpi",
         .about = "Act I at the reference width, 2x DPI: hit geometry and text cells at high-DPI.",
         .pixel_density = 2,
         .day = 19,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_scale110",
@@ -419,7 +399,7 @@ pub const catalog = [_]Spec{
         .ui_scale = .p110,
         .day = 19,
         .encounter = .present,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_scale125",
@@ -427,7 +407,7 @@ pub const catalog = [_]Spec{
         .ui_scale = .p125,
         .day = 19,
         .encounter = .present,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_two_scale125",
@@ -481,14 +461,7 @@ pub const catalog = [_]Spec{
         .about = "Act I ACTIONS with the GENERATORS kind toggle pressed: the held generators alone, the empty shack, their mode corners and underbars.",
         .day = 19,
         .kind = .generators,
-        .balances = .{
-            .food = 11.6,
-            .biomass = 31,
-            .goods = &.{
-                .{ .id = "wire_snares", .n = 1, .mode = .on },
-                .{ .id = "farm_bed", .n = 1, .mode = .auto },
-            },
-        },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &act_one_generators },
     },
     .{
         .name = "act_one_shack_running",
@@ -496,12 +469,12 @@ pub const catalog = [_]Spec{
         .day = 19,
         .kind = .generators,
         .balances = .{
-            .food = 11.6,
+            .food = 12,
             .biomass = 31,
             .goods = &.{
-                .{ .id = "shack", .n = 0, .recipe = "make_rope_bag", .mode = .on },
-                .{ .id = "wire_snares", .n = 1, .mode = .on },
-                .{ .id = "farm_bed", .n = 1, .mode = .auto },
+                .{ .good = .Shack, .n = 1, .recipe = "make_rope_bag", .mode = .on },
+                .{ .good = .WireSnares, .n = 1, .mode = .on },
+                .{ .good = .FarmBed, .n = 1, .mode = .auto },
             },
         },
     },
@@ -509,14 +482,14 @@ pub const catalog = [_]Spec{
         .name = "act_one_recipes",
         .about = "Act I with the shack's recipe dialog open over ACTIONS, Make rope bag running.",
         .day = 19,
-        .recipes_open = "shack",
+        .recipes_open = "Shack",
         .balances = .{
-            .food = 11.6,
+            .food = 12,
             .biomass = 31,
             .goods = &.{
-                .{ .id = "shack", .n = 0, .recipe = "make_rope_bag", .mode = .on },
-                .{ .id = "wire_snares", .n = 1, .mode = .on },
-                .{ .id = "farm_bed", .n = 1, .mode = .auto },
+                .{ .good = .Shack, .n = 1, .recipe = "make_rope_bag", .mode = .on },
+                .{ .good = .WireSnares, .n = 1, .mode = .on },
+                .{ .good = .FarmBed, .n = 1, .mode = .auto },
             },
         },
     },
@@ -525,7 +498,7 @@ pub const catalog = [_]Spec{
         .about = "Act I ACTIONS with the Status rail collapsed to its restore control.",
         .day = 19,
         .rail_collapsed = true,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_trade",
@@ -534,12 +507,12 @@ pub const catalog = [_]Spec{
         .encounter = .present,
         .trade_open = true,
         .balances = .{
-            .food = 11.6,
+            .food = 12,
             .biomass = 31,
             .goods = &.{
-                .{ .id = "sandals", .n = 2 },
-                .{ .id = "hatchet", .n = 2 },
-                .{ .id = "fish_rod", .n = 1 },
+                .{ .good = .Sandals, .n = 2 },
+                .{ .good = .Hatchet, .n = 2 },
+                .{ .good = .FishingRod, .n = 1 },
             },
         },
     },
@@ -548,7 +521,7 @@ pub const catalog = [_]Spec{
         .about = "Act I with the session menu open over the frozen page.",
         .day = 19,
         .menu_open = true,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "title",
@@ -573,7 +546,7 @@ pub const catalog = [_]Spec{
         .day = 19,
         .menu_open = true,
         .menu_screen = .save,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "menu_settings",
@@ -581,7 +554,7 @@ pub const catalog = [_]Spec{
         .day = 19,
         .menu_open = true,
         .menu_screen = .settings,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "menu_quit",
@@ -597,7 +570,7 @@ pub const catalog = [_]Spec{
         .name = "act_one_focus",
         .about = "Act I with keyboard focus three Tabs in: the focus-visible outline.",
         .day = 19,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
         .tab_presses = 3,
     },
     .{
@@ -606,13 +579,13 @@ pub const catalog = [_]Spec{
         .window_w = 1400,
         .window_h = 1000,
         .day = 19,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_reduced_motion",
         .about = "Act I under reduced motion with the Status rail collapsed: the rail snaps, nothing eases.",
         .day = 19,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
         .rail_collapsed = true,
         .reduced_motion = true,
     },
@@ -631,7 +604,7 @@ pub const catalog = [_]Spec{
         .day = 19,
         .menu_open = true,
         .menu_screen = .settings,
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_two_trade_w560",
@@ -679,80 +652,29 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_two_actions_hidden",
-        .about = "Act II ACTIONS on the hidden view: Burn charcoal and the auto Garden bed hidden, dashed and dim.",
+        .about = "Act II ACTIONS on the hidden view: Burn charcoal and the auto farm bed hidden, dashed and dim.",
         .screen = .act_two,
         .day = 112,
-        .hidden = &.{ "burn_charcoal", "tend_garden" },
+        .hidden = &.{ "burn_charcoal", "FarmBed" },
         .show_hidden = true,
         .balances = settlement_generator_balances,
         .settlement = settlement,
     },
     .{
         .name = "act_two_market",
-        .about = "Act II MARKET: the neighbours focus view, by good (24 neighbours).",
+        .about = "Act II MARKET: the focus view, an inventory of the goods the settlement holds.",
         .screen = .act_two,
         .view = @intFromEnum(A2View.market),
         .day = 112,
         .balances = settlement_balances,
         .settlement = settlement,
-    },
-    .{
-        .name = "market_people",
-        .about = "MARKET by person, with a neighbour's deal open on the slip.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.market),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .market = .{ .group = 1, .pick_kind = 1, .pick = 0, .take = blk: {
-            var take: [13]u16 = @splat(0);
-            take[5] = 2;
-            take[12] = 0;
-            break :blk take;
-        }, .give = blk: {
-            var give: [13]u16 = @splat(0);
-            give[12] = 8;
-            break :blk give;
-        } },
-    },
-    .{
-        .name = "market_good",
-        .about = "MARKET by good, with a good's cheapest sellers and best buyers on the slip.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.market),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .market = .{ .group = 2, .pick_kind = 2, .pick = 0 },
-    },
-    .{
-        .name = "market_deal_good",
-        .about = "MARKET by good: a deal opened from FOOD's detail, its BACK returning there and FOOD's row held.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.market),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .market = .{ .group = 2, .pick_kind = 1, .pick = 1, .from = 0, .take = blk: {
-            var take: [13]u16 = @splat(0);
-            take[0] = 4;
-            break :blk take;
-        } },
     },
     .{
         .name = "act_one_market",
-        .about = "Act I MARKET: the focus view with nobody in it, the player's own row and nothing posted.",
+        .about = "Act I MARKET: the focus view, an inventory of the goods the lone actor holds.",
         .view = 2,
         .day = 19,
         .balances = act_one_market_balances,
-    },
-    .{
-        .name = "act_one_market_inventory",
-        .about = "Act I MARKET's INVENTORY: what the lone actor holds, a spare pair of sandals and a spare hatchet, no price.",
-        .view = 2,
-        .day = 19,
-        .balances = act_one_market_balances,
-        .market = .{ .stall = true },
     },
     // --- Act I: query, building, Shelter, trade and working states ----------------------
     .{
@@ -762,27 +684,27 @@ pub const catalog = [_]Spec{
         .view = 1,
         .query = "type:tool",
         .sort = .{ .sort = 2, .dir = .ascending },
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_building",
-        .about = "Act I BUILD with Sandals half built: the row's meter, time left and cancel corner.",
+        .about = "Act I BUILD with the wire snares half built: the row's meter, time left and cancel corner.",
         .day = 19,
         .view = 1,
-        .building = "sandals",
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .building = "make_wire_snares",
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_shelter_locked",
-        .about = "Act I BUILD, the Shelter card open and locked: the rope bag and leaf bed not owned, vigor, food and goods short.",
+        .about = "Act I BUILD, the Shelter card open and locked: the firepit, rope bag and leaf bed not owned, the materials short.",
         .day = 19,
         .view = 1,
         .milestone_open = true,
-        .balances = .{ .food = 4, .biomass = 12, .goods = &five_verbs },
+        .balances = .{ .food = 4, .biomass = 12, .goods = &verb_tools },
     },
     .{
         .name = "act_one_shelter_unfunded",
-        .about = "Act I BUILD, the Shelter card open: every condition met, the materials short.",
+        .about = "Act I BUILD, the Shelter card open: every gate met, the materials short.",
         .day = 40,
         .view = 1,
         .milestone_open = true,
@@ -798,11 +720,11 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_one_shelter_busy",
-        .about = "Act I BUILD, the Shelter card open: everything on hand, the hands on a Spear half built.",
+        .about = "Act I BUILD, the Shelter card open: everything on hand, the hands on a farm bed half built.",
         .day = 44,
         .view = 1,
         .milestone_open = true,
-        .building = "spear",
+        .building = "make_farm_bed",
         .balances = .{ .vigor = .{ .v = 15, .max = 15 }, .food = 16, .biomass = 250, .goods = &shelter_goods },
     },
     .{
@@ -811,7 +733,7 @@ pub const catalog = [_]Spec{
         .day = 47,
         .view = 1,
         .milestone_open = true,
-        .building = "shelter",
+        .building = "make_shelter",
         .balances = .{ .vigor = .{ .v = 15, .max = 15 }, .food = 16, .biomass = 10, .goods = &shelter_goods },
     },
     .{
@@ -819,7 +741,7 @@ pub const catalog = [_]Spec{
         .about = "Act I BUILD, the Shelter half built with its card closed: the bar's readiness, progress and CTA.",
         .day = 47,
         .view = 1,
-        .building = "shelter",
+        .building = "make_shelter",
         .balances = .{ .vigor = .{ .v = 15, .max = 15 }, .food = 16, .biomass = 10, .goods = &shelter_goods },
     },
     .{
@@ -830,13 +752,13 @@ pub const catalog = [_]Spec{
         .trade_open = true,
         .trade_mode = 1,
         .balances = .{
-            .food = 11.6,
+            .food = 12,
             .biomass = 31,
             .goods = &.{
-                .{ .id = "sandals", .n = 2 },
-                .{ .id = "hatchet", .n = 2 },
-                .{ .id = "fish_rod", .n = 1 },
-                .{ .id = "wire_snares", .n = 1 },
+                .{ .good = .Sandals, .n = 2 },
+                .{ .good = .Hatchet, .n = 2 },
+                .{ .good = .FishingRod, .n = 1 },
+                .{ .good = .WireSnares, .n = 1 },
             },
         },
     },
@@ -845,7 +767,7 @@ pub const catalog = [_]Spec{
         .about = "Act I ACTIONS with Forage two thirds done: the running tile's underbar.",
         .day = 19,
         .working = "forage",
-        .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     // --- Act II: filtered, empty, trade, Exchange and collapsed states ------------------
     .{
@@ -889,12 +811,12 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_two_trade_poor",
-        .about = "Act II merchant dialog with 4 coin: every lot refused for coin.",
+        .about = "Act II merchant dialog with no coin, which is no good: every lot refused for coin.",
         .screen = .act_two,
         .day = 112,
         .trade_open = true,
         .balances = settlement_balances,
-        .settlement = poor_settlement,
+        .settlement = settlement,
     },
     .{
         .name = "act_two_merchant_away",
@@ -915,26 +837,6 @@ pub const catalog = [_]Spec{
         .settlement = .{ .stocks = settlement.stocks },
         .population = 520,
         .exchange_open = true,
-    },
-    .{
-        .name = "market_stall",
-        .about = "MARKET's INVENTORY on OFFERS: what the player holds, what it offers and who would buy.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.market),
-        .day = 112,
-        .balances = market_stall_balances,
-        .settlement = settlement,
-        .market = .{ .stall = true },
-    },
-    .{
-        .name = "market_stall_wants",
-        .about = "MARKET's INVENTORY on WANTS: what neighbours offer, what the player wants and who would sell.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.market),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .market = .{ .stall = true, .side = 1 },
     },
     .{
         .name = "act_two_collapsed",
@@ -1014,16 +916,17 @@ fn write(game: *ha.sim.res.Resources, world: *const World, spec: Spec) void {
     const pokes = Pokes{ .writer = game.events.writer(DebugPoke), .agent = player[0] };
     const want = stateOf(spec);
     if (!game.states.in(want) and game.states.next == null) pokes.push(.{ .state = want });
-    seed(pokes, game, spec);
+    seed(pokes, game, world, spec);
 }
 
 /// Push a spec's seed for the player, in the order it applies: the tick's time held still, the
-/// clock, the passerby, the log, the body, the goods and the buildings (with what each generator
-/// runs) and what they do, the settlement, the neighbour book, the merchant, the Exchange and the
-/// population, the work in progress, and last what is in reach after all that. What a fixture pins
-/// is pushed every frame; what a handler may change and the fixture leaves to it (the book, the
-/// merchant's visit, the Exchange, the population) only until the run holds it.
-fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, spec: Spec) void {
+/// clock, the passerby, the log, the body, the stockpiles, the goods and the buildings with what
+/// each generator runs, the settlement's stocks and build, the merchant, the Exchange and the
+/// population, the work in progress, and last what is in reach after all that. What a fixture
+/// pins is pushed every frame; what a handler may change and the fixture leaves to it (the
+/// merchant's visit, the Exchange, the population) only until the run holds it. A generator's mode
+/// and recipe name its building's entity, so they are pushed from the frame after its count lands.
+fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, spec: Spec) void {
     const cat = &game.catalog;
     const sim = &game.sim;
 
@@ -1036,55 +939,43 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, spec: Spec) void {
 
     // Encounter: `present` is dealable with a full satchel; `absent` is the dormant default. The
     // visit `id` is fixed so a captured quote revalidates.
-    pokes.push(.{ .passerby = switch (spec.encounter) {
-        .absent => .absent,
-        .present => .present,
-    } });
+    pokes.push(.{ .passerby = spec.encounter });
 
     // Log: replace the run's history with the fixture's, so a long feed is reproducible.
     if (spec.log.len > 0) {
         pokes.push(.clear_log);
-        for (spec.log) |line| pokes.push(logLine(line));
+        for (spec.log) |line| pokes.push(.{ .log_line = line });
     }
 
     // Balances: each requested field to its exact value, leaving the spawn baseline for any field
     // the spec left null.
     const b = spec.balances;
     if (b.vigor) |v| pokes.push(.{ .vigor = .{ .v = v.v, .max = v.max } });
-    if (b.food) |f| pokes.push(.{ .food = f });
-    if (b.biomass) |mat| pokes.push(.{ .biomass = mat });
     if (b.metabolism) |rate| pokes.push(.{ .rate = rate });
+    if (b.food) |n| stockpile(pokes, cat, "food", n);
+    if (b.biomass) |n| stockpile(pokes, cat, "biomass", n);
 
     // The goods' and the buildings' amounts, each by its tag, and what a generator runs.
     for (b.goods) |pair| {
-        if (cat.goodIndex(pair.id)) |gi| {
-            pokes.push(.{ .good = .{ .gi = @intCast(gi), .count = pair.n } });
-        } else if (cat.buildingIndex(pair.id)) |bi| {
-            pokes.push(.{ .building = .{ .bi = @intCast(bi), .count = pair.n } });
-        } else continue;
+        pokes.push(.{ .good = .{ .good = pair.good, .count = pair.n } });
         if (pair.recipe == null and pair.mode == null) continue;
-        const ai = if (pair.recipe) |r| cat.actionIndex(r) else ha.sim.queries.capital.generatorOf(cat, pair.id);
-        if (pair.recipe != null) if (cat.buildingIndex(pair.id)) |bi| {
-            pokes.push(.{ .attach = .{ .bi = @intCast(bi), .ai = if (ai) |a| @as(u16, @intCast(a)) else null } });
-        };
-        if (ai) |a| if (pair.mode) |mode| pokes.push(.{ .recipe_mode = .{ .ai = @intCast(a), .mode = mode } });
+        const def = ha.sim.roster.find_good_named(cat, @tagName(pair.good)) orelse continue;
+        const gen = def.component(comp.Generator) orelse continue;
+        const held = ha.sim.queries.holdings.find(world, pokes.agent, pair.good) orelse continue;
+        if (pair.recipe) |id| pokes.push(.{ .attach = .{ .building = held, .slot = slotOf(&gen, id) } });
+        if (pair.mode) |mode| pokes.push(.{ .generator_mode = .{ .building = held, .mode = mode } });
     }
-    pokes.push(.settle);
 
     // A settlement: its stocks, and a build in progress half done.
     if (spec.settlement) |st| {
-        for (st.stocks) |a| pokes.push(.{ .stock = .{ .item = @intFromEnum(a.item), .n = a.n } });
+        for (st.stocks) |a| stockpile(pokes, cat, a.stockpile, a.n);
         if (st.building) |id| building(pokes, cat, id);
     }
-    // The run reaches Act II and Act III by a transition (`DebugPoke.state`), and Act III's crosses
-    // no curtain, so the neighbour book is seeded here as the curtain seeds it; once, so the
-    // MARKET's posts and deals stand from frame to frame.
-    if (spec.screen == .act_two and !sim.neighbours.seeded) pokes.push(.neighbours);
     // The merchant two fifths into its three-day stay, as the prototype reads (`2.4 DAYS`), or away
     // downriver for a day, with the lots the spec has sold; once, before its clock has started, so
     // the lots a deal takes stand.
     if (sim.merchant.remaining < 0) {
-        var taken: @FieldType(ha.sim.res.market.MerchantVisit, "taken") = @splat(0);
+        var taken: @FieldType(ha.sim.market.merchant.Visit, "taken") = @splat(0);
         if (spec.trade_taken) |sold| for (sold, 0..) |n, i| {
             if (i < taken.len) taken[i] = n;
         };
@@ -1098,25 +989,40 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, spec: Spec) void {
 
     if (spec.building) |id| building(pokes, cat, id);
     // An action in progress, two thirds done (the running tile's underbar).
-    if (spec.working) |id| if (cat.actionIndex(id)) |ai| pokes.push(.{ .busy = .{ .doing = .{ .labor = @intCast(ai) }, .left = 1.0 / 3.0 } });
+    if (spec.working) |id| if (ha.sim.roster.find_recipe(cat, id)) |r| {
+        pokes.push(.{ .busy = .{ .doing = .{ .labor = ha.sim.roster.id_of(r) }, .left = 1.0 / 3.0 } });
+    };
 
     // A seeded state is set, not reached: the Act I buildings already listed and affordable are
     // seen, so `track_reach` does not announce a fixture's stock as news.
     pokes.push(.reach_seen);
 }
 
-/// A build of `id` in progress, half done (Act I's BUILD row with its cancel corner).
-fn building(pokes: Pokes, cat: *const ha.sim.roster.Catalog, id: []const u8) void {
-    const bi = cat.buildingIndex(id) orelse return;
-    pokes.push(.{ .busy = .{ .doing = .{ .build = @intCast(bi) }, .left = 0.5 } });
+/// Stockpile `name` (a `roster.Cost` field) at `n`, as that much of its good in `stockpile_goods`:
+/// `n` over what one unit of it counts for. A stockpile the table has no good for seeds nothing.
+fn stockpile(pokes: Pokes, cat: *const ha.sim.roster.Catalog, name: []const u8, n: u32) void {
+    inline for (stockpile_goods) |entry| if (std.mem.eql(u8, entry[0], name)) {
+        const def = ha.sim.roster.find_good_named(cat, @tagName(entry[1])) orelse return;
+        const per = def.component(@field(comp, ha.sim.kernel.text.pascal(entry[0]))) orelse return;
+        if (per.v <= 0) return;
+        const count: u32 = @intFromFloat(@round(@as(f32, @floatFromInt(n)) / per.v));
+        pokes.push(.{ .good = .{ .good = entry[1], .count = count } });
+        return;
+    };
 }
 
-/// A seeded log line as its poke, the text copied into the event's buffer. Every fixture's lines
-/// fit it: the tests hold them to `log.max_len`.
-fn logLine(line: LogLine) DebugPoke.What {
-    var poke: @FieldType(DebugPoke.What, "log_line") = .{ .day = line.day, .hour = line.hour, .tone = line.tone, .len = @intCast(line.text.len), .text = @splat(0) };
-    @memcpy(poke.text[0..line.text.len], line.text);
-    return .{ .log_line = poke };
+/// The slot of recipe `id` in a generator's list, or null when it lists no such recipe.
+fn slotOf(gen: *const comp.Generator, id: []const u8) ?u8 {
+    for (gen.v, 0..) |listed, i| {
+        if (std.mem.eql(u8, listed, id)) return std.math.cast(u8, i);
+    }
+    return null;
+}
+
+/// A build with recipe `id` in progress, half done (Act I's BUILD row with its cancel corner).
+fn building(pokes: Pokes, cat: *const ha.sim.roster.Catalog, id: []const u8) void {
+    const r = ha.sim.roster.find_recipe(cat, id) orelse return;
+    pokes.push(.{ .busy = .{ .doing = .{ .build = ha.sim.roster.id_of(r) }, .left = 0.5 } });
 }
 
 /// Build the fixture: write the frame's events (`write`), resize the real window to the spec's
@@ -1156,7 +1062,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
     const first = ctx.frame == settled_frame;
     if (first) ctx.res.playback.paused = false;
     // The slots are empty whatever the saves folder holds, so a fixture renders alike everywhere.
-    if (first) ctx.res.saves.slots = @splat(.{});
+    if (first) ctx.res.saves.slots = @splat(null);
     // The curtain stands over a run already in Act II, opened (and pausing it) as `ActEnded`
     // would open it.
     if (first and spec.screen == .act_one_end) _ = ctx.res.curtain.show(&ctx.res.playback);
@@ -1182,13 +1088,11 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
             .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
             .milestone_open = first and spec.milestone_open,
             .trade_mode = if (second) spec.trade_mode else null,
-            .market = if (first) spec.market else null,
         }),
         .act_two => try p_act_two(ctx, world, .{
             .initial_view = opening,
             .initial_collapsed = collapsed,
             .open_trade = open_trade,
-            .market = if (first) spec.market else null,
             .exchange_open = first and spec.exchange_open,
             .initial_query = if (first) spec.query else null,
             .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
@@ -1214,7 +1118,7 @@ fn catalogOf(spec: Spec, cat: *const ha.sim.roster.Catalog) ?uic.UiState.Catalog
     var cs = spec.sort orelse uic.UiState.CatalogState{};
     cs.kind = @intFromEnum(spec.kind);
     cs.show_hidden = spec.show_hidden;
-    for (spec.hidden) |id| if (t.actionsSlotOf(cat, id)) |n| cs.hidden.set(n);
+    for (spec.hidden) |id| if (t.actionsKeyOf(cat, id)) |name| cs.hidden.set(name);
     return cs;
 }
 

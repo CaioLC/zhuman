@@ -173,12 +173,12 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "figure")) {
         try t.figure(stage, "dead", t.fig_dead, th.danger);
     } else if (eq(name, "stock_token")) {
-        try t.stock_token(stage, "tok", .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 3.6, .tone = .warn });
+        try t.stock_token(stage, "tok", .{ .abbrev = t.stockpile("food").abbrev, .full = t.stockpile("food").label, .value = 3.6, .tone = .warn });
     } else if (eq(name, "stockline")) {
         const stocks = [_]t.Stock{
             .{ .abbrev = "VI", .full = "Vigor", .value = 10, .max = 10 },
-            .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 3.6, .tone = .danger },
-            .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = 24 },
+            .{ .abbrev = t.stockpile("food").abbrev, .full = t.stockpile("food").label, .value = 3.6, .tone = .danger },
+            .{ .abbrev = t.stockpile("biomass").abbrev, .full = t.stockpile("biomass").label, .value = 24 },
         };
         _ = try t.stockline(stage, "sl", &stocks, false);
     } else if (eq(name, "runline")) {
@@ -190,8 +190,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const demo = try stage.box("header_demo", .{ .w = .{ .fixed = 620 }, .h = .fit_children }, .{});
         const stocks = [_]t.Stock{
             .{ .abbrev = "VI", .full = "Vigor", .value = 10, .max = 10 },
-            .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 3.6, .tone = .danger },
-            .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = 24 },
+            .{ .abbrev = t.stockpile("food").abbrev, .full = t.stockpile("food").label, .value = 3.6, .tone = .danger },
+            .{ .abbrev = t.stockpile("biomass").abbrev, .full = t.stockpile("biomass").label, .value = 24 },
         };
         _ = try t.header(demo, "hud", .{
             .stocks = &stocks,
@@ -220,8 +220,9 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "status")) {
         if (player.get()) |a| {
             // Act I's column: PLAYER, ending on the eating policy, on a lean ration below the
-            // ceiling. The values are ordinary live ECS data.
-            poke(ctx, a[0], .{ .food = 7.8 });
+            // ceiling. The values are ordinary live ECS data; the food is corn, a unit of which
+            // counts one toward it.
+            fixtureGoods(ctx, a[0], &.{.{ .Corn, 8 }});
             poke(ctx, a[0], .{ .vigor = .{ .v = 14.4, .max = 15 } });
             poke(ctx, a[0], .{ .rate = 0.5 });
 
@@ -233,7 +234,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         }
     } else if (eq(name, "action_tile")) {
         if (player.get()) |a| {
-            const forage = ctx.res.game.catalog.actionIndex("forage").?;
+            const forage = ha.sim.roster.find_recipe(&ctx.res.game.catalog, "forage") orelse return null;
             // Both densities, sized as their sections size them: Act I's regular grid tile
             // above Act II's compact catalog tile.
             const col = try stage.box("densities", .{
@@ -241,15 +242,16 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                 .gap = 10,
             }, .{});
             const pace: f32 = if (views.outlook(world, &ctx.res.game, a[0])) |o| o.pace else 1;
-            if (views.quotes(world, &ctx.res.game, a[0])) |quotes| {
+            // The tile is keyed by its recipe's id, so each density gets a lane of its own.
+            if (views.labor(world, &ctx.res.game, a[0], forage)) |q| {
                 inline for (.{ .{ "at", t.ActionDensity.regular }, .{ "atc", t.ActionDensity.compact } }) |d| {
-                    if (try t.action_tile(col, world, a[0], &quotes, pace, forage, d[0], d[1], .none)) |tl| {
-                        tl.el.set(.{
-                            .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.actionTileHeight(d[1]) },
-                            .flow = .{ .dir = .column, .main = .center },
-                        }, .{});
-                        if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .ai = forage });
-                    }
+                    const lane = try col.box(d[0], .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children }, .{});
+                    const tl = try t.action_tile(lane, world, a[0], forage, q, pace, d[1], .none);
+                    tl.el.set(.{
+                        .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.actionTileHeight(d[1]) },
+                        .flow = .{ .dir = .column, .main = .center },
+                    }, .{});
+                    if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .recipe = ha.sim.roster.id_of(forage) });
                 }
             }
         } else {
@@ -260,18 +262,20 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             // Both densities of one held generator, sized as the ACTIONS pane sizes them: Act
             // I's regular tile above Act II's compact one. The corner cycles the mode live and a
             // ready tile collects, as in the pane.
-            fixtureGoods(ctx, a[0], &.{.{ "wire_snares", 1 }});
-            fixtureMode(ctx, a[0], "wire_snares", .on);
-            const bi: u16 = ctx.res.game.catalog.buildingIndex("wire_snares").?;
+            fixtureGoods(ctx, a[0], &.{.{ .WireSnares, 1 }});
+            fixtureMode(ctx, world, a[0], .WireSnares, .on);
+            const def = ha.sim.roster.find_good(&ctx.res.game.catalog, tag.WireSnares) orelse return null;
             const col = try stage.box("densities", .{
                 .w = .{ .fixed = 300 }, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start },
                 .gap = 10,
             }, .{});
-            // The tile is keyed by the building's id, so each density gets a lane of its own.
-            if (views.quotes(world, &ctx.res.game, a[0])) |quotes| {
+            // The tile is keyed by the building's tag, so each density gets a lane of its own. The
+            // snares land a frame after their poke.
+            if (ha.sim.queries.holdings.find(world, a[0], .WireSnares)) |building| {
+                const q = views.generator(world, &ctx.res.game, building);
                 inline for (.{ .{ "gt", t.ActionDensity.regular }, .{ "gtc", t.ActionDensity.compact } }) |d| {
                     const lane = try col.box(d[0], .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children }, .{});
-                    _ = try t.generatorTile(lane, world, a[0], &quotes, bi, d[1], .none);
+                    _ = try t.generatorTile(lane, world, a[0], def, building, q, d[1], .none);
                 }
             }
         } else {
@@ -283,8 +287,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             // Fish beside the ungated ones), then the two generators, the snares and the farm bed
             // on auto; the kind toggles count both, and the toolbar holds the summary and the sort
             // chips.
-            fixtureGoods(ctx, a[0], &.{ .{ "hatchet", 1 }, .{ "fish_rod", 1 }, .{ "wire_snares", 1 }, .{ "farm_bed", 1 } });
-            fixtureMode(ctx, a[0], "farm_bed", .auto);
+            fixtureGoods(ctx, a[0], &.{ .{ .Hatchet, 1 }, .{ .FishingRod, 1 }, .{ .WireSnares, 1 }, .{ .FarmBed, 1 } });
+            fixtureMode(ctx, world, a[0], .FarmBed, .auto);
             const demo = try stage.box("actions_demo", .{ .w = .{ .fixed = 620 }, .h = .fit_children }, .{});
             _ = try t.actions_section(demo, world, a[0], "actions", @import("./templates/act_one_surface.zig").actions_shelf, null, null, null);
         } else {
@@ -293,8 +297,9 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "build_section")) {
         if (player.get()) |a| {
             // Give the debug-only catalog a representative stock level so ready and reach rows
-            // appear together, matching the reference anatomy without changing production.
-            poke(ctx, a[0], .{ .biomass = 31 });
+            // appear together, matching the reference anatomy without changing production: wood,
+            // a unit of which counts one toward materials.
+            fixtureGoods(ctx, a[0], &.{.{ .Wood, 31 }});
             // The pane fills a definite height and scrolls only its table, and spans a
             // definite width: the framed content lane.
             const demo = try stage.box("build_demo", .{ .w = .{ .fixed = t.build_lane_width }, .h = .{ .fixed = 560 } }, .{});
@@ -305,9 +310,9 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "act_one_surface")) {
         if (player.get()) |a| {
             // One interactive composition only: both authored sections switch beneath the same
-            // nav and context strips. Debug owns the three unlocking tools and stocks materials.
-            fixtureGoods(ctx, a[0], &.{ .{ "hatchet", 1 }, .{ "fish_rod", 1 }, .{ "wire_snares", 1 } });
-            poke(ctx, a[0], .{ .biomass = 31 });
+            // nav and context strips. Debug owns two unlocking tools and the snares, and stocks
+            // materials as wood.
+            fixtureGoods(ctx, a[0], &.{ .{ .Hatchet, 1 }, .{ .FishingRod, 1 }, .{ .WireSnares, 1 }, .{ .Wood, 31 } });
             // The surface fills its parent's height (its views scroll inside), so the demo
             // gives it a definite one, as the workspace's content lane does in production.
             const demo = try stage.box("surface_demo", .{ .w = .{ .fixed = 652 }, .h = .{ .fixed = 560 } }, .{});
@@ -326,9 +331,9 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         if (player.get()) |a| {
             // Populate the debug-only actor with the reference's representative holdings and
             // unlocked verbs; production remains entirely progression-driven.
-            // The verbs come with their tools: the hatchet, a rod and snares unlock three more.
-            fixtureGoods(ctx, a[0], &.{ .{ "sandals", 2 }, .{ "root_cellar", 1 }, .{ "leaf_bed", 1 }, .{ "hatchet", 2 }, .{ "fish_rod", 1 }, .{ "wire_snares", 1 } });
-            poke(ctx, a[0], .{ .biomass = 31 });
+            // The verbs come with their tools: the hatchet and a rod open two more, and the
+            // snares run beside them; materials are stocked as wood.
+            fixtureGoods(ctx, a[0], &.{ .{ .Sandals, 2 }, .{ .RootCellar, 1 }, .{ .LeafBed, 1 }, .{ .Hatchet, 2 }, .{ .FishingRod, 1 }, .{ .WireSnares, 1 }, .{ .Wood, 31 } });
 
             const demo = try stage.box("workspace_demo", .{ .w = .{ .fixed = 926 }, .h = .{ .fixed = 700 } }, .{});
             _ = try t.act_one_workspace(demo, world, a[0], "workspace", .{
@@ -346,11 +351,10 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "act_one_page")) {
         if (player.get()) |a| {
             // One large reference composition: shared shell rows around one live workspace.
-            // Debug-only grants make the authored five-verb/holdings state visible; production
+            // Debug-only grants make the authored verbs and holdings visible; production
             // continues to derive every stock, unlock, activity, and log line from live state.
-            fixtureGoods(ctx, a[0], &.{ .{ "sandals", 2 }, .{ "root_cellar", 1 }, .{ "leaf_bed", 1 }, .{ "hatchet", 2 }, .{ "fish_rod", 1 }, .{ "wire_snares", 1 } });
-            poke(ctx, a[0], .{ .biomass = 31 });
-            poke(ctx, a[0], .{ .food = 11.6 });
+            // Food is stocked as corn and materials as wood, a unit of each counting one.
+            fixtureGoods(ctx, a[0], &.{ .{ .Sandals, 2 }, .{ .RootCellar, 1 }, .{ .LeafBed, 1 }, .{ .Hatchet, 2 }, .{ .FishingRod, 1 }, .{ .WireSnares, 1 }, .{ .Wood, 31 }, .{ .Corn, 12 } });
             poke(ctx, a[0], .{ .vigor = .{ .v = 14, .max = 15 } });
 
             const demo = try stage.box("act_one_page_demo", .{
@@ -365,8 +369,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             });
             const stocks = [_]t.Stock{
                 .{ .abbrev = "VI", .full = "Vigor", .value = 14, .max = 15 },
-                .{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 11.6 },
-                .{ .abbrev = ha.sim.roster.Resource.biomass.abbrev(), .full = ha.sim.roster.Resource.biomass.name(), .value = 31 },
+                .{ .abbrev = t.stockpile("food").abbrev, .full = t.stockpile("food").label, .value = 12 },
+                .{ .abbrev = t.stockpile("biomass").abbrev, .full = t.stockpile("biomass").label, .value = 31 },
             };
             _ = try t.header(regions.header, "hud", .{
                 .stocks = &stocks,
@@ -386,7 +390,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             };
 
             var feed: ha.sim.log.Log = .{};
-            feed.push(.normal, try ctx.arena.print("You return with 4 {s}.", .{ha.sim.roster.Resource.biomass.word()}));
+            feed.push(.normal, try ctx.arena.print("You return with 4 {s}.", .{t.stockpile("biomass").word}));
             feed.push(.good, "The Root cellar slows what the larder loses.");
             feed.push(.normal, "You finish a second Hatchet. One is effect; one is stock.");
             feed.push(.normal, "Someone is walking the shoreline. Their pack carries made goods.");
@@ -405,8 +409,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         _ = try t.eating_policy(demo, "ep", 50, true);
     } else if (eq(name, "capital_row")) {
         if (player.get()) |a| {
-            const gi = ctx.res.game.catalog.buildingIndex("wire_snares").?;
-            if (if (views.quotes(world, &ctx.res.game, a[0])) |quotes| quotes.builds[gi] else null) |q| {
+            const snares = ha.sim.roster.find_recipe(&ctx.res.game.catalog, "make_wire_snares") orelse return null;
+            if (views.build(world, &ctx.res.game, a[0], snares)) |q| {
                 // Act I's lanes; the demo owns the row's tracks, as the BUILD list does, and is
                 // the framed table's width (the lane less the scroll gutter), which the row spans.
                 const set = try t.build_table_tracks(ctx, .{});
@@ -415,7 +419,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                     .flow = .{ .dir = .column }, .tracks = set,
                 }, .{});
                 const pace: f32 = if (views.outlook(world, &ctx.res.game, a[0])) |o| o.pace else 1;
-                _ = try t.capital_row(demo, world, a[0], set, &ctx.res.game.catalog.buildings[gi], &ha.sim.queries.effects.price(&ctx.res.game.catalog, gi, ctx.res.game.sim.difficulty), q, pace, .ready);
+                _ = try t.capital_row(demo, world, a[0], set, q, pace, .ready);
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});
@@ -433,21 +437,19 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         // pins; what is held is a sample, floored as the live card floors it.
         const demo = try stage.box("milestone_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children, .flow = .{ .dir = .column }, .gap = 10 }, .{});
         const cat = &ctx.res.game.catalog;
-        const gi = cat.buildingIndex("shelter") orelse {
-            try stage.label("na", "(the roster has no shelter)", .{});
+        const recipe = ha.sim.roster.raised_by(cat, "Shelter") orelse {
+            try stage.label("na", "(the roster raises no shelter)", .{});
             return null;
         };
-        const rec = &cat.buildings[gi];
-        const u = rec.unlock orelse return null;
+        const def = ha.sim.roster.raises(cat, recipe) orelse return null;
+        const price = ha.sim.queries.effects.price(recipe, ctx.res.game.sim.difficulty);
         const words = @import("./templates/act_one_surface.zig").build_shelf.milestone.?;
         const bl = @import("./templates/build_list.zig");
         const held_whole = @import("./fmt.zig").held_whole;
-        const word = ha.sim.roster.Resource.biomass.word();
-        const order = rec.input.consumes.biomass;
-        var resource_label_buf: [16]u8 = undefined;
-        const resource_label = std.ascii.upperString(&resource_label_buf, ha.sim.roster.Resource.biomass.name());
-        var cost_buf: [48]u8 = undefined;
-        const cost = bl.costText(&cost_buf, &rec.input.consumes, 1);
+        const word = t.stockpile("biomass").word;
+        const order = price.biomass;
+        var cost_buf: [64]u8 = undefined;
+        const cost = bl.costText(&cost_buf, &price, 1);
         const a = ctx.arena;
         // `have/need` as the live card prints it: the held side floored to a whole.
         const Count = struct {
@@ -456,60 +458,60 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             }
         };
 
-        // Locked: vigor, food and buildings short, the materials far off.
-        const requirements = [_]t.MilestoneRequirement{
-            .{ .label = "VIGOR", .value = try Count.of(a, 11.6, u.vigor_abs), .met = 11.6 >= u.vigor_abs },
-            .{ .label = "FOOD", .value = try Count.of(a, 11.6, u.food), .met = 11.6 >= u.food },
-            .{ .label = "BUILDINGS", .value = try a.print("{d}/{d}", .{ u.buildings -| 1, u.buildings }) },
-            .{ .label = resource_label, .value = try Count.of(a, 31.4, order) },
-        };
+        // The card's lines, as the live card reads them: each entry of the recipe's `all` gate,
+        // then the materials its price spends. Locked holds the first entry alone and is short of
+        // the materials; going up and waiting, everything is held.
+        const gates: []const []const u8 = if (recipe.gates) |g| g.all else &.{};
+        const materials = try std.ascii.allocUpperString(a, word);
+        const locked = try a.alloc(t.MilestoneRequirement, gates.len + 1);
+        const paid = try a.alloc(t.MilestoneRequirement, gates.len + 1);
+        const on_hand = try a.alloc(t.MilestoneRequirement, gates.len + 1);
+        for (gates, 0..) |gid, i| {
+            const label = try std.ascii.allocUpperString(a, if (ha.sim.roster.find_recipe(cat, gid)) |r| r.name else gid);
+            locked[i] = .{ .label = label, .value = if (i == 0) "owned" else "needed", .met = i == 0 };
+            paid[i] = .{ .label = label, .value = "owned", .met = true };
+            on_hand[i] = paid[i];
+        }
+        locked[gates.len] = .{ .label = materials, .value = try Count.of(a, 31.4, order) };
+        paid[gates.len] = .{ .label = materials, .value = try a.print("{d:.0} paid", .{order}), .met = true };
+        on_hand[gates.len] = .{ .label = materials, .value = try Count.of(a, order + 9.6, order), .met = true };
+        const unmet = gates.len -| 1;
+
         var hold_buf: [160]u8 = undefined;
         _ = try t.milestone_goal(demo, "mg", .{
             .state = .locked,
-            .title = rec.name,
+            .title = def.name,
             .summary = try a.print("{s} {d}/{d:.0}", .{ word, held_whole(31.4), order }),
-            .readiness = "locked \u{00B7} 3 conditions",
+            .readiness = try a.print("locked \u{00B7} {d} condition{s}", .{ unmet, if (unmet == 1) "" else "s" }),
             .kicker = words.kicker,
             .cost = cost,
             .copy = words.copy,
-            .requirements = &requirements,
-            .explanation = bl.holdSentence(&hold_buf, &rec.input.consumes, words.explanation),
+            .requirements = locked,
+            .explanation = bl.holdSentence(&hold_buf, &price, words.explanation),
             .action = "LOCKED",
         });
-        // Building: the order paid and the energy spent, every requirement read met.
-        const paid = [_]t.MilestoneRequirement{
-            .{ .label = "VIGOR", .value = try Count.of(a, 15 - rec.input.consumes.energy, u.vigor_abs), .met = true },
-            .{ .label = "FOOD", .value = try Count.of(a, 16.4, u.food), .met = true },
-            .{ .label = "BUILDINGS", .value = try a.print("{d}/{d}", .{ u.buildings, u.buildings }), .met = true },
-            .{ .label = resource_label, .value = try a.print("{d:.0} paid", .{order}), .met = true },
-        };
+        // Building: the order paid, every requirement read met.
         _ = try t.milestone_goal(demo, "mg_building", .{
             .state = .building,
-            .title = rec.name,
+            .title = def.name,
             .summary = "42%",
-            .readiness = try a.print("building \u{00B7} {d:.1}d left", .{rec.input.consumes.hours / 24.0 * 0.58}),
+            .readiness = try a.print("building \u{00B7} {d:.1}d left", .{price.hours / 24.0 * 0.58}),
             .kicker = words.kicker,
             .cost = cost,
-            .requirements = &paid,
+            .requirements = paid,
             .explanation = try a.print("{s} {c}{s} are paid.", .{ words.building, std.ascii.toUpper(word[0]), word[1..] }),
             .action = "\u{25A0} BUILDING",
             .progress = 0.42,
         });
         // Hands busy: everything on hand.
-        const on_hand = [_]t.MilestoneRequirement{
-            .{ .label = "VIGOR", .value = try Count.of(a, 15, u.vigor_abs), .met = true },
-            .{ .label = "FOOD", .value = try Count.of(a, 16.4, u.food), .met = true },
-            .{ .label = "BUILDINGS", .value = try a.print("{d}/{d}", .{ u.buildings, u.buildings }), .met = true },
-            .{ .label = resource_label, .value = try Count.of(a, order + 9.6, order), .met = true },
-        };
         _ = try t.milestone_goal(demo, "mg_busy", .{
             .state = .busy,
-            .title = rec.name,
+            .title = def.name,
             .summary = try a.print("{s} {d}/{d:.0}", .{ word, held_whole(order + 9.6), order }),
             .readiness = "hands busy",
             .kicker = words.kicker,
             .cost = cost,
-            .requirements = &on_hand,
+            .requirements = on_hand,
             .explanation = words.waiting,
             .action = "HANDS BUSY",
         });
@@ -572,13 +574,13 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         // the coop off), under the kind toggles and the toolbar.
         if (player.get()) |a| {
             fixtureGoods(ctx, a[0], &.{
-                .{ "firepit", 1 },     .{ "forge", 1 },
-                .{ "wire_snares", 1 }, .{ "farm_bed", 1 },  .{ "garden_bed_two", 1 },
+                .{ .Firepit, 1 },    .{ .Forge, 1 },
+                .{ .WireSnares, 1 }, .{ .FarmBed, 1 }, .{ .Coop, 1 },
             });
-            fixtureMode(ctx, a[0], "farm_bed", .auto);
-            fixtureMode(ctx, a[0], "garden_bed_two", .off);
+            fixtureMode(ctx, world, a[0], .FarmBed, .auto);
+            fixtureMode(ctx, world, a[0], .Coop, .off);
             const demo = try stage.box("a2a_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children }, .{});
-            _ = try t.actions_section(demo, world, a[0], "a2_actions", .{ .act = 2, .subtitle = "Work available to you.", .density = .compact }, null, null, null);
+            _ = try t.actions_section(demo, world, a[0], "a2_actions", .{ .act = .act_two, .subtitle = "Work available to you.", .density = .compact }, null, null, null);
         } else {
             try stage.label("na", "(needs a live player)", .{});
         }
@@ -680,21 +682,17 @@ fn poke(ctx: *UiCtx, e: Entity, what: ha.sim.events.DebugPoke.What) void {
     _ = ctx.res.game.events.writer(ha.sim.events.DebugPoke).push(.{ .agent = e, .what = what });
 }
 
-/// Debug-only holdings: poke the counts of the named goods and buildings, then settle, so the
-/// verbs they open and the margins they move are derived exactly as in production.
-fn fixtureGoods(ctx: *UiCtx, e: Entity, counts: []const struct { []const u8, u32 }) void {
-    const cat = &ctx.res.game.catalog;
-    for (counts) |c| {
-        if (cat.goodIndex(c[0])) |gi| poke(ctx, e, .{ .good = .{ .gi = @intCast(gi), .count = c[1] } });
-        if (cat.buildingIndex(c[0])) |bi| poke(ctx, e, .{ .building = .{ .bi = @intCast(bi), .count = c[1] } });
-    }
-    poke(ctx, e, .settle);
+/// Debug-only holdings: poke the amounts of the goods and buildings, each by its tag, so the verbs
+/// they open are derived exactly as in production.
+fn fixtureGoods(ctx: *UiCtx, e: Entity, counts: []const struct { ecs.Tag, u32 }) void {
+    for (counts) |c| poke(ctx, e, .{ .good = .{ .good = c[0], .count = c[1] } });
 }
 
-/// Debug-only generator mode: poke the mode of the generator verb building `id` runs, as the tile's
-/// corner would leave it.
-fn fixtureMode(ctx: *UiCtx, e: Entity, id: []const u8, mode: comp.Generators.Mode) void {
-    if (ha.sim.queries.capital.generatorOf(&ctx.res.game.catalog, id)) |ai| poke(ctx, e, .{ .generator_mode = .{ .ai = ai, .mode = mode } });
+/// Debug-only generator mode: poke the mode of `e`'s generator tagged `good`, as the tile's corner
+/// would leave it, once its building has landed.
+fn fixtureMode(ctx: *UiCtx, world: *const World, e: Entity, good: ecs.Tag, mode: comp.GeneratorRun.Mode) void {
+    const building = ha.sim.queries.holdings.find(world, e, good) orelse return;
+    poke(ctx, e, .{ .generator_mode = .{ .building = building, .mode = mode } });
 }
 
 fn eq(a: []const u8, b: []const u8) bool {

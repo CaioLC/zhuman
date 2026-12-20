@@ -10,46 +10,60 @@
 const std = @import("std");
 const ha = @import("ha");
 
-const comp = ha.sim.comp;
-const ledger = ha.sim.queries.ledger;
 const roster = ha.sim.roster;
+const actions = ha.sim.queries.actions;
+const holdings = ha.sim.queries.holdings;
 const merchant = ha.sim.queries.merchant;
 const market = ha.sim.queries.market;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
+const Tag = ha.sim.ecs.Tag;
 const uic = ha.ui_client;
 const Node = uic.Node;
 const UiCtx = uic.UiCtx;
 const TradeState = uic.UiState.TradeState;
 
 const fx = @import("./fixtures.zig");
+const a2_status = @import("./status.zig");
 const t = @import("../templates/root.zig");
 
-/// The stocks the merchant's balances list, in order; goods the lots name follow.
-const stocks = [_]roster.Resource{ .coin, .food, .fiber, .fuel, .metal, .minerals, .biomass };
+/// The stockpiles the merchant's balances list, in order, by name (a `roster.Cost` field, or
+/// coin); goods the lots name follow.
+const stocks = [_][]const u8{ "coin", "food", "fiber", "fuel", "metal", "minerals", "biomass" };
 
-/// A term's item resolved against the catalog, with the player's word for it.
-const Resolved = struct { item: ledger.Item, key: []const u8 };
+/// A term's item resolved against the catalog: a stockpile, or a good by its tag (a building
+/// among them), with the player's word for it.
+const Resolved = struct {
+    /// The term's name: a stockpile's (`biomass`, `coin`) or a tag as written.
+    name: []const u8,
+    /// The good's tag; null for a stockpile.
+    good: ?Tag,
+    /// Whether the good is a building, which is raised, never traded.
+    building: bool = false,
+    key: []const u8,
+};
 
-fn resolve(arena: std.mem.Allocator, cat: *const roster.Catalog, id: []const u8) !?Resolved {
-    const item = ledger.item(cat, id) orelse return null;
-    return switch (item) {
-        .resource => |r| .{ .item = item, .key = r.word() },
-        .good => |gi| .{ .item = item, .key = try std.ascii.allocLowerString(arena, cat.goods[gi].name) },
-        .building => |bi| .{ .item = item, .key = try std.ascii.allocLowerString(arena, cat.buildings[bi].name) },
-    };
+/// The term named `name`: a stockpile by its words (`materials`), a good by its tag as written
+/// (`actions.goodName`); null when it names neither.
+fn resolve(cat: *const roster.Catalog, name: []const u8) ?Resolved {
+    if (t.stockpileNamed(name)) |s| return .{ .name = name, .good = null, .key = s.word };
+    const g = roster.find_good_named(cat, name) orelse return null;
+    const tag = roster.tag_of(g);
+    return .{ .name = name, .good = tag, .building = g.tag(ha.sim.tag.Building), .key = actions.goodName(tag) };
 }
 
-fn heldOf(world: *const World, e: Entity, item: ledger.Item) f32 {
-    return ledger.heldItem(world, e, item);
+/// What agent `e` holds of `r`: a stockpile's total (`a2_status.held`), a good's amount.
+fn heldOf(world: *const World, e: Entity, r: Resolved) f32 {
+    if (r.good) |tag| return holdings.amount(world, e, tag);
+    return a2_status.held(world, e, r.name);
 }
 
 /// Lot `li`'s terms as the dialog's, at this visit's amounts (`merchant.amount`).
-fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.res.market.MerchantVisit, li: usize, terms: []const ha.sim.res.merchant.MerchantTerm) ![]t.TradeTerm {
+fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.market.merchant.Visit, li: usize, terms: []const ha.sim.roster.ItemAmount) ![]t.TradeTerm {
     var out: std.ArrayList(t.TradeTerm) = .empty;
     for (terms) |term| {
-        const r = (try resolve(arena, cat, term.item)) orelse continue;
-        try out.append(arena, .{ .key = r.key, .n = merchant.amount(visit, li, term), .stock = r.item == .resource });
+        const r = resolve(cat, term.name) orelse continue;
+        try out.append(arena, .{ .key = r.key, .n = merchant.amount(visit, li, term), .stock = r.good == null });
     }
     return out.items;
 }
@@ -59,10 +73,10 @@ fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const h
 /// open.
 fn balanceKeys(arena: std.mem.Allocator, cat: *const roster.Catalog) ![]const Resolved {
     var keys: std.ArrayList(Resolved) = .empty;
-    for (stocks) |r| try keys.append(arena, .{ .item = .{ .resource = r }, .key = r.word() });
-    for (ha.sim.res.merchant.lots) |lot| for ([_][]const ha.sim.res.merchant.MerchantTerm{ lot.price, lot.receive }) |side| for (side) |term| {
-        const r = (try resolve(arena, cat, term.item)) orelse continue;
-        if (r.item != .good) continue;
+    for (stocks) |name| try keys.append(arena, resolve(cat, name).?);
+    for (ha.sim.market.merchant.lots) |lot| for ([_][]const ha.sim.roster.ItemAmount{ lot.price, lot.receive }) |side| for (side) |term| {
+        const r = resolve(cat, term.name) orelse continue;
+        if (r.good == null or r.building) continue;
         var seen = false;
         for (keys.items) |k| seen = seen or std.mem.eql(u8, k.key, r.key);
         if (seen) continue;
@@ -72,12 +86,12 @@ fn balanceKeys(arena: std.mem.Allocator, cat: *const roster.Catalog) ![]const Re
 }
 
 /// Add a settled trade of `lots` of lot `li` to the visit's tally, by balance.
-fn tally(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const ha.sim.res.market.MerchantVisit, keys: []const Resolved, ts: *TradeState, li: usize, lots: u32) !void {
-    if (li >= ha.sim.res.merchant.lots.len) return;
-    const rec = ha.sim.res.merchant.lots[li];
+fn tally(cat: *const roster.Catalog, visit: *const ha.sim.market.merchant.Visit, keys: []const Resolved, ts: *TradeState, li: usize, lots: u32) void {
+    if (li >= ha.sim.market.merchant.lots.len) return;
+    const rec = ha.sim.market.merchant.lots[li];
     const scale: f32 = @floatFromInt(lots);
-    for ([_][]const ha.sim.res.merchant.MerchantTerm{ rec.price, rec.receive }, [_]f32{ -1, 1 }) |side, sign| for (side) |term| {
-        const r = (try resolve(arena, cat, term.item)) orelse continue;
+    for ([_][]const ha.sim.roster.ItemAmount{ rec.price, rec.receive }, [_]f32{ -1, 1 }) |side, sign| for (side) |term| {
+        const r = resolve(cat, term.name) orelse continue;
         for (keys, 0..) |k, bi| {
             if (bi >= ts.visit.len) break;
             if (std.mem.eql(u8, k.key, r.key)) ts.visit[bi] += sign * merchant.amount(visit, li, term) * scale;
@@ -98,7 +112,7 @@ pub fn coin_merchant(ctx: *UiCtx, world: *const World, e: Entity, id: []const u8
     while (heard.next()) |f| {
         if (f.with != .merchant or f.agent != e) continue;
         ts.settled = true;
-        try tally(a, cat, visit_now, try balanceKeys(a, cat), ts, f.lot, f.lots);
+        tally(cat, visit_now, try balanceKeys(a, cat), ts, f.lot, f.lots);
     }
     // The cart leaving closes the dialog and ends the visit's tally; a standing Exchange never
     // leaves.
@@ -111,10 +125,10 @@ pub fn coin_merchant(ctx: *UiCtx, world: *const World, e: Entity, id: []const u8
     // Balances: the stockpiles, then every good a lot names, once each (`balanceKeys`).
     const keys = try balanceKeys(a, cat);
     const balances = try a.alloc(t.TradeBalance, keys.len);
-    for (keys, balances) |k, *b| b.* = .{ .key = k.key, .held = heldOf(world, e, k.item) };
+    for (keys, balances) |k, *b| b.* = .{ .key = k.key, .held = heldOf(world, e, k) };
 
-    const lots = try a.alloc(t.TradeLot, ha.sim.res.merchant.lots.len);
-    for (ha.sim.res.merchant.lots, lots, 0..) |src, *dst, i| {
+    const lots = try a.alloc(t.TradeLot, ha.sim.market.merchant.lots.len);
+    for (ha.sim.market.merchant.lots, lots, 0..) |src, *dst, i| {
         dst.* = .{
             .id = src.id,
             .mode = if (src.sell) .sell else .buy,
@@ -137,7 +151,7 @@ pub fn coin_merchant(ctx: *UiCtx, world: *const World, e: Entity, id: []const u8
     const res = try t.trade_dialog(ctx, id, if (standing) .exchange else .merchant, meta, book, visit, ts);
 
     // A settlement is an event; the handler revalidates it against the visit and the ledger.
-    if (res.settle) |s| for (ha.sim.res.merchant.lots, 0..) |src, i| {
+    if (res.settle) |s| for (ha.sim.market.merchant.lots, 0..) |src, i| {
         if (src.id != s.id) continue;
         _ = ctx.res.game.events.writer(ha.sim.events.MerchantDeal).push(.{ .agent = e, .lot = @intCast(i), .lots = s.lots });
     };

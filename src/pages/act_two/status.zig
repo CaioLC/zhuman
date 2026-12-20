@@ -14,7 +14,10 @@ const std = @import("std");
 const ha = @import("ha");
 const fx = @import("./fixtures.zig");
 
+const comp = ha.sim.comp;
+const holdings = ha.sim.queries.holdings;
 const ledger = ha.sim.queries.ledger;
+const pascal = ha.sim.kernel.text.pascal;
 const uic = ha.ui_client;
 const vd = uic.style.verdict;
 const World = ha.sim.ecs.World;
@@ -25,8 +28,19 @@ const player = @import("../player.zig");
 const views = @import("../views.zig");
 const Line = t.StatusLine;
 
+/// What agent `e` holds of the stockpile named `name` (a `roster.Cost` field, or `coin`): the
+/// total of the goods that count toward it (`holdings.total`); 0 for a name that is neither.
+pub fn held(world: *const World, e: Entity, name: []const u8) f32 {
+    inline for (t.cost_stockpiles) |field| {
+        if (std.mem.eql(u8, field, name)) return holdings.total(world, e, @field(comp, pascal(field)));
+    }
+    // A coin balance is unbuilt: coin is no good (CAT-04, the market rework).
+    if (std.mem.eql(u8, name, "coin")) return ledger.balance(world, e, name);
+    return 0;
+}
+
 /// Production against demand as the rail prints it: `+14 / −8`.
-fn flowText(a: std.mem.Allocator, f: fx.FlowRecord) ![]const u8 {
+fn flowText(a: std.mem.Allocator, f: uic.FlowRecord) ![]const u8 {
     return a.print("+{d:.0} / \u{2212}{d:.0}", .{ f.produced, f.demanded });
 }
 
@@ -52,9 +66,9 @@ fn settlement(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusSettleme
         };
         // What is held, floored so it never shows more than there is.
         if (f.resource) |r| {
-            const held = ledger.balance(world, e, r);
-            l.stock = try std.fmt.allocPrint(a, "{d:.0}", .{@as(f64, @floatFromInt(@import("../fmt.zig").held_whole(held)))});
-            l.stock_verdict = vd.when(held <= 0, .low);
+            const have = held(world, e, r);
+            l.stock = try std.fmt.allocPrint(a, "{d:.0}", .{@as(f64, @floatFromInt(@import("../fmt.zig").held_whole(have)))});
+            l.stock_verdict = vd.when(have <= 0, .low);
         }
     }
     return .{ .lines = lines };

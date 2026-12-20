@@ -4,12 +4,58 @@
 //! styled or text node in a page). It also holds the words a page spells a stockpile with
 //! (`stockpile`): the simulation has no type for one, only the fields of `roster.Cost`.
 
+const std = @import("std");
 const ha = @import("ha");
 
+const roster = ha.sim.roster;
 const uic = ha.ui_client;
 const el = uic.elements;
 const style = uic.style;
 const El = el.El;
+
+/// A stockpile's words: the two-letter unit after an amount (`12ma`, `+1–3fo`), the word in
+/// running text (`materials`), the label on a heading (`Materials`) and the stock line's code
+/// (`MA`).
+pub const Stockpile = struct { letter: []const u8, word: []const u8, label: []const u8, abbrev: []const u8 };
+
+/// Every stockpile's words, keyed by its `roster.Cost` field name, and coin's, which no cost
+/// spends, by its own. The player reads `biomass` as materials everywhere.
+pub const stockpiles = [_]struct { []const u8, Stockpile }{
+    .{ "food", .{ .letter = "fo", .word = "food", .label = "Food", .abbrev = "FO" } },
+    .{ "biomass", .{ .letter = "ma", .word = "materials", .label = "Materials", .abbrev = "MA" } },
+    .{ "fiber", .{ .letter = "fi", .word = "fiber", .label = "Fiber", .abbrev = "FI" } },
+    .{ "fuel", .{ .letter = "fu", .word = "fuel", .label = "Fuel", .abbrev = "FU" } },
+    .{ "metal", .{ .letter = "me", .word = "metal", .label = "Metal", .abbrev = "ME" } },
+    .{ "minerals", .{ .letter = "mi", .word = "minerals", .label = "Minerals", .abbrev = "MI" } },
+    .{ "coin", .{ .letter = "co", .word = "coin", .label = "Coin", .abbrev = "CO" } },
+};
+
+/// The words of the stockpile named `name` (a `roster.Cost` field, or `coin`), or null.
+pub fn stockpileNamed(name: []const u8) ?Stockpile {
+    for (stockpiles) |s| if (std.mem.eql(u8, s[0], name)) return s[1];
+    return null;
+}
+
+/// The words of the stockpile named `name`, which the table must hold.
+pub fn stockpile(comptime name: []const u8) Stockpile {
+    return comptime stockpileNamed(name) orelse @compileError("copy.stockpiles has no words for `" ++ name ++ "`");
+}
+
+/// The fields of `roster.Cost` that are stockpiles, in field order: every amount but the body's
+/// `energy` and the clock's `hours` (the `items` are goods). Each has words in `stockpiles`.
+pub const cost_stockpiles = blk: {
+    const fields = @typeInfo(roster.Cost).@"struct".field_names;
+    var out: [fields.len][]const u8 = undefined;
+    var n: usize = 0;
+    for (fields) |f| {
+        if (@FieldType(roster.Cost, f) != f32 or std.mem.eql(u8, f, "energy") or std.mem.eql(u8, f, "hours")) continue;
+        _ = stockpile(f);
+        out[n] = f;
+        n += 1;
+    }
+    const list = out[0..n].*;
+    break :blk list;
+};
 
 /// What a list says when nothing matches: body size in the quiet `line2`.
 pub fn empty_line(parent: El, id: []const u8, text: []const u8) !El {

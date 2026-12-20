@@ -51,7 +51,7 @@ pub fn eating_policy(parent: El, id: []const u8, value: f32, enabled: bool) !f32
         .enabled = enabled,
     });
     const new_value = range.value;
-    const rate = eating.rate(new_value, eating.Band.of(ctx.res.game.config));
+    const rate = eating.rate(new_value, eating.Range.of(ctx.res.game.config));
     const word = eating.word(new_value);
 
     // The line reads as the panel's other lines do: the name in the body ink, the value small

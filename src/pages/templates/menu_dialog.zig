@@ -21,6 +21,7 @@ const Style = style.Style;
 const El = uic.elements.El;
 const res_mod = ha.res;
 const Screen = res_mod.MenuScreen;
+const Summary = ha.sim.save_file.Summary;
 
 const modal_mod = @import("./modal.zig");
 const frame_mod = @import("./dialog_frame.zig");
@@ -109,17 +110,18 @@ fn backHead(parent: El) !bool {
     return back.consume(.clicked);
 }
 
-/// One `.slot` row. Returns its click.
-fn slotRow(parent: El, i: usize, slot: res_mod.SaveSlots.Slot, saving: bool, available: bool) !bool {
+/// One `.slot` row, `slot` null when empty. Returns its click.
+fn slotRow(parent: El, i: usize, slot: ?Summary, saving: bool, available: bool) !bool {
     const ctx = parent.ctx;
-    const enabled = available and (saving or slot.filled);
+    const filled = slot != null;
+    const enabled = available and (saving or filled);
     const row = try parent.boxi("slot", i, .{
         .w = .{ .fixed = dims(ctx).inner - 18 }, .h = .fit_children,
         .flow = .{ .dir = .row, .cross = .center }, .gap = 11,
     }, .{style.pad_sym(9, 8)});
     var dbuf: [64]u8 = undefined;
-    const what = if (slot.filled) describe(&dbuf, slot.act, slot.day, slot.people) else "empty";
-    const verb = if (saving) (if (slot.filled) "OVERWRITE" else "SAVE HERE") else if (slot.filled) "LOAD" else "";
+    const what = if (slot) |s| describe(&dbuf, s.act, s.day, s.people) else "empty";
+    const verb = if (saving) (if (filled) "OVERWRITE" else "SAVE HERE") else if (filled) "LOAD" else "";
     var nbuf: [16]u8 = undefined;
     const q = row.control(.{ .enabled = enabled, .name = std.mem.print(&nbuf, "Slot {d}", .{i + 1}) catch "Slot", .role = .button, .value = what, .ring = false });
     row.set(.{}, .{slot_look});
@@ -153,7 +155,7 @@ fn slotsScreen(parent: El, menu: *res_mod.MenuState, saves: *const res_mod.SaveS
     for (saves.slots, 0..) |slot, i| {
         if (!try slotRow(list, i, slot, saving, savesOpen(parent.ctx.res))) continue;
         const at: u8 = @intCast(i);
-        if (saving and slot.filled) {
+        if (saving and slot != null) {
             menu.overwrite_slot = at;
             menu.screen = .overwrite;
             continue;
@@ -183,7 +185,7 @@ fn ask(ctx: *uic.UiCtx, saving: bool, at: u8) void {
 /// can still be saved to, else null (the state has gone stale and the save list shows instead).
 fn overwriteSlot(res: *const res_mod.Resources) ?u8 {
     const at = res.menu.overwrite_slot orelse return null;
-    if (!savesOpen(res) or at >= res.saves.slots.len or !res.saves.slots[at].filled) return null;
+    if (!savesOpen(res) or at >= res.saves.slots.len or res.saves.slots[at] == null) return null;
     return at;
 }
 
@@ -194,7 +196,7 @@ const OverwriteChoice = enum { none, overwrite, cancel };
 fn overwriteScreen(parent: El, saves: *const res_mod.SaveSlots, at: u8) !OverwriteChoice {
     const ctx = parent.ctx;
     const copy_style = Style{ .font = 12, .ink = .fg };
-    const s = saves.slots[at];
+    const s = saves.slots[at].?;
 
     const copy = try parent.box("holds", .{ .flow = .{ .dir = .row, .cross = .center }, .margin = .{ .after = 14 } }, .{});
     try copy.label("a", try ctx.arena.print("Slot {d} holds ", .{@as(usize, at) + 1}), .{copy_style});
@@ -223,7 +225,7 @@ fn quitScreen(parent: El, saves: *const res_mod.SaveSlots, session: Session) !Qu
 
     var dbuf: [64]u8 = undefined;
     const rest = if (saves.latest()) |i| blk: {
-        const s = saves.slots[i];
+        const s = saves.slots[i].?;
         break :blk try ctx.arena.print("Your most recent save is slot {d}, {s} \u{2014} everything since then is lost.", .{ i + 1, describe(&dbuf, s.act, s.day, s.people) });
     } else "There is no save yet \u{2014} everything since the start is lost.";
     (try parent.text_fit("lost", rest, .{ .wrap = 52 * 7.2 })).set(.{ .margin = .{ .after = 14 } }, .{copy_style});

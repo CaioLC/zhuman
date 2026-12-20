@@ -23,9 +23,9 @@ const style = uic.style;
 const Style = style.Style;
 const El = el.El;
 
-/// A semantic tone — the role a strip's color projects to. Kept as an enum (not a `Color`) so
-/// the identity maps stay pure and testable; `style.toneColor` resolves it against the live theme.
-pub const Tone = enum { dim, accent, good, warn, danger };
+/// A strip's semantic tone: a theme role, not a `Color`, so the identity maps stay pure and
+/// testable; `style.roleColor` resolves it against the live theme.
+const Role = style.ThemeRole;
 
 // —— MarketStrip ————————————————————————————————————————————————————————————————————————
 
@@ -37,7 +37,7 @@ pub const MarketIdentity = struct {
     signal: []const u8,
     copy: []const u8,
     action: []const u8,
-    tone: Tone,
+    tone: Role,
 };
 
 /// Border-box geometry: 12px copy in a 32px dashed strip, with 7px vertical and
@@ -96,7 +96,7 @@ pub fn market_strip(parent: El, id: []const u8, kind: MarketKind, available: boo
         .flow = .{ .dir = .row, .cross = .center },
     }, .{style.pad_sym(market_pad_x, 0)});
 
-    try content.label("signal", idn.signal, .{ Style{ .font = market_font }, style.tone(idn.tone), away });
+    try content.label("signal", idn.signal, .{ Style{ .font = market_font }, style.ink(idn.tone), away });
 
     const copy_lane = try content.box("copy_lane", .{
         .w = .grow, .h = .fit_children, .overflow = .clip, .margin = .{ .before = market_gap },
@@ -128,14 +128,14 @@ pub const ActivityState = enum { idle, working, building };
 /// The presentation an activity resolves to — a pure table row.
 pub const ActivityIdentity = struct {
     signal: []const u8,
-    tone: Tone,
+    tone: Role,
 };
 
 /// The **identity map** (pure, tested): signal and semantic tone per state.
 pub fn activityIdentity(state: ActivityState) ActivityIdentity {
     return switch (state) {
         .idle => .{ .signal = "\u{25CB} IDLING", .tone = .dim },
-        .working => .{ .signal = "\u{25CF} WORKING", .tone = .accent },
+        .working => .{ .signal = "\u{25CF} WORKING", .tone = .acc },
         .building => .{ .signal = "\u{25A0} BUILDING", .tone = .warn },
     };
 }
@@ -146,7 +146,7 @@ pub fn activityIdentity(state: ActivityState) ActivityIdentity {
 pub fn activity_strip(parent: El, id: []const u8, state: ActivityState, subject: []const u8, metadata: []const u8, last: ActivityState) !ActivityState {
     const ctx = parent.ctx;
     const idn = activityIdentity(state);
-    const state_color = style.toneColor(ctx, idn.tone);
+    const state_color = style.roleColor(ctx, idn.tone);
 
     const strip = try parent.box(id, .{
         .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = market_h }, .overflow = .clip,

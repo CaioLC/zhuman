@@ -40,9 +40,8 @@ const title_gap: f32 = 8;
 /// Between a panel's lines, and between PLAYER's last line and the eating policy's.
 const line_gap: f32 = 4;
 
-/// A value's semantic color. Labels stay `fg`/`dim`; only the value carries the tone.
-pub const Tone = enum { fg, dim, good, warn, danger };
 const Verdict = style.Verdict;
+const Role = style.ThemeRole;
 
 /// One `label … value` line. `key` is its stable node id (a stockpile's name, a condition's name)
 /// so a line keeps its identity as the list around it changes. The value paints in `tone`'s
@@ -54,7 +53,7 @@ pub const Line = struct {
     key: []const u8,
     label: []const u8,
     value: []const u8,
-    tone: Tone = .dim,
+    tone: Role = .dim,
     verdict: ?Verdict = null,
     stock: ?[]const u8 = null,
     stock_verdict: ?Verdict = null,
@@ -80,8 +79,8 @@ pub const Content = struct {
 };
 
 /// A value's color: its verdict's through the view's table, else its tone's.
-fn valueColor(ctx: *uic.UiCtx, tone: Tone, verdict: ?Verdict) uic.Color {
-    return if (verdict) |v| style.verdictColor(ctx, v) else style.toneColor(ctx, tone);
+fn valueColor(ctx: *uic.UiCtx, tone: Role, verdict: ?Verdict) uic.Color {
+    return if (verdict) |v| style.verdictColor(ctx, v) else style.roleColor(ctx, tone);
 }
 
 fn lines(parent: El, id: []const u8, items: []const Line) !void {
@@ -124,7 +123,7 @@ fn playerPanel(parent: El, world: *const World, e: Entity, b: Player, col_w: f32
         .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children, .flow = .{ .dir = .column }, .margin = .{ .before = line_gap },
     }, .{});
     if (world.get(e, comp.Metabolism)) |met| {
-        const band = eating_mod.Band.of(ctx.res.game.config);
+        const band = eating_mod.Range.of(ctx.res.game.config);
         const value = try eating_policy_mod.eating_policy(slot, "eating_policy", eating_mod.valueFromRate(met.rate, band), true);
         const rate = eating_mod.rate(value, band);
         if (rate != met.rate) _ = ctx.res.game.events.writer(ha.sim.events.SetRation).push(.{ .agent = e, .rate = rate });

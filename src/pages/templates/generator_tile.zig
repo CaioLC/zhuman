@@ -23,10 +23,11 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const roster = ha.sim.roster;
-const capital = ha.sim.queries.capital;
-const Verb = ha.sim.queries.effects.Verb;
+const effects = ha.sim.queries.effects;
+const generators = ha.sim.queries.generators;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
+const Mode = comp.GeneratorRun.Mode;
 
 const uic = ha.ui_client;
 const style = uic.style;
@@ -35,36 +36,14 @@ const El = uic.elements.El;
 
 const action_tile = @import("./action_tile.zig");
 const info = @import("./action_info.zig");
-const fmt = @import("../fmt.zig");
 const views = @import("../views.zig");
 
-/// What a collection pays: the energy, then every resource the recipe consumes, then every good
-/// (`−2e −0.3fo`, `−2e −2 corn`).
-pub fn cycleCost(cat: *const roster.Catalog, buf: []u8, verb: *const Verb) []const u8 {
-    var wr = std.Io.Writer.fixed(buf);
-    var ebuf: [8]u8 = undefined;
-    wr.print("\u{2212}{s}e", .{fmt.fmt_amount(&ebuf, verb.consumes.energy)}) catch {};
-    for (std.enums.values(roster.Resource)) |r| {
-        const n = verb.consumes.get(r);
-        if (n <= 0) continue;
-        var nbuf: [8]u8 = undefined;
-        wr.print(" \u{2212}{s}{s}", .{ fmt.fmt_amount(&nbuf, n), r.letter() }) catch {};
-    }
-    for (verb.consumes.items) |it| {
-        var nbuf: [8]u8 = undefined;
-        var wbuf: [48]u8 = undefined;
-        wr.print(" \u{2212}{s} {s}", .{ fmt.fmt_amount(&nbuf, it.n), info.goodWord(cat, it.id, &wbuf) }) catch {};
-    }
-    return wr.buffered();
-}
-
-fn stateWord(q: views.Quotes.Generator) []const u8 {
+fn stateWord(q: generators.Quote) []const u8 {
     return switch (q.standing) {
         .charging => "accumulating",
         .off => "off",
-        .ready => "ready — collect",
+        .ready => "ready \u{2014} collect",
         .energy => "needs vigor",
-        .short => "needs input",
     };
 }
 
@@ -72,78 +51,62 @@ fn stateWord(q: views.Quotes.Generator) []const u8 {
 /// body of an empty one, was clicked.
 pub const Generated = struct { tile: action_tile.Tile, pick: bool };
 
-/// What generator `bi` could make, for an empty one's metrics line: its recipes' count, then
-/// the good or resource each yields (`5 recipes · sandals, rope bag, leaf bed, spear, firepit`).
-fn reachLine(cat: *const roster.Catalog, bi: usize, buf: []u8) []const u8 {
-    const b = &cat.buildings[bi];
+/// What generator `gen` could make, for an empty one's metrics line: its recipes' count, then
+/// the good each yields first (`5 recipes · Sandals, RopeBag, LeafBed, Spear, Firepit`).
+fn reachLine(cat: *const roster.Catalog, gen: comp.Generator, buf: []u8) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
-    wr.print("{d} recipes", .{b.recipes.len}) catch {};
+    wr.print("{d} recipes", .{gen.v.len}) catch {};
     var named: usize = 0;
-    for (b.recipes) |id| {
-        const ai = cat.actionIndex(id) orelse continue;
-        const out = &cat.actions[ai].output;
-        var wbuf: [48]u8 = undefined;
-        const word = if (out.items.len > 0) info.goodWord(cat, out.items[0].id, &wbuf) else if (info.dominant(out)) |dom| dom.word else continue;
-        wr.print("{s}{s}", .{ if (named == 0) " \u{00B7} " else ", ", word }) catch {};
+    for (gen.v) |id| {
+        const r = roster.find_recipe(cat, id) orelse continue;
+        if (r.output.items.len == 0) continue;
+        wr.print("{s}{s}", .{ if (named == 0) " \u{00B7} " else ", ", r.output.items[0].name }) catch {};
         named += 1;
     }
     return wr.buffered();
 }
 
-/// Build the tile for generator `bi` the agent holds into `parent`, keyed by the building's id;
-/// `quotes` is the agent's (`views.Quotes`), which the caller works out once for every tile it
-/// builds, and `hide` picks the hide corner and the look.
-/// Returns the tile (whose own `clicked` is false: the tile collects on its own) and whether it
-/// asked for the recipe dialog. Null when `bi` is no generator or the agent does not hold it.
-pub fn generatorTile(parent: El, world: *const World, e: Entity, quotes: *const views.Quotes, bi: u16, density: action_tile.Density, hide: action_tile.Hide) !?Generated {
+/// Build the tile for the generator `def` defines into `parent`, keyed by the building's tag:
+/// `building` is the agent's entity of it, and `q` its answer (`views.generator`), null while it
+/// runs no recipe, which the caller works out once for every tile it builds; `hide` picks the
+/// hide corner and the look. Returns the tile (whose own `clicked` is false: the tile collects on
+/// its own) and whether it asked for the recipe dialog. Null when `def` is no generator.
+pub fn generatorTile(parent: El, world: *const World, e: Entity, def: *const roster.GoodDef, building: Entity, q: ?generators.Quote, density: action_tile.Density, hide: action_tile.Hide) !?Generated {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
-    const b = &cat.buildings[bi];
-    if (!b.isGenerator()) return null;
-    const holdings = ha.sim.queries.effects.holdingsOf(world, e) orelse return null;
-    if (!holdings.hasBuilding(cat, bi)) return null;
-    const none = comp.Generators{};
-    const state = world.get(e, comp.Generators) orelse &none;
-    const choosable = b.recipes.len > 1;
+    const gen = def.component(comp.Generator) orelse return null;
+    const choosable = gen.v.len > 1;
 
-    // The recipe it runs, quoted on its running terms; an empty generator (or one whose recipe
-    // cannot run) asks for a recipe instead.
-    const running: ?struct { ai: u16, q: views.Quotes.Generator, verb: Verb } = blk: {
-        const ai = capital.attachedOf(cat, state, bi) orelse break :blk null;
-        const q = quotes.generators[ai] orelse break :blk null;
-        const verb = capital.runningTerms(world, e, cat, ctx.res.game.sim.difficulty, ai) orelse break :blk null;
-        break :blk .{ .ai = ai, .q = q, .verb = verb };
-    };
-
-    const r = running orelse {
+    // An empty generator, one that runs no recipe, asks for a recipe instead.
+    const r = q orelse {
         var note_buf: [160]u8 = undefined;
-        const tile = try action_tile.tile(parent, b.id, b.name, .{ .label = "EMPTY", .empty = true }, "choose a recipe", reachLine(cat, bi, &note_buf), "", null, "", true, null, density, hide);
+        const tile = try action_tile.tile(parent, def.name, def.name, .{ .label = "EMPTY", .empty = true }, "choose a recipe", reachLine(cat, gen, &note_buf), "", null, "", true, null, density, hide);
         action_tile.place(tile, density);
         return .{ .tile = .{ .el = tile.el, .inner = tile.inner, .clicked = false, .hide_clicked = tile.hide_clicked }, .pick = tile.clicked };
     };
 
-    const rec = &cat.actions[r.ai];
+    const terms = effects.terms(r.recipe, ctx.res.game.sim.difficulty);
     var cost_buf: [64]u8 = undefined;
     var duration_buf: [12]u8 = undefined;
     var yield_buf: [48]u8 = undefined;
-    const duration = std.mem.print(&duration_buf, "{d:.0}h", .{r.verb.consumes.hours}) catch "?";
-    const yield = info.yieldOf(cat, &yield_buf, &r.verb, 1);
-    const progress: ?f32 = if (r.q.standing == .charging) r.q.fraction() else null;
+    const duration = std.mem.print(&duration_buf, "{d:.0}h", .{terms.cost.hours}) catch "?";
+    const yield = info.yieldOf(&yield_buf, &terms, 1);
+    const progress: ?f32 = if (r.standing == .charging) views.cycleFraction(r) else null;
     const tile = try action_tile.tile(
         parent,
-        b.id,
-        b.name,
+        def.name,
+        def.name,
         .{
-            .label = rec.name,
-            .name = ctx.arena.print("{s} runs {s} \u{00B7} choose a recipe", .{ b.name, rec.name }) catch rec.name,
+            .label = r.recipe.name,
+            .name = ctx.arena.print("{s} runs {s} \u{00B7} choose a recipe", .{ def.name, r.recipe.name }) catch r.recipe.name,
             .fixed = !choosable,
         },
-        stateWord(r.q),
-        cycleCost(cat, &cost_buf, &r.verb),
+        stateWord(r),
+        info.costText(&cost_buf, &terms.cost),
         duration,
         yield.kind,
         yield.text,
-        r.q.ready(),
+        r.ready(),
         progress,
         density,
         hide,
@@ -158,21 +121,21 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, quotes: *const 
     const toggle = try tile.el.box("toggle", .{
         .anchor = .bottom_right, .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row },
     }, .{if (density == .compact) style.pad_each(8, 8, 4, 5) else style.pad_each(12, 12, 5, 6)});
-    const mode = toggleAndCollect(tile.el, toggle, world, e, r.ai, b.name);
+    const mode = toggleAndCollect(tile.el, toggle, world, e, building, def.name);
     const size: Style = if (density == .compact) .{ .font = 10 } else style.small;
     try toggle.label("label", mode_labels.get(mode), .{ size, if (hide == .hidden) hidden_mode_ink else mode_inks.get(mode) });
     return .{ .tile = .{ .el = tile.el, .inner = tile.inner, .clicked = false, .hide_clicked = tile.hide_clicked }, .pick = tile.slot_clicked };
 }
 
 /// The mode corner's text per mode.
-pub const mode_labels = std.EnumArray(comp.Generators.Mode, []const u8).init(.{
+pub const mode_labels = std.EnumArray(Mode, []const u8).init(.{
     .on = "\u{25CF} ON",
     .auto = "\u{25C9} AUTO",
     .off = "\u{25CB} OFF",
 });
 
 /// The mode corner's inks: ON good, AUTO fg, OFF dim at rest; accent while hot in every mode.
-pub const mode_inks = std.EnumArray(comp.Generators.Mode, Style).init(.{
+pub const mode_inks = std.EnumArray(Mode, Style).init(.{
     .on = .{ .ink = .good, .on = &.{.{ .when = .hot, .ink = .acc }} },
     .auto = .{ .ink = .fg, .on = &.{.{ .when = .hot, .ink = .acc }} },
     .off = .{ .ink = .dim, .on = &.{.{ .when = .hot, .ink = .acc }} },
@@ -197,13 +160,14 @@ pub const hidden_mode_ink = Style{ .ink = .dim, .on = &.{.{ .when = .hot, .ink =
 ///
 /// The corner is a button named for the generator and its mode (`Farm bed generator · auto`):
 /// a three-way cycle has no `checked` to publish. Returns the mode after this frame's activation.
-fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, ai: u16, display_name: []const u8) comp.Generators.Mode {
+fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, building: Entity, display_name: []const u8) Mode {
     const ctx = toggle.ctx;
     // A generator can always be paused or resumed. The flip and the lifecycle share this gate.
     const enabled = true;
     const flip = enabled and toggle.query().clicked;
-    if (flip) _ = ctx.res.game.events.writer(ha.sim.events.ToggleGenerator).push(.{ .agent = e, .ai = ai });
-    const was = world.get(e, comp.Generators).?.mode[ai];
+    if (flip) _ = ctx.res.game.events.writer(ha.sim.events.ToggleGenerator).push(.{ .agent = e, .building = building });
+    // A generator without a `GeneratorRun` is off (`comp.GeneratorRun`).
+    const was: Mode = if (world.get(building, comp.GeneratorRun)) |run| run.mode else .off;
     const mode = if (flip) was.next() else was;
     const q = toggle.control(.{
         .enabled = enabled,
@@ -216,7 +180,7 @@ fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, ai: u1
     _ = toggle.consume(.clicked);
     // The tile's lifecycle gated its own click on readiness (a disabled tile consumed it);
     // read it again now that the toggle has taken its click.
-    if (tile.query().clicked) _ = ctx.res.game.events.writer(ha.sim.events.CollectGenerator).push(.{ .agent = e, .ai = ai });
+    if (tile.query().clicked) _ = ctx.res.game.events.writer(ha.sim.events.CollectGenerator).push(.{ .agent = e, .building = building });
     return mode;
 }
 

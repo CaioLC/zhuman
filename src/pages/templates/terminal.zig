@@ -175,8 +175,10 @@ pub fn terminal_with(ctx: *UiCtx, id: []const u8, opts: TerminalOptions) !Shell 
 /// so the shell does not re-derive the width class.
 pub const ShellOptions = struct {
     id: []const u8,
-    /// The act this shell is for; it documents intent and is available to region content.
-    act: Act = .act_one,
+    /// The act this shell is for; it documents intent and is available to region content. Act I
+    /// is the survival HUD; Act II (the settlement) reuses the same skeleton with more regions
+    /// turned on.
+    act: ha.sim.comp.Milestone.Act = .act_one,
     page_pad: f32,
     section_gap: f32,
     rail: bool = false,
@@ -187,10 +189,6 @@ pub const ShellOptions = struct {
     /// body (game over, the act's end) keeps the window-high layout instead.
     scroll: bool = true,
 };
-
-/// The two acts the one shell serves. Act I is the survival HUD; Act II (the settlement /
-/// STRUCTURE board) reuses the same skeleton with more regions turned on.
-pub const Act = enum { act_one, act_two };
 
 /// The built region handles. `root` goes to the render walk; the screen fills the non-null
 /// region boxes. Optional regions are null when the descriptor did not request them, so a

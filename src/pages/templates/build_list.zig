@@ -35,6 +35,8 @@ const ha = @import("ha");
 
 const comp = ha.sim.comp;
 const capital = ha.sim.queries.capital;
+const effects = ha.sim.queries.effects;
+const holdings = ha.sim.queries.holdings;
 const roster = ha.sim.roster;
 const ledger = ha.sim.queries.ledger;
 const query = @import("../query.zig");
@@ -46,6 +48,8 @@ const UiCtx = uic.UiCtx;
 const El = el.El;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
+const Recipe = roster.Recipe;
+const Act = comp.Milestone.Act;
 
 const row_mod = @import("./capital_row.zig");
 const capital_row = row_mod.capital_row;
@@ -54,6 +58,7 @@ const Kind = row_mod.Kind;
 const cc = @import("./catalog_controls.zig");
 const milestone_mod = @import("./milestone_goal.zig");
 const scroll_view_mod = @import("./scroll_view.zig");
+const copy = @import("./copy.zig");
 const held_whole = @import("../fmt.zig").held_whole;
 
 const Direction = uic.UiState.CatalogState.Direction;
@@ -61,7 +66,8 @@ const Direction = uic.UiState.CatalogState.Direction;
 /// The milestone card's authored copy. The requirements and stage are computed from the
 /// raising recipe's gates and price and live state; only the words are the act's.
 pub const MilestoneCopy = struct {
-    which: comp.Milestone.Act,
+    /// The act the building ends (`comp.Milestone`).
+    which: Act,
     kicker: []const u8,
     copy: []const u8,
     /// The explanation after the order it holds: the card leads with the recipe's price in
@@ -81,7 +87,7 @@ pub const MilestoneCopy = struct {
 /// One act's BUILD content: which recipes are its rows, the heading's subtitle, and the
 /// milestone pinned below the list (null while the act authors none).
 pub const Shelf = struct {
-    act: u8,
+    act: Act,
     /// Whether a recipe whose gates fail is absent rather than listed disabled: Act I lists
     /// what its gates allow (`capital.listed`).
     gates_hide: bool = false,
@@ -99,51 +105,53 @@ pub const Shelf = struct {
     /// recipe for the same building, which then stands for it.
     carry_owned: bool = false,
 
-    /// Whether a record is one of this shelf's recipes: buildable, of this act, and not a
-    /// milestone (which is the goal, not a row). Its gates are the agent's (`onShelf`).
-    pub fn holds(self: Shelf, cat: *const roster.Catalog, gi: usize) bool {
-        const g = &cat.buildings[gi];
-        return !g.stands() and g.milestone == null and cat.buildingAct(gi) == self.act;
+    /// Whether recipe `r` is one of this shelf's rows: it raises a building (`roster.raises`)
+    /// that ends no act (the milestone is the goal, not a row), and it opens in this act
+    /// (`roster.act_of_recipe`). Its gates are the agent's (`onShelf`).
+    pub fn holds(self: Shelf, cat: *const roster.Catalog, r: *const Recipe) bool {
+        const building = roster.raises(cat, r) orelse return false;
+        return building.component(comp.Milestone) == null and roster.act_of_recipe(cat, r) == self.act;
     }
 };
 
 /// This shelf's recipes. This is the **authored total** the summary reports against.
 pub fn authoredTotal(cat: *const roster.Catalog, shelf: Shelf) usize {
     var n: usize = 0;
-    for (0..cat.buildings.len) |gi| n += @intFromBool(shelf.holds(cat, gi));
+    for (cat.recipes) |*r| n += @intFromBool(shelf.holds(cat, r));
     return n;
 }
 
 /// Whether the act authors a recipe that raises the building named `name` (an earlier act's
 /// recipe for it is then shadowed rather than listed twice).
 fn authorsName(cat: *const roster.Catalog, shelf: Shelf, name: []const u8) bool {
-    for (cat.buildings, 0..) |*g, gi| if (shelf.holds(cat, gi) and std.mem.eql(u8, g.name, name)) return true;
+    for (cat.recipes) |*r| if (shelf.holds(cat, r) and std.mem.eql(u8, roster.raises(cat, r).?.name, name)) return true;
     return false;
 }
 
-/// Whether good `gi` is on agent `e`'s shelf: one of the act's recipes (with `gates_hide`, one
-/// whose gates pass), or — with `carry_owned` — a buildable earlier-act good the agent owns
-/// that the act does not shadow.
-pub fn onShelf(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf, gi: usize) bool {
-    const rec = &cat.buildings[gi];
-    if (shelf.holds(cat, gi)) return !shelf.gates_hide or capital.listed(world, e, cat, @intCast(gi), shelf.act);
-    if (!shelf.carry_owned or rec.stands() or rec.milestone != null or cat.buildingAct(gi) >= shelf.act) return false;
-    return capital.buildingCount(world, e, @intCast(gi)) > 0 and !authorsName(cat, shelf, rec.name);
+/// Whether recipe `r` is on agent `e`'s shelf: one of the act's (with `gates_hide`, one whose
+/// gates pass), or — with `carry_owned` — an earlier act's whose building the agent owns and the
+/// act does not shadow.
+pub fn onShelf(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf, r: *const Recipe) bool {
+    if (shelf.holds(cat, r)) return !shelf.gates_hide or capital.listed(world, e, cat, r, shelf.act);
+    const building = roster.raises(cat, r) orelse return false;
+    if (!shelf.carry_owned or building.component(comp.Milestone) != null) return false;
+    if (@intFromEnum(roster.act_of_recipe(cat, r)) >= @intFromEnum(shelf.act)) return false;
+    return capital.buildingCount(world, e, roster.tag_of(building)) > 0 and !authorsName(cat, shelf, building.name);
 }
 
 /// The shelf's total for agent `e`: the authored recipes plus the carried ones whose building it
 /// owns — the heading's count and the summary's denominator.
 pub fn shelfTotal(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf) usize {
     var n: usize = 0;
-    for (cat.buildings, 0..) |_, gi| n += @intFromBool(onShelf(world, e, cat, shelf, gi));
+    for (cat.recipes) |*r| n += @intFromBool(onShelf(world, e, cat, shelf, r));
     return n;
 }
 
 /// The first of the shelf's recipes whose build order would elide in the act's COST lane, or
 /// null when every one fits — what each act's own test holds its `widths` to.
-pub fn costOverflow(cat: *const roster.Catalog, shelf: Shelf) ?*const roster.Building {
-    for (cat.buildings, 0..) |*g, gi| {
-        if (shelf.holds(cat, gi) and !shelf.widths.costFits(row_mod.orderChars(g))) return g;
+pub fn costOverflow(cat: *const roster.Catalog, shelf: Shelf) ?*const Recipe {
+    for (cat.recipes) |*r| {
+        if (shelf.holds(cat, r) and !shelf.widths.costFits(row_mod.orderChars(r))) return r;
     }
     return null;
 }
@@ -181,12 +189,7 @@ fn naturalDir(s: Sort) Direction {
 /// the standing and the reach), its display `kind`, the inputs/hours it sorts by, and the words it
 /// answers `query` fields with. Everything is a record string or a live number — no allocation.
 pub const Entry = struct {
-    gi: u16,
-    rec: *const roster.Building,
-    /// The build cost at the run's difficulty (`effects.price`): what the row prints and COST
-    /// sorts by.
-    price: roster.Consumes,
-    q: views.Quotes.Build,
+    q: capital.Quote,
     kind: Kind,
     inputs: f32,
     hours: f32,
@@ -235,31 +238,40 @@ fn stateWord(kind: Kind) []const u8 {
     };
 }
 
-/// The resources a build spends, by name and space-separated, into `out`; returns the length
-/// written.
-fn joinResources(out: []u8, req: *const roster.Consumes) usize {
+/// What a build spends, space-separated into `out`: each stockpile by its field and the word the
+/// player reads where they differ (`biomass materials`), then each good by its name; returns the
+/// length written.
+fn joinPrice(out: []u8, price: *const roster.Cost) usize {
     var w = std.Io.Writer.fixed(out);
-    for (std.enums.values(roster.Resource)) |r| {
-        if (req.get(r) <= 0) continue;
-        if (w.buffered().len > 0) w.writeByte(' ') catch break;
-        w.writeAll(@tagName(r)) catch break;
+    inline for (copy.cost_stockpiles) |field| {
+        if (@field(price, field) > 0) {
+            joinWord(&w, field) catch return w.buffered().len;
+            const word = copy.stockpile(field).word;
+            if (!std.mem.eql(u8, word, field)) joinWord(&w, word) catch return w.buffered().len;
+        }
     }
+    for (price.items) |it| joinWord(&w, it.name) catch break;
     return w.buffered().len;
 }
 
-/// The units a build spends, for the COST sort.
-fn orderTotal(price: *const roster.Consumes) f32 {
+fn joinWord(w: *std.Io.Writer, word: []const u8) !void {
+    if (w.buffered().len > 0) try w.writeByte(' ');
+    try w.writeAll(word);
+}
+
+/// The units a build spends, its stockpiles and its goods, for the COST sort.
+fn orderTotal(price: *const roster.Cost) f32 {
     var n: f32 = 0;
-    for (std.enums.values(roster.Resource)) |r| n += price.get(r);
+    inline for (copy.cost_stockpiles) |field| n += @field(price, field);
+    for (price.items) |it| n += it.n;
     return n;
 }
 
-fn kindOf(q: views.Quotes.Build, building: bool) Kind {
+fn kindOf(q: capital.Quote, building: bool) Kind {
     if (building) return .building;
     if (q.count > 0) return .owned;
     return switch (q.standing) {
         .needs => .blocked,
-        .unlock => .locked,
         .ready => .ready,
         // Hands taken by other work: `busy` when the order is otherwise on hand, so the row
         // says what actually stands in the way instead of a full reach meter.
@@ -269,37 +281,32 @@ fn kindOf(q: views.Quotes.Build, building: bool) Kind {
 }
 
 /// Classify the shelf for agent `e` and keep the rows `query_text` admits, into `buf`, each
-/// priced at difficulty `d` (the run's, `Sim.difficulty`) and standing as `quotes`, the agent's,
-/// answers. Pure over world, catalog and quotes, so it is unit-testable. A build in progress is
-/// never filtered away.
-pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, quotes: *const views.Quotes, shelf: Shelf, query_text: []const u8, buf: []Entry) []Entry {
+/// answered at difficulty `d` (the run's, `Sim.difficulty`) as `capital.quote` answers. Pure over
+/// world and catalog, so it is unit-testable. A build in progress is never filtered away.
+pub fn collect(world: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty, shelf: Shelf, query_text: []const u8, buf: []Entry) []Entry {
     const q = query.parse(query_text);
     const blank = query_text.len == 0;
     const busy = world.get(e, comp.Busy);
     var n: usize = 0;
-    for (cat.buildings, 0..) |*rec, i| {
-        if (!onShelf(world, e, cat, shelf, i)) continue;
+    for (cat.recipes) |*r| {
+        if (!onShelf(world, e, cat, shelf, r)) continue;
         if (n == buf.len) break;
-        const gi: u16 = @intCast(i);
-        const quote = quotes.builds[gi] orelse continue;
-        const kind = kindOf(quote, busy != null and busy.?.isBuild(gi));
-        const price = ha.sim.queries.effects.price(cat, gi, d);
+        const quote = capital.quote(world, e, cat, d, r) orelse continue;
+        const kind = kindOf(quote, busy != null and busy.?.isBuild(r.id));
         var ent = Entry{
-            .gi = gi,
-            .rec = rec,
-            .price = price,
             .q = quote,
             .kind = kind,
-            .inputs = orderTotal(&price),
-            .hours = rec.input.consumes.hours,
-            .name = rec.name,
-            .type_word = row_mod.recipeType(cat, rec),
+            .inputs = orderTotal(&quote.price),
+            .hours = quote.price.hours,
+            .name = r.name,
+            .type_word = row_mod.recipeType(cat, quote.building),
             .state_word = stateWord(kind),
         };
-        ent.in_len = joinResources(&ent.in_buf, &price);
-        // A build yields one of itself; `out:` reads its copy.
-        const n_copy = @min(rec.copy.len, ent.out_buf.len);
-        @memcpy(ent.out_buf[0..n_copy], rec.copy[0..n_copy]);
+        ent.in_len = joinPrice(&ent.in_buf, &quote.price);
+        // A build yields one of its building; `out:` reads the building's line.
+        const line = quote.building.copy orelse "";
+        const n_copy = @min(line.len, ent.out_buf.len);
+        @memcpy(ent.out_buf[0..n_copy], line[0..n_copy]);
         ent.out_len = n_copy;
         // The blank view is the complete shelf and a query only narrows it.
         if (kind == .building or blank or query.matches(&q, RecipeRow{ .e = &ent })) {
@@ -369,8 +376,8 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     const controls = try cc.catalog_controls(outer, "build_ctl", cc.recipes_placeholder, catalog_state, search_owner);
     const blank = controls.query_text.len == 0;
 
-    var buf: [roster.max_buildings]Entry = undefined;
-    const entries = if (views.quotes(world, &ctx.res.game, e)) |q| collect(world, e, cat, ctx.res.game.sim.difficulty, &q, shelf, controls.query_text, &buf) else buf[0..0];
+    const buf = try ctx.arena.alloc(Entry, cat.recipes.len);
+    const entries = collect(world, e, cat, ctx.res.game.sim.difficulty, shelf, controls.query_text, buf);
 
     // --- summary + aligned, sortable table header ------------------------------------------
     // Built before sorting so a header click re-sorts this same frame.
@@ -416,7 +423,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     const rows = sv.content;
 
     if (entries.len == 0) {
-        const msg = if (blank) try ctx.arena.print("Nothing is within reach yet. Gather {s}.", .{roster.Resource.biomass.word()}) else "No recipe matches your search.";
+        const msg = if (blank) "Nothing is within reach yet. Gather " ++ comptime copy.stockpile("biomass").word ++ "." else "No recipe matches your search.";
         try rows.label("empty", msg, .{ style.body, style.faint });
     }
 
@@ -425,10 +432,10 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     for (entries) |ent| {
         // Keyed by the recipe's id, not its sorted position, so a row's focus and state follow
         // the recipe through a re-sort or a filter change.
-        const r = try capital_row(rows, world, e, set, ent.rec, &ent.price, ent.q, pace, ent.kind);
+        const r = try capital_row(rows, world, e, set, ent.q, pace, ent.kind);
         // A ready/owned click writes `BeginBuild`; the cancel corner writes `CancelBuild`, the
         // refund path. The lifecycle is the simulation's.
-        if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .bi = ent.gi });
+        if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .recipe = roster.id_of(ent.q.recipe) });
         if (r.clicked_cancel) _ = ctx.res.game.events.writer(ha.sim.events.CancelBuild).push(.{ .agent = e });
     }
 
@@ -443,74 +450,63 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     return outer;
 }
 
-/// The act's milestone good as a `milestone_goal` — outside the recipe filtering/sorting
-/// because it is the act's ending, not an item in it. Its lifecycle and requirements
-/// recompute live from the record's `unlock`; `words` is the act's copy.
+/// The building that ends act `act` (`comp.Milestone`), or null when the catalog has none.
+fn milestoneOf(cat: *const roster.Catalog, act: Act) ?*const roster.GoodDef {
+    for (cat.goods) |*g| if (g.component(comp.Milestone)) |m| if (m.v == act) return g;
+    return null;
+}
+
+/// The building that ends the act as a `milestone_goal` — outside the recipe filtering/sorting
+/// because it is the act's ending, not an item in it. Its stage and requirements recompute live
+/// from what raising it answers (`views.build`): the raising recipe's gates, then each line of its
+/// price; `words` is the act's copy.
 pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8, words: MilestoneCopy) !void {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
     if (capital.ownsMilestone(world, e, cat, words.which)) return; // owning it raises the curtain — the act is over
-    var found: ?u16 = null;
-    for (cat.buildings, 0..) |g, i| {
-        if (g.milestone == words.which) found = @intCast(i);
-    }
-    const gi = found orelse return;
-    const quotes = views.quotes(world, &ctx.res.game, e) orelse return;
-    const quote = quotes.builds[gi] orelse return;
-    const rec = &cat.buildings[gi];
-    const priced = ha.sim.queries.effects.price(cat, gi, ctx.res.game.sim.difficulty);
-    const price = &priced;
-    const u = rec.unlock orelse return;
+    const def = milestoneOf(cat, words.which) orelse return;
+    const recipe = roster.raised_by(cat, def.name) orelse return;
+    const quote = views.build(world, &ctx.res.game, e, recipe) orelse return;
+    const price = &quote.price;
     const vigor = world.get(e, comp.Vigor).?;
-    const food = ledger.balance(world, e, .food);
-    const kinds = capital.buildingsOwned(world, e, cat);
 
     // The stage from authoritative state: the quote's standing, whether the work in progress is
     // this build, and whether the order and energy are on hand — the reads the quote makes
     // after its `busy` check, which a `busy` standing does not report.
     const busy = world.get(e, comp.Busy);
-    const raising: ?*const comp.Busy = if (busy) |b| (if (b.isBuild(gi)) b else null) else null;
-    const on_hand = price.energy < vigor.v and ledger.short(world, e, price, 1) == null;
-    const state = milestoneLifecycle(quote.standing, raising != null, on_hand);
+    const raising: ?*const comp.Busy = if (busy) |b| (if (b.isBuild(recipe.id)) b else null) else null;
+    const on_hand = price.energy < vigor.v and ledger.affords(world, e, cat, price, 1);
+    const state = milestoneStage(quote.standing, raising != null, on_hand);
     // While it is going up every requirement reads met and the order reads paid: the build
     // read its conditions at begin and paid its order then.
     const settled = state == .building;
 
     // The pace the body works at: the days a build takes and has left are its hours at it.
     const pace: f32 = (if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
-    var cbuf: [48]u8 = undefined;
+    var cbuf: [64]u8 = undefined;
     const cost_txt = costText(&cbuf, price, pace);
 
     // The compact bar and expanded requirement row read the same authoritative checks. Values
     // are separate strings so the shared card can color each met/unmet output. A held amount
     // prints floored to a whole (`held_whole`), so a counter never reads its target before the
     // real comparison is met.
-    const vigor_met = vigor.v >= u.vigor_abs;
-    const food_met = food >= u.food;
-    const recipes_met = kinds >= u.buildings;
-    var compact_buf: [32]u8 = undefined;
-    var vigor_buf: [24]u8 = undefined;
-    var food_buf: [24]u8 = undefined;
-    var recipes_buf: [16]u8 = undefined;
-    const resources = @typeInfo(roster.Resource).@"enum".field_names.len;
-    var order_bufs: [resources][24]u8 = undefined;
-    var order_labels: [resources][24]u8 = undefined;
     const max_gates = 4;
+    const max_items = 4;
+    const max_lines = copy.cost_stockpiles.len + max_items;
+    var compact_buf: [48]u8 = undefined;
     var gate_labels: [max_gates][24]u8 = undefined;
-    var requirements: [3 + max_gates + resources]milestone_mod.Requirement = undefined;
+    var line_labels: [max_lines][24]u8 = undefined;
+    var line_values: [max_lines][24]u8 = undefined;
+    var requirements: [max_gates + max_lines]milestone_mod.Requirement = undefined;
     var nreq: usize = 0;
-    requirements[nreq] = .{ .label = "VIGOR", .value = std.mem.print(&vigor_buf, "{d}/{d:.0}", .{ held_whole(vigor.v), u.vigor_abs }) catch "?", .met = settled or vigor_met };
-    nreq += 1;
-    requirements[nreq] = .{ .label = "FOOD", .value = std.mem.print(&food_buf, "{d}/{d:.0}", .{ held_whole(food), u.food }) catch "?", .met = settled or food_met };
-    nreq += 1;
-    requirements[nreq] = .{ .label = "BUILDINGS", .value = std.mem.print(&recipes_buf, "{d}/{d}", .{ kinds, u.buildings }) catch "?", .met = settled or recipes_met };
-    nreq += 1;
-    // Each good or verb its gate names, owned or still needed.
+    // Each entry of the recipe's `all` gate, a good or building owned or a verb held, or still
+    // needed (`effects.gatePasses`).
     var gates_unmet: u32 = 0;
-    const gates = rec.input.requires.all;
+    const tally = holdings.tally(world, e);
+    const gates: []const []const u8 = if (recipe.gates) |g| g.all else &.{};
     for (gates[0..@min(gates.len, max_gates)], 0..) |gid, i| {
-        const name = if (cat.good(gid)) |g| g.name else if (cat.building(gid)) |b| b.name else if (cat.action(gid)) |a| a.name else gid;
-        const met = if (cat.action(gid) == null) capital.owns(world, e, cat, gid) else verbHeld(world, e, cat, gid);
+        const name = if (roster.find_recipe(cat, gid)) |r| r.name else gid;
+        const met = if (tally) |*h| effects.gatePasses(cat, h, gid) else false;
         gates_unmet += @intFromBool(!met);
         const label = std.ascii.upperString(&gate_labels[i], name[0..@min(name.len, gate_labels[i].len)]);
         requirements[nreq] = .{ .label = label, .value = if (met) "owned" else "needed", .met = settled or met };
@@ -520,33 +516,34 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     // `holdings.total`), then a good. The bar reads the first.
     var compact: []const u8 = "";
     var li: usize = 0;
-    for (std.enums.values(roster.Resource)) |r| {
-        const n = price.get(r);
-        if (n <= 0) continue;
-        const have = ledger.balance(world, e, r);
-        const word = r.word();
-        const label = std.ascii.upperString(&order_labels[li], word[0..@min(word.len, order_labels[li].len)]);
-        const value = if (settled)
-            std.mem.print(&order_bufs[li], "{d:.0} paid", .{n}) catch "?"
-        else
-            std.mem.print(&order_bufs[li], "{d}/{d:.0}", .{ held_whole(have), n }) catch "?";
-        requirements[nreq] = .{ .label = label, .value = value, .met = settled or have >= n };
+    inline for (copy.cost_stockpiles) |field| {
+        const n = @field(price, field);
+        if (n > 0) {
+            const have = holdings.total(world, e, @field(comp, ha.sim.kernel.text.pascal(field)));
+            const word = copy.stockpile(field).word;
+            requirements[nreq] = priceLine(&line_labels[li], &line_values[li], word, have, n, settled);
+            if (li == 0) compact = std.mem.print(&compact_buf, "{s} {d}/{d:.0}", .{ word, held_whole(have), n }) catch word;
+            nreq += 1;
+            li += 1;
+        }
+    }
+    for (price.items[0..@min(price.items.len, max_items)]) |it| {
+        const have: f32 = if (std.meta.stringToEnum(ha.sim.ecs.Tag, it.name)) |t| holdings.amount(world, e, t) else 0;
+        requirements[nreq] = priceLine(&line_labels[li], &line_values[li], it.name, have, it.n, settled);
+        if (li == 0) compact = std.mem.print(&compact_buf, "{s} {d}/{d:.0}", .{ it.name, held_whole(have), it.n }) catch it.name;
         nreq += 1;
-        if (li == 0) compact = std.mem.print(&compact_buf, "{s} {d}/{d:.0}", .{ word, held_whole(have), n }) catch word;
         li += 1;
     }
     // Raising, the bar reads the build's progress and time left, as the activity strip does.
     const spd = ctx.res.game.config.secs_per_day;
     const progress: ?f32 = if (raising) |b| (if (b.total > 0) 1.0 - b.remaining / b.total else 1.0) else null;
     if (progress) |p| compact = std.mem.print(&compact_buf, "{d:.0}%", .{std.math.clamp(p, 0, 1) * 100}) catch "";
-    // Locked names the first good its gate still needs (`needs a rope bag`), else counts the
-    // standing conditions still unmet (`locked · 1 condition`), as the Exchange card does.
-    const unmet: u32 = @as(u32, @intFromBool(!vigor_met)) + @intFromBool(!food_met) + @intFromBool(!recipes_met) + gates_unmet;
+    // Locked names the first entry its gate still needs (`needs a RopeBag`), else counts the
+    // gate entries still unmet (`locked · 1 condition`), as the Exchange card does.
     var ready_buf: [64]u8 = undefined;
-    var lower_buf: [48]u8 = undefined;
-    const gate = if (quote.standing == .needs) capital.firstUnmetGate(world, e, cat, gi) else null;
+    const gate = if (quote.standing == .needs) capital.firstUnmetGate(world, e, cat, recipe) else null;
     const readiness = switch (state) {
-        .locked => if (gate) |gid| needsPhrase(&ready_buf, &lower_buf, cat, gid) else std.mem.print(&ready_buf, "locked \u{00B7} {d} condition{s}", .{ unmet, if (unmet == 1) "" else "s" }) catch "locked",
+        .locked => if (gate) |gid| needsPhrase(&ready_buf, cat, gid) else std.mem.print(&ready_buf, "locked \u{00B7} {d} condition{s}", .{ gates_unmet, if (gates_unmet == 1) "" else "s" }) catch "locked",
         .unfunded => "inputs short",
         .busy => "hands busy",
         .ready => "ready to build",
@@ -572,7 +569,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
 
     const m = try milestone_mod.milestone_goal(parent, id, .{
         .state = state,
-        .title = rec.name,
+        .title = def.name,
         .summary = compact,
         .readiness = readiness,
         .kicker = words.kicker,
@@ -586,67 +583,92 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     });
     // Raising the milestone is the same begin lifecycle; the transition itself happens when
     // the build completes in the simulation (no UI-local shortcut).
-    if (m.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .bi = gi });
+    if (m.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginBuild).push(.{ .agent = e, .recipe = roster.id_of(recipe) });
 }
 
-/// The milestone card's lifecycle from the build quote's `standing`, whether the actor's work
+/// One price line of the milestone card: its `word` upper-cased, and `have/n`, or `n paid` once
+/// `settled`.
+fn priceLine(label_buf: *[24]u8, value_buf: *[24]u8, word: []const u8, have: f32, n: f32, settled: bool) milestone_mod.Requirement {
+    const label = std.ascii.upperString(label_buf, word[0..@min(word.len, label_buf.len)]);
+    const value = if (settled)
+        std.mem.print(value_buf, "{d:.0} paid", .{n}) catch "?"
+    else
+        std.mem.print(value_buf, "{d}/{d:.0}", .{ held_whole(have), n }) catch "?";
+    return .{ .label = label, .value = value, .met = settled or have >= n };
+}
+
+/// The milestone card's stage from the build quote's `standing`, whether the actor's work
 /// in progress is this build (`raising`), and whether the order and energy are on hand.
 /// A raise under way is `building` whatever the standing reads: the build read its conditions
 /// at begin and does not again, so a body that dips mid-build does not lock the card. Past the
 /// locked standings, a `busy` standing (checked before energy and the order) is `busy` with
 /// everything on hand and `unfunded` with something short.
-pub fn milestoneLifecycle(standing: views.Quotes.BuildStanding, raising: bool, on_hand: bool) milestone_mod.Lifecycle {
+pub fn milestoneStage(standing: capital.Standing, raising: bool, on_hand: bool) milestone_mod.Stage {
     if (raising) return .building;
     return switch (standing) {
-        .needs, .unlock => .locked,
+        .needs => .locked,
         .busy => if (on_hand) .busy else .unfunded,
         .energy, .short => .unfunded,
         .ready => .ready,
     };
 }
 
-/// The milestone's cost line, `240ma 8e · 6.0d`: the order of `price` in its letters, the
-/// energy, and the days its hours take at `pace`.
-pub fn costText(buf: []u8, price: *const roster.Consumes, pace: f32) []const u8 {
+/// The milestone's cost line, `240ma 8e · 6.0d`: the order of `price` in its letters (a good by
+/// its name), the energy, and the days its hours take at `pace`.
+pub fn costText(buf: []u8, price: *const roster.Cost, pace: f32) []const u8 {
     var cw = std.Io.Writer.fixed(buf);
-    for (std.enums.values(roster.Resource)) |r| {
-        const n = price.get(r);
-        if (n > 0) cw.print("{d:.0}{s} ", .{ n, r.letter() }) catch {};
+    inline for (copy.cost_stockpiles) |field| {
+        const n = @field(price, field);
+        if (n > 0) cw.print("{d:.0}{s} ", .{ n, copy.stockpile(field).letter }) catch {};
     }
+    for (price.items) |it| cw.print("{d:.0} {s} ", .{ it.n, it.name }) catch {};
     cw.print("{d:.0}e \u{00B7} {d:.1}d", .{ price.energy, price.hours / 24.0 / pace }) catch {};
     return cw.buffered();
 }
 
-/// `Hold 240 materials with a settled body…` — the order of `price` in words, each with its
-/// amount, joined, then `rest`; the numbers are the record's, so the sentence cannot drift from
-/// the price.
-pub fn holdSentence(buf: []u8, price: *const roster.Consumes, rest: []const u8) []const u8 {
+/// The order of `price` in words, its amounts beside them: each stockpile it spends
+/// (`240 materials`), then each good (`2 Corn`). Returns how many it wrote into `out`.
+fn orderWords(price: *const roster.Cost, out: [][]const u8, amounts: []f32) usize {
     var n: usize = 0;
-    for (std.enums.values(roster.Resource)) |r| n += @intFromBool(price.get(r) > 0);
+    inline for (copy.cost_stockpiles) |field| {
+        const amount = @field(price, field);
+        if (amount > 0 and n < out.len) {
+            out[n] = copy.stockpile(field).word;
+            amounts[n] = amount;
+            n += 1;
+        }
+    }
+    for (price.items) |it| if (n < out.len) {
+        out[n] = it.name;
+        amounts[n] = it.n;
+        n += 1;
+    };
+    return n;
+}
+
+/// `Hold 240 materials with a settled body…` — the order of `price` in words, each with its
+/// amount, joined, then `rest`; the numbers are the price's, so the sentence cannot drift from
+/// the price.
+pub fn holdSentence(buf: []u8, price: *const roster.Cost, rest: []const u8) []const u8 {
+    var words: [16][]const u8 = undefined;
+    var amounts: [16]f32 = undefined;
+    const n = orderWords(price, &words, &amounts);
     var w = std.Io.Writer.fixed(buf);
     w.writeAll("Hold") catch return rest;
-    var i: usize = 0;
-    for (std.enums.values(roster.Resource)) |r| {
-        const amount = price.get(r);
-        if (amount <= 0) continue;
+    for (words[0..n], amounts[0..n], 0..) |word, amount, i| {
         const sep = if (i == 0) " " else if (i + 1 == n) " and " else ", ";
-        w.print("{s}{d:.0} {s}", .{ sep, amount, r.word() }) catch return rest;
-        i += 1;
+        w.print("{s}{d:.0} {s}", .{ sep, amount, word }) catch return rest;
     }
     if (rest.len > 0) w.print(" {s}", .{rest}) catch return rest;
     return w.buffered();
 }
 
-/// `The Shelter is going up. Materials are paid.` — `lead`, then the resources of `price`,
+/// `The Shelter is going up. Materials are paid.` — `lead`, then the order of `price` in words,
 /// joined and capitalised, paid.
-fn paidSentence(buf: []u8, lead: []const u8, price: *const roster.Consumes) []const u8 {
-    var words: [@typeInfo(roster.Resource).@"enum".field_names.len][]const u8 = undefined;
-    var n: usize = 0;
-    for (std.enums.values(roster.Resource)) |r| {
-        if (price.get(r) <= 0) continue;
-        words[n] = r.word();
-        n += 1;
-    }
+fn paidSentence(buf: []u8, lead: []const u8, price: *const roster.Cost) []const u8 {
+    var words: [16][]const u8 = undefined;
+    var amounts: [16]f32 = undefined;
+    const n = orderWords(price, &words, &amounts);
     if (n == 0) return lead;
     var w = std.Io.Writer.fixed(buf);
     w.print("{s} ", .{lead}) catch return lead;
@@ -662,24 +684,15 @@ fn paidSentence(buf: []u8, lead: []const u8, price: *const roster.Consumes) []co
     return w.buffered();
 }
 
-/// `needs a rope bag` — the gate entry `id` a milestone still waits on, in a sentence: a good
-/// with its article, a verb by its name.
-fn needsPhrase(buf: []u8, lower_buf: *[48]u8, cat: *const roster.Catalog, id: []const u8) []const u8 {
-    if (cat.good(id)) |g| {
-        const name = ha.sim.kernel.text.lowerName(g.name, lower_buf);
-        const article = if (name.len > 0 and std.mem.indexOfScalar(u8, "aeiou", name[0]) != null) "an" else "a";
-        return std.mem.print(buf, "needs {s} {s}", .{ article, name }) catch "locked";
+/// `needs a RopeBag` — the gate entry `id` a milestone still waits on, in a sentence: a good or
+/// a building by its tag as written, with its article, a verb by its name.
+fn needsPhrase(buf: []u8, cat: *const roster.Catalog, id: []const u8) []const u8 {
+    if (roster.find_good_named(cat, id)) |g| {
+        const article = if (g.name.len > 0 and std.mem.indexOfScalar(u8, "aeiouAEIOU", g.name[0]) != null) "an" else "a";
+        return std.mem.print(buf, "needs {s} {s}", .{ article, g.name }) catch "locked";
     }
-    const name = if (cat.action(id)) |a| a.name else id;
+    const name = if (roster.find_recipe(cat, id)) |r| r.name else id;
     return std.mem.print(buf, "needs {s}", .{name}) catch "locked";
-}
-
-/// Whether the agent holds verb `id`, as a gate reads it.
-fn verbHeld(world: *const World, e: Entity, cat: *const roster.Catalog, id: []const u8) bool {
-    const effects = ha.sim.queries.effects;
-    const ai = cat.actionIndex(id) orelse return false;
-    const h = effects.holdingsOf(world, e) orelse return false;
-    return effects.held(cat, h, ai);
 }
 
 // ============================ Tests =====================================================

@@ -28,7 +28,7 @@ const table = @import("./table.zig");
 /// field's editor buffer — valid until the next edit) and the catalog state in force, which a
 /// header-sorted table reads its sort from. `state` is valid until the next `CatalogState`
 /// acquire (a pool can move as it grows).
-pub const Catalog = struct {
+pub const Search = struct {
     query_text: []const u8,
     state: *CatalogState,
 };
@@ -40,7 +40,7 @@ pub const recipes_placeholder = "Search recipes \u{00B7} type:tool out:food stat
 /// Build the search field into `parent`. The catalog state is `state` when the caller passes
 /// one (an always-built owner's slot, so a hidden catalog keeps it), else the bar's own slot;
 /// likewise the search editor lives on `search_owner` when given.
-pub fn catalog_controls(parent: El, id: []const u8, placeholder: []const u8, state: ?*CatalogState, search_owner: ?El) !Catalog {
+pub fn catalog_controls(parent: El, id: []const u8, placeholder: []const u8, state: ?*CatalogState, search_owner: ?El) !Search {
     const ctx = parent.ctx;
     const bar = try parent.box(id, .{
         .flow = .{ .dir = .row, .cross = .center }, .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children,
