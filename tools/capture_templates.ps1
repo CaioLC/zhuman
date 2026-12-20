@@ -32,7 +32,7 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 # The entry names, read from the debug page's `entries` list (the one source of names).
 $entries = Select-String -Path "src/pages/debug_page.zig" -Pattern '^    "(\w+)",' | ForEach-Object { $_.Matches[0].Groups[1].Value }
 $names = if ($Only.Count -gt 0) { $Only } else { $entries }
-$overlays = @("trade_dialog", "coin_merchant", "menu_dialog")
+$overlays = @("trade_dialog", "menu_dialog")
 
 Add-Type @"
 using System;

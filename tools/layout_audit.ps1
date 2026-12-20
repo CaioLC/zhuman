@@ -11,7 +11,7 @@
 #
 # Usage (from the repo root, after `zig build`):
 #   powershell -ExecutionPolicy Bypass -File tools/layout_audit.ps1
-#   powershell -ExecutionPolicy Bypass -File tools/layout_audit.ps1 -Only act_two_build_w560
+#   powershell -ExecutionPolicy Bypass -File tools/layout_audit.ps1 -Only act_one_w560
 #   powershell -ExecutionPolicy Bypass -File tools/layout_audit.ps1 -Allow <fixture>
 
 param(

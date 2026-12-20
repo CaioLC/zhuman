@@ -45,18 +45,9 @@ $matrix = [ordered]@{
     "act_one_actions_generators" = "act-i.html?kind=generator#actions"
     "act_one_collapsed"  = "act-i.html?holdings=collapsed#actions"
     "act_one_trade"      = "act-i.html?modal=merchant#actions"
-    "act_two_actions"    = "act-ii.html#actions"
-    "act_two_build"      = "act-ii.html#build"
-    "act_two_actions_hidden" = "act-ii.html?hidden=Burn%20charcoal,Garden%20bed&showhidden=1#actions"
     "act_one_shelter_busy" = "act-i.html?shelter=busy&shelteropen=1#build"
     "act_one_shelter_building" = "act-i.html?shelter=building&shelteropen=1#build"
     "act_one_shelter_building_closed" = "act-i.html?shelter=building#build"
-    "act_two_exchange"   = "act-ii.html?exchangeopen=1#build"
-    "act_two_market"     = "act-ii.html#market"
-    "act_two_market_inventory" = "act-ii.html?stall=1#market"
-    "act_one_market"     = "act-i.html#market"
-    "act_one_market_inventory" = "act-i.html?stall=1#market"
-    "act_two_trade"      = "act-ii.html?modal=merchant#actions"
     "act_one_menu"       = "menu.html"
     "menu_save"          = "menu.html?screen=save"
     "menu_settings"      = "menu.html?screen=settings"
@@ -64,8 +55,6 @@ $matrix = [ordered]@{
     "title"              = "title.html"
     "title_settings"     = "title.html?screen=settings"
     "title_credits"      = "title.html?screen=credits"
-    "market_stall"       = "market.html?stall=1"
-    "market_deal"        = "market.html?pick=Mira"
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
