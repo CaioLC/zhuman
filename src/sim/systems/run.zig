@@ -18,14 +18,16 @@ const Entity = ecs.Entity;
 /// The living player, if any.
 const LivingPlayer = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) });
 
+/// The food a run's player holds from its first breath: a handful of berries (`goods.zon` says
+/// how much food a berry is).
+pub const start_food: struct { good: ecs.Tag, amount: f32 } = .{ .good = .Berries, .amount = 20 };
+
 fn spawn_agent(world: *World) Entity {
     // Spawn from the components' authoritative default baselines (see `baselines.zig`)
-    // rather than repeating literals — `Vigor{}` is rested at the ceiling, `InventoryFood{}` is
-    // the thin perishable larder, `Metabolism{}` eats continuously at the meagerest ration — so the
-    // starting state has exactly one source.
+    // rather than repeating literals — `Vigor{}` is rested at the ceiling, `Metabolism{}` eats
+    // continuously at the meagerest ration — so the starting state has exactly one source.
     return world.spawn(.{
         comp.Vigor{}, // rested at the ceiling (10/10)
-        comp.InventoryFood{}, // a thin, perishable larder (4 units, quality 1, a tenth rots a day)
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
         comp.Holdings{}, // the goods it holds, the buildings among them: none yet (`systems/holdings.zig`)
     });
@@ -47,12 +49,13 @@ pub fn new_run(new_runs: ecs.EventReader(events.NewRun, .run), states: *States) 
 }
 
 /// Begin a fresh run, entering Act I: retire any living player (a settled actor is still alive
-/// at a restart, so spawning over them would leave two), spawn the new one, reset `Sim` (the
-/// clock, the log, the encounters; the prng carries over), make the difficulty the player has
-/// chosen the run's from its first breath, and emit `RunBegun`.
-pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, living: LivingPlayer, begun: ecs.EventWriter(events.RunBegun)) void {
+/// at a restart, so spawning over them would leave two), spawn the new one and deposit its
+/// `start_food` (`holdings` lands it in the handle set that follows), reset `Sim` (the clock, the
+/// log, the encounters; the prng carries over), make the difficulty the player has chosen the
+/// run's from its first breath, and emit `RunBegun`.
+pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, living: LivingPlayer, deposits: ecs.EventWriter(events.Deposit), begun: ecs.EventWriter(events.RunBegun)) void {
     if (living.get()) |entry| @import("./stacks.zig").despawnWith(w, entry[0]);
-    _ = spawn_player(w);
+    _ = deposits.push(.{ .holder = spawn_player(w), .good = start_food.good, .amount = start_food.amount });
     sim.reset();
     sim.difficulty = requested.difficulty;
     _ = begun.push(.{});
@@ -84,7 +87,7 @@ test "new_run requests Act I once for several events, and nothing without one" {
     try testing.expect(res.states.in(.title));
 }
 
-test "begin_run retires the living player, spawns one, resets Sim and emits RunBegun" {
+test "begin_run retires the living player, spawns one with its start food, resets Sim and emits RunBegun" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{};
@@ -92,6 +95,7 @@ test "begin_run retires the living player, spawns one, resets Sim and emits RunB
     const old = spawn_player(&w);
     res.sim.elapsed = 99;
     const prng_before = res.sim.prng;
+    var cursor: u64 = 0;
     ecs.run(&w, &res, begin_run);
 
     try testing.expect(!w.has(old, comp.Vigor));
@@ -100,6 +104,13 @@ test "begin_run retires the living player, spawns one, resets Sim and emits RunB
     try testing.expectEqual(@as(f32, 0), res.sim.elapsed);
     try testing.expectEqual(prng_before.s, res.sim.prng.s);
     try testing.expectEqual(@as(usize, 1), res.events.len(events.RunBegun));
+    // Its food is on the way, for `holdings` to land.
+    const r = res.events.readerAt(events.Deposit, &cursor);
+    const food = r.next().?;
+    try testing.expectEqual(now[0], food.holder);
+    try testing.expectEqual(start_food.good, food.good);
+    try testing.expectEqual(start_food.amount, food.amount);
+    try testing.expect(r.next() == null);
 }
 
 test "detect_death requests game over only when no player remains" {

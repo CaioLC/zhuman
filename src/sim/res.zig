@@ -140,6 +140,9 @@ pub const Config = struct {
     /// from a full tank to death. The drain scales with `Metabolism.rate` (`tick.metabolize`),
     /// so a meager ration starves slower than this and a lavish one faster.
     starve_per_day: f32 = 4.0,
+    /// The share of each food good an agent holds that rots a day (`tick.update_food`), the
+    /// same for every good that counts toward food: a surplus cannot simply be banked forever.
+    spoils_per_day: f32 = 0.1,
     /// Vigor regained per day at full speed, the limit the body approaches however much it
     /// eats (`regen`).
     regen_full_per_day: f32 = 10.0,
@@ -177,26 +180,23 @@ pub const Config = struct {
         return if (c == .alive) 1.0 else self.weary_yield;
     }
 
-    /// Vigor regained per day while the larder feeds an agent eating at `rate` food of
-    /// `quality`: `full × (1 − (1 − at_normal)^(rate × quality))`. Saturating, so each further
-    /// unit of food restores less than the one before: at the shipped 0.8, half the normal
-    /// ration regains 55% of full speed and twice it 96%. Quality multiplies how far the food
-    /// goes; food of no quality restores nothing. `metabolize` applies it and `outlook`
-    /// projects with it.
-    pub fn regen(self: Config, rate: f32, quality: u8) f32 {
-        const fed = self.clampMetabolism(rate) * @as(f32, @floatFromInt(quality));
-        return self.regen_full_per_day * (1.0 - std.math.pow(f32, 1.0 - self.regen_at_normal, fed));
+    /// Vigor regained per day while the food it holds feeds an agent eating at `rate`:
+    /// `full × (1 − (1 − at_normal)^rate)`. Saturating, so each further unit of food restores
+    /// less than the one before: at the shipped 0.8, half the normal ration regains 55% of full
+    /// speed and twice it 96%. `metabolize` applies it and `outlook` projects with it.
+    pub fn regen(self: Config, rate: f32) f32 {
+        return self.regen_full_per_day * (1.0 - std.math.pow(f32, 1.0 - self.regen_at_normal, self.clampMetabolism(rate)));
     }
 
-    /// How fast a body works at `rate` food of `quality`, as a share of the pace the normal
-    /// ration keeps: the recovery curve again (`regen`), so the ration that restores a body
-    /// faster also moves its hands faster, by ever less. `1.0` at normal; a body eating the
-    /// meagerest ration, an unfed one and one eating food of no quality all work at the slowest
-    /// pace, the meagerest ration's. `resolve_busy` advances labor and builds by it and
-    /// `outlook` publishes it; a generator's cycle is not the body's work and keeps its clock.
-    pub fn pace(self: Config, rate: f32, quality: u8, fed: bool) f32 {
-        const slowest = self.regen(self.metabolism_rate_min, 1);
-        const now = if (fed) @max(self.regen(rate, quality), slowest) else slowest;
+    /// How fast a body works at `rate`, as a share of the pace the normal ration keeps: the
+    /// recovery curve again (`regen`), so the ration that restores a body faster also moves its
+    /// hands faster, by ever less. `1.0` at normal; a body eating the meagerest ration and an
+    /// unfed one both work at the slowest pace, the meagerest ration's. `resolve_busy` advances
+    /// labor and builds by it and `outlook` publishes it; a generator's cycle is not the body's
+    /// work and keeps its clock.
+    pub fn pace(self: Config, rate: f32, fed: bool) f32 {
+        const slowest = self.regen(self.metabolism_rate_min);
+        const now = if (fed) @max(self.regen(rate), slowest) else slowest;
         return now / (self.regen_full_per_day * self.regen_at_normal);
     }
 
@@ -346,30 +346,26 @@ test "Config.regen saturates: the normal ration regains its share of full speed 
     const cfg = Config{};
     const full = cfg.regen_full_per_day;
     const left = 1.0 - cfg.regen_at_normal; // the share of full speed the normal ration leaves
-    try std.testing.expectApproxEqAbs(cfg.regen_at_normal * full, cfg.regen(1.0, 1), 1e-4);
-    try std.testing.expectApproxEqAbs((1.0 - @sqrt(left)) * full, cfg.regen(0.5, 1), 1e-4);
-    try std.testing.expectApproxEqAbs((1.0 - left * left) * full, cfg.regen(2.0, 1), 1e-4);
+    try std.testing.expectApproxEqAbs(cfg.regen_at_normal * full, cfg.regen(1.0), 1e-4);
+    try std.testing.expectApproxEqAbs((1.0 - @sqrt(left)) * full, cfg.regen(0.5), 1e-4);
+    try std.testing.expectApproxEqAbs((1.0 - left * left) * full, cfg.regen(2.0), 1e-4);
     // Decreasing marginal returns: the second half-ration adds less than the first, and the
     // top of the band is short of full speed by a hair.
-    try std.testing.expect(cfg.regen(1.0, 1) - cfg.regen(0.5, 1) < cfg.regen(0.5, 1));
-    try std.testing.expect(cfg.regen(cfg.metabolism_rate_max, 1) < full);
-    try std.testing.expect(cfg.regen(cfg.metabolism_rate_max, 1) > 0.99 * full);
-    // Quality multiplies how far the food goes; none restores nothing.
-    try std.testing.expectApproxEqAbs(cfg.regen(1.0, 1), cfg.regen(0.5, 2), 1e-4);
-    try std.testing.expectEqual(@as(f32, 0), cfg.regen(1.0, 0));
+    try std.testing.expect(cfg.regen(1.0) - cfg.regen(0.5) < cfg.regen(0.5));
+    try std.testing.expect(cfg.regen(cfg.metabolism_rate_max) < full);
+    try std.testing.expect(cfg.regen(cfg.metabolism_rate_max) > 0.99 * full);
 }
 
 test "Config.pace: the normal ration keeps the pace, a meager or unfed body the slowest, a feast a little more" {
     const cfg = Config{};
-    try std.testing.expectApproxEqAbs(@as(f32, 1.0), cfg.pace(1.0, 1, true), 1e-5);
-    const slowest = cfg.pace(cfg.metabolism_rate_min, 1, true);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.0), cfg.pace(1.0, true), 1e-5);
+    const slowest = cfg.pace(cfg.metabolism_rate_min, true);
     try std.testing.expect(slowest < 1.0 and slowest > 0);
-    try std.testing.expectEqual(slowest, cfg.pace(1.0, 1, false)); // unfed
-    try std.testing.expectEqual(slowest, cfg.pace(1.0, 0, true)); // food of no quality
-    try std.testing.expectEqual(slowest, cfg.pace(0.01, 1, true)); // below the band
+    try std.testing.expectEqual(slowest, cfg.pace(1.0, false)); // unfed
+    try std.testing.expectEqual(slowest, cfg.pace(0.01, true)); // below the band
     // More food, more pace, by ever less, and never past what full speed is of normal.
-    const feast = cfg.pace(2.0, 1, true);
-    const top = cfg.pace(cfg.metabolism_rate_max, 1, true);
+    const feast = cfg.pace(2.0, true);
+    const top = cfg.pace(cfg.metabolism_rate_max, true);
     try std.testing.expect(feast > 1.0 and top > feast);
     try std.testing.expect(feast - 1.0 < 1.0 - slowest);
     try std.testing.expect(top < 1.0 / cfg.regen_at_normal);

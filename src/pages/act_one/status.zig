@@ -27,8 +27,8 @@ test "Act I has no settlement: the column is PLAYER alone" {
     defer ctx.deinit();
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    // The outlook reads the larder (`views.Outlook.of`).
-    const e = w.spawn(.{ comp.InventoryFood{}, comp.Vigor{}, comp.Metabolism{}, comp.Holdings{} });
+    // The outlook reads the body and its metabolism (`views.Outlook.of`).
+    const e = w.spawn(.{ comp.Vigor{}, comp.Metabolism{}, comp.Holdings{} });
     const c = try content(&ctx, &w, e);
     try std.testing.expectEqual(@as(usize, 3), c.player.lines.len);
 }

@@ -69,8 +69,8 @@ const verb_tools = [_]Owned{
 pub const Balances = struct {
     /// Vigor current / ceiling. Null keeps the rested spawn baseline (10/10).
     vigor: ?struct { v: f32, max: f32 } = null,
-    /// The FOOD stockpile, seeded as the goods that count toward it (`stockpile_goods`). Null
-    /// seeds none.
+    /// The FOOD stockpile, seeded as its good in `stockpile_goods`, the only food held. Null
+    /// leaves the run's start food (`run.start_food`).
     food: ?u32 = null,
     /// The MATERIALS stockpile (`biomass`), seeded the same way. Null seeds none.
     biomass: ?u32 = null,
@@ -115,7 +115,7 @@ pub const Spec = struct {
     /// The passerby's visit state this fixture seeds: `absent` leaves the market strip dormant;
     /// `present` seeds a dealable encounter with a full satchel so the trade dialog can open.
     encounter: DebugPoke.Encounter = .absent,
-    /// The actor's exact holdings/vigor/larder for this fixture.
+    /// The actor's exact holdings and vigor for this fixture.
     balances: Balances = .{},
     /// Event-log history, oldest first, each line stamped at its in-game day (from 1) and hour.
     /// Empty keeps the run's own log.
@@ -261,7 +261,7 @@ pub const catalog = [_]Spec{
     },
     .{
         .name = "act_one_low_stock",
-        .about = "Act I under scarcity: weary vigor, empty larder, nothing stockpiled (danger tones).",
+        .about = "Act I under scarcity: weary vigor, no food, nothing stockpiled (danger tones).",
         .day = 7,
         .balances = .{
             .vigor = .{ .v = 1.5, .max = 10 },
@@ -672,8 +672,8 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, sp
     const b = spec.balances;
     if (b.vigor) |v| pokes.push(.{ .vigor = .{ .v = v.v, .max = v.max } });
     if (b.metabolism) |rate| pokes.push(.{ .rate = rate });
-    if (b.food) |n| stockpile(pokes, cat, "food", n);
-    if (b.biomass) |n| stockpile(pokes, cat, "biomass", n);
+    if (b.food) |n| stockpile(pokes, world, cat, "food", n);
+    if (b.biomass) |n| stockpile(pokes, world, cat, "biomass", n);
 
     // The goods' and the buildings' amounts, each by its tag, and what a generator runs.
     for (b.goods) |pair| {
@@ -698,11 +698,18 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, sp
 }
 
 /// Stockpile `name` (a `roster.Cost` field) at `n`, as that much of its good in `stockpile_goods`:
-/// `n` over what one unit of it counts for. A stockpile the table has no good for seeds nothing.
-fn stockpile(pokes: Pokes, cat: *const ha.sim.roster.Catalog, name: []const u8, n: u32) void {
+/// `n` over what one unit of it counts for, and none of any other good held that counts toward
+/// it (the run's start food). A stockpile the table has no good for seeds nothing.
+fn stockpile(pokes: Pokes, world: *const World, cat: *const ha.sim.roster.Catalog, name: []const u8, n: u32) void {
     inline for (stockpile_goods) |entry| if (std.mem.eql(u8, entry[0], name)) {
+        const C = @field(comp, ha.sim.kernel.text.pascal(entry[0]));
+        for (cat.goods) |*g| {
+            const good = ha.sim.roster.tag_of(g);
+            if (good == entry[1] or g.component(C) == null) continue;
+            if (ha.sim.queries.holdings.amount(world, pokes.agent, good) > 0) pokes.push(.{ .good = .{ .good = good, .count = 0 } });
+        }
         const def = ha.sim.roster.find_good_named(cat, @tagName(entry[1])) orelse return;
-        const per = def.component(@field(comp, ha.sim.kernel.text.pascal(entry[0]))) orelse return;
+        const per = def.component(C) orelse return;
         if (per.v <= 0) return;
         const count: u32 = @intFromFloat(@round(@as(f32, @floatFromInt(n)) / per.v));
         pokes.push(.{ .good = .{ .good = entry[1], .count = count } });
@@ -958,10 +965,12 @@ test "the default fixture leaves the spawn baseline untouched" {
     defer freeRig(&rig);
     const e = rig.player;
     const holdings = ha.sim.queries.holdings;
-    // No body balance named: rested spawn vigor (10/10), and no good that counts toward FOOD or
-    // MATERIALS.
+    // No body balance named: rested spawn vigor (10/10), the run's start food alone toward FOOD,
+    // and no good that counts toward MATERIALS.
+    const start = ha.sim.systems.run.start_food;
     try testing.expectEqual(ha.sim.baselines.vigor_ceiling, rig.world.get(e, comp.Vigor).?.v);
-    try testing.expectEqual(@as(f32, 0), holdings.total(&rig.world, e, comp.Food));
+    try testing.expectEqual(start.amount, holdings.amount(&rig.world, e, start.good));
+    try testing.expectEqual(holdings.total(&rig.world, e, comp.Food), start.amount * rig.world.get(holdings.find(&rig.world, e, start.good).?, comp.Food).?.v);
     try testing.expectEqual(@as(f32, 0), holdings.total(&rig.world, e, comp.Biomass));
     // Only the three generators are named: no tool is owned.
     try testing.expectEqual(@as(f32, 1), holdings.amount(&rig.world, e, .Shack));

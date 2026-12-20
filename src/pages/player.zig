@@ -30,12 +30,11 @@ pub fn project(a: std.mem.Allocator, view: ?views.Outlook) !t.StatusPlayer {
     return .{ .lines = lines };
 }
 
-/// Whether vigor is recovering, full, starving, or stalled on food that does not restore.
+/// Whether vigor is recovering, full or starving.
 fn recovery(a: std.mem.Allocator, r: views.Outlook.Recovery) !Line {
     return switch (r) {
         .at_ceiling => .{ .key = "recovery", .label = "Vigor", .value = "full", .tone = .good },
         .no_food => .{ .key = "recovery", .label = "Recovery", .value = "starving", .tone = .danger },
-        .no_quality => .{ .key = "recovery", .label = "Recovery", .value = "no vigor", .tone = .danger },
         .partial => |p| .{ .key = "recovery", .label = "Can recover", .value = try a.print("+{d:.0} vigor", .{p.restored}), .tone = .warn },
         .recovering => |rec| .{ .key = "recovery", .label = "Full vigor in", .value = try a.print("{d:.1}d", .{rec.days}), .tone = .fg },
     };
@@ -68,9 +67,9 @@ test "PLAYER ends on the work pace: 100% at the normal ration, the slowest pace'
     try std.testing.expect(last.tone == .fg and last.verdict == null);
 
     const cfg = ha.sim.res.Config{};
-    view.pace = cfg.pace(1.0, 1, false);
+    view.pace = cfg.pace(1.0, false);
     b = try project(a, view);
-    const slowest = try std.fmt.allocPrint(a, "{d}%", .{@as(i32, @intFromFloat(@round(cfg.pace(cfg.metabolism_rate_min, 1, true) * 100)))});
+    const slowest = try std.fmt.allocPrint(a, "{d}%", .{@as(i32, @intFromFloat(@round(cfg.pace(cfg.metabolism_rate_min, true) * 100)))});
     try std.testing.expectEqualStrings(slowest, b.lines[2].value);
     try std.testing.expectEqualStrings("69%", b.lines[2].value);
 }

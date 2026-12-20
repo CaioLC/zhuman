@@ -22,39 +22,38 @@ The resource model separates survival from accounting:
   fraction `v/max` also scales an action's output quality, so a tired actor produces less.
 - **Food** is a stockpile: the total over the goods an agent holds of each one's amount times
   what one unit counts for, its good's `comp.Food` (a berry counts 0.2), which labor yields and
-  builds, verbs and trades spend (*The interpreter*). The metabolism eats a perishable larder of
-  its own, `comp.InventoryFood { v, quality, spoils }`, always spoiling: `spoils` is the fraction
-  of the stock that rots per in-game day (a tenth at spawn), so a larder of 10 loses one a day
-  and a larder of 3 loses 0.3. `components.zig` no longer declares it, and its readers (the
-  metabolism, the work pace, the spawn, the PLAYER outlook) are described below as they are
-  written; the larder as the food held is [`../docs/branch_roadmap.md`](../docs/branch_roadmap.md)'s
-  ACT1-21.
+  builds, verbs, trades and the metabolism spend (*The interpreter*). Every food good held
+  rots, `Config.spoils_per_day` of it per in-game day (a tenth), the same rate for every good
+  that counts toward food (`tick.update_food`), so 10 corn lose one a day and 3 corn 0.3. A
+  run's player begins holding `run.start_food`, a handful of berries.
 - **Biomass** is the fungible durable stockpile in every act, the total of the goods that carry
   `comp.Biomass` (wood counts one a unit): the UI and log prose of every act show it as
   **materials** (label `Materials`, stock-line code `MA`). Crossing the curtain leaves the goods
   as they are.
 
-**Eating is a standing policy, not an action.** `systems.metabolize` eats the larder every
-tick at `base_rate × rate`, where `comp.Metabolism.rate` is a persisted agent-local
+**Eating is a standing policy, not an action.** `systems.metabolize` eats the food held every
+tick at `base_rate × rate`, paid as the `food` stockpile across the goods that count toward it
+(`ledger_sys.pay`, the soonest-spoiling first), where `comp.Metabolism.rate` is a persisted agent-local
 multiplier, `1.0` at normal, that the Eating Policy slider sets through a `SetRation` event;
 `Config` owns the range and the default, the meagerest ration, which a body begins at (`sim/res.zig`, where every number of the metabolism
 lives), and `Config.clampMetabolism` is the one place a rate is made legal.
-While the larder feeds it the body regains vigor at `Config.regen(rate, quality)` a day, a
-saturating curve toward a full speed it never reaches, so each further unit of food restores
-less than the one before and the ration worth eating depends on what food costs the actor to
-get. The larder's quality multiplies how far the food goes. The same curve sets the pace the
+While the food feeds it the body regains vigor at `Config.regen(rate)` a day, a saturating
+curve toward a full speed it never reaches, so each further unit of food restores less than the
+one before and the ration worth eating depends on what food costs the actor to get. The same
+curve sets the pace the
 body works at (`Config.pace`, `1.0` at the normal ration): `resolve_busy` works labor and
 builds off at it, so a job's authored hours are its hours at the normal ration, a meager or
 unfed body takes longer over everything and a feast a little less, and eating through a long
 build is a price paid for its days. A generator's cycle is not the body's work and keeps its
-own clock. An
-empty larder drains vigor instead, at `Config.starve_per_day × rate`: hunger is the ration
+own clock. No
+food drains vigor instead, at `Config.starve_per_day × rate`: hunger is the ration
 missed, so the appetite the policy sets is also how fast the body starves. Because labor's energy gate is strict — an action can never
 take vigor to zero — **starvation is the only path to death**.
 
-**Starting values live on the components.** `Vigor`, `InventoryFood`, and `Metabolism` carry
-field defaults, `spawn_agent` spawns them default-valued, and `baselines.zig` *reads* those
-defaults (`(comp.Vigor{}).max`) as the canonical ceiling/larder baseline, a value that cannot drift from the spawn.
+**Starting values live on the components.** `Vigor` and `Metabolism` carry field defaults,
+`spawn_agent` spawns them default-valued, and `baselines.zig` *reads* those defaults
+(`(comp.Vigor{}).max`) as the canonical ceiling baseline, a value that cannot drift from the
+spawn. The food a run begins with is goods, `run.start_food`, which `begin_run` deposits.
 
 **The band is worked out where it is read, and never stored.** `sim.Band` (`res.zig`) is how
 tired an agent is, `alive`, `weary` or `spent`: the vigor fraction against the two thresholds,
@@ -233,7 +232,7 @@ language server evaluates `@Tuple`-constructed types — so `const vigor, const 
 leaves an editor with nothing to offer on `vigor.`. Writing the types restores it:
 
 ```zig
-const vigor: *comp.Vigor, const food: *comp.InventoryFood, const met: *comp.Metabolism = entry;
+const e: Entity, const vigor: *comp.Vigor, const met: *comp.Metabolism = entry;
 ```
 
 Worth it wherever several components come out at once, where the annotation doubles as
@@ -400,8 +399,8 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 | System | `act_one` | `act_two` | `act_three` | Does |
 |---|---|---|---|---|
 | `tick.advance_clock` | ✓ | ✓ | ✓ | bumps `sim.elapsed`, only while a player exists; on entering a new day, makes the requested difficulty the run's |
-| `tick.update_food` | ✓ | ✓ | ✓ | rots each larder by its `spoils` fraction per day, in proportion to what it holds |
-| `tick.metabolize` | ✓ | ✓ | ✓ | eats at the ration rate and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down on an empty larder at `starve_per_day × rate`; `FoodRanOut` once, on the frame the larder empties, and `BandCrossed` when the band moves |
+| `tick.update_food` | ✓ | ✓ | ✓ | rots every food good held by `Config.spoils_per_day` of it per day, in proportion to what is held |
+| `tick.metabolize` | ✓ | ✓ | ✓ | eats the food held at the ration rate (`ledger_sys.pay`) and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down with no food at `starve_per_day × rate`; `FoodRanOut` once, on the frame the food runs out, and `BandCrossed` when the band moves |
 | `tick.resolve_busy` | ✓ | ✓ | ✓ | ticks work in progress at the body's pace (`Config.pace`) and dispatches its finish half at completion (`WorkDone`, `WorkLost`), then drops the `Busy` |
 | `tick.track_reach` | ✓ | | | `RecipeInReach`, naming the raising recipe, once when an Act I building is first both listed (`capital.listed`: raised by a recipe rather than standing, its recipe Act I's, not the milestone, every gate passing) and affordable; the seen-set is `Sim.reach_seen`, by the building's tag, so tab/filter/sort rebuilds never re-announce, falling short again does not re-arm it, and leaving the shelf (a gate's tool lost) does |
 | `passerby.passerby` | ✓ | | | advances the passerby's clock (`passerby.tick`), `Arrived` / `Departed`; a departure rolls its price levels (`passerby.remember`) |
@@ -936,9 +935,9 @@ or a row per entry keeps the answer its driver listed the entry with rather than
 per tile: the ACTIONS pane lists each verb with its `views.labor` and each generator with its
 `views.generator`, and the BUILD list each row with its `views.build`.
 
-- `views.Outlook` is the PLAYER projection: the days the larder lasts at the current rate
-  (`food_days`) and a tagged `Recovery`, `at_ceiling`, `no_food`, `no_quality`,
-  `partial { days, restored }` or `recovering { days }`. `Outlook.of` works it out (`project`)
+- `views.Outlook` is the PLAYER projection: the days the food held lasts at the current rate
+  (`food_days`) and a tagged `Recovery`, `at_ceiling`, `no_food`, `partial { days, restored }`
+  or `recovering { days }`. `Outlook.of` works it out (`project`)
   with the same terms `metabolize` applies (`base_rate × rate`, `Config.regen`), and the pace the
   body works at (`pace`), which the tiles and rows divide a job's hours and time left by, so the
   projection and the loop agree by construction; the rail's PLAYER sentences read it in both

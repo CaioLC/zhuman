@@ -8,6 +8,8 @@ const actions = @import("./actions.zig");
 const capital = @import("../queries/capital.zig");
 const capital_sys = @import("./capital.zig");
 const ledger = @import("../queries/ledger.zig");
+const ledger_sys = @import("./ledger.zig");
+const holdings = @import("../queries/holdings.zig");
 const effects = @import("../queries/effects.zig");
 const roster = @import("../roster.zig");
 const events = @import("../events.zig");
@@ -43,63 +45,65 @@ pub fn advance_clock(
     sim.log.now = sim.elapsed; // lines pushed this frame carry the current game time
 }
 
-/// Spoil each larder by its `spoils` fraction per in-game day, in proportion to what it holds —
-/// food rots, so a surplus can't simply be banked forever, and a big larder rots fastest.
+/// Spoil every food good held by `Config.spoils_per_day` of it per in-game day, in proportion to
+/// how much there is: food rots, so a surplus can't simply be banked forever, and a big store
+/// rots fastest. Every good that counts toward food rots at that one rate.
 pub fn update_food(
     time: *const res_mod.Time,
     cfg: *const res_mod.Config,
-    q: Query(.{comp.InventoryFood}),
+    q: Query(.{ comp.Owner, With(comp.Food) }),
 ) void {
     const dt_days = time.dt / cfg.secs_per_day;
     var it = q.iter();
-    while (it.next()) |f| {
-        f.v -= f.v * f.spoils * dt_days;
-        if (f.v < 0) f.v = 0;
-    }
+    while (it.next()) |owner| owner.amount = @max(0, owner.amount - owner.amount * cfg.spoils_per_day * dt_days);
 }
 
-/// The metabolism loop: every agent with a `Metabolism` eats continuously from its own
-/// larder — no eat action, eating happens regardless; the *rate* is the agent's standing
-/// choice (`Metabolism.rate`, a bounded scalar). While the larder feeds it the body regains
-/// vigor at `Config.regen(rate, quality)` a day, clamped at `max`: a saturating curve, so
-/// eating more restores more by ever less; an **empty larder starves vigor down** instead,
-/// at `starve_per_day × rate`: the drain is proportional to the ration missed, so a body kept
-/// on a feast starves faster than one kept on scraps. This is the drain that makes `mark_dead`
-/// fire, and the clock pressure that makes every action intentional: ration and stay weak,
-/// feast and burn the stock.
-/// The larder emptying is an event once, on the frame it happens: `FoodRanOut`; so is a change of
-/// condition band, `BandCrossed`, the band before the tick's change against the band after
+/// The metabolism loop: every agent with a `Metabolism` eats continuously from the food it
+/// holds — no eat action, eating happens regardless; the *rate* is the agent's standing choice
+/// (`Metabolism.rate`, a bounded scalar). It pays its ration as the `food` stockpile across the
+/// goods that count toward it (`ledger_sys.pay`: the soonest-spoiling first). While the food
+/// feeds it the body regains vigor at `Config.regen(rate)` a day, clamped at `max`: a saturating
+/// curve, so eating more restores more by ever less; **no food starves vigor down** instead, at
+/// `starve_per_day × rate`: the drain is proportional to the ration missed, so a body kept on a
+/// feast starves faster than one kept on scraps. This is the drain that makes `mark_dead` fire,
+/// and the clock pressure that makes every action intentional: ration and stay weak, feast and
+/// burn the stock.
+/// The food running out is an event once, on the frame it happens: `FoodRanOut`; so is a change
+/// of condition band, `BandCrossed`, the band before the tick's change against the band after
 /// (`Band`). Runs after `update_food` (spoilage claims its share first) and before
 /// `mark_dead` (starving to 0 dies the same frame).
 pub fn metabolize(
+    w: *World,
+    cat: *const roster.Catalog,
     time: *const res_mod.Time,
     cfg: *const res_mod.Config,
     ran_out: EventWriter(events.FoodRanOut),
     crossed: EventWriter(events.BandCrossed),
-    q: Query(.{ Entity, comp.Vigor, comp.InventoryFood, comp.Metabolism }),
+    q: Query(.{ Entity, comp.Vigor, comp.Metabolism }),
 ) void {
     const dt_days = time.dt / cfg.secs_per_day;
     var it = q.iter();
     while (it.next()) |entry| {
-        const e: Entity, const vigor: *comp.Vigor, const food: *comp.InventoryFood, const met: *comp.Metabolism = entry;
-        const food_before = food.v;
+        const e: Entity, const vigor: *comp.Vigor, const met: *comp.Metabolism = entry;
         const was = cfg.condition(vigor.v / vigor.max);
+        const food = holdings.total(w, e, comp.Food);
 
-        if (food.v > 0) {
+        if (food > 0) {
             const want = met.base_rate * cfg.clampMetabolism(met.rate) * dt_days;
-            const eaten = @min(food.v, want);
-            food.v -= eaten;
-            // The ration sets the pace of recovery (`Config.regen`); a larder that runs out
-            // mid-tick restores the share of the tick it fed.
+            const eaten = @min(food, want);
+            // Eating the last of it spends every food good to nothing, not to a rounding's crumb.
+            _ = ledger_sys.pay(w, e, cat, &.{ .food = if (eaten < food) eaten else std.math.inf(f32) }, 1);
+            // The ration sets the pace of recovery (`Config.regen`); food that runs out mid-tick
+            // restores the share of the tick it fed.
             const fed = if (want > 0) eaten / want else 0;
-            vigor.v = @min(vigor.v + cfg.regen(met.rate, food.quality) * dt_days * fed, vigor.max);
+            vigor.v = @min(vigor.v + cfg.regen(met.rate) * dt_days * fed, vigor.max);
+            // Edge-triggered — once, on the frame the food runs out.
+            if (eaten >= food) _ = ran_out.push(.{ .agent = e });
         } else {
             // Hunger is the ration missed: the appetite the policy sets is what the body lacks.
             vigor.v = @max(0, vigor.v - cfg.starve_per_day * cfg.clampMetabolism(met.rate) * dt_days);
         }
 
-        // Edge-triggered — once, on the frame the larder empties.
-        if (food_before > 0 and food.v <= 0) _ = ran_out.push(.{ .agent = e });
         if (Band.crossing(was, cfg.condition(vigor.v / vigor.max))) |c| _ = crossed.push(.{ .agent = e, .from = c.from, .to = c.to });
     }
 }
@@ -140,11 +144,10 @@ pub fn resolve_busy(
     }
 }
 
-/// The pace agent `e` works at: its ration's, read off its metabolism and larder.
+/// The pace agent `e` works at: its ration's, read off its metabolism and whether it holds food.
 fn paceOf(w: *const World, cfg: *const res_mod.Config, e: Entity) f32 {
     const met = w.get(e, comp.Metabolism) orelse return 1;
-    const food = w.get(e, comp.InventoryFood) orelse return 1;
-    return cfg.pace(met.rate, food.quality, food.v > 0);
+    return cfg.pace(met.rate, holdings.total(w, e, comp.Food) > 0);
 }
 
 /// Tag any actor whose `Vigor` has drained to zero as `Dead` — vigor `0` is death — and emit
@@ -228,6 +231,32 @@ fn test_res(dt: f32) Resources {
     return .{ .time = .{ .dt = dt } };
 }
 
+/// A catalog of two foods, a food a unit each, and a material.
+fn larder() !roster.Catalog {
+    var cat = roster.Catalog.init(std.testing.allocator);
+    errdefer cat.deinit();
+    try cat.load_goods(
+        \\.{
+        \\    .{ .name = "Corn", .attr = .{ .good = true, .food = 1.0 }, .effects = null, .copy = null },
+        \\    .{ .name = "Fish", .attr = .{ .good = true, .food = 1.0 }, .effects = null, .copy = null },
+        \\    .{ .name = "Wood", .attr = .{ .good = true, .biomass = 1.0 }, .effects = null, .copy = null },
+        \\}
+    , null);
+    return cat;
+}
+
+/// An agent at `vigor` on `met`, holding `food` corn (`larder`'s, a food each).
+fn body(w: *World, cat: *const roster.Catalog, vigor: comp.Vigor, met: comp.Metabolism, food: f32) Entity {
+    const e = w.spawn(.{ vigor, met, comp.Holdings{} });
+    @import("./stacks.zig").put(w, cat, e, .Corn, food);
+    return e;
+}
+
+/// The food agent `e` holds.
+fn foodOf(w: *const World, e: Entity) f32 {
+    return holdings.total(w, e, comp.Food);
+}
+
 /// Word the events the systems emitted, as the frame's log system does.
 fn logged(w: *World, res: *Resources) void {
     ecs.run(w, res, @import("./log.zig").log);
@@ -263,61 +292,71 @@ test "resolve_busy ticks the work and resolves it exactly once, at completion" {
     try std.testing.expectEqual(@as(usize, 1), res.sim.log.count);
 }
 
-test "update_food rots a share of the larder, not a flat amount" {
+test "update_food rots a share of every food good held, not a flat amount, and nothing else" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
+    res.catalog = try larder();
+    defer res.catalog.deinit();
     res.time.dt = res.config.secs_per_day / 1000; // a thousandth of a day
-    const big = w.spawn(.{comp.InventoryFood{ .v = 10 }});
-    const small = w.spawn(.{comp.InventoryFood{ .v = 3 }});
+    const put = @import("./stacks.zig").put;
+    const e = w.spawn(.{comp.Holdings{}});
+    put(&w, &res.catalog, e, .Corn, 10);
+    put(&w, &res.catalog, e, .Fish, 3);
+    put(&w, &res.catalog, e, .Wood, 5);
     for (0..1000) |_| ecs.run(&w, &res, update_food);
-    // A tenth a day: 10 loses about one, 3 about 0.3 (compounding takes a hair less).
-    try std.testing.expectApproxEqAbs(@as(f32, 10 * @exp(-0.1)), w.get(big, comp.InventoryFood).?.v, 1e-2);
-    try std.testing.expectApproxEqAbs(@as(f32, 3 * @exp(-0.1)), w.get(small, comp.InventoryFood).?.v, 1e-2);
+    // A tenth a day: 10 loses about one, 3 about 0.3 (compounding takes a hair less). Wood is no
+    // food and keeps.
+    const kept = @exp(-res.config.spoils_per_day);
+    try std.testing.expectApproxEqAbs(10 * kept, holdings.amount(&w, e, .Corn), 1e-2);
+    try std.testing.expectApproxEqAbs(3 * kept, holdings.amount(&w, e, .Fish), 1e-2);
+    try std.testing.expectEqual(@as(f32, 5), holdings.amount(&w, e, .Wood));
 }
 
 test "metabolize eats continuously, converting food to vigor (clamped at max)" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
+    res.catalog = try larder();
+    defer res.catalog.deinit();
     res.time.dt = res.config.secs_per_day / 10; // a tenth of a day
     const met = comp.Metabolism{ .rate = 1.0 }; // the normal ration
     const eats = met.base_rate * met.rate / 10; // what a tick eats
-    const e = w.spawn(.{
-        comp.Vigor{ .v = 5, .max = 5 + res.config.regen(met.rate, 1) * 0.15 }, // room for a tick and a half
-        comp.InventoryFood{ .v = eats * 1.5, .quality = 1, .spoils = 0 },
-        met,
-    });
+    // Room for a tick and a half of recovery.
+    const e = body(&w, &res.catalog, .{ .v = 5, .max = 5 + res.config.regen(met.rate) * 0.15 }, met, eats * 1.5);
 
     ecs.run(&w, &res, metabolize);
     logged(&w, &res);
-    try std.testing.expectApproxEqAbs(eats * 0.5, w.get(e, comp.InventoryFood).?.v, 1e-5);
-    try std.testing.expectApproxEqAbs(5 + res.config.regen(met.rate, 1) / 10, w.get(e, comp.Vigor).?.v, 1e-4);
+    try std.testing.expectApproxEqAbs(eats * 0.5, foodOf(&w, e), 1e-5);
+    try std.testing.expectApproxEqAbs(5 + res.config.regen(met.rate) / 10, w.get(e, comp.Vigor).?.v, 1e-4);
     try std.testing.expectEqual(@as(usize, 0), res.sim.log.count); // nothing crossed
 
-    // The larder covers half of the next tick: half its recovery, which reaches the ceiling.
+    // The food covers half of the next tick: half its recovery, which reaches the ceiling.
     ecs.run(&w, &res, metabolize);
-    try std.testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryFood).?.v);
+    try std.testing.expectEqual(@as(f32, 0), foodOf(&w, e));
     try std.testing.expectApproxEqAbs(w.get(e, comp.Vigor).?.max, w.get(e, comp.Vigor).?.v, 1e-4);
 
     // And a fed body at the ceiling stays there.
-    w.get(e, comp.InventoryFood).?.v = eats;
+    @import("./stacks.zig").set(&w, &res.catalog, e, .Corn, eats);
     ecs.run(&w, &res, metabolize);
     try std.testing.expectEqual(w.get(e, comp.Vigor).?.max, w.get(e, comp.Vigor).?.v);
 }
 
-test "metabolize restores the share of a tick the larder fed, and more food by ever less" {
+test "metabolize restores the share of a tick the food fed, and more food by ever less" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
+    res.catalog = try larder();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
     res.time.dt = res.config.secs_per_day / 4; // a quarter day
     const starved = comp.Vigor{ .v = 1, .max = 100 };
     // The normal ration finds a third of what it wants this tick: a third of the tick's recovery.
     const wants = (comp.Metabolism{}).base_rate / 4;
-    const short = w.spawn(.{ starved, comp.InventoryFood{ .v = wants / 3, .spoils = 0 }, comp.Metabolism{ .rate = 1.0 } });
-    const meager = w.spawn(.{ starved, comp.InventoryFood{ .v = 20, .spoils = 0 }, comp.Metabolism{ .rate = 0.5 } });
-    const normal = w.spawn(.{ starved, comp.InventoryFood{ .v = 20, .spoils = 0 }, comp.Metabolism{ .rate = 1.0 } });
-    const feast = w.spawn(.{ starved, comp.InventoryFood{ .v = 20, .spoils = 0 }, comp.Metabolism{ .rate = 2.0 } });
+    const short = body(&w, cat, starved, .{ .rate = 1.0 }, wants / 3);
+    const meager = body(&w, cat, starved, .{ .rate = 0.5 }, 20);
+    const normal = body(&w, cat, starved, .{ .rate = 1.0 }, 20);
+    const feast = body(&w, cat, starved, .{ .rate = 2.0 }, 20);
 
     ecs.run(&w, &res, metabolize);
     const gain = struct {
@@ -325,41 +364,40 @@ test "metabolize restores the share of a tick the larder fed, and more food by e
             return wld.get(e, comp.Vigor).?.v - 1;
         }
     }.of;
-    try std.testing.expectApproxEqAbs(res.config.regen(1.0, 1) / 4 / 3, gain(&w, short), 1e-4);
-    try std.testing.expectApproxEqAbs(res.config.regen(1.0, 1) / 4, gain(&w, normal), 1e-4);
+    try std.testing.expectApproxEqAbs(res.config.regen(1.0) / 4 / 3, gain(&w, short), 1e-4);
+    try std.testing.expectApproxEqAbs(res.config.regen(1.0) / 4, gain(&w, normal), 1e-4);
     // Twice the food each step, less added each time.
     try std.testing.expect(gain(&w, meager) < gain(&w, normal) and gain(&w, normal) < gain(&w, feast));
     try std.testing.expect(gain(&w, feast) - gain(&w, normal) < gain(&w, normal) - gain(&w, meager));
 }
 
-test "metabolize at feast burns the larder dry and logs the crossing" {
+test "metabolize at feast eats the food to nothing and logs it running out" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
+    res.catalog = try larder();
+    defer res.catalog.deinit();
     res.time.dt = res.config.secs_per_day;
-    const e = w.spawn(.{
-        comp.Vigor{ .v = 10, .max = 10 },
-        comp.InventoryFood{ .v = (comp.Metabolism{}).base_rate, .quality = 1, .spoils = 0 },
-        comp.Metabolism{ .rate = 2.0 }, // wants twice the normal day, finds one
-    });
+    // Wants twice the normal day, finds one, in two goods.
+    const e = body(&w, &res.catalog, .{ .v = 10, .max = 10 }, .{ .rate = 2.0 }, (comp.Metabolism{}).base_rate / 2);
+    @import("./stacks.zig").put(&w, &res.catalog, e, .Fish, (comp.Metabolism{}).base_rate / 2);
 
     ecs.run(&w, &res, metabolize);
     logged(&w, &res);
-    try std.testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryFood).?.v);
+    try std.testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Corn));
+    try std.testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Fish));
     try std.testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v); // clamped at max
     try std.testing.expectEqual(@as(usize, 1), res.sim.log.count); // "Your food has run out."
 }
 
-test "metabolize starves vigor down on an empty larder, and its crossings log the thresholds" {
+test "metabolize starves vigor down with no food, and its crossings log the thresholds" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
+    res.catalog = try larder();
+    defer res.catalog.deinit();
     res.time.dt = res.config.secs_per_day;
-    const e = w.spawn(.{
-        comp.Vigor{ .v = 5, .max = 10 },
-        comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
-        comp.Metabolism{ .rate = 1.0 },
-    });
+    const e = body(&w, &res.catalog, .{ .v = 5, .max = 10 }, .{ .rate = 1.0 }, 0);
 
     ecs.run(&w, &res, metabolize); // 5 → 1 (starve 4/day at the normal ration): crosses weak (3.5) and starving (1.2)
     logged(&w, &res);
@@ -372,15 +410,17 @@ test "metabolize starves vigor down on an empty larder, and its crossings log th
     try std.testing.expectEqual(@as(usize, 2), res.sim.log.count);
 }
 
-test "an empty larder drains vigor in proportion to the ration: a feast starves faster than scraps" {
+test "no food drains vigor in proportion to the ration: a feast starves faster than scraps" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
+    res.catalog = try larder();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
     res.time.dt = res.config.secs_per_day; // one day
-    const larder = comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 };
-    const meager = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, larder, comp.Metabolism{ .rate = 0.5 } });
-    const normal = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, larder, comp.Metabolism{ .rate = 1.0 } });
-    const lavish = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, larder, comp.Metabolism{ .rate = 2.0 } });
+    const meager = body(&w, cat, .{ .v = 10, .max = 10 }, .{ .rate = 0.5 }, 0);
+    const normal = body(&w, cat, .{ .v = 10, .max = 10 }, .{ .rate = 1.0 }, 0);
+    const lavish = body(&w, cat, .{ .v = 10, .max = 10 }, .{ .rate = 2.0 }, 0);
 
     ecs.run(&w, &res, metabolize);
     const per_day = res.config.starve_per_day;
@@ -393,14 +433,17 @@ test "resolve_busy works a job off at the pace the body's ration keeps" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
+    res.catalog = try larder();
+    defer res.catalog.deinit();
     const total: f32 = 100;
     res.time.dt = total / 2; // half the job at the normal pace
     const job = comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = total, .remaining = total, .quality = 1 };
-    const fed = comp.InventoryFood{ .v = 50, .spoils = 0 };
-    const normal = w.spawn(.{ job, fed, comp.Metabolism{ .rate = 1.0 } });
-    const meager = w.spawn(.{ job, fed, comp.Metabolism{ .rate = res.config.metabolism_rate_min } });
-    const feast = w.spawn(.{ job, fed, comp.Metabolism{ .rate = 2.0 } });
-    const unfed = w.spawn(.{ job, comp.InventoryFood{ .v = 0, .spoils = 0 }, comp.Metabolism{ .rate = 2.0 } });
+    const put = @import("./stacks.zig").put;
+    const normal = w.spawn(.{ job, comp.Metabolism{ .rate = 1.0 } });
+    const meager = w.spawn(.{ job, comp.Metabolism{ .rate = res.config.metabolism_rate_min } });
+    const feast = w.spawn(.{ job, comp.Metabolism{ .rate = 2.0 } });
+    for ([_]Entity{ normal, meager, feast }) |fed| put(&w, &res.catalog, fed, .Corn, 50);
+    const unfed = w.spawn(.{ job, comp.Metabolism{ .rate = 2.0 } });
     const bodiless = w.spawn(.{job}); // no metabolism: the normal pace
 
     ecs.run(&w, &res, resolve_busy);
@@ -411,7 +454,7 @@ test "resolve_busy works a job off at the pace the body's ration keeps" {
     }.of;
     try std.testing.expectApproxEqAbs(total / 2, left(&w, normal), 1e-3);
     try std.testing.expectApproxEqAbs(total / 2, left(&w, bodiless), 1e-3);
-    const slowest = res.config.pace(res.config.metabolism_rate_min, 1, true);
+    const slowest = res.config.pace(res.config.metabolism_rate_min, true);
     try std.testing.expectApproxEqAbs(total - total / 2 * slowest, left(&w, meager), 1e-3);
     try std.testing.expectEqual(left(&w, meager), left(&w, unfed)); // a feast with nothing to eat is the slowest pace
     try std.testing.expect(left(&w, feast) < left(&w, normal) and left(&w, normal) < left(&w, meager));

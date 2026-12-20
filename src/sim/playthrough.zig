@@ -245,9 +245,8 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const roofing = next == null;
     const roof = effects.price(shelter, d);
     // What the roof asks of the larder: what its build's hours eat, what a rest to the vigor its
-    // energy asks eats at this ration's recovery (at the larder's quality), and a margin.
-    const quality = w.get(e, comp.InventoryFood).?.quality;
-    const rest_days = @max(0, roof.energy - vigor.v) / res.config.regen(rate, quality);
+    // energy asks eats at this ration's recovery, and a margin.
+    const rest_days = @max(0, roof.energy - vigor.v) / res.config.regen(rate);
     const roof_larder = (roof.hours / 24 + rest_days) * eats_a_day + shelter_margin;
 
     // The next tool of the path not yet owned.
@@ -402,7 +401,7 @@ fn play(path: Path, seed: u64, days: f32) !Outcome {
     res.sim.prng = std.Random.DefaultPrng.init(seed);
 
     // A new run, as the title's button writes it: the next tick enters Act I and spawns the
-    // player at the spawn baselines (`run.spawn_player`: the thin larder, 10 vigor, forage and
+    // player at the spawn baselines (`run.begin_run`: its start food, 10 vigor, forage and
     // scavenge).
     push(&res, events.NewRun{});
     schedule.tick(&w, &res);

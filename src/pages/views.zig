@@ -28,67 +28,63 @@ const Config = res_mod.Config;
 const Resources = res_mod.Resources;
 const Band = res_mod.Band;
 
-/// The body's outlook at the current eating rate, from the vigor, the larder and the metabolism:
-/// how many days the larder lasts, and whether and how fast the vigor recovers. The PLAYER lines
-/// read it.
+/// The body's outlook at the current eating rate, from the vigor, the food held and the
+/// metabolism: how many days the food lasts, and whether and how fast the vigor recovers. The
+/// PLAYER lines read it.
 pub const Outlook = struct {
     /// The recovery outcome: a tagged result, never a bare number, so a reader renders the
     /// right copy for each state instead of guessing from a sentinel.
     pub const Recovery = union(enum) {
         /// Already at the vigor ceiling: nothing to recover.
         at_ceiling,
-        /// No larder: the body is starving, not recovering.
+        /// No food: the body is starving, not recovering.
         no_food,
-        /// Food has zero quality: it fills the belly but yields no vigor, so no recovery.
-        no_quality,
-        /// The larder yields some vigor but **cannot reach the ceiling**; carries the days the
-        /// larder lasts and the vigor it will have restored by then (a partial recovery).
+        /// The food yields some vigor but **cannot reach the ceiling**; carries the days the
+        /// food lasts and the vigor it will have restored by then (a partial recovery).
         partial: struct { days: f32, restored: f32 },
         /// Full vigor is reachable at the current rate; carries the days to reach it.
         recovering: struct { days: f32 },
     };
-    /// Days of food at the current rate; `0` when the larder is empty.
+    /// Days of food at the current rate; `0` when none is held.
     food_days: f32 = 0,
     recovery: Recovery = .no_food,
     /// The pace the body works at on its current ration (`Config.pace`), `1.0` at normal: a
     /// job's authored hours divided by it are the hours the job takes now.
     pace: f32 = 1,
 
-    /// Agent `e`'s outlook, or null when it has no vigor, larder or metabolism. It reads the same
-    /// terms the metabolism loop applies, the rate made legal through `Config.clampMetabolism`
-    /// as `metabolize` makes it, so the projection cannot disagree with what happens; `pace` is
-    /// the body's on that ration (`Config.pace`).
+    /// Agent `e`'s outlook, or null when it has no vigor or metabolism. It reads the same terms
+    /// the metabolism loop applies, the food held (`holdings.total`) and the rate made legal
+    /// through `Config.clampMetabolism` as `metabolize` makes it, so the projection cannot
+    /// disagree with what happens; `pace` is the body's on that ration (`Config.pace`).
     pub fn of(w: *const World, cfg: *const Config, e: Entity) ?Outlook {
         const vigor = w.get(e, comp.Vigor) orelse return null;
-        const food = w.get(e, comp.InventoryFood) orelse return null;
         const met = w.get(e, comp.Metabolism) orelse return null;
+        const food = ha.sim.queries.holdings.total(w, e, comp.Food);
         var out = project(.{
-            .food = food.v,
-            .quality = food.quality,
+            .food = food,
             .vigor = vigor.v,
             .vigor_max = vigor.max,
             .base_rate = met.base_rate,
             .rate = cfg.clampMetabolism(met.rate),
-            .regen_per_day = cfg.regen(met.rate, food.quality),
+            .regen_per_day = cfg.regen(met.rate),
         });
-        out.pace = cfg.pace(met.rate, food.quality, food.v > 0);
+        out.pace = cfg.pace(met.rate, food > 0);
         return out;
     }
 
     /// The inputs, read from the agent's components and the config.
     pub const Inputs = struct {
         food: f32,
-        quality: u8,
         vigor: f32,
         vigor_max: f32,
         base_rate: f32,
         rate: f32,
-        /// Vigor regained per day while fed at this rate and quality (`Config.regen`).
+        /// Vigor regained per day while fed at this rate (`Config.regen`).
         regen_per_day: f32,
     };
 
     /// Project food days and recovery from the current state. Pure; mirrors the metabolism loop's
-    /// arithmetic (`metabolize`): consumption per day is `base_rate × rate`, and while the larder
+    /// arithmetic (`metabolize`): consumption per day is `base_rate × rate`, and while the food
     /// lasts the body regains `regen_per_day` (clamped at the ceiling).
     pub fn project(in: Inputs) Outlook {
         const per_day = @max(0, in.base_rate * in.rate); // food/day consumed
@@ -98,15 +94,13 @@ pub const Outlook = struct {
         const rec: Recovery = blk: {
             if (deficit <= 0) break :blk .at_ceiling; // already full
             if (in.food <= 0) break :blk .no_food; // starving, not recovering
-            if (in.quality == 0) break :blk .no_quality; // food gives no vigor
 
             const gain_per_day = in.regen_per_day; // vigor gained/day while eating
-            if (gain_per_day <= 0) break :blk .no_quality; // degenerate (no recovery at this rate)
 
-            // The most vigor the *current* larder can restore before it runs out.
+            // The most vigor the food held can restore before it runs out.
             const restorable = food_days * gain_per_day;
             if (restorable < deficit) {
-                // The larder empties before full — a partial recovery of `restorable`, lasting the
+                // The food runs out before full — a partial recovery of `restorable`, lasting the
                 // food-days window (`food / per_day` days).
                 break :blk .{ .partial = .{ .days = food_days, .restored = restorable } };
             }
@@ -162,16 +156,16 @@ pub fn generator(w: *const World, res: *const Resources, building: Entity) ?gene
 const testing = std.testing;
 
 // A ration for the pure projection: 6 food a day, 8 vigor a day while fed.
-const base_in = Outlook.Inputs{ .food = 4, .quality = 1, .vigor = 5, .vigor_max = 10, .base_rate = 6, .rate = 1.0, .regen_per_day = 8 };
+const base_in = Outlook.Inputs{ .food = 4, .vigor = 5, .vigor_max = 10, .base_rate = 6, .rate = 1.0, .regen_per_day = 8 };
 
-test "food_days is food / (base_rate*rate); empty larder is 0 food_days and no_food" {
+test "food_days is food / (base_rate*rate); no food is 0 food_days and no_food" {
     // 4 / (6*1.0) = 0.667 days.
     try testing.expectApproxEqAbs(@as(f32, 0.6667), Outlook.project(base_in).food_days, 1e-3);
     // Faster rate ⇒ fewer food days: 4 / (6*2.0) = 0.333.
     var fast = base_in;
     fast.rate = 2.0;
     try testing.expectApproxEqAbs(@as(f32, 0.3333), Outlook.project(fast).food_days, 1e-3);
-    // Empty larder: 0 food days, and recovery is the no_food state (not a spurious time).
+    // No food: 0 food days, and recovery is the no_food state (not a spurious time).
     var empty = base_in;
     empty.food = 0;
     try testing.expectEqual(@as(f32, 0), Outlook.project(empty).food_days);
@@ -184,16 +178,8 @@ test "at ceiling ⇒ at_ceiling (no recovery needed)" {
     try testing.expect(Outlook.project(full).recovery == .at_ceiling);
 }
 
-test "zero-quality food ⇒ no_quality (belly full, no vigor)" {
-    var zeroq = base_in;
-    zeroq.quality = 0;
-    try testing.expect(Outlook.project(zeroq).recovery == .no_quality);
-    // Food days still count — you still eat it, it just does not restore vigor.
-    try testing.expect(Outlook.project(zeroq).food_days > 0);
-}
-
 test "recovering: full reachable ⇒ time = deficit / gain_per_day" {
-    // deficit 5, gain/day 8 ⇒ 5/8 = 0.625 days; the larder (4) lasts 0.667 days and restores
+    // deficit 5, gain/day 8 ⇒ 5/8 = 0.625 days; the food (4) lasts 0.667 days and restores
     // 0.667*8 = 5.33 vigor ≥ deficit 5, so full is reachable.
     const p = Outlook.project(base_in);
     switch (p.recovery) {
@@ -202,8 +188,8 @@ test "recovering: full reachable ⇒ time = deficit / gain_per_day" {
     }
 }
 
-test "partial: larder too small to reach full ⇒ partial with restored vigor" {
-    // Big deficit, tiny larder: deficit 9 (vigor 1/10), food 1 lasts a sixth of a day and
+test "partial: too little food to reach full ⇒ partial with restored vigor" {
+    // Big deficit, little food: deficit 9 (vigor 1/10), food 1 lasts a sixth of a day and
     // restores only 8/6 = 1.33 < 9.
     var small = base_in;
     small.vigor = 1;
@@ -222,15 +208,15 @@ test "rate min/max shift food_days and recovery time monotonically" {
     const cfg = res_mod.Config{};
     var lo = base_in;
     lo.rate = 0.5;
-    lo.regen_per_day = cfg.regen(0.5, 1);
+    lo.regen_per_day = cfg.regen(0.5);
     var hi = base_in;
     hi.rate = 2.0;
-    hi.regen_per_day = cfg.regen(2.0, 1);
-    // Ration (0.5) stretches the larder; feast (2.0) shortens it.
+    hi.regen_per_day = cfg.regen(2.0);
+    // Ration (0.5) stretches the food; feast (2.0) shortens it.
     try testing.expect(Outlook.project(lo).food_days > Outlook.project(base_in).food_days);
     try testing.expect(Outlook.project(hi).food_days < Outlook.project(base_in).food_days);
-    // Feast recovers faster (more gain/day) — fewer days to full when the larder reaches.
-    // At rate 2.0: gain/day = 9.6, deficit 5 ⇒ 0.52 days, and a larder of 20 lasts 1.67.
+    // Feast recovers faster (more gain/day) — fewer days to full when the food reaches.
+    // At rate 2.0: gain/day = 9.6, deficit 5 ⇒ 0.52 days, and 20 food lasts 1.67.
     hi.food = 20;
     switch (Outlook.project(hi).recovery) {
         .recovering => |r| try testing.expectApproxEqAbs(@as(f32, 5.0 / 9.6), r.days, 1e-3),
@@ -238,25 +224,30 @@ test "rate min/max shift food_days and recovery time monotonically" {
     }
 }
 
-test "an outlook projects at the clamped rate" {
+test "an outlook projects the food held at the clamped rate" {
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    const res = Resources{};
+    var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
+    defer res.catalog.deinit();
     const e = w.spawn(.{
         comp.Vigor{ .v = 5, .max = 10 },
-        comp.InventoryFood{ .v = 4, .quality = 1, .spoils = 0 },
         comp.Metabolism{ .rate = 999 }, // clamps to the band's maximum
+        comp.Holdings{},
     });
+    _ = res.events.writer(ha.sim.events.DebugPoke).push(.{ .agent = e, .what = .{ .good = .{ .good = .Corn, .count = 4 } } });
+    ha.sim.ecs.run(&w, &res, ha.sim.systems.debug.poke);
+    const food = ha.sim.queries.holdings.total(&w, e, comp.Food);
+    try testing.expect(food > 0);
 
     const once = Outlook.of(&w, &res.config, e).?;
     const top = res.config.metabolism_rate_max;
-    const days = 4.0 / ((comp.Metabolism{}).base_rate * top); // the larder at the top of the band
+    const days = food / ((comp.Metabolism{}).base_rate * top); // the food at the top of the band
     try testing.expectApproxEqAbs(days, once.food_days, 1e-4);
     // What the projection says is what that window restores at the clamped rate's recovery.
-    const restores = res.config.regen(top, 1) * days;
+    const restores = res.config.regen(top) * days;
     switch (once.recovery) {
         .partial => |r| try testing.expectApproxEqAbs(restores, r.restored, 1e-4),
-        .recovering => |r| try testing.expectApproxEqAbs(5.0 / res.config.regen(top, 1), r.days, 1e-4),
+        .recovering => |r| try testing.expectApproxEqAbs(5.0 / res.config.regen(top), r.days, 1e-4),
         else => try testing.expect(false),
     }
 }

@@ -178,10 +178,10 @@ pub const Busy = struct {
     }
 };
 
-/// The continuous eating policy: an agent consumes its own larder every tick, regardless of
+/// The continuous eating policy: an agent eats the food it holds every tick, regardless of
 /// action (see `systems.metabolize`); what the player controls is the rate. `rate` is a
 /// scalar multiplier bounded by the `Config`'s band, `1.0` at normal: it scales `base_rate`
-/// continuously (ration = stretch the larder and stay weak, feast = restore fast and burn the
+/// continuously (ration = stretch the food and stay weak, feast = restore fast and burn the
 /// stock). `base_rate` is food/day at `rate = 1.0`. The `Config` owns the range/default and the
 /// clamp (`Config.clampMetabolism`); this stores the persisted agent-local choice, which
 /// begins at the meagerest ration.

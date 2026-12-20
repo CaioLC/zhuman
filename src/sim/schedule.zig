@@ -249,7 +249,10 @@ test "a player at vigor 0 ends the run in game over, where the clock stands stil
     newRun(&w, &res);
     const e = player(&w);
     w.get(e, comp.Vigor).?.v = 0;
-    w.get(e, comp.InventoryFood).?.v = 0;
+    // And no food to regain any from.
+    var food: ecs.Query(.{ comp.Owner, ecs.With(comp.Food) }) = .{ .world = &w };
+    var it = food.iter();
+    while (it.next()) |owner| owner.amount = 0;
     tick(&w, &res);
     try testing.expectEqual(@as(usize, 0), players(&w));
     tick(&w, &res);
