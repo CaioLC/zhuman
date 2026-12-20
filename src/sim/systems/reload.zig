@@ -5,13 +5,17 @@
 //! logs why, to the console in full and to the event log in one line; a load that succeeds says
 //! so in the event log.
 //!
-//! A load that succeeds is swapped in. Everything kept by catalog index is carried to the new
-//! indices by id: each agent's goods and buildings, the work in progress, the reach seen-set
-//! and the Act I offers.
-//! A record the new files no longer hold takes its count and any work on it with it. Then every agent resettles its body and larder against the new records. The
-//! reload opens every state's `handle` set, before any other system reads the catalog and before
-//! the page build, so nothing still reads the old records when they are freed: the text caches,
-//! the semantic snapshot and the event log copy their strings, and a node tree lives one frame.
+//! A load that succeeds is swapped in. Nothing is kept by a position in the catalog: a good or a
+//! building is its tag, a recipe its id. What the catalog gave the world is put back from the new
+//! one before the old is freed: every holding gets its new definition's `.attr` in place, keeping
+//! its entity, its tag, its `Owner` and a generator's run, so a retuned `.food` reaches what is
+//! held and a `Generator.v` points into the new catalog. A generator's attached recipe keeps its
+//! id: its slot in the new list, or none and the cycle started again when the list lacks it. A
+//! holding whose good the new files no longer define is gone, and work in progress on a recipe
+//! they lack stops, with a line in the log. The reload opens every state's `handle` set, before any
+//! other system reads the catalog and before the page build, so nothing still reads the old
+//! records when they are freed: the text caches, the semantic snapshot and the event log copy their
+//! strings, and a node tree lives one frame.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -61,14 +65,14 @@ fn refuse(res: *Resources, err: roster.Error, diag: *const roster.Diagnostics) v
     res.sim.log.push(.danger, msg);
 }
 
-/// Install `next` as the catalog, carrying every index-keyed state to it by id, resettling
-/// every agent, and freeing the catalog it replaces.
+/// Install `next` as the catalog, putting each holding's new definition back on it and stopping
+/// work on a recipe `next` lacks, and free the catalog it replaces.
 pub fn swap(res: *Resources, w: *World, next: Catalog) void {
     var old = res.catalog;
     res.catalog = next;
     const cat = &res.catalog;
 
-    // Goods: each stack follows its good's id, and a stack of a good the files drop is gone.
+    // Every holding against its new definition; one whose good is gone goes with it.
     {
         var gone: [world.MAX_ENTITIES]Entity = undefined;
         var n: usize = 0;
@@ -99,7 +103,7 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
         }
     }
 
-    // Work in progress: the verb or building follows its id; work on a record that is gone stops.
+    // Work in progress on a recipe the new files lack stops.
     {
         var gone: [world.MAX_ENTITIES]Entity = undefined;
         var n: usize = 0;

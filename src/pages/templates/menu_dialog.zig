@@ -189,7 +189,8 @@ fn overwriteSlot(res: *const res_mod.Resources) ?u8 {
 
 const OverwriteChoice = enum { none, overwrite, cancel };
 
-/// `Slot n holds <what it holds>.` over OVERWRITE and CANCEL.
+/// `Slot n holds <what it holds>.` over OVERWRITE and CANCEL. Slot `at` is filled
+/// (`overwriteSlot`).
 fn overwriteScreen(parent: El, saves: *const res_mod.SaveSlots, at: u8) !OverwriteChoice {
     const ctx = parent.ctx;
     const copy_style = Style{ .font = 12, .ink = .fg };

@@ -18,6 +18,8 @@ them. `tools/boundary_check.sh` (tier 3) holds it to that. A host adds the modul
 ```zig
 World(comptime comps: type, comptime tags: type) type
   .init(allocator: std.mem.Allocator) error{OutOfMemory}!World    .deinit()
+  .Tag                                  // enum: every tag by its declared name
+  .TagType(comptime t: Tag) type        // the tag type `t` names
 Entity = u32
 MAX_ENTITIES: u32 = 1024
 SparseSet(comptime T: type) type
@@ -26,6 +28,11 @@ SparseSet(comptime T: type) type
 `World(comps, tags)` generates one `SparseSet` per public declaration of `comps` and of `tags`.
 Every public declaration there must be a type; anything else is a compile error naming it. The
 two namespaces differ only in intent: a tag is a zero-sized marker.
+
+A tag is a type, and a type is not a value: data that names a tag (a field of an event, a key)
+holds `World.Tag`, an enum of the tag namespace's declarations by name, and `World.TagType(t)`
+turns one back into its type, so an `inline else` over a `Tag` reaches the tag's storage:
+`switch (t) { inline else => |tt| w.has(e, World.TagType(tt)) }`.
 
 The storages live on the heap: `init` allocates the two structs that hold them, one for the
 components and one for the tags, and `deinit` frees both. A `SparseSet` holds its arrays inline

@@ -1,6 +1,6 @@
 //! Actions: per-agent labor over the authored roster, in two halves: `begin` pays and starts the
-//! work, `finish` draws and deposits its yield. Whether an agent holds a verb, the gate and the
-//! labor lines are read in `queries/actions.zig`.
+//! work, `finish` draws and deposits its yield. A verb is a recipe, named by its id. Whether an
+//! agent holds a verb, the gate and the labor lines are read in `queries/actions.zig`.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -66,8 +66,7 @@ fn refusal(s: actions.Standing) Reason {
     };
 }
 
-/// After a verb paid or yielded goods: settle the body and larder on what the goods now do, and
-/// emit `GoodsChanged`.
+/// After a verb paid or yielded goods: emit `GoodsChanged`.
 fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
     effects_sys.apply(w, e, &res.catalog);
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });

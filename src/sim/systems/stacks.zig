@@ -1,12 +1,12 @@
 //! `stacks` — the goods an agent holds, as entities, and what changes them.
 //!
-//! A stack is one entity per good per holder: `comp.Stack { good, holder, amount }`, plus one
-//! component per resource the good's record counts toward (`comp.Food`, `comp.Fuel` …, each
-//! the record's amount, as `v`), `comp.Decay` when the good decays and `comp.Wear` when it wears.
-//! The record is the blueprint: `put` spawns the stack from it the first time a holder gets the
-//! good, and a stack that comes to zero despawns. Amounts are fractional. A holder's stacks
-//! despawn with it (`despawnWith`), so no stack outlives the entity it names. What a holder holds
-//! is read in `queries/stacks.zig`.
+//! A stack is one entity per good per holder: the good's tag and `comp.Owner { holder, amount }`,
+//! plus what its definition's `.attr` sets (`roster.spawn_good`). The definition is the
+//! blueprint: `put` spawns the stack from it the first time a holder gets the good, and a stack
+//! that comes to zero stays, at zero, the holder's entity for that good (the engine does not reuse
+//! an entity id; `systems/holdings.zig`). Amounts are fractional. A holder's stacks despawn with
+//! it (`despawnWith`), so no stack outlives the entity it names. What a holder holds is read in
+//! `queries/holdings.zig`.
 
 const std = @import("std");
 const comp = @import("../components.zig");

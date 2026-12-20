@@ -1,7 +1,7 @@
 //! The reads of a passerby trade (`systems/barter.zig` resolves one): a quote's refusal as the
-//! handler's reason (`reasonOf`), the roster good a tool `Ware` stands for (`goodOf`), and whether
-//! the passerby offers a ware to an agent (`offered`). The trade dialog reads the last two, and
-//! `barter.resolve` asks all three as it revalidates a quote.
+//! handler's reason (`reasonOf`), the tag of the good a tool `Ware` stands for (`goodOf`), and
+//! whether the passerby offers a ware to an agent (`offered`). The trade dialog reads the last two,
+//! and `barter.resolve` asks all three as it revalidates a quote.
 
 const market = @import("./market.zig");
 const capital = @import("./capital.zig");

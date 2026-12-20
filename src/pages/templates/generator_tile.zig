@@ -1,22 +1,22 @@
 //! `generator_tile` — one generator the agent holds, as an action-like tile named for the
-//! building and the recipe it runs, `Farm bed [Tend garden]`: the cycle's cost, duration and
+//! building and the recipe it runs, `FarmBed [Tend garden]`: the cycle's cost, duration and
 //! yield, the underbar filling while it accumulates, and a mode corner in the lower right that
-//! cycles the recipe on (accumulates and waits to be collected), auto (collects itself) and off
-//! (paused, progress kept). A generator that lists several recipes and runs none reads
+//! cycles the generator on (accumulates and waits to be collected), auto (collects itself) and
+//! off (paused, progress kept). A generator that lists several recipes and runs none reads
 //! `Shack [EMPTY]`: its metrics line counts and names what it could make, and it has no underbar
 //! and no mode corner.
 //!
 //! A click on the ready tile writes `CollectGenerator`; a click on the corner writes
 //! `ToggleGenerator` and never collects. A click on the `[recipe]` slot of a generator with
 //! several recipes, or anywhere on an empty one, asks for the recipe dialog (`Generated.pick`);
-//! a generator with one recipe names it and offers no choice. Readiness and progress come from
-//! the agent's `views.Quotes`, cost and output from the recipe's running terms
-//! (`capital.runningTerms`). The tile stands at verb height (`action_tile.height`). At the
-//! compact density a state word (accumulating, off, ready — collect, needs vigor, needs input;
-//! choose a recipe for an empty one) rides the name row after the slot; a regular tile has no
-//! room for it, so its underbar, its mode corner and its lit body say it. In a catalog that
-//! hides entries the tile carries the hide corner at its top right (`action_tile.Hide`), and a
-//! hidden tile dims its mode corner with the rest.
+//! a generator with one recipe names it and offers no choice. Readiness and progress are the
+//! generator's answer (`views.generator`, `generators.Quote`), cost and output the running
+//! recipe's terms at the run's difficulty (`effects.terms`). The tile stands at verb height
+//! (`action_tile.height`). At the compact density a state word (accumulating, off, ready —
+//! collect, needs vigor; choose a recipe for an empty one) rides the name row after the slot; a
+//! regular tile has no room for it, so its underbar, its mode corner and its lit body say it. In
+//! a catalog that hides entries the tile carries the hide corner at its top right
+//! (`action_tile.Hide`), and a hidden tile dims its mode corner with the rest.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -255,8 +255,7 @@ const GenRig = struct {
         self.res.game.catalog.deinit();
     }
 
-    /// An agent owning one farm bed whose Tend garden is on and its cycle complete: ready to
-    /// collect.
+    /// An agent owning one farm bed, on and its Tend garden cycle complete: ready to collect.
     fn gardener(self: *GenRig) GenFixture {
         const e = self.world.spawn(.{
             comp.Vigor{ .v = 10, .max = 10 },

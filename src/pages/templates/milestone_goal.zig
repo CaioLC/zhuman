@@ -3,11 +3,11 @@
 //! Two distinct rows, not a generic panel with a sentence and a button:
 //! a 38px bar (`title · readiness · compact summary · details/close` + fixed 132×28 CTA),
 //! with a 7px top and 3px bottom control inset,
-//! followed by an optional full-width details region. A 2px lifecycle rail and a subtle
+//! followed by an optional full-width details region. A 2px stage rail and a subtle
 //! horizontal wash belong to the card itself. This template owns that anatomy while callers
-//! supply all act-specific wording, requirements, and lifecycle facts.
+//! supply all act-specific wording, requirements, and the stage the milestone stands at.
 //!
-//! The lifecycle runs `locked → unfunded → ready → building → done`, with `busy` beside ready
+//! The stages run `locked → unfunded → ready → building → done`, with `busy` beside ready
 //! (everything on hand, the hands on other work). A building card is the sibling of a building
 //! row: accent rail, wash and readiness, and its CTA keeps the 132×28 lane as a disabled
 //! control with an accent outline and label and a 3px accent underbar along its bottom edge,
@@ -43,7 +43,7 @@ pub fn presentationOf(state: Lifecycle) Presentation {
     };
 }
 
-/// The inks of one lifecycle: the rail and wash role with the wash's opening alpha, the
+/// The inks of one stage: the rail and wash role with the wash's opening alpha, the
 /// readiness word, the CTA's outline and label, and the details' kicker.
 pub const Look = struct {
     tone: style.ThemeRole,
@@ -54,7 +54,7 @@ pub const Look = struct {
     kicker: Style,
 };
 
-/// How a lifecycle's CTA rests: dim, fg lifting to accent on hover or focus (the one enabled
+/// How a stage's CTA rests: dim, fg lifting to accent on hover or focus (the one enabled
 /// CTA), or accent with no lift (the building one).
 const Cta = enum { dim, lift, accent };
 
@@ -229,7 +229,7 @@ pub fn milestone_goal(parent: El, id: []const u8, goal: Goal) !Milestone {
         const progress: ?f32 = if (goal.state == .building) std.math.clamp(goal.progress orelse 0, 0, 1) else null;
         const value: ?[]const u8 = if (progress) |p| try ctx.arena.print("{d:.0}%", .{p * 100}) else null;
         const aq = action.control(.{ .enabled = ready, .name = goal.action, .value = value, .role = .button, .ring = false });
-        // The lifecycle's CTA look: only a ready card's lifts; a building one rests accent and
+        // The stage's CTA look: only a ready card's lifts; a building one rests accent and
         // the others dim.
         action.set(.{}, .{look.action_outline});
         (try action.text("label", goal.action)).set(.{

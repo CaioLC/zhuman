@@ -2,14 +2,14 @@
 //! `dialog_frame`: the trade dialog's ledger in one column, a row per recipe the building lists.
 //! A row carries the recipe's name over what the player holds of what it makes and that good's
 //! line, the cost and cycle each collection pays, the yield, and where it stands: `● running`
-//! with its progress, or the progress a recipe switched away from keeps. A click on a row runs
-//! that recipe and closes the dialog; on the one running it only closes. A recipe whose own gates
-//! fail is listed, disabled, with what it needs. The footer says that one recipe runs at a time
-//! and that the one switched from keeps its progress.
+//! with its progress. A click on a row runs that recipe and closes the dialog; on the one running
+//! it only closes. A recipe whose own gates fail is listed, disabled, with what it needs. The
+//! footer says that one recipe runs at a time and that switching starts the cycle again.
 //!
 //! The page keeps the dialog's state (`uic.UiState.RecipeState`) on an always-built owner and
-//! opens it on a generator tile's pick (`actions_section.Pane.pick`); `recipe_overlay` builds it
-//! while it is open, writes `AttachRecipe` for a pick and closes it.
+//! opens it on a generator tile's pick (`actions_section.Pane.pick`), the generator named by its
+//! building's tag (`RecipeState.bi` holds `@intFromEnum` of it); `recipe_overlay` builds it while
+//! it is open, writes `AttachRecipe` for a pick and closes it.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -102,8 +102,7 @@ fn subLine(a: std.mem.Allocator, world: *const World, e: Entity, cat: *const ros
     return "";
 }
 
-/// A recipe's corner: `● running` (with its progress once it has some), the progress one not
-/// running keeps, or nothing.
+/// A recipe's corner: `● running`, with its progress once it has some, or nothing.
 fn standing(a: std.mem.Allocator, running: bool, progress: f32) ![]const u8 {
     const pct = @floor(std.math.clamp(progress, 0, 1) * 100);
     if (running) return if (progress > 0 and progress < 1) try a.print("\u{25CF} running \u{00B7} {d:.0}%", .{pct}) else "\u{25CF} running";

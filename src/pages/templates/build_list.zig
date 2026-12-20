@@ -1,6 +1,7 @@
-//! `build_list` — the BUILD pane's searched, sorted recipe table over the **live catalog**,
-//! shared by every act. Only the content differs between acts (`Shelf`: which records are
-//! recipes, the subtitle, the milestone card's copy); the behavior is one.
+//! `build_list` — the BUILD pane's searched, sorted table of the recipes that raise a building,
+//! over the **live catalog**, shared by every act. Only the content differs between acts
+//! (`Shelf`: which recipes are its rows, the subtitle, the milestone card's copy); the behavior
+//! is one.
 //!
 //! It is built from the shared catalog surface: a `catalog_controls` search field and a
 //! count-only summary driving `capital_row`s filtered by the one `query` parser. The axis
@@ -9,7 +10,7 @@
 //!
 //! **What the list shows.** With no query the list shows the act's complete shelf, including
 //! owned and unaffordable rows, which stay visible and disabled instead of disappearing. A shelf
-//! with `gates_hide` (Act I's) lists a recipe only while every gate of its `input.requires` passes
+//! with `gates_hide` (Act I's) lists a recipe only while every gate of its `gates` passes
 //! (`capital.listed`), so a recipe whose gate fails is absent; without it (Act II's), gated rows
 //! are listed disabled. Search only narrows that shelf. A **build in progress is
 //! always visible and pinned to the top** (you need the way out). The summary reports the
@@ -21,10 +22,11 @@
 //! corner that writes `CancelBuild` (`capital.cancel_build`, the refund path); completion is the
 //! simulation's — no UI-local timers.
 //!
-//! **Milestone:** the act's milestone good is not a row. It is a `milestone_goal` pinned
+//! **Milestone:** the building that ends the act (`comp.Milestone`) is not a row. It is a
+//! `milestone_goal` pinned
 //! below the list, **outside** the filter/sort, because it is how the act ends rather than an
-//! item in it. Its lifecycle and every requirement recompute from authoritative state each frame
-//! (`milestoneLifecycle`): raising it is a build like any recipe's, so while the actor builds it
+//! item in it. Its stage and every requirement recompute from authoritative state each frame
+//! (`milestoneStage`): raising it is a build like any recipe's, so while the actor builds it
 //! the card reads `building` with the build's time left and progress, and while other work holds
 //! the hands with everything on hand it reads `busy`.
 
@@ -56,17 +58,17 @@ const held_whole = @import("../fmt.zig").held_whole;
 
 const Direction = uic.UiState.CatalogState.Direction;
 
-/// The milestone card's authored copy. The requirements and lifecycle are computed from the
-/// record's `unlock` and live state; only the words are the act's.
+/// The milestone card's authored copy. The requirements and stage are computed from the
+/// raising recipe's gates and price and live state; only the words are the act's.
 pub const MilestoneCopy = struct {
     which: comp.Milestone.Act,
     kicker: []const u8,
     copy: []const u8,
-    /// The explanation after the order it holds: the card leads with the record's price in
+    /// The explanation after the order it holds: the card leads with the recipe's price in
     /// words (`Hold 240 materials`, `holdSentence`) and follows it with this.
     explanation: []const u8,
     /// The explanation's lead while the build is under way (`The Shelter is going up.`); the
-    /// card follows it with the price's resources, paid (`Materials are paid.`).
+    /// card follows it with the price's stockpiles and goods, paid (`Materials are paid.`).
     building: []const u8,
     /// The explanation while everything is on hand and the hands are on other work.
     waiting: []const u8,
@@ -76,7 +78,7 @@ pub const MilestoneCopy = struct {
     expand: ?bool = null,
 };
 
-/// One act's BUILD content: which records are its recipes, the heading's subtitle, and the
+/// One act's BUILD content: which recipes are its rows, the heading's subtitle, and the
 /// milestone pinned below the list (null while the act authors none).
 pub const Shelf = struct {
     act: u8,
@@ -85,16 +87,16 @@ pub const Shelf = struct {
     gates_hide: bool = false,
     subtitle: []const u8,
     milestone: ?MilestoneCopy = null,
-    /// A milestone the act composes itself rather than from a good's record (Act II's
+    /// A milestone the act composes itself rather than from a building's record (Act II's
     /// Exchange, whose condition is the population). Its CTA sets `raised`.
     goal: ?milestone_mod.Goal = null,
     raised: ?*bool = null,
     /// How the act splits the table's lane (`capital_row.Widths`); the default is Act I's.
     widths: row_mod.Widths = .{},
-    /// Whether goods the agent already owns from an earlier act stay on the shelf. Anything can
-    /// be built again (a second unit is stock to sell, its effect does not compound), so Act II
-    /// keeps the Act I goods the settlement carried — unless the act authors its own recipe of
-    /// the same name, which then stands for it.
+    /// Whether buildings the agent already owns from an earlier act stay on the shelf. Anything
+    /// can be built again (a second unit is stock to sell, its effect does not compound), so Act
+    /// II keeps the Act I buildings the settlement carried — unless the act authors its own
+    /// recipe for the same building, which then stands for it.
     carry_owned: bool = false,
 
     /// Whether a record is one of this shelf's recipes: buildable, of this act, and not a
@@ -112,8 +114,8 @@ pub fn authoredTotal(cat: *const roster.Catalog, shelf: Shelf) usize {
     return n;
 }
 
-/// Whether the act authors a recipe named `name` (an earlier act's good of that name is then
-/// shadowed by it rather than listed twice).
+/// Whether the act authors a recipe that raises the building named `name` (an earlier act's
+/// recipe for it is then shadowed rather than listed twice).
 fn authorsName(cat: *const roster.Catalog, shelf: Shelf, name: []const u8) bool {
     for (cat.buildings, 0..) |*g, gi| if (shelf.holds(cat, gi) and std.mem.eql(u8, g.name, name)) return true;
     return false;
@@ -129,8 +131,8 @@ pub fn onShelf(world: *const World, e: Entity, cat: *const roster.Catalog, shelf
     return capital.buildingCount(world, e, @intCast(gi)) > 0 and !authorsName(cat, shelf, rec.name);
 }
 
-/// The shelf's total for agent `e`: the authored recipes plus the carried goods it owns —
-/// the heading's count and the summary's denominator.
+/// The shelf's total for agent `e`: the authored recipes plus the carried ones whose building it
+/// owns — the heading's count and the summary's denominator.
 pub fn shelfTotal(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf) usize {
     var n: usize = 0;
     for (cat.buildings, 0..) |_, gi| n += @intFromBool(onShelf(world, e, cat, shelf, gi));
@@ -174,8 +176,9 @@ fn naturalDir(s: Sort) Direction {
     return if (s == .state) .descending else .ascending;
 }
 
-/// One classified recipe for this frame: its catalog index and record, its standing from the
-/// agent's `views.Quotes`, its display `kind`, the inputs/hours it sorts by, and the words it
+/// One classified recipe for this frame: what raising its building answers (`views.build`,
+/// `capital.Quote`: the recipe, the building, the price at the run's difficulty, the units held,
+/// the standing and the reach), its display `kind`, the inputs/hours it sorts by, and the words it
 /// answers `query` fields with. Everything is a record string or a live number — no allocation.
 pub const Entry = struct {
     gi: u16,
@@ -190,7 +193,7 @@ pub const Entry = struct {
     name: []const u8,
     type_word: []const u8,
     state_word: []const u8,
-    /// The resources the build spends and the effect it yields, space-separated, for
+    /// The stockpiles and goods the build spends, and the building's line, space-separated, for
     /// `in:`/`out:`.
     in_buf: [64]u8 = undefined,
     in_len: usize = 0,
@@ -462,7 +465,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const food = ledger.balance(world, e, .food);
     const kinds = capital.buildingsOwned(world, e, cat);
 
-    // Lifecycle from authoritative state: the quote's standing, whether the work in progress is
+    // The stage from authoritative state: the quote's standing, whether the work in progress is
     // this build, and whether the order and energy are on hand — the reads the quote makes
     // after its `busy` check, which a `busy` standing does not report.
     const busy = world.get(e, comp.Busy);
@@ -513,6 +516,8 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
         requirements[nreq] = .{ .label = label, .value = if (met) "owned" else "needed", .met = settled or met };
         nreq += 1;
     }
+    // Each line of the price: a stockpile (the total of the goods that count toward it,
+    // `holdings.total`), then a good. The bar reads the first.
     var compact: []const u8 = "";
     var li: usize = 0;
     for (std.enums.values(roster.Resource)) |r| {

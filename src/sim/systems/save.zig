@@ -12,13 +12,15 @@
 //! why). A failure is logged to the console with its error; a slot with no file in it is a
 //! warning, since the slot list shows it empty.
 //!
-//! `capture` builds a `Save` from the world, `Sim` and the state: one record per live entity, in
-//! entity order, a stack saved under its holder, each catalog index written as the roster's id.
-//! `apply` replaces the run with one: it empties the world and spawns each record afresh, so the
-//! entities take fresh ids, and resolves each id against the roster it finds; a record naming an
-//! id the roster no longer has is dropped and counted (`Report.dropped`). The prng's state comes
-//! back, so a load carries the run's luck as `Sim.reset` does, and the log's lines are pushed
-//! back in order, each then stamped with its own time.
+//! `capture` builds a `Save` from the world, `Sim` and the state: one record per live entity that
+//! is no holding, in entity order, and under each agent what it holds, by its good's tag name,
+//! with a generator's run, its attached recipe by id. `apply` replaces the run with one: it
+//! empties the world and spawns each record afresh, so the entities take fresh ids, and spawns
+//! each holding from the roster it finds (`roster.spawn_good`), its amount the one saved; an agent
+//! gets an empty `Holdings`, which the `holdings` system fills before anything reads it. A record
+//! naming a name or an id the roster no longer has is dropped and counted (`Report.dropped`). The
+//! prng's state comes back, so a load carries the run's luck as `Sim.reset` does, and the log's
+//! lines are pushed back in order, each then stamped with its own time.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -291,6 +293,7 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
     inline for (plain) |p| {
         if (@field(a, p[0])) |v| w.add(e, v);
     }
+    // An agent: what it holds, an older file's buildings among it.
     if (a.goods != null or a.buildings != null) {
         var buildings = comp.Buildings{};
         for ([_]?[]const GoodSave{ a.goods, a.buildings }) |maybe| for (maybe orelse &.{}) |r| {
@@ -443,6 +446,8 @@ fn settle(res: *Resources, w: *World) Entity {
     return e;
 }
 
+/// Every entity of `a` and `b` alike, component by component and tag by tag. A generator's list
+/// points into its own catalog, so it is compared by its ids; `Holdings` by what it lists.
 fn expectWorldsEqual(a: *const World, b: *const World) !void {
     var e: Entity = 0;
     while (e < @max(a.next_id, b.next_id)) : (e += 1) {

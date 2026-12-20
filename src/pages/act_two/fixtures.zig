@@ -1,6 +1,6 @@
 //! `act_two/fixtures` — the authored stand-ins for what the Act II simulation does not model:
-//! the coin readout, the merchant's days left, the settlement's housing and what it produces
-//! and demands a day; the population stand-in is `Sim.population`. Everything the
+//! the merchant's days left, the settlement's housing and what it produces and demands a day;
+//! the population stand-in is `Sim.population`. Everything the
 //! catalog and the world can say (the verbs, the recipes, the stocks, the goods owned) comes
 //! from them, not from here. The stand-ins are listed in `docs/roadmap.md`.
 const std = @import("std");
@@ -8,7 +8,7 @@ const ha = @import("ha");
 const Resource = ha.sim.roster.Resource;
 
 // —— Coin Merchant ————————————————————————————————————————————————————————————
-// The merchant's lots and its visits are the simulation's (`sim.res.merchant`, `Sim.merchant`);
+// The merchant's lots and its visits are the simulation's (`sim.market.merchant`, `Sim.merchant`);
 // what the dialog's kicker says about them is here.
 
 /// The merchant's days left in its stay: the visit's clock, or the full stay before its first
@@ -45,6 +45,8 @@ fn stock(r: Resource, produced: f32, demanded: f32) FlowRecord {
     return .{ .key = @tagName(r), .label = r.name(), .resource = r, .produced = produced, .demanded = demanded };
 }
 
+/// What the settlement produces and demands of one thing a day, authored stand-ins for a
+/// production model: energy first, then every stock in the header's order.
 pub const flows = [_]FlowRecord{
     .{ .key = "energy", .label = "Energy", .produced = 7, .demanded = 5 },
     stock(.food, 14, 8),

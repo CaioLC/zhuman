@@ -1,7 +1,7 @@
-//! Generators: an owned building whose `Generator` lists recipes runs one of them on its own,
-//! beside whatever work occupies its holder's body. Its state is the generator's, not the
-//! recipe's: one `GeneratorRun` on the building holds the recipe attached, the mode and the
-//! cycle's progress.
+//! Generators: a building an agent holds whose `Generator` lists recipes runs one of them on its
+//! own, beside whatever work occupies its holder's body. Its state is the generator's, not the
+//! recipe's: one `GeneratorRun` on the building holds the recipe attached, by its place in
+//! `Generator.v`, the mode and the cycle's progress.
 //!
 //! The handlers read `ToggleGenerator` (the next mode: on, auto, off, on), `AttachRecipe` (a
 //! recipe of the building's list swaps in and the cycle starts again) and `CollectGenerator`
@@ -12,8 +12,8 @@
 //! emits `Collected`; it pays none of the recipe's other cost and deposits none of its output
 //! (`docs/branch_roadmap.md`, ACT1-21).
 //!
-//! What a generator runs and where it stands are read in `queries/generators.zig` (`running`,
-//! `quote`); the collect handler asks the quote again at apply time.
+//! Who holds a generator, what it runs and where it stands are read in `queries/generators.zig`
+//! (`holderOf`, `running`, `quote`); the collect handler asks the quote again at apply time.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -109,10 +109,10 @@ fn collectIntent(w: *World, cat: *const roster.Catalog, cfg: *const res_mod.Conf
     return null;
 }
 
-/// Accumulate every generator that runs a recipe and is not `off` toward its cycle by this
-/// frame's `dt`, then collect each `auto` one that is ready, through the same path a player's
-/// collection takes. An `auto` generator its holder cannot pay the energy for keeps its full
-/// cycle and is collected on the first frame it can be. The collections run after the query,
+/// Accumulate every generator an agent holds that runs a recipe and is not `off` toward its
+/// cycle by this frame's `dt`, then collect each `auto` one that is ready, through the same path
+/// a player's collection takes. An `auto` generator its holder cannot pay the energy for keeps its
+/// full cycle and is collected on the first frame it can be. The collections run after the query,
 /// since a collection writes beyond the iterated storages.
 pub fn generators(
     w: *World,
@@ -153,7 +153,7 @@ fn collect(w: *World, holder: Entity, building: Entity, q: Quote, collected: ecs
     _ = collected.push(.{ .agent = holder, .building = building, .slot = q.slot });
 }
 
-/// `building`'s `Generator` when it is one and `agent` holds it, else null.
+/// `building`'s `Generator` when it is one and `agent` holds it (`holderOf`), else null.
 fn generatorOf(w: *const World, agent: Entity, building: Entity) ?*const comp.Generator {
     if (building >= ecs.MAX_ENTITIES) return null;
     const owner = w.get(building, comp.Owner) orelse return null;
@@ -185,11 +185,11 @@ const Rig = struct {
     w: World,
     res: res_mod.Resources,
     agent: Entity = 0,
-    /// A generator with one recipe, Tend garden.
+    /// The agent's farm bed: a generator with one recipe, Tend garden.
     bed: Entity = 0,
-    /// A generator with two recipes and none attached.
+    /// The agent's shack: a generator with five recipes and none attached.
     shack: Entity = 0,
-    /// Someone else's garden bed.
+    /// Someone else's farm bed.
     theirs: Entity = 0,
 
     fn init(self: *Rig) !void {

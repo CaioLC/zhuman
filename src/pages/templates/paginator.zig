@@ -1,5 +1,5 @@
 //! `paginator` — `{a}–{b} of {n}  ‹  p / P  ›` (`.paginator`), shared by the trade dialog's
-//! busy ledger and the neighbours view. The caller owns the page; this returns it moved.
+//! busy ledger and the MARKET's inventory. The caller owns the page; this returns it moved.
 
 const std = @import("std");
 const ha = @import("ha");

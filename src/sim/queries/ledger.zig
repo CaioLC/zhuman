@@ -1,14 +1,13 @@
 //! The reads of the ledger, where a record's amounts meet an agent's holdings.
 //!
-//! A resource is held on that resource's inventory component; a good, as a stack
-//! (`queries/stacks.zig`); a building, as a count on `comp.Buildings`. `Stock` is the one switch
-//! over `Resource` to those components, so the labor, build, generator and barter paths can read
-//! what an agent holds (`balance`, `heldItem`) and whether it can pay a `roster.Consumes` — its
-//! resources and its item lines (`short`, `shortGood`, `affords`) — without naming a stock. An
-//! amount may be spent to exactly zero — the strict gate is energy's, and energy is the body's,
-//! not the ledger's. A good's amount is fractional. `receiptOf` is a cost as the receipt an event
-//! carries, and `hasGood` says whether a receipt names a good. What moves the amounts is
-//! `systems/ledger.zig`.
+//! Everything an agent holds is a good, one entity per good per holder, the buildings among them
+//! (`queries/holdings.zig`). A stockpile (`food`, `biomass` …, a field of `roster.Cost`) is no thing
+//! of its own: it is the total of the goods that count toward it (`holdings.total`). So the labor,
+//! build and generator paths read whether an agent can pay a `roster.Cost` — its stockpiles and
+//! its item lines (`short`, `shortGood`, `affords`) — off its goods. An amount may be spent to
+//! exactly zero — the strict gate is energy's, and energy is the body's, not the ledger's. A good's
+//! amount is fractional. `receiptOf` is a cost's item lines as the receipt an event carries, and
+//! `hasGood` says whether a receipt names a good. What moves the amounts is `systems/ledger.zig`.
 
 const std = @import("std");
 const comp = @import("../components.zig");

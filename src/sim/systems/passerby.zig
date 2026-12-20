@@ -117,7 +117,7 @@ const Phase = res_mod.market.Phase;
 
 const spawn_player = @import("./run.zig").spawn_player;
 
-/// Give `e` one each of the first `n` buildings of the catalog that cost something.
+/// Give `e` one each of the first `n` buildings of the catalog that a recipe raises.
 fn camp(w: *World, e: Entity, cat: *const roster.Catalog, n: u32) void {
     var left = n;
     for (cat.buildings, 0..) |b, bi| {

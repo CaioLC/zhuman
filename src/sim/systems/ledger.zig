@@ -1,11 +1,11 @@
 //! `ledger` — where a record's amounts move an agent's holdings.
 //!
-//! A resource moves on that resource's inventory component (`queries/ledger.zig`'s `Stock`); a
-//! good, on its stack (`systems/stacks.zig`); a building is raised, never given. The labor,
-//! build, generator and barter paths pay a `roster.Consumes` (`pay`, and `refund` for a cancelled
-//! build's salvage) and deposit a `roster.Output` (`draw`) — its resources, then its item lines —
-//! without naming a stock. What they check first, and what an agent holds, is read in
-//! `queries/ledger.zig`.
+//! Everything an agent holds is a good, one entity per good per holder (`queries/holdings.zig`). A
+//! payment spends in place, on the `Owner.amount` of the goods it takes: an item line from its
+//! good first, then a stockpile (`food` …) across the goods that count toward it, soonest-spoiling
+//! first and then the most per unit (`pay`). What comes in lands on the good's entity or spawns it
+//! (`systems/stacks.zig`'s `put`): a recipe's output (`draw`) and a cancelled build's goods
+//! (`refund`). What a path checks first is read in `queries/ledger.zig`.
 
 const std = @import("std");
 const comp = @import("../components.zig");

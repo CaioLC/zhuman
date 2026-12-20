@@ -1,9 +1,17 @@
 //! The Act II Coin Merchant: the update system that runs its visits on the sim clock
-//! (`tickMerchant`), and the handler for `MerchantDeal`. Its lots are `res.zig`'s `merchant`, and
-//! what a lot reads against the visit (its price level, its amounts, its stock left) is
-//! `queries/merchant.zig`. The visit, and the lots sold in it, live on `Sim.merchant`; a deal
-//! revalidates against them and moves both sides here, in one function. A refused deal changes
-//! nothing and is answered by `Refused`; one that settles emits `Traded{ .with = .merchant }`.
+//! (`tickMerchant`), and the handler for `MerchantDeal`. Its lots are `market.zig`'s
+//! `merchant.lots`, and what a lot reads against the visit (its price level, its amounts, its
+//! stock left) is `queries/merchant.zig`. The visit, and the lots sold in it, live on
+//! `Sim.merchant`; a deal revalidates against them and moves both sides here, in one function. A
+//! refused deal changes nothing and is answered by `Refused`; one that settles emits
+//! `Traded{ .with = .merchant }`.
+//!
+//! A lot's term names a stockpile (`food`, `biomass` …, a field of `roster.Cost`), a good or a
+//! building by its tag's name, or coin, which is neither (`Kind`). What the agent gives is paid
+//! from its goods (`ledger_sys.pay`): a stockpile across the goods that count toward it, a good by
+//! its tag. A good it receives it owns (`capital.acquire`). Coin, and a stockpile handed to the
+//! agent, are the trade's stockpile side, which is unbuilt (CAT-04). A building is raised, never
+//! traded: a lot that names one checks the agent holds it and moves nothing of it.
 //!
 //! Within a visit every lot is finite and its coin price fixed. The merchant remembers the visit
 //! when the cart leaves (`remember`): the lots of one item share a price level, rolled against

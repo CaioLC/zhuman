@@ -73,9 +73,9 @@ const five_verbs = [_]Owned{
     .{ .id = "spear", .n = 1 },
 };
 
-/// A deterministic actor balance sheet. Each field seeds the matching component to an exact
-/// value, so a fixture reproduces the same holdings/vigor/larder every launch regardless of the
-/// simulation clock. `null` leaves the spawn baseline (`baselines.zig`) untouched for that field.
+/// A deterministic actor balance sheet. Each field seeds the player to an exact value every
+/// frame, so a fixture reproduces the same body and holdings every launch regardless of the
+/// simulation clock. `null` leaves the spawn's for that field.
 pub const Balances = struct {
     /// Vigor current / ceiling. Null keeps the rested spawn baseline (10/10).
     vigor: ?struct { v: f32, max: f32 } = null,
@@ -85,9 +85,8 @@ pub const Balances = struct {
     biomass: ?f32 = null,
     /// Metabolism rate multiplier (eating policy). Null keeps the spawn's rate.
     metabolism: ?f32 = null,
-    /// Owned goods by record id. What they open and modify follows from the catalog through
-    /// `capital.settle`, so a verb arrives by owning its tool. Empty leaves the actor
-    /// empty-handed.
+    /// Owned goods and buildings, each by its tag. What they open follows from the catalog, so a
+    /// verb arrives by owning its tool. Empty leaves the actor empty-handed.
     goods: []const Owned = &.{},
 };
 
@@ -136,7 +135,8 @@ pub const Spec = struct {
     reduced_motion: bool = false,
     /// Open on the first frame with the trade dialog showing (Act I needs `encounter = .present`).
     trade_open: bool = false,
-    /// Open on the first frame with the recipe dialog of the generator with this building id.
+    /// Open on the first frame with the recipe dialog of the generator whose building's tag has
+    /// this name (`Shack`).
     recipes_open: ?[]const u8 = null,
     /// Open on the first frame with the session menu showing.
     menu_open: bool = false,
@@ -157,8 +157,8 @@ pub const Spec = struct {
     query: ?[]const u8 = null,
     sort: ?uic.UiState.CatalogState = null,
     /// The ACTIONS pane's catalog state on the first frame, folded in with `sort`: the kind its
-    /// eyebrow toggles show, the verbs and generators hidden (by record id), and whether it
-    /// opens on the hidden view.
+    /// eyebrow toggles show, the verbs and generators hidden (a verb by its recipe's id, a
+    /// generator by its building's tag name), and whether it opens on the hidden view.
     kind: t.ActionsShow = .all,
     hidden: []const []const u8 = &.{},
     show_hidden: bool = false,
@@ -170,9 +170,9 @@ pub const Spec = struct {
     /// The Act II merchant's lots already sold this visit, by lot index (a sold-out lot is its
     /// stock), seeded with the merchant's visit (`Sim.merchant.taken`).
     trade_taken: ?[]const u16 = null,
-    /// A build of this recipe in progress, half done (either act).
+    /// A build in progress, half done (either act), by its raising recipe's id.
     building: ?[]const u8 = null,
-    /// An action (verb id) in progress, two thirds done: the running tile and its underbar.
+    /// A verb in progress, by its recipe's id, two thirds done: the running tile and its underbar.
     working: ?[]const u8 = null,
     /// The Act II merchant away downriver on the first frame.
     merchant_away: bool = false,
@@ -184,8 +184,9 @@ pub const LogLine = struct { day: u32 = 1, hour: f32 = 0, tone: ha.sim.log.Tone 
 /// One resource amount for a fixture's stocks.
 pub const Amount = struct { item: ha.sim.roster.Resource, n: f32 };
 
-/// An Act II settlement: the exact stocks it holds, and the recipe it is building, if any.
-/// Owned goods and the body come from `Balances` as in Act I.
+/// An Act II settlement: the exact stocks it holds, and the build going up, by its raising
+/// recipe's id, if any. Owned goods and the body come from `Balances` as in Act I. Coin is no
+/// good, so a settlement holds none.
 pub const Settlement = struct {
     stocks: []const Amount = &.{},
     building: ?[]const u8 = null,
@@ -238,8 +239,8 @@ const shelter_goods = [_]Owned{
     .{ .id = "wire_snares", .n = 1 },
 };
 
-/// The lone actor the Act I MARKET shows (`market.html?act=i`): a stocked larder and stockpile,
-/// and six kinds of goods, a second pair of sandals and a second hatchet the only spares.
+/// The lone actor the Act I MARKET shows: food and materials stocked as corn and wood, two pairs
+/// of sandals, two hatchets and a leaf bed, and three buildings, which MARKET does not list.
 const act_one_market_balances = Balances{
     .vigor = .{ .v = 14, .max = 15 },
     .food = 11.6,
@@ -254,8 +255,7 @@ const act_one_market_balances = Balances{
     },
 };
 
-/// Act I's generators: the shack (which stands for everyone) empty, the snares on, the farm bed
-/// on auto.
+/// Act I's generators: the shack empty, the snares on, the farm bed on auto.
 const act_one_generators = [_]Owned{
     .{ .id = "wire_snares", .n = 1, .mode = .on },
     .{ .id = "farm_bed", .n = 1, .mode = .auto },
@@ -284,8 +284,8 @@ const market_stall_balances = Balances{
     },
 };
 
-/// The settlement with generators from both acts: the household's snares and garden bed carried
-/// across the curtain, and the settlement's own garden bed.
+/// The settlement with generators from both acts: the household's snares and farm bed carried
+/// across the curtain, and the settlement's own coop, off.
 const settlement_generator_balances = Balances{
     .vigor = .{ .v = 6, .max = 15 },
     .food = 22,
@@ -847,7 +847,7 @@ pub const catalog = [_]Spec{
         .working = "forage",
         .balances = .{ .food = 11.6, .biomass = 31, .goods = &five_verbs },
     },
-    // --- Act II: filtered, empty, trade, Exchange, stall and collapsed states -----------
+    // --- Act II: filtered, empty, trade, Exchange and collapsed states ------------------
     .{
         .name = "act_two_actions_filtered",
         .about = "Act II ACTIONS filtered to the verbs that yield food.",
@@ -1055,8 +1055,7 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, spec: Spec) void {
     if (b.biomass) |mat| pokes.push(.{ .biomass = mat });
     if (b.metabolism) |rate| pokes.push(.{ .rate = rate });
 
-    // The goods' and the buildings' counts, each id a good or a building, and what a generator
-    // runs; then what they do, so a verb arrives by owning its tool.
+    // The goods' and the buildings' amounts, each by its tag, and what a generator runs.
     for (b.goods) |pair| {
         if (cat.goodIndex(pair.id)) |gi| {
             pokes.push(.{ .good = .{ .gi = @intCast(gi), .count = pair.n } });
@@ -1072,7 +1071,7 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, spec: Spec) void {
     }
     pokes.push(.settle);
 
-    // A settlement: the exact stocks, and a build in progress half done.
+    // A settlement: its stocks, and a build in progress half done.
     if (spec.settlement) |st| {
         for (st.stocks) |a| pokes.push(.{ .stock = .{ .item = @intFromEnum(a.item), .n = a.n } });
         if (st.building) |id| building(pokes, cat, id);

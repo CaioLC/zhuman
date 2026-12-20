@@ -115,7 +115,8 @@ name      what a good or a building is called: one word, with a capital
           file from loading.
 id        what a recipe is called in the files:
           lowercase letters, digits and _, starting with a letter, as in
-          "forage" or "make_spear". Its .name is the text you see.
+          "forage" or "make_spear", at most 31 characters long: a longer
+          id stops the file from loading. Its .name is the text you see.
 resources food, biomass (shown as "materials"), fiber, fuel, metal,
           minerals. Only food and biomass exist in act 1.
 
@@ -172,9 +173,12 @@ buildings a building is written in goods.zon as a good is, with
           a record has one of the two, never both. What it costs
           and needs is in the recipe that builds it: the recipe whose
           .output is one of it, as make_root_cellar is for RootCellar. No
-          recipe builds the Shack: you have it from the start.
+          recipe builds the Shack.
           .milestone = .act_one in .attr marks the building that
-          ends Act I when it is built. .copy = "..." is one sentence:
+          ends Act I when it is built. A recipe that needs that building
+          (in .all, or as every choice of .any), or needs something only
+          such recipes make, belongs to Act II and is not on Act I's
+          lists. .copy = "..." is one sentence:
           what the building does, on its BUILD row and in the log when it
           completes. What the passerby offers and asks is set in the
           program, not in these files.
@@ -188,21 +192,22 @@ generators a building whose .attr has .generator = .{ "id", ... } is a
           Each id must be a recipe of recipes.zon. With one recipe it
           runs that one; with several it stands empty until you choose one.
           It starts switched off: once on, every "hours" of the recipe's
-          cost it is ready to collect, and collecting pays the recipe's
-          cost and draws its output. A recipe a generator lists is never
+          cost it is ready to collect, and collecting takes the energy
+          of the recipe's cost. A recipe a generator lists is never
           done by hand.
 
 A field the game does not know stops the file from loading. A gate or an
 item that names something that does not exist is not reported: the gate
 never passes. The numbers you write are the base: what the game shows also
-counts the goods you own and the chosen difficulty, rounded, and an action's
-hours stretch or shrink with your work pace.
+counts the chosen difficulty, rounded, and an action's hours stretch or
+shrink with your work pace.
 
 SAVES
 -----
-A save names your goods and buildings by their names and your actions by
-their ids; what they cost and yield is not in it, so a loaded game plays by
-the files there now. If you load a save while something it
+A save names your goods and buildings by their names ("FishingRod"), and
+the recipe you are working on and the one a generator runs by their ids;
+what they cost and yield is not in it, so a loaded game plays by the files
+there now. If you load a save while something it
 names is missing from the files (you removed it, or went back to the
 original files after changing your own), that part of the save is dropped,
 and the log says how many records "are gone from the roster". The rest

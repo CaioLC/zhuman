@@ -1,21 +1,14 @@
-//! The interpreter of the authored roster's gates, its goods' `GoodEffect`s and its buildings'
-//! `Effect` vocabulary.
+//! The interpreter of the authored roster's gates, and the terms of a verb and of a build.
 //!
-//! What an agent can do, and on what terms, is a pure function of the catalog and what the
-//! agent holds (`Holdings`): the goods it holds and the buildings it has raised.
-//! `held` says whether a verb is the agent's: every gate passing, so a verb with no gate is
-//! everyone's — `any` of a list, `all` of a list; a good passes while
-//! one unit is held, a building while one stands (one that costs nothing always does), a verb
-//! while it is held. `verb` returns a held verb's effective terms
-//! by folding every held good's effect, then every standing building's, into the base record,
-//! in roster order, then scaling it by the run's difficulty (`Difficulty`: the energy
-//! and resources by its cost, the yields by its yield, the hours never). A building's cost is
-//! `price`, scaled by the same cost. Nothing is cached and there is no remove path — losing a
-//! good is just a different input to the same function, which is what keeps a trade → sell →
-//! trade cycle bit-exact. A building's own gates are read by the same `gatesMet`
-//! (`capital.quote`). Goods on one verb stack, and a second unit of a good is stock: it carries
-//! no second effect. `contribution` is what the goods and the buildings give the body and the
-//! larder, which `apply` (`systems/effects.zig`) settles.
+//! What an agent can do, and on what terms, is a pure function of the catalog and what the agent
+//! holds (`holdings.Tally`): the goods it holds, the buildings among them. `held` says whether a verb
+//! is the agent's: every gate passing, so a verb with no gate is everyone's — `any` of a list,
+//! `all` of a list; a good or a building passes while one unit is held, a building no recipe
+//! raises always does, and a recipe while it is held. `verb` returns a held verb's terms: its
+//! recipe's cost and output at the run's difficulty (`Difficulty`: the energy and the resources
+//! by its cost, the yields by its yield, the hours never). A building's cost is `price`, the cost
+//! of the recipe that raises it, scaled the same way to whole units. Nothing is cached. A
+//! building's own gates are read by the same `gatesMet` (`capital.quote`).
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -30,8 +23,8 @@ const Catalog = roster.Catalog;
 const Effect = roster.Effect;
 const Resource = roster.Resource;
 
-/// A verb's effective terms for one agent: the base record's costs and yields with every
-/// held good's effect folded in, at the run's difficulty. The gates are the record's own.
+/// A verb's terms for one agent: its recipe's cost and output at the run's difficulty. The gates
+/// are the recipe's own.
 pub const Verb = struct {
     consumes: roster.Consumes,
     output: roster.Output,

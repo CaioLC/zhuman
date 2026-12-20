@@ -1,6 +1,7 @@
-//! The build handlers: `BeginBuild` events become `capital.begin` calls and `CancelBuild`
-//! events `capital.cancel_build` calls. A refused event changes nothing and is answered by
-//! `Refused`; one that applies emits `WorkBegun` or `BuildCancelled` from `capital`.
+//! The build handlers: `BeginBuild` events become `capital.begin` calls, by the raising recipe's
+//! id, and `CancelBuild` events `capital.cancel_build` calls. A refused event changes nothing and
+//! is answered by `Refused`; one that applies emits `WorkBegun` or `BuildCancelled` from
+//! `capital`.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");

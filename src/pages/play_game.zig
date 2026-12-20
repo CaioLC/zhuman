@@ -26,8 +26,8 @@ pub const Options = struct {
     initial_collapsed: ?bool = null,
     /// Open the trade dialog on this frame if the passerby is dealable (a fixture's first frame).
     open_trade: bool = false,
-    /// Open the recipe dialog of the generator with this building id on this frame (a
-    /// fixture's first frame).
+    /// Open the recipe dialog of the generator whose building's tag reads this (`"FarmBed"`) on
+    /// this frame (a fixture's first frame).
     open_recipes: ?[]const u8 = null,
     /// Seed the active view's search and sort, open the Shelter card, and pick the trade
     /// dialog's tab and lot (a fixture's first frame).
@@ -60,7 +60,8 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
     if (q.get()) |a| {
         const e, const vigor, const food, const biomass = a;
         // The stockline is a row of StockTokens whose order/membership is this act's
-        // descriptor. Act I lists Vigor/Food/Materials; each token shows a two-letter abbrev
+        // descriptor. Act I lists Vigor/Food/Materials, each stockpile the total of the goods
+        // that count toward it; each token shows a two-letter abbrev
         // (full label on hover/focus), tints danger on a low/zero value, and owns compact versus
         // detailed number formatting.
         header_stocks = .{
@@ -99,7 +100,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         if (opts.trade_mode) |mode| trade_ts.?.mode = mode;
 
         // The TradeDialog. Built last, as its own overlay root (drawn on top), only while
-        // open. Offers are built from live `sim.res.market.Quote`s — buys from the passerby's satchel
+        // open. Offers are built from live `sim.market.Quote`s — buys from the passerby's satchel
         // wares, sells from the diminishing schedule for the player's surplus/goods — so BUY/SELL
         // tabs, stock, preview, and both `YOU GIVE` directions are authoritative, and a confirmed
         // offer is a `Barter` event, which the handler resolves at the top of the next frame.
@@ -129,7 +130,7 @@ const barter = ha.sim.queries.barter;
 const Ware = ha.sim.res.market.Ware;
 
 /// The passerby's wares in the order the dialog lists their balances (the AFTER rows, the
-/// visit ledger): the two stocks, then the goods.
+/// visit ledger): the two stockpiles, then the goods.
 const ware_order = [_]Ware{ .food, .biomass, .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot };
 
 /// The player's word for a ware (`food`, `materials`, `fishing rod`, `hatchet`).
@@ -161,7 +162,7 @@ const Backed = struct { lot: t.TradeLot, quote: ha.sim.res.market.Quote };
 
 const Copy = struct { lot: []const u8, effect: []const u8 = "", consequence: []const u8 = "" };
 
-/// A BUY lot's copy. A good's effect is its roster `effect` (`buyEffect`), so only a stock
+/// A BUY lot's copy. A good's effect is its roster `copy` (`buyEffect`), so only a stockpile
 /// carries one here.
 fn buyCopy(ware: Ware) Copy {
     return switch (ware) {
@@ -175,7 +176,7 @@ fn buyCopy(ware: Ware) Copy {
     };
 }
 
-/// A BUY lot's effect: a good's roster `effect`, a stock's own note.
+/// A BUY lot's effect: a good's roster `copy`, a stockpile's own note.
 fn buyEffect(cat: *const ha.sim.roster.Catalog, ware: Ware) []const u8 {
     if (barter.goodOf(ware)) |id| if (cat.goodIndex(id)) |gi| if (cat.goods[gi].copy.len > 0) return cat.goods[gi].copy;
     return buyCopy(ware).effect;
@@ -195,7 +196,7 @@ fn sellCopy(ware: Ware) Copy {
 }
 
 /// Build the trade dialog overlay when open: the passerby's satchel as BUY lots and the
-/// player's stocks and tools as SELL lots, each backed by a live `sim.res.market.Quote`; a settlement
+/// player's stocks and tools as SELL lots, each backed by a live `sim.market.Quote`; a settlement
 /// writes a `Barter` event with its lot count. Returns the dialog's overlay root (or null
 /// when closed).
 fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.UiState.TradeState) !?*Node {
@@ -205,7 +206,8 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
     const enc = &ctx.res.game.sim.encounter;
     const cat = &ctx.res.game.catalog;
 
-    // Balances, in the dialog's order.
+    // Balances, in the dialog's order: a stockpile the total of the goods that count toward it,
+    // a good its amount.
     var balances: [ware_order.len]t.TradeBalance = undefined;
     for (ware_order, &balances) |ware, *b| {
         const held: f32 = switch (ware) {

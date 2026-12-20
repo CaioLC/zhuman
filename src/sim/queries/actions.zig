@@ -2,7 +2,8 @@
 //! world): whether an agent holds a verb and on what terms (`holds`, `verbOf`), the one gate
 //! calculation (`quote`, answered as a `Quote` with a `Standing`), the yield step a condition
 //! band gives (`yield_factor`), and the text the log and the activity strip share: what the body
-//! is doing (`doing_label`, `is_build`) and the labor lines (`spentText`, `gatheredText`).
+//! is doing (`doing_label`, `is_build`) and the labor lines (`spentText`, `gatheredText`). A verb
+//! is a recipe (`roster.Recipe`), named by its id.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -88,7 +89,8 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Confi
     return q;
 }
 
-/// What the activity strip says the body is doing: the verb's or the building's name.
+/// What the activity strip says the body is doing: the name of the recipe it works on, or "work"
+/// when the catalog no longer has it.
 pub fn doing_label(cat: *const Catalog, d: comp.Busy.Doing) []const u8 {
     return switch (d) {
         .labor => |ai| cat.actions[ai].name,

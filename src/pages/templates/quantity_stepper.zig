@@ -1,6 +1,5 @@
-//! `quantity_stepper` — the deal slip's `− n +` (`.stepper`), shared by the trade dialog and
-//! the neighbours view: two 20px buttons around the count, each disabled at its end of the
-//! range, accent on hover or focus. The caller owns the value; the stepper returns it moved.
+//! `quantity_stepper` — the deal slip's `− n +` (`.stepper`): two 20px buttons around the count,
+//! each disabled at its end of the range, accent on hover or focus. The caller owns the value; the stepper returns it moved.
 
 const std = @import("std");
 const ha = @import("ha");

@@ -36,37 +36,37 @@ pub const Holdings = struct {
 };
 
 /// How much food one unit of a stack counts for: its good's `food`.
-/// Unread: a stack carries it from spawn and a save keeps it; ACT1-21 reads it.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
 pub const Food = struct {
     v: f32,
 };
 
 /// How many materials one unit of a stack counts for: its good's `biomass`.
-/// Unread: a stack carries it from spawn and a save keeps it; ACT1-21 reads it.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
 pub const Biomass = struct {
     v: f32,
 };
 
 /// How much fiber one unit of a stack counts for: its good's `fiber`.
-/// Unread: a stack carries it from spawn and a save keeps it; ACT1-21 reads it.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
 pub const Fiber = struct {
     v: f32,
 };
 
 /// How much fuel one unit of a stack counts for: its good's `fuel`.
-/// Unread: a stack carries it from spawn and a save keeps it; ACT1-21 reads it.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
 pub const Fuel = struct {
     v: f32,
 };
 
 /// How much metal one unit of a stack counts for: its good's `metal`.
-/// Unread: a stack carries it from spawn and a save keeps it; ACT1-21 reads it.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
 pub const Metal = struct {
     v: f32,
 };
 
 /// How many minerals one unit of a stack counts for: its good's `minerals`.
-/// Unread: a stack carries it from spawn and a save keeps it; ACT1-21 reads it.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
 pub const Minerals = struct {
     v: f32,
 };
@@ -77,8 +77,8 @@ pub const Coin = struct {
     v: f32,
 };
 
-/// The rate a stack of a consumable decays at while held: its good's `decay`.
-/// Unread: a stack carries it from spawn and a save keeps it; DEFER-02 reads it.
+/// The rate a stack of a consumable decays at while held: its good's `decay`. `ledger_sys.pay`
+/// spends the soonest-spoiling good first by it; nothing makes a good decay (DEFER-02).
 pub const Decay = struct {
     v: f32,
 };
@@ -145,8 +145,8 @@ pub const GeneratorRun = struct {
 /// the metabolism drains the body mid-work. Death mid-task loses the work: the component
 /// despawns with the agent, paid and undelivered.
 pub const Busy = struct {
-    /// The act that occupies the body: a labor verb or a building going up, by its index in the
-    /// authored roster (`roster.Catalog`). `systems.resolve_busy` dispatches on the tag.
+    /// The act that occupies the body: a labor verb or a building going up, by its recipe's id,
+    /// held inline so it outlasts a roster reload. `systems.resolve_busy` dispatches on the tag.
     pub const Doing = union(enum) {
         labor: u16,
         build: u16,

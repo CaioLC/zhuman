@@ -1,8 +1,8 @@
-//! The reads of the Exchange (its price and the population it waits on are `res.zig`'s
+//! The reads of the Exchange (its price and the population it waits on are `market.zig`'s
 //! `exchange`; `systems/exchange.zig` raises it): where it stands (`lifecycle`, answered as a
-//! `Lifecycle`) and how many of its price's inputs an agent holds too little of (`shortKinds`).
-//! The Act II card reads the lifecycle, and the `RaiseExchange` handler asks both again at apply
-//! time.
+//! `Lifecycle`) and how many of its price's stockpiles an agent holds too little of
+//! (`shortKinds`). The Act II card reads the lifecycle, and the `RaiseExchange` handler asks both
+//! again at apply time.
 
 const ecs = @import("../ecs.zig");
 const ledger = @import("./ledger.zig");
@@ -24,7 +24,8 @@ pub fn lifecycle(standing: bool, people: f32, short_kinds: u32) Lifecycle {
     return if (short_kinds > 0) .unfunded else .ready;
 }
 
-/// How many of the price's inputs the agent holds too little of.
+/// How many of the price's stockpiles the agent holds too little of, each the total of the goods
+/// that count toward it (`holdings.total`).
 pub fn shortKinds(w: *const World, e: ecs.Entity) u32 {
     var n: u32 = 0;
     for (cost) |c| n += @intFromBool(ledger.balance(w, e, c[0]) < c[1]);

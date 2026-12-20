@@ -74,12 +74,7 @@ classes separately as listed below.
 | `act_two_exchange`  | the Exchange card opened, locked | `act-ii.html?exchangeopen=1#build` |
 | `act_two_exchange_ready` | the Exchange ready to build | `act-ii.html` (state of `refreshExchangeMilestone`) |
 | `act_two_exchange_standing` | Act III identity: `◆ EXCHANGE`, `Act III`, `ACT III OPEN` | `act-ii.html?exchange=standing` |
-| `act_two_market`    | MARKET by good | `act-ii.html#market`, `market.html` |
-| `market_people` / `market_good` | MARKET by person with a person-row deal open (`← BACK` closes it), and a good's detail | `market.html?pick=Mira`, `market.html?by=good` |
-| `market_deal_good` | a deal opened from FOOD's detail: FOOD's row held, `← BACK` returns to it | `market.html?by=good` after picking a name under FOOD |
-| `market_stall` / `market_stall_wants` | INVENTORY on OFFERS (a good's short effect beside its spare) and on WANTS | `act-ii.html?stall=1#market`, `market.html?stall=1&side=buy` |
-| `act_one_market` | Act I MARKET, a focus view with nobody in it: the player's own row (`NOTHING POSTED`), `No neighbours yet.`, `No deal open.`, `A passerby trades from the strip.`; the strips and log aside, the Status rail collapsed | `act-i.html#market` |
-| `act_one_market_inventory` | Act I INVENTORY: food, materials and the goods held, `{spare} spare of {held} held`, a spare pair of sandals and a spare hatchet; no PRICE column, no coin | `act-i.html?stall=1#market` |
+| `act_two_market` / `act_one_market` | each act's MARKET, a focus view: an inventory of the goods held, a name and an amount per row, paged; the strips and log aside, the Status rail collapsed | none: no prototype shows it |
 | `act_one_trade` / `act_two_trade` | the trade dialog over each act | `act-i.html?modal=merchant`, `act-ii.html?modal=merchant` |
 | `act_one_menu` / `menu_save` / `menu_settings` / `menu_quit` | the session menu and its screens | `menu.html`, `menu.html?screen=…` |
 | `act_one_focus` | focus-visible: three Tabs in | any page, keyboard focus |

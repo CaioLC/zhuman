@@ -1,7 +1,8 @@
-//! Shared read-side helpers over a verb's yields — which one dominates (by mean), its display
-//! band, the yield a tile writes, and the icon for its distribution shape. Used by the action
-//! presentations (`action_tile`, the generator tile and the recipe dialog) so they never drift
-//! on the pick.
+//! Shared read-side helpers over a verb's terms — what a run costs (`costText`), the good its
+//! yield names (the one it yields most, by mean), the yield a tile writes, and the icon for its
+//! distribution shape. Used by the action presentations (`action_tile`, the generator tile and
+//! the recipe dialog) so they never drift on the pick. A good is named by its tag as written
+//! (`actions.goodName`): the files give no other name.
 
 const std = @import("std");
 const ha = @import("ha");

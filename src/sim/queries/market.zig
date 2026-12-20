@@ -1,4 +1,4 @@
-//! The reads of the passerby's encounter and the Coin Merchant's visit (`res.zig`'s `market`): a
+//! The reads of the passerby's encounter and the Coin Merchant's visit (`market.zig`): a
 //! trader's price levels and the roll that moves them, what the satchel holds and what the
 //! passerby still takes, the board's prices and the quotes it posts, a quote's refusal against the
 //! live encounter, and whether the merchant's cart is here. Each takes the state it reads as an
@@ -100,16 +100,17 @@ pub fn holds(enc: *const Encounter, w: Ware, n: f32) bool {
 
 // ============================ A quote against the encounter ======================
 
-/// Whether quote `q` is takeable against a live encounter and the player's holdings.
-/// `food`/`biomass` are the player's holdings; a sell also needs the player to own the good,
-/// which the caller checks (`barter.resolve`). The satchel must hold everything the passerby is
-/// to hand over. Returns the specific `Refusal`.
+/// Whether quote `q` is takeable against a live encounter and the agent's stockpiles.
+/// `food`/`biomass` are the agent's, each the total of the goods that count toward it
+/// (`holdings.total`); a sell also needs the agent to own the good, which the caller checks
+/// (`barter.resolve`). The satchel must hold everything the passerby is to hand over. Returns the
+/// specific `Refusal`.
 pub fn refusal(q: *const Quote, enc: *const Encounter, food: f32, biomass: f32) Refusal {
     if (!dealable(enc)) return .departed;
     if (q.rev != enc.id) return .stale;
     if (q.stock == 0) return .sold_out;
     for (q.receive.slice()) |l| if (!holds(enc, l.item, l.qty)) return .sold_out;
-    // Affordability: the player must hold every Food/Biomass line on the give side.
+    // Affordability: the agent must hold every Food/Biomass line on the give side.
     if (q.give.qtyOf(.food) > food) return .unaffordable;
     if (q.give.qtyOf(.biomass) > biomass) return .unaffordable;
     return .none;

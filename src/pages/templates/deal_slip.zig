@@ -1,6 +1,5 @@
 //! `deal_slip` — THE DEAL (`.slip`), the trade dialog's right-hand column, for the passerby and
-//! the merchant alike (the neighbours view composes its own slip in `market_view`): the
-//! chosen lot, a `LOTS − n + of {max}` stepper, what you give and what you receive scaled by the
+//! the merchant alike: the chosen lot, a `LOTS − n + of {max}` stepper, what you give and what you receive scaled by the
 //! lots, the before → after of every stock the deal touches, the consequence, and the one
 //! call to action. A lot that cannot be taken shows its long refusal and `CANNOT TRADE`. After
 //! a settlement the AFTER values flash warn and settle back (not under reduced motion).

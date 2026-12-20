@@ -324,9 +324,9 @@ pub const UiState = struct {
     /// A catalog controls bar's persisted state: `sort` is the chosen sort-kind index,
     /// `dir` the direction (`none` disables/resets ordering), `sort_open` whether the disclosed
     /// sort row is showing, `kind` a catalog's kind filter, an index the caller interprets (0 is
-    /// every kind), `hidden` a catalog's hidden entries by the caller's numbering (below
-    /// `max_hidden`), and `show_hidden` whether the catalog lists its hidden entries instead of
-    /// the rest. It lives where the caller keeps it — on an always-built owner (BUILD's
+    /// every kind), `hidden` a catalog's hidden entries by name (`Hidden`), and `show_hidden`
+    /// whether the catalog lists its hidden entries instead of the rest. It lives where the
+    /// caller keeps it — on an always-built owner (BUILD's
     /// is on the Act I surface) or the bar's own node — and distinct ids keep ACTIONS and BUILD
     /// **independent**. The query *text* is the search field's `TextInputState`, likewise on the
     /// owner the caller names or the field's own node. Bitwise zero is the semantic default:
@@ -362,17 +362,14 @@ pub const UiState = struct {
         visit: [16]f32 = @splat(0),
     };
     /// The recipe dialog's state, on the page's always-built owner: whether it is open and the
-    /// generator, by building index, it chooses a recipe for. Bitwise zero is closed.
+    /// generator, by its building's tag number (`@intFromEnum` of its `ecs.Tag`), it chooses a
+    /// recipe for. Bitwise zero is closed.
     pub const RecipeState = struct {
         open: bool = false,
         bi: u16 = 0,
     };
     /// The MARKET view's state, on the view's always-built owner so it survives a tab switch:
-    /// the grouping (0 natural, 1 by person, 2 by good), the stall and its side (0 selling,
-    /// 1 buying), the page, the pick (0 none, 1 a neighbour, 2 a good, with its index; in Act I a
-    /// good is picked by its holding's key, `neighbours.Holding.key`), the good
-    /// whose detail opened the neighbour's deal (its back button returns there), and the deal
-    /// being composed on the slip (what the player gives and takes, by item, coin last).
+    /// the page of its inventory.
     pub const MarketState = struct {
         group: u8 = 0,
         stall: bool = false,

@@ -5,21 +5,21 @@
 //!
 //! A trade either happens whole or not at all. On acceptance `resolve` revalidates the quote
 //! against live state — the encounter revision (still the same passerby?), the passerby's stock,
-//! the player's affordability, and, for a sell, ownership of the good being given — and only then
-//! moves **both** bundles: the give side leaves the player, the receive side arrives, the
-//! passerby's finite satchel decrements, any good effect lands or leaves exactly once, and one
-//! `Traded` event is emitted. A failed revalidation touches nothing and returns the
-//! `Refused.Reason`, so a stale, departed, sold-out, or unaffordable trade rolls back by never
-//! having started.
+//! the agent's affordability, and, for a sell, ownership of the good being given — and only then
+//! moves **both** bundles: the give side leaves the agent, the receive side arrives, the
+//! passerby's finite satchel decrements, and one `Traded` event is emitted. A failed
+//! revalidation touches nothing and returns the `Refused.Reason`, so a stale, departed,
+//! sold-out, or unaffordable trade rolls back by never having started.
 //!
-//! This module bridges the `market` contracts (the shapes in `res.zig`, the reads in
-//! `queries/market.zig`) to the world: they stay UI- and world-free, `capital` owns ownership
-//! and its effects, and `barter` is the one place that applies a `Quote` to a player entity,
-//! its lines moving between the player and the passerby's satchel (`take`, `give`). Food and
-//! generic Materials move on the inventory components; owned goods move through `capital` (a
-//! buy acquires, a sell releases) so a traded tool's effect lands/leaves through the same path
-//! a built/broken one does. What a trade reads before it moves anything, a refusal's reason, the
-//! good a tool ware stands for and whether a ware is offered, is `queries/barter.zig`.
+//! This module bridges the `market` contracts (the shapes in `market.zig`, the reads in
+//! `queries/market.zig`) to the world: they stay UI- and world-free, and `barter` is the one
+//! place that applies a `Quote` to an agent, its lines moving between the agent and the
+//! passerby's satchel (`take`, `give`). The give side is paid from the agent's goods
+//! (`ledger_sys.pay`): food and materials as stockpiles, across the goods that count toward them,
+//! and a tool by its tag. A tool bought is owned through `capital.acquire`; food and materials
+//! handed to the agent are the trade's stockpile side, which is unbuilt (CAT-04). What a trade
+//! reads before it moves anything, a refusal's reason, the good a tool ware stands for and whether
+//! a ware is offered, is `queries/barter.zig`.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -83,10 +83,10 @@ fn give(enc: *Encounter, w: Ware, n: f32) void {
 
 /// Resolve `lots` of quote `q` on agent `e`, atomically: every line of both bundles scaled
 /// linearly by `lots`. Revalidates everything first; on any failure returns the reason and
-/// mutates nothing. On success: deducts the give side into the passerby's satchel, credits the
-/// receive side out of it, counts the lots on the passerby's own tallies (`bought`, `sold`: what
-/// it remembers the visit by), tallies the visit, lands/leaves good effects once, and emits
-/// `Traded` with the materials moved and, for a sell, what the passerby paid.
+/// mutates nothing. On success: pays the give side from the agent's goods into the passerby's
+/// satchel, credits the receive side out of it, counts the lots on the passerby's own tallies
+/// (`bought`, `sold`: what it remembers the visit by), tallies the visit, and emits `Traded`
+/// with the materials moved and, for a sell, what the passerby paid.
 pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: u16) ?Reason {
     const enc = &res.sim.encounter;
     const cat = &res.catalog;
@@ -130,7 +130,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
         give(enc, line.item, line.qty); // the passerby now carries it
     }
 
-    // Receive side arrives to the player.
+    // Receive side arrives to the agent.
     for (q.receive.slice()) |line| {
         switch (line.item) {
             .food => food.v += line.qty,

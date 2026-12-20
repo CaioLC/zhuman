@@ -7,10 +7,9 @@
 //! (`time.dt > 0`). `log` is last in both of an act's sets, after every writer of an event: an
 //! event a handler writes while the run is paused becomes its line in the same tick instead of
 //! expiring unread, and its cursor makes the second run of a tick read nothing twice. The
-//! transitions are systems too: `new_run` in every `handle` set, `begin_run` entering Act I,
-//! `cross_curtain` entering Act II, and the detectors `detect_death`, `detect_shelter` and
-//! `detect_exchange` late in the acts' `update` sets. Act III runs Act II's sets without the
-//! merchant's clock and the Exchange detector.
+//! transitions are systems too: `new_run` in every `handle` set, `begin_run` entering Act I, and
+//! the detectors `detect_death`, `detect_shelter` and `detect_exchange` late in the acts' `update`
+//! sets. Act III runs Act II's sets without the merchant's clock and the Exchange detector.
 //!
 //! `reload` opens every state's `handle` set: a roster the host's watch saw change
 //! (`RosterChanged`) is re-read and swapped in before any other system reads the catalog.

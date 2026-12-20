@@ -1,19 +1,19 @@
 //! The reads of capital (`systems/capital.zig` holds the build path and the doors of
 //! ownership): where a build stands, and what an agent owns.
 //!
+//! A building is a good whose `.attr` sets `Building`, raised by the recipe whose output yields
+//! it (`roster.raises`, `roster.raised_by`); that recipe holds its cost and its gates, so a build
+//! is named by its raising recipe. A building no recipe raises (the Shack) stands for everyone.
+//!
 //! `quote` is the one gate calculation: the BUILD row reads its answer, a decider asks it for a
-//! building it weighs, and `begin` asks it again at apply time.
+//! building it weighs, and `begin` asks it again at apply time. The gates beside the price are the
+//! recipe's `any`/`all`, naming goods, buildings and recipes (`effects.gatesMet`, the verbs' own
+//! gate reading). The affordability gates are asymmetric on purpose: energy is strict (vigor may
+//! never reach zero), a stockpile may be spent to exactly zero.
 //!
-//! Gates beside the price. A building's `input.requires` lists goods, buildings and verbs in
-//! `any`/`all` (`effects.gatesMet`, the verbs' own gate reading). `unlock` —
-//! standing conditions, read at `begin` and not again, so a dip mid-build doesn't stop work
-//! already paid for. The affordability gates are asymmetric on purpose: energy is strict
-//! (vigor may never reach zero), a resource may be spent to exactly zero.
-//!
-//! What an agent owns: a building's units (`buildingCount`), the kinds raised
-//! (`buildingsOwned`), a good or a building by id (`owns`), the building that ends an act
-//! (`ownsMilestone`), the humans its buildings house (`capacity`); and the verb a good or a
-//! building opens (`opens`).
+//! What an agent owns: a building's units (`buildingCount`, one standing per unit held), the
+//! kinds raised (`buildingsOwned`), a good or a building by its tag (`owns`), the building that
+//! ends an act (`ownsMilestone`); and the verb a good or a building opens (`opens`).
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -132,8 +132,8 @@ pub fn unlockMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool 
     return buildingsOwned(w, e, cat) >= u.buildings;
 }
 
-/// How many building **kinds** the agent has raised — two root cellars are one. A building that
-/// stands without a build is not one raised.
+/// How many building **kinds** the agent has raised: two root cellars are one. A building no
+/// recipe raises stands without a build and is not one raised.
 pub fn buildingsOwned(w: *const World, e: Entity, cat: *const Catalog) u32 {
     const b = w.get(e, comp.Buildings) orelse return 0;
     var n: u32 = 0;

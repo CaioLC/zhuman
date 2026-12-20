@@ -1,7 +1,7 @@
 //! The Exchange: Act II's milestone, and the handler for `RaiseExchange`. Its price and the
-//! population it waits on are `res.zig`'s `exchange`, and where it stands is read in
-//! `queries/exchange.zig`. Raising it pays the price from the ledger and stands it; the settlement
-//! then reads as Act III. A refused raise changes nothing and is answered by `Refused`; one that
+//! population it waits on are `market.zig`'s `exchange`, and where it stands is read in
+//! `queries/exchange.zig`. Raising it pays the price from the agent's goods (`ledger_sys.pay`) and
+//! stands it; the settlement then reads as Act III. A refused raise changes nothing and is answered by `Refused`; one that
 //! stands emits `ExchangeRaised`.
 
 const ecs = @import("../ecs.zig");

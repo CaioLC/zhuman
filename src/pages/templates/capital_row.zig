@@ -1,11 +1,11 @@
-//! `capital_row` — one buildable good as a **row**: a sentence, a reach meter, a verb and a
-//! corner, which lets a build in progress keep its place in the list.
+//! `capital_row` — one recipe that raises a building, as a **row**: a sentence, a reach meter, a
+//! verb and a corner, which lets a build in progress keep its place in the list.
 //!
 //! Six columns, shared by the header and every row as one set of grid tracks
 //! (`tableTracks`), so every row's fields line up down the list. The last two carry the
-//! row's *state*: an affordable good shows `Build →`, one out of reach shows how far
-//! (`31/48m`), one in progress shows time left and a `×` in the corner that abandons it,
-//! and one whose prerequisite is missing says which verb it wants.
+//! row's *state*: an affordable build shows `Build →`, one out of reach shows how far
+//! (`31/48ma`), one in progress shows time left and a `×` in the corner that abandons it,
+//! and one whose prerequisite is missing says which good or verb it wants.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -370,13 +370,13 @@ pub fn recipeType(cat: *const roster.Catalog, rec: *const roster.Building) []con
     return "good";
 }
 
-/// One row over a recipe's record, its price at the run's difficulty (`effects.price`) and its
-/// standing in the agent's `views.Quotes`; its days and a build's time left are at `pace`, the
-/// pace the agent's body works at (`views.Outlook.pace`), which the caller works out once for
-/// every row. `kind`
-/// decides the colors and what the last two columns say; the caller has already decided the
-/// row belongs on screen at all (see `build_list`). The row spans `parent` (the scroll view's
-/// content column) and lays out by `set`.
+/// One row over `q`, what raising a building with its recipe would answer
+/// (`views.build`, `capital.Quote`: the recipe, the building, the price at the run's difficulty,
+/// the units held, the standing and the reach); its days and a build's time left are at `pace`,
+/// the pace the agent's body works at (`views.Outlook.pace`), which the caller works out once for
+/// every row. `kind` decides the colors and what the last two columns say; the caller has already
+/// decided the row belongs on screen at all (see `build_list`). The row spans `parent` (the
+/// scroll view's content column) and lays out by `set`.
 pub fn capital_row(
     parent: El,
     world: *const World,
@@ -400,7 +400,7 @@ pub fn capital_row(
     const row = try wrap.div("row");
     const hot = kind == .ready;
     const row_key = row.get().key;
-    // The row is a composite tile: the good's name is its accessible name and `hot` is the
+    // The row is a composite tile: the recipe's name is its accessible name and `hot` is the
     // same enabled fact the build click gates on.
     const ctl = row.control(.{ .enabled = hot, .name = rec.name, .role = .tile, .ring = false });
     // The kind's inks (`row_looks`); a ready name's hot lift is its rule, and every other kind
@@ -447,7 +447,7 @@ pub fn capital_row(
             .with_style(.{ row_type, style.ink(.warn) }),
         .blocked => {
             var nbuf: [40]u8 = undefined;
-            // Names the verb or tool it needs.
+            // Names the good or verb it needs.
             const txt = std.mem.print(&nbuf, "needs {s}", .{needsName(cat, rec)}) catch "needs a tool";
             // Elided at the STATE + corner span.
             try state_in.label_fit("blocked", txt, .{ .cell_fill = .ellipsis }, .{ row_type, style.ink(.danger) });

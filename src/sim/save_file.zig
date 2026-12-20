@@ -2,22 +2,31 @@
 //!
 //! A run is the world, `Sim` and the state, and a `Save` holds those three, as ZON: written by
 //! `std.zon.stringify.serializeArbitraryDepth` (`encode`) and read by `std.zon.parse.fromSlice`. One record per live
-//! entity (`AgentSave`), in entity order; entity ids are not saved. The plain components are
-//! saved as they are (`plain`). The components kept by catalog index (`Buildings`, `Busy`) and
-//! the goods are saved as records keyed by the roster's ids, so a save survives a roster edit.
-//! `Label` is not saved.
+//! entity that is no holding (`AgentSave`), in entity order; entity ids are not saved. The plain
+//! components are saved as they are (`plain`). What an agent holds, its food and its materials
+//! among it, is saved under it (`AgentSave.goods`): each good or building by its tag's name with
+//! its amount, a generator with its run, and nothing its definition's `.attr` sets, which a load
+//! spawns again from the roster. The work in progress names its recipe by id. So a save survives
+//! a roster edit. `Holdings` is not saved.
 //!
 //! A component this file does not name is a compile error (the `comptime` block below), and
-//! so is a field of `Sim` it does not name, so neither can be forgotten silently. Every tag is
-//! saved by name through `Tag`.
+//! so is a field of `Sim` it does not name, so neither can be forgotten silently. Every tag an
+//! agent carries is saved by name through `Tag`.
 //!
-//! `Sim` is saved field by field: the prng's state; the reach seen-set as good ids; the Act I
-//! offers by their holdings' ids; the log as its lines, oldest first, each with its own time;
-//! the run's difficulty by name, which a file without it loads as temperate. The merchant's
+//! `Sim` is saved field by field: the prng's state; the reach seen-set as the buildings' tag names;
+//! the log as its lines, oldest first, each with its own time; the run's difficulty by name, which
+//! a file without it loads as temperate. An older file's neighbour book (`SimSave.neighbours`) is
+//! passed over and never written. The merchant's
 //! visit is saved as it is: its array indexes a static table in code, not the roster, so a
 //! change to that table is a change of `version`. The encounter's per-ware arrays are saved as
 //! lists in `market.Ware` order, so a ware appended to the end reads as zero from a file written
 //! before it.
+//!
+//! An older file's fields the run no longer has are read and passed over, never written: an
+//! agent's balances (`food`, `biomass` … `coin`) and what its goods gave its body (`granted`), its
+//! own verbs, its buildings kept apart from its goods, and its generator records. Its goods,
+//! buildings, reach entries and work name records by the ids the roster had then, which a load
+//! matches like any other name.
 //!
 //! `version` guards the shape: `read` refuses a file whose version is not between `oldest` and
 //! `version` (`error.UnknownVersion`) before it parses the rest. A write goes to a temporary
@@ -40,9 +49,9 @@ pub const version: u32 = 6;
 
 /// The oldest version a load reads. A file's generator records (`generators`, `attached`) are
 /// passed over: a generator's run lives on its building (`GeneratorRun`). A version-2 or -3 file
-/// made in Act II does not parse, because it holds a water balance and names neighbours
-/// by the `carrier` trade, neither of which the game has; one made in Act I holds neither and
-/// loads. A file before version 5 keeps the hand axe among the passerby's wares
+/// made in Act II does not parse, because it holds a water balance, which the game does not have,
+/// and a neighbour of the `carrier` trade, which `NeighboursSave` does not read; one made in Act I
+/// holds neither and loads. A file before version 5 keeps the hand axe among the passerby's wares
 /// (`v4_hand_axe`); a load passes over it.
 pub const oldest: u32 = 2;
 
@@ -119,7 +128,7 @@ pub const BusySave = struct {
     quality: f32,
 };
 
-/// One live entity. A null field is a component the entity does not carry.
+/// One live entity that is no holding. A null field is a component the entity does not carry.
 pub const AgentSave = struct {
     tags: []const Tag = &.{},
     vigor: ?comp.Vigor = null,
@@ -190,7 +199,7 @@ pub const SimSave = struct {
     tutorial_done: bool,
     /// The Xoshiro256 state.
     prng: [4]u64,
-    /// The good ids whose reach bit is set.
+    /// The buildings in `Sim.reach_seen`, by their tags' names.
     reach_seen: []const []const u8,
     encounter: EncounterSave,
     merchant: res_mod.market.MerchantVisit,
@@ -213,8 +222,9 @@ pub const Save = struct {
 
 /// What a load could not place.
 pub const Report = struct {
-    /// Records naming an id the roster no longer has: a verb, a good, a reach bit, or the work
-    /// in progress.
+    /// Records naming a name or an id the roster no longer has: a good or a building, a reach
+    /// entry, a generator's attached recipe, or the work in progress; and a holding past the
+    /// world's spawn cap.
     dropped: u32 = 0,
 };
 

@@ -1,7 +1,7 @@
-//! The reads of the generators (`systems/generators.zig` holds their systems): what a generator
-//! runs and where its cycle stands. `running` is the recipe a generator runs, and `quote` the one
-//! answer to where it stands; the generator's tile reads it, and the collect handler asks it
-//! again at apply time.
+//! The reads of the generators (`systems/generators.zig` holds their systems): who holds a
+//! generator, what it runs and where its cycle stands. `holderOf` is the agent that holds one,
+//! `running` the recipe it runs, and `quote` the one answer to where it stands; the generator's
+//! tile reads it, and the collect handler asks it again at apply time.
 
 const ecs = @import("../ecs.zig");
 const comp = @import("../components.zig");
@@ -40,8 +40,9 @@ pub fn running(gen: *const comp.Generator, run: comp.GeneratorRun) ?u8 {
     return if (gen.v.len == 1) 0 else null;
 }
 
-/// Where generator `building` stands, or null when it is no generator, has no holder with a
-/// body, runs no recipe, or names a recipe the catalog does not have. A generator without a
+/// Where generator `building` stands, or null when no agent holds it (`holderOf`), its holder has
+/// no body, it runs no recipe, or it names a recipe the catalog does not have. The cycle and the
+/// energy are the recipe's terms at difficulty `d` (`effects.terms`). A generator without a
 /// `GeneratorRun` reads as a fresh one: `off`, nothing attached, no progress.
 pub fn quote(w: *const World, cat: *const roster.Catalog, cfg: *const res_mod.Config, d: res_mod.Difficulty, building: Entity) ?Quote {
     if (building >= ecs.MAX_ENTITIES) return null;

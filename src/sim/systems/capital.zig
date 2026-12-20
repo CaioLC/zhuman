@@ -1,18 +1,16 @@
 //! Capital: the build path over the authored roster's buildings, and what owning a good or a
 //! building does.
 //!
-//! A building is a record in `assets/roster/buildings.zon` (`roster.zig`); an agent owns it as
-//! a count on `comp.Buildings`, and a building that costs nothing stands without one. A good is
-//! a record in `assets/roster/goods.zon`, held as a stack (`systems/stacks.zig`): a verb's yield
-//! makes it, a trade moves it. Every change of ownership *settles* the body and larder
-//! (`effects.apply`). What a good or a building does to a **verb** is never stored —
-//! `effects.verb` derives it. `begin` asks the build's quote at apply time; the quote, the gates
-//! and what an agent owns are read in `queries/capital.zig`.
+//! A building is a good whose `.attr` sets `Building` (`assets/roster/goods.zon`), raised by the
+//! recipe whose output yields it (`assets/roster/recipes.zon`), which holds its cost and its
+//! gates; a build is named by that recipe's id. An agent owns a building as it owns any good, as
+//! its tag and an `Owner` (`systems/holdings.zig`), one standing per unit held; a building no recipe
+//! raises stands for everyone. A verb's yield makes a good and a trade moves it; a change of
+//! ownership is a `GoodsChanged`. `begin` asks the build's quote at apply time; the quote, the
+//! gates and what an agent owns are read in `queries/capital.zig`.
 //!
-//! Every building and good carries a count, and owning one is no reason you can't make
-//! another. **Only the first unit carries the effect**: a second pair of sandals is stock, not
-//! a deeper discount, so the effect lands on the way in from absent and leaves with the last
-//! unit; losing a spare keeps it.
+//! Every building and good carries a count, and owning one is no reason you can't make another:
+//! a second unit is stock.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -109,8 +107,7 @@ pub fn acquire(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) void 
     if (units > 0) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
-/// After a verb's yield or a payment moved goods: settle the body and larder, and emit
-/// `GoodsChanged`.
+/// After a verb's yield or a payment moved goods: emit `GoodsChanged`.
 pub fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
     settle(w, e, &res.catalog);
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
@@ -134,13 +131,15 @@ pub fn break_one(w: *World, e: Entity, res: *Resources, gi: u16) void {
     _ = res.events.writer(events.GoodBroke).push(.{ .agent = e, .gi = gi });
 }
 
-/// Abandon a build in progress: salvage `config.cancel_refund` of the build's resources, at the
-/// price the run's difficulty sets now (`effects.price`), and free the body. The energy and every hour already spent are gone — this is an exit from a
-/// four-day build with an emptying larder, not an undo. The refund is flat rather than
-/// prorated because the resources are charged in full at `begin` and nothing draws them down
-/// over time. Refuses on a labor verb (half-foraging is not a thing you can take materials back
-/// from) and on an idle body, returning `nothing_to_cancel`; otherwise emits `BuildCancelled`
-/// with what came back and returns null.
+/// Abandon a build in progress: salvage `config.cancel_refund` of the item lines of the raising
+/// recipe's price, at the price the run's difficulty sets now (`effects.price`; `ledger_sys.refund`
+/// gives no stockpile back, since which goods paid it was the payment's choice), and free the
+/// body. The energy and every hour already spent are gone — this is an exit, not an undo. The
+/// refund is flat rather than prorated because the cost is charged in full at `begin` and nothing
+/// draws it down over time. A recipe the roster no longer has salvages nothing. Refuses on a labor
+/// verb (half-foraging is not a thing you can take materials back from) and on an idle body,
+/// returning `nothing_to_cancel`; otherwise emits `BuildCancelled` with what came back and returns
+/// null.
 pub fn cancel_build(w: *World, e: Entity, res: *Resources) ?Reason {
     const busy = w.get(e, comp.Busy) orelse return .nothing_to_cancel;
     const bi = switch (busy.doing) {

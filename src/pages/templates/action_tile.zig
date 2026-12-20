@@ -1,14 +1,12 @@
 //! `action_tile` template — the compact, grid-scale presentation of one action: the
 //! name on top, `-2  ⌒  +1-3f` beneath, at 10–20-tiles-on-screen density. *Position* carries
-//! meaning (the first slot is the price — unitless when it's energy, lettered otherwise:
-//! Eat's `-1f`), the curve icon is the risk profile (see `action_info.kind_icon` — `fixed`'s
-//! spike reads as "certain"), and the yield letter speaks the header resource bar's V/F/M
-//! language, while a verb that yields goods names the one it yields most (`+1–2 berries`,
-//! `action_info.yieldOf`). Chrome mirrors `button` — the whole tile dims when unaffordable,
+//! meaning (the first slot is the price — unitless when it's energy, lettered by stockpile
+//! otherwise: Fish's `-0.2ma`), the curve icon is the risk profile (see `action_info.kind_icon` —
+//! `fixed`'s spike reads as "certain"), and the yield names the good the verb yields most
+//! (`+1–2 Berries`, `action_info.yieldOf`). Chrome mirrors `button` — the whole tile dims when unaffordable,
 //! accents on hover — so "which can I even afford" stays a one-glance scan across a grid. The
-//! string-driven `tile` core draws the box; `action_tile` wraps it for the typed action
-//! components (Requires/Yields), while one-off actions that don't fit that shape
-//! (`eat_tile`) format their own strings and call `tile` directly.
+//! string-driven `tile` core draws the box; `action_tile` wraps it for a verb's answer
+//! (`actions.Quote`), and the generator tile formats its own strings and calls `tile` directly.
 //!
 //! A tile of a catalog that hides entries carries a `hide` corner at its top right (`Hide`);
 //! hidden, it wears a dashed line2 outline and dim inks, and its corner reads `unhide`.
@@ -383,13 +381,12 @@ pub fn hideControl(corner: El, name: []const u8, hide: Hide) bool {
     return q.clicked;
 }
 
-/// A tile for one verb of the roster: formats price/band from the verb's terms
-/// (`actions.verbOf`) and its standing and quality from `quotes`, the agent's `views.Quotes`,
-/// and its duration at `pace`, the pace the agent's body works at (`views.Outlook.pace`); the
-/// caller works both out once for every tile it builds. Reports the affordability-gated click.
-/// Returns the tile and its activation (null if the agent doesn't hold the verb); the caller
-/// places it and calls the simulation — a template never takes a domain operation as a
-/// parameter.
+/// A tile for one verb by hand, keyed by its recipe's id: formats the price and the band from
+/// `q`, the verb's answer (`views.labor`, `actions.quote`: its terms, its standing and the quality
+/// a begin would lock), and its duration at `pace`, the pace the agent's body works at
+/// (`views.Outlook.pace`); the caller works both out once for every tile it builds. Reports the
+/// affordability-gated click; the caller places it and writes the event — a template never
+/// takes a domain operation as a parameter.
 pub fn action_tile(
     parent: El,
     world: *const World,
@@ -442,9 +439,9 @@ pub fn action_tile(
     // action starts.
     const state_txt: []const u8 = "";
 
-    // Band scaled by the same two-level factor `begin` locks in (weak = ×0.7 below the
-    // WEARY threshold) — the promise is exactly what a click right now would pay. A verb that
-    // yields goods names the one it yields most (`+1–2 berries`).
+    // Band scaled by the same two-level factor `begin` locks in (weak below the WEARY
+    // threshold) — the promise is exactly what a click right now would pay. It names the good
+    // the verb yields most (`+1–2 Berries`).
     var ybuf: [48]u8 = undefined;
     const yield = info.yieldOf(cat, &ybuf, &verb, q.quality);
 

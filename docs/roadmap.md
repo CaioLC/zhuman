@@ -35,9 +35,9 @@ The implementation is not a browser port and must not grow a CSS or DOM interpre
 - The header's stockline: Act I has Vigor, Food, and Materials; Act II has Vigor, Food, Materials, Fiber, Fuel, Metal, Minerals, and Coin. Population is not a header stock: it is the first line of the rail's SETTLEMENT panel. Materials is one stock in both acts (the sim's `biomass`), shown as "materials" throughout.
 - At the Act I curtain, Food and Materials carry unchanged. Built goods remain built. Same-named Act I and Act II materials costs remain numerically equal.
 - Energy is a flow/rate on the rail's SETTLEMENT panel, never a stockline balance. The runline carries the act and the day.
-- Act I has ACTIONS, BUILD, and MARKET. Act II has ACTIONS, BUILD and MARKET (the neighbours view); its RESEARCH view waits on DEFER-16. ACTIONS lists the held generators after the labor verbs, one per building; Act II's lists the union of the Act I and Act II generators held.
+- Act I has ACTIONS, BUILD, and MARKET. Act II has ACTIONS, BUILD and MARKET; each act's MARKET is an inventory of the goods held while the neighbours wait on ACT2-23, and Act II's RESEARCH view waits on DEFER-16. ACTIONS lists the held generators after the labor verbs, one per building; Act II's lists the union of the Act I and Act II generators held.
 - ACTIONS is one pane in both acts: it searches, sorts and hides its tiles. Act I's tiles are at the regular density, Act II's compact.
-- BUILD uses one data-generated six-column recipe catalog in both acts. Act I lists the recipes whose gates pass, so a gated recipe (the chicken coop) appears once the good before it is owned, and dims the ones short; Act II lists its complete shelf. Newly eligible recipes appear with an event-log announcement.
+- BUILD uses one data-generated six-column recipe catalog in both acts. Act I lists the recipes whose gates pass, so a gated recipe (the root cellar) appears once what it needs is owned (the shovel), and dims the ones short; Act II lists its complete shelf. Newly eligible recipes appear with an event-log announcement.
 - Recipe states visible to the player are `ready`, `reach`, `owned`, and `building`; milestone states are `locked`, `unfunded`, `ready`, and `done` (`built`/`standing` copy is act-specific).
 - Shelter and Exchange share one milestone component. Passerby, Merchant, and Exchange share one market-strip/trade-dialog skeleton with identity-specific wording.
 - Rail collapse is remembered separately for ACTIONS and BUILD. Entering a focus view (MARKET) forces collapse each time without overwriting those memories.
@@ -46,7 +46,7 @@ The implementation is not a browser port and must not grow a CSS or DOM interpre
 
 ## 1. Delivery order
 
-1. **Simulation:** [`branch_roadmap.md`](branch_roadmap.md) in its order: what an agent holds, the crossing into Act II, then Act II's catalog, ledgers, population, deciders and exchange.
+1. **Simulation:** [`branch_roadmap.md`](branch_roadmap.md) in its order: what an agent holds, then Act II's catalog, ledgers, population, deciders and exchange.
 2. **Hardening:** lifecycle tests, keyboard-only journeys, performance and leak checks, provenance (`QA-*`; Act II's domain tests are the branch roadmap's QA-05).
 
 Live Act II UI requires typed ledgers and catalog snapshots (the branch roadmap's `ACT2-01..07`); a fixture-backed screen is not product completion. The gaps in section 2 block nothing in this order and are picked up where a consumer needs them.

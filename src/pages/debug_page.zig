@@ -279,9 +279,9 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         }
     } else if (eq(name, "actions_section")) {
         if (player.get()) |a| {
-            // The complete Act I pane: the four verbs (the hatchet and the rod open the two
-            // beyond the starting pair), then the two generators, the snares and the garden bed on
-            // auto; the kind toggles count both, and the toolbar holds the summary and the sort
+            // The complete Act I pane: the verbs (the hatchet and the rod open Split wood and
+            // Fish beside the ungated ones), then the two generators, the snares and the farm bed
+            // on auto; the kind toggles count both, and the toolbar holds the summary and the sort
             // chips.
             fixtureGoods(ctx, a[0], &.{ .{ "hatchet", 1 }, .{ "fish_rod", 1 }, .{ "wire_snares", 1 }, .{ "farm_bed", 1 } });
             fixtureMode(ctx, a[0], "farm_bed", .auto);
@@ -428,9 +428,9 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         _ = try t.catalog_controls(demo, "cc", t.recipes_placeholder, null, null);
         _ = try t.sort_chips(demo, "sort", "Sort actions", &t.actions_sort_keys, demo.state(uic.UiState.CatalogState));
     } else if (eq(name, "milestone_goal")) {
-        // The shelter locked, then going up at 42% and waiting on busy hands. The cost, the
-        // targets and the explanation's order are the shipped record's and the words Act I's
-        // BUILD pins; the held amounts are samples, floored as the live card floors them.
+        // The shelter locked, then going up at 42% and waiting on busy hands. The gates, the price
+        // and the explanation's order are the shipped raising recipe's and the words Act I's BUILD
+        // pins; what is held is a sample, floored as the live card floors it.
         const demo = try stage.box("milestone_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children, .flow = .{ .dir = .column }, .gap = 10 }, .{});
         const cat = &ctx.res.game.catalog;
         const gi = cat.buildingIndex("shelter") orelse {
@@ -568,8 +568,8 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         }
     } else if (eq(name, "act_two_actions")) {
         // The shared ACTIONS pane with Act II's shelf, compact: the settlement's verbs, then
-        // both acts' generators as slim tiles with their mode corners (the garden bed on auto,
-        // the second bed off), under the kind toggles and the toolbar.
+        // both acts' generators as slim tiles with their mode corners (the farm bed on auto,
+        // the coop off), under the kind toggles and the toolbar.
         if (player.get()) |a| {
             fixtureGoods(ctx, a[0], &.{
                 .{ "firepit", 1 },     .{ "forge", 1 },

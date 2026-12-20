@@ -270,7 +270,7 @@ fn exchangeGoal(ctx: *UiCtx, world: *const World, e: Entity) !t.MilestoneGoal {
         });
     }
     // The Exchange stands the frame its raise is read (`raise_exchange`), with no build in
-    // between, so its lifecycle is the card's without `busy` or `building`.
+    // between, so its lifecycle is the card's stages without `busy` or `building`.
     const ex = exchange.lifecycle(standing, people, short_kinds);
     const state: t.MilestoneLifecycle = switch (ex) {
         inline else => |l| @field(t.MilestoneLifecycle, @tagName(l)),

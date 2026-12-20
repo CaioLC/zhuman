@@ -1,10 +1,12 @@
 //! The log system: the one reader that turns events into `Log` lines. It reads the events that
 //! say what happened with the `.log` cursor and words each with the text helpers
-//! (`queries/actions.zig`, `kernel/text.zig`) and the catalog. It reads the event types in the
-//! order the frame writes them (a load's, then a transition's, then the handlers', then the
-//! tick's in tick order), so one agent's lines land in the order they happened. An event no line
-//! describes (`GoodsChanged`, an upward `BandCrossed`, a build's beginning, `ActEnded`, whose
-//! curtain is the UI's, `Saved`, whose note is the menu's) is read and passed over.
+//! (`queries/actions.zig`) and the catalog: a good or a building by its tag's name
+//! (`actions.goodName`), what one does by its definition's `copy`, and a build by the building
+//! its recipe raises. It reads the event types in the order the frame writes them (a load's,
+//! then a transition's, then the handlers', then the tick's in tick order), so one agent's lines
+//! land in the order they happened. An event no line describes (`GoodsChanged`, an upward
+//! `BandCrossed`, a build's beginning, `ActEnded`, whose curtain is the UI's, `Saved`, whose note
+//! is the menu's) is read and passed over.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");

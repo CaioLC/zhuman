@@ -1,14 +1,15 @@
 //! The views: display helpers for the player alone, worked out from components, resources and
 //! queries when a page or template reads them, and never stored. A component is state the
-//! simulation reads or that remembers something; a view is computed by `of` and read by nothing
-//! in the simulation, whose systems and playthrough ask the gates themselves (`actions.quote`,
-//! `capital.quote`). `Outlook` is the body's projection at its ration, `Quotes` what each verb
-//! and recipe would answer right now, and `Generator` where one generator's cycle stands.
+//! simulation reads or that remembers something; a view is computed when asked and read by
+//! nothing in the simulation, whose systems and playthrough ask the queries themselves.
+//! `Outlook` is the body's projection at its ration; `labor`, `build` and `generator` are the
+//! queries' own answers (`actions.Quote`, `capital.Quote`, `generators.Quote`) at the run's
+//! config and difficulty, so a page need not spell those out.
 //!
-//! A reader asks through `condition` (the agent's band, `res.Band`), `outlook`, `quotes` and
-//! `generator`, each worked out on every ask from the simulation's resources, held `*const`. A
-//! template that builds one tile or row per entry is handed the view its driver worked out once
-//! rather than asking for it per tile.
+//! A reader asks through `condition` (the agent's band, `res.Band`), `outlook`, `labor`, `build`
+//! and `generator`, each worked out on every ask from the simulation's resources, held `*const`.
+//! A template that builds one tile or row per entry keeps the answer its driver listed the entry
+//! with rather than asking for it again per tile.
 
 const std = @import("std");
 const ha = @import("ha");

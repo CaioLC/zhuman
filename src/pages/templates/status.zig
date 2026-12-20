@@ -44,11 +44,12 @@ const line_gap: f32 = 4;
 pub const Tone = enum { fg, dim, good, warn, danger };
 const Verdict = style.Verdict;
 
-/// One `label … value` line. `key` is its stable node id (a resource tag, a condition's name)
-/// so a line keeps its identity as the list around it changes. A set `verdict` (what the value
-/// means) paints the value instead of `tone`. A non-null `stock` is the amount held, printed
-/// in its own column after the value, in `fg` or its `stock_verdict`'s color; empty, it keeps
-/// the column for a line with nothing to hold.
+/// One `label … value` line. `key` is its stable node id (a stockpile's name, a condition's name)
+/// so a line keeps its identity as the list around it changes. The value paints in `tone`'s
+/// role (labels stay `fg`/`dim`; only the value carries it), or in its `verdict`'s (what the
+/// value means) when one is set. A non-null `stock` is the amount held, printed in its own
+/// column after the value, in `fg` or its `stock_verdict`'s color; empty, it keeps the column
+/// for a line with nothing to hold.
 pub const Line = struct {
     key: []const u8,
     label: []const u8,

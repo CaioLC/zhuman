@@ -4,7 +4,9 @@
 //! at the compact breakpoint). A verb is an `action_tile`, a generator a `generator_tile`, and
 //! both stand at the density's tile height (`action_tile.height`). Only
 //! the content differs per act (`Shelf`: which verbs and generators, the subtitle, the density);
-//! the behavior is one.
+//! the behavior is one. A verb is a recipe the agent does by hand (`effects.held`: never one a
+//! generator runs or one that raises a building); a generator is a building the agent holds whose
+//! `Generator` lists recipes.
 //!
 //! **Sort chips.** `SORT DEFAULT · STATE · NAME · COST · TIME` (`cc.sort_chips`, the catalog
 //! state's `sort`/`dir`): a chip pressed first sorts by its key in its natural direction, and
@@ -14,21 +16,22 @@
 //! `TIME` (its hours) ascend. Equal keys fall back to the name, A to Z in either direction. A
 //! blank query lists every entry, the ones that cannot run now dimmed; the shared `query` parser
 //! answers `type:` with `verb` or `generator`, `in:`/`out:` from a verb's lines (a generator's
-//! are its recipe's, per cycle: a good by its name or by a resource it counts toward, so
+//! are its recipe's, per cycle: a good by its name or by a stockpile it counts toward, so
 //! `out:food` and `out:berries` both find Forage), `state:` from the standing (a verb: ready, busy, short; a
 //! generator: ready, accumulating, off, short, empty) and free text from the name (a
-//! generator's and its recipe's). The standing is the agent's `views.Quotes`; a verb's lines are
-//! its terms (`actions.verbOf`). A generator is a building the agent holds that runs recipes,
-//! listed by the building whether it runs one (`capital.runningTerms`) or stands empty; a pick on
-//! its tile is the pane's `Pane.pick`, for the page to open the recipe dialog.
+//! generator's and its recipe's). Each entry keeps the answer it was listed with: a verb's
+//! (`views.labor`, `actions.Quote`: its terms and its standing) and a generator's
+//! (`views.generator`, `generators.Quote`), null while it stands empty; a running generator's
+//! lines are its recipe's terms (`effects.terms`). A pick on a generator's tile is the pane's
+//! `Pane.pick`, for the page to open the recipe dialog.
 //!
 //! **Kind toggles.** The eyebrow `{n} VERBS · {m} GENERATORS` is two toggles: pressing one shows
 //! that kind alone, pressing it again shows every kind. The kind lives in the catalog state's
 //! `kind` (`Show`), beside the view's query.
 //!
 //! **Hidden tiles.** Every tile carries a `hide` corner at its top right; pressing it adds the
-//! entry to the view's hidden set (`CatalogState.hidden`, numbered by `slot`: a verb by its
-//! action index, a generator after them by its building index) and it leaves the grid. A hidden generator keeps
+//! entry to the view's hidden set (`CatalogState.hidden`, by the entry's `id`: a verb by its
+//! recipe's id, a generator by its building's tag) and it leaves the grid. A hidden generator keeps
 //! running; it is only out of sight. The summary is one toggle, `{n} hidden out of {N} →`, `N`
 //! every entry of the pane: pressed, it opens the hidden view (`show_hidden`), which lists only
 //! the hidden entries, dashed and dim with an `unhide` corner, under `← {n} hidden out of {N} ·
@@ -333,7 +336,7 @@ pub fn hiddenCount(list: []const Entry, st: *const CatalogState) usize {
     return n;
 }
 
-/// Hide `ent`, or unhide it when it is hidden.
+/// Hide `ent`, or unhide it when it is hidden; an entry the set cannot hold stays shown.
 pub fn toggleHidden(st: *CatalogState, ent: *const Entry) void {
     st.hidden.toggle(slot(ent));
 }
@@ -469,8 +472,8 @@ fn kindToggles(top: El, list: []const Entry, st: *CatalogState) !void {
     try kindToggle(row, "generators", gtext, "Show the generators alone", st, .generators);
 }
 
-/// The pane, and the generator, by building index, whose tile asked for the recipe dialog this
-/// frame.
+/// The pane, and the generator whose tile asked for the recipe dialog this frame, by its
+/// building's tag (`@intFromEnum`, as `RecipeState.bi` holds it).
 pub const Pane = struct { el: El, pick: ?u16 = null };
 
 /// Build the pane for agent `e`. A ready verb tile's click writes `BeginLabor` for its verb; a
@@ -545,8 +548,8 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
         _ = try copy.empty_line(grid.grid, "empty", msg);
     }
     var pick: ?u16 = null;
-    // Keyed by the verb's or the generator's id, so focus follows it through a re-sort or a query.
-    // An entry stands only when the agent has quotes (`held`).
+    // Keyed by the verb's recipe id or the generator's building tag, so focus follows it through
+    // a re-sort or a query.
     for (shown, 0..) |*ent, pos| {
         const lane = grid.lanes[pos % 2];
         const tile: ?action_tile_mod.Tile = switch (ent.kind) {
@@ -601,9 +604,8 @@ fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
     ha.sim.ecs.run(w, &game, ha.sim.systems.debug.poke);
 }
 
-/// Act I's three generators, in building order: the shack (which stands for everyone) running
-/// Make rope bag switched off, a farm bed whose Tend garden is on and ready, and the snares on
-/// and accumulating.
+/// Act I's three generators, in catalog order: the shack running Make rope bag switched off, a
+/// farm bed whose Tend garden is on and ready, and the snares on and accumulating.
 fn ownGenerators(w: *World, e: Entity, cat: *const roster.Catalog) void {
     const blds = w.get(e, comp.Buildings).?;
     const gens = w.get(e, comp.Generators).?;

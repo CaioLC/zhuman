@@ -1,8 +1,7 @@
-//! The reads of the Coin Merchant's lots against its visit (`res.zig`'s `merchant` and
-//! `market.MerchantVisit`): a lot's price level, what one of its terms moves at that level, the
-//! effect text it shows and its stock left. The merchant dialog reads them, and
-//! `systems/merchant.zig`, which runs the visits and settles a deal, asks them again at apply
-//! time.
+//! The reads of the Coin Merchant's lots against its visit (`market.zig`'s `merchant.lots` and
+//! `merchant.Visit`): a lot's price level, what one of its terms moves at that level, the effect
+//! text it shows and its stock left. The merchant dialog reads them, and `systems/merchant.zig`,
+//! which runs the visits and settles a deal, asks them again at apply time.
 
 const std = @import("std");
 const market = @import("./market.zig");
@@ -26,8 +25,9 @@ pub fn amount(visit: *const MerchantVisit, i: usize, term: MerchantTerm) f32 {
     return if (std.mem.eql(u8, term.item, "coin")) market.priced(term.n, levelOf(visit, i)) else term.n;
 }
 
-/// The effect text lot `i` shows: a BUY lot of a good reads the good's roster `copy`, any
-/// other lot its own note, which may be empty.
+/// The effect text lot `i` shows: a BUY lot of a good, by its tag's name, reads the good's roster
+/// `copy`, which may be none; any other lot, a building's among them, its own note, which may be
+/// empty.
 pub fn effectOf(cat: *const roster.Catalog, i: usize) []const u8 {
     const lot = &lots[i];
     if (!lot.sell) if (ledger.item(cat, lot.receive[0].item)) |item| switch (item) {

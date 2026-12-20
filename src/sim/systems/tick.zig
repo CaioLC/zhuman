@@ -183,14 +183,14 @@ pub fn despawn_dead(
 }
 
 /// **Eligibility transition tracking.** For each Act I building, when it is first both listed on
-/// the BUILD shelf (`capital.listed`: its gates pass) and affordable (the ledger covers its
-/// resources and goods), emit one `RecipeInReach` (the log's "A new recipe is within reach: {name}.").
-/// A recipe whose gate fails is absent and never announced. The seen-set is sim state
-/// (`Sim.reach_seen`, by catalog index), so it survives frames untouched by the UI — tab
-/// switches, filter/sort changes, and rebuilds cannot re-emit the event; only this tick, on the
-/// actual false→true edge, does. A recipe that leaves the shelf (its gate's tool sold or broke)
-/// re-arms; one that only falls short again does not. Cleared by `Sim.reset` so a fresh run
-/// re-announces. Runs once per frame over the player.
+/// the BUILD shelf (`capital.listed`: its raising recipe's gates pass) and affordable (the ledger
+/// covers the recipe's stockpiles and goods), emit one `RecipeInReach` naming the raising recipe
+/// (the log's "A new recipe is within reach: {name}."). A building whose gate fails is absent and
+/// never announced. The seen-set is sim state (`Sim.reach_seen`, by the building's tag), so it
+/// survives frames untouched by the UI — tab switches, filter/sort changes, and rebuilds cannot
+/// re-emit the event; only this tick, on the actual false→true edge, does. A building that leaves
+/// the shelf (its gate's tool sold or broke) re-arms; one that only falls short again does not.
+/// Cleared by `Sim.reset` so a fresh run re-announces. Runs once per frame over the player.
 pub fn track_reach(
     res: *Resources,
     w: *World,

@@ -6,8 +6,8 @@
 //! shows none. PLAYER is the
 //! player's own condition, the same projection as Act I's (`pages/player.zig`).
 //!
-//! The stockpile is the player's ledger, the same balances as the header's stockline. The
-//! population is `Sim.population`'s stand-in, and the housing and the production and demand
+//! The stockpile is what the player holds (`held`), the same amounts as the header's stockline.
+//! The population is `Sim.population`'s stand-in, and the housing and the production and demand
 //! are stand-ins from `fixtures.zig`. Pure projection into the frame arena; no nodes.
 
 const std = @import("std");
@@ -30,7 +30,7 @@ fn flowText(a: std.mem.Allocator, f: fx.FlowRecord) ![]const u8 {
     return a.print("+{d:.0} / \u{2212}{d:.0}", .{ f.produced, f.demanded });
 }
 
-/// The settlement's aggregates, its stockpile read from agent `e`'s ledger.
+/// The settlement's aggregates, its stockpile what agent `e` holds.
 fn settlement(ctx: *uic.UiCtx, world: *const World, e: Entity) !t.StatusSettlement {
     const a = ctx.arena;
     const people = ctx.res.game.sim.population;

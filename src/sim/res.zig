@@ -155,11 +155,11 @@ pub const Config = struct {
     metabolism_rate_default: f32 = 0.5,
 
     // —— capital ——
-    /// Share of a cancelled build's materials that comes back. Flat, not prorated by
-    /// how far the work got: materials are spent in full at `capital.begin` and nothing
-    /// draws them down over time, so a time-proportional refund would imply a
-    /// consumption schedule the sim doesn't run. What it means is salvage — you take
-    /// back the stock you hadn't worked in yet. The energy and the hours are gone.
+    /// Share of a cancelled build's item lines that comes back (`ledger_sys.refund`). Flat, not
+    /// prorated by how far the work got: the cost is paid in full at `capital.begin` and nothing
+    /// draws it down over time, so a time-proportional refund would imply a consumption schedule
+    /// the sim doesn't run. What it means is salvage. The stockpiles, the energy and the hours are
+    /// gone: which goods paid a stockpile was the payment's choice, and nothing keeps which.
     cancel_refund: f32 = 0.5,
 
     /// Which band a vigor fraction falls in. The single definition of the two

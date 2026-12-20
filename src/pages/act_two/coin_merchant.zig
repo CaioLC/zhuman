@@ -1,8 +1,9 @@
 //! `act_two/coin_merchant` — the Act II **Coin Merchant** on the shared trade dialog.
 //!
-//! The lots are the merchant's records (`sim.res.merchant.lots`) priced in the stand-in Coin
-//! at this visit's price levels, with the stock left this visit from `Sim.merchant`; the balances are the settlement's live
-//! ledger and goods. A settlement is a `MerchantDeal` event: the handler revalidates it and
+//! The lots are the merchant's records (`sim.market.merchant.lots`) priced in the stand-in Coin
+//! at this visit's price levels, with the stock left this visit from `Sim.merchant`; the balances
+//! are what the settlement holds: each stockpile the total of the goods that count toward it, and
+//! each good by its tag. A settlement is a `MerchantDeal` event: the handler revalidates it and
 //! moves both sides, and the dialog reads the `Traded` event back to flash the slip and keep the
 //! visit's tally, which is display state on the page's `TradeState`.
 
@@ -53,8 +54,9 @@ fn termsOf(arena: std.mem.Allocator, cat: *const roster.Catalog, visit: *const h
     return out.items;
 }
 
-/// The balances' keys in order: the stocks, then every good a lot names, once each. Fixed by
-/// the records, so the visit's tally indexes them whether or not the dialog is open.
+/// The balances' keys in order: the stockpiles, then every good a lot names that is no building,
+/// once each. Fixed by the records, so the visit's tally indexes them whether or not the dialog is
+/// open.
 fn balanceKeys(arena: std.mem.Allocator, cat: *const roster.Catalog) ![]const Resolved {
     var keys: std.ArrayList(Resolved) = .empty;
     for (stocks) |r| try keys.append(arena, .{ .item = .{ .resource = r }, .key = r.word() });
@@ -106,7 +108,7 @@ pub fn coin_merchant(ctx: *UiCtx, world: *const World, e: Entity, id: []const u8
     }
     if (!ts.open) return null;
 
-    // Balances: the stocks, then every good a lot names, once each.
+    // Balances: the stockpiles, then every good a lot names, once each (`balanceKeys`).
     const keys = try balanceKeys(a, cat);
     const balances = try a.alloc(t.TradeBalance, keys.len);
     for (keys, balances) |k, *b| b.* = .{ .key = k.key, .held = heldOf(world, e, k.item) };

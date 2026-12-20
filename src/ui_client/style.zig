@@ -225,10 +225,10 @@ pub fn roleColor(ctx: *UiCtx, r: ThemeRole) Color {
     return theme.color(ctx.res.view.theme, r);
 }
 
-/// **The one tone mapping.** Each template keeps its own `Tone` enum (its tags are part of
-/// its public API), and every one of them maps a tag to the theme role of the same name, with
-/// two spellings: `normal` is `fg` and `accent` is `acc`. A tag with no matching role is a
-/// compile error, so a new tone cannot silently fall through.
+/// The theme role of a tone enum declared outside this layer (the log's `Tone`, which a save
+/// holds, so it cannot be a `ThemeRole`): each tag maps to the role of the same name, and
+/// `normal` is `fg`. A tag with no matching role is a compile error, so a new tone cannot
+/// silently fall through.
 pub fn toneRole(value: anytype) ThemeRole {
     return switch (value) {
         inline else => |t| comptime roleOfTone(@tagName(t)),

@@ -1,21 +1,8 @@
-//! `market_view` — Act II's MARKET tab, the neighbours (`market.html`). A view, not a dialog,
-//! and its primitive is a person, not a good. With few neighbours the list reads as people in
-//! sentences; with many it collapses to goods in notation, each with a price range drawn only
-//! from trades that happened. A deal composes both sides on the deal slip and is judged in the
-//! counterparty's own valuation. INVENTORY posts the player's offers and wants at its own
-//! prices, and each post says how many would take it.
-//!
-//! The neighbours are `ha.sim.res.neighbours` (a stand-in, `docs/roadmap.md`), read through
-//! `ha.sim.queries.neighbours`; the player's holdings arrive as numbers. The view reads the book
-//! and reports what the player asks of it: a stepped post (`Result.post`), which the page writes
-//! as a `SetPost` event the handler holds to the spare, and a proposed deal the neighbour
-//! accepts (`Result.settled`), which the page writes as a `NeighbourDeal` event; the handler
-//! settles both sides.
-//!
-//! Act I's MARKET is the same view with nobody in it (`Player.own`): no neighbours and no coin,
-//! so no PRICE column and no coin wording. Its INVENTORY lists what the lone actor holds, keyed
-//! by holding; a stepped offer is reported (`Result.offer`) and the surface writes it as a
-//! `PostOffer` event, which the handler caps at the spare.
+//! `market_view` — each act's MARKET tab: an inventory of the goods the player holds, one row per
+//! good held above zero, its tag as written and the amount held, in the catalog's order and
+//! paged. A building is raised, never traded, so none is listed. A view, not a dialog: it reads
+//! what is held (`inventory`, over `holdings.tally`) and writes nothing. A row is keyed by its
+//! good's tag.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -887,7 +874,6 @@ pub fn market_view(parent: El, id: []const u8, m: *const nb.Market, st: *MarketS
         .flow = .{ .dir = .column, .cross = .start },
     }, .{});
 
-    // --- head: the tab's own, whichever view is open ----------------------------------------
     const head = try band(view, "head", 11, 9);
     head.set(.{ .flow = .{ .dir = .row, .main = .space_between, .cross = .start }, .gap = 12 }, .{});
     const title = try head.box("title", .{ .w = .grow, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start }, .gap = 2 }, .{});
@@ -1080,7 +1066,6 @@ pub fn market_view(parent: El, id: []const u8, m: *const nb.Market, st: *MarketS
         }
     }
 
-    // --- foot: friction and pages ------------------------------------------------------------
     try hrule(view, "foot_rule");
     const foot = try band(view, "foot", 8, 8);
     foot.set(.{ .flow = .{ .dir = .row, .main = .space_between, .cross = .center } }, .{});

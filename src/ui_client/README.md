@@ -97,6 +97,8 @@ pub const Node  = ui.Node(RenderData);
   whole layer names one type.
 - **`icon_sprite(res, col, row)`** — the one place that knows the icon sheet lives on
   `res.platform.icons` and how big a cell is.
+- **`FlowRecord`** — display data a page reads: what a settlement produces and demands of one
+  thing a day, the stockpile it moves named as `roster.Cost` names it (`"food"`).
 
 ## Frame input (`input.zig`)
 
@@ -791,8 +793,8 @@ hidden direct child's slot alive from its always-built owner, without building t
 it owns the slot on its own node; a pointer and the caller owns it — the tab strip's `active`,
 a select's `value`, a disclosure's `expanded`, the rail's `collapsed`, a scroll view's
 `ScrollState`, the catalog's `CatalogState` (its sort, direction, open sort row and `kind`, a
-kind filter whose index the caller interprets, 0 being every kind; `hidden`, a bitset of the
-catalog's hidden entries by the caller's numbering below `max_hidden`, and `show_hidden`,
+kind filter whose index the caller interprets, 0 being every kind; `hidden`, the catalog's
+hidden entries by the names the caller keys them by, inline up to `Hidden.capacity`, and `show_hidden`,
 whether it lists those entries instead of the rest; bitwise zero is nothing hidden and the
 full list). A view that is only
 sometimes built keeps its state
@@ -933,11 +935,11 @@ sets exactly the fields of its literal, with no added tracking or transform:
 (a hairline's `line` fill). `roleColor(ctx, role)` gives the `Color` for a site that needs a
 value (a gradient stop, a helper that takes a color).
 
-**One tone mapping.** Templates keep their own `Tone` enums (`status`, `log`, `market_strip`,
-`stock_token`), and they all map a tag to the role of the same name, with
-`normal` → `fg` and `accent` → `acc`. `style.toneRole(tone)` is that mapping for any of them
-(resolved at comptime; a tag with no role is a compile error), `style.toneColor(ctx, tone)` its
-color and `style.tone(t)` its ink fragment.
+**Tones are roles.** A template's semantic tone (a status line's value, a strip's signal, a
+stock's value) is a `ThemeRole`, painted with `ink(role)` or `roleColor(ctx, role)`. The one tone
+enum outside this layer is the log's (`sim.log.Tone`, held in a save): `style.toneRole(tone)`
+maps its tags to the role of the same name, with `normal` → `fg` (resolved at comptime; a tag
+with no role is a compile error).
 
 **Verdicts.** A colour chosen from game data is stated as what the value means, a
 `style.Verdict` (`verdict.zig`), and one table maps each meaning to a role:
@@ -1031,8 +1033,8 @@ the state to its look, or to a struct of `Style`s when one state styles several 
 
 **What stays explicit.** A choice that mixes a control state with a game fact in one decision,
 picks a fill from a game fact (a verdict is glyph ink only), or follows geometry keeps the
-`if`: the market strip's TRADE label (it lifts while disabled), market_view's inventory row
-fill (posted or not), trade_dialog's lot ink (chosen or refused), the slider thumb's edge
+`if`: the market strip's TRADE label (it lifts while disabled), trade_dialog's lot ink (chosen
+or refused), the slider thumb's edge
 while dragging, the scroll
 thumb (it sits beside its viewport, so a rule on it has no control to read on its own and
 reads an enclosing viewport when nested), and colours picked by index or geometry (the reach

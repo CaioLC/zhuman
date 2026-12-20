@@ -1,20 +1,16 @@
 //! `eating` — the **shared EatingPolicy/PLAYER math**, pure and deterministic so every
 //! caller computes the *same* numbers from one place.
 //! The eating policy is a `0..100` slider value; this module maps it to the consumption rate
-//! and the derived PLAYER projections. Leaf module — imports only `std`, no UI, no sim — so it is
+//! and back, and names it. Leaf module — imports only `std`, no UI, no sim — so it is
 //! fully unit-tested and callable from both the template and a system.
 //!
 //! Contract (exact, from the prototype):
 //!   - **rate** is two exponential halves that meet at normal, `1.0×` at `50`: the lower half
-//!     climbs from the band's minimum, the upper to its maximum. The band is the caller's
-//!     (`Band.of` reads it from the sim's `Config`), so the numbers live there. The lower half
+//!     climbs from the range's minimum, the upper to its maximum. The range is the caller's
+//!     (`Range.of` reads it from the sim's `Config`), so the numbers live there. The lower half
 //!     is a ration; the upper half is a feast, steep on purpose.
 //!   - **word** thresholds on the slider value: `≤12 meager`, `≤28 lean`, `≤44 modest`,
 //!     `≤58 normal`, `≤72 hearty`, `≤88 generous`, otherwise `lavish`.
-//!   - **coverage** = `baseCoverage / rate` — how long the larder covers you (more eating ⇒
-//!     less coverage). **recovery** = `max(0.1, baseRecovery / rate)` — days to recover, one
-//!     decimal, floored at `0.1`.
-//! Act configs (base coverage / base recovery): Act I `5.2 / 0.224`, Act II `10.3 / 0.448`.
 
 const std = @import("std");
 

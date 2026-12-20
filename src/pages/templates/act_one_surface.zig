@@ -3,8 +3,7 @@
 //! step aside there). The surface owns the tabs, strips and per-view state; this file only says
 //! what Act I's three views are.
 //!
-//! MARKET is `market_view` with nobody in it: the lone actor's own row, and its INVENTORY of what
-//! it holds (`Player.own`), where a stepped offer is a `PostOffer` event.
+//! MARKET is `market_view`: an inventory of the goods the lone actor holds.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -81,8 +80,8 @@ pub const Result = struct {
     focus: bool,
     /// The strip's trailing action, or null on a focus view.
     market_action: ?El,
-    /// The generator, by building index, whose ACTIONS tile asked for the recipe dialog this
-    /// frame.
+    /// The generator, by its building's tag number (`RecipeState.bi`), whose ACTIONS tile asked
+    /// for the recipe dialog this frame.
     pick_recipe: ?u16 = null,
 };
 

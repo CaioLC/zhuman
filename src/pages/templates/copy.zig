@@ -1,7 +1,8 @@
 //! `copy` — the shelf's **prose leaves**: the one-line readouts and curtain lines a page
 //! shows between its templates. Each names a role and takes its colors from the theme, so a
 //! page says *what* a line is and never how it looks (`tools/boundary_check.sh` rejects a
-//! styled or text node in a page).
+//! styled or text node in a page). It also holds the words a page spells a stockpile with
+//! (`stockpile`): the simulation has no type for one, only the fields of `roster.Cost`.
 
 const ha = @import("ha");
 

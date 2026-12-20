@@ -182,7 +182,8 @@ pub const Diagnostics = struct {
     }
 };
 
-/// The definitions of the three files. Owns their memory.
+/// The definitions of the files, and what is worked out from them once they load. Owns their
+/// memory.
 pub const Catalog = struct {
     arena: std.heap.ArenaAllocator,
     goods: GoodsDescriptor = &.{},
@@ -229,6 +230,7 @@ pub const Catalog = struct {
         self.goods = goods;
     }
 
+    /// Every recipe's id fits `text.Id`, so an event or a component can carry it.
     pub fn load_recipes(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
         self.recipes = try self.parse(RecipeDescriptor, source, diag);
     }

@@ -1,6 +1,7 @@
 //! The simulation's events: the store's namespace (`ecs.Events(@This(), ReaderId)`, held on
-//! `sim.Resources.events`). Every public struct here is an event, plain fixed-size data that
-//! names agents, records and items by index and amounts by number, never by text.
+//! `sim.Resources.events`). Every public struct here is an event, plain fixed-size data: it names
+//! an agent by its entity, a good or a building by its tag (`ecs.Tag`), a recipe by its id held
+//! inline (`kernel/text.zig`'s `Id`), and an amount by number.
 //!
 //! A system writes an event through an `EventWriter(T)` param, or through `events.writer(T)` in an
 //! operation it calls, and reads one through an `EventReader(T, id)` param, with the cursor the
@@ -40,9 +41,8 @@ const GameState = @import("./state.zig").GameState;
 
 const Entity = ecs.Entity;
 /// What a payment, a draw or a refund moved, one line per good, fixed-size so an event can carry
-/// it. A line names its good by the good's index in the catalog's goods
-/// (`roster.Catalog.goods`). A resource is the total of the goods that count toward it, so what
-/// a resource amount moved is the goods it moved, line by line.
+/// it. A line names its good by its tag. A resource is the total of the goods that count toward
+/// it, so what a resource amount moved is the goods it moved, line by line.
 const Receipt = struct {
     /// The most lines a receipt holds; a line past it is dropped.
     pub const capacity = 12;
@@ -235,8 +235,7 @@ pub const NeighbourDeal = struct {
 /// `agent` traded with `with` in `direction`, moving `biomass_moved` materials (for a sell to
 /// the passerby, what it paid). A merchant trade names the lot by index in the merchant's
 /// records (`res.zig`'s `merchant.lots`) and how many lots it took. `acquired` is the good a buy
-/// from the passerby brought in, by catalog index, when it was one; `paid` is what the passerby
-/// paid for a sell.
+/// from the passerby brought in, when it was one; `paid` is what the passerby paid for a sell.
 pub const Traded = struct {
     agent: Entity,
     with: Who,
