@@ -254,6 +254,20 @@ test "clear empties every storage and resets ids" {
     try std.testing.expect(!w.has(b, test_comps.Hp));
 }
 
+test "a tag is named at run time by the world's Tag, and a Tag names its type back" {
+    try std.testing.expectEqualStrings("Marked", @tagName(TestWorld.Tag.Marked));
+    try std.testing.expect(TestWorld.TagType(.Marked) == test_tags.Marked);
+    try std.testing.expectEqual(@as(usize, 1), @typeInfo(TestWorld.Tag).@"enum".field_names.len);
+    var w = try TestWorld.init(std.testing.allocator);
+    defer w.deinit();
+    const e = w.spawn(.{test_tags.Marked});
+    const named: TestWorld.Tag = .Marked; // as data would carry it
+    const has = switch (named) {
+        inline else => |t| w.has(e, TestWorld.TagType(t)),
+    };
+    try std.testing.expect(has);
+}
+
 test "get through *const World yields ?*const T, through *World ?*T" {
     var w = try TestWorld.init(std.testing.allocator);
     defer w.deinit();

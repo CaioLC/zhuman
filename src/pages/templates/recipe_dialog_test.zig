@@ -1,6 +1,6 @@
 //! The recipe dialog, headless through the replay rig with the real font (SDL_ttf needs no
 //! window) and a software renderer over a surface for the yield icons, over a real world: an
-//! agent whose shack runs Make rope bag. Synthetic clicks and keys go through the router onto the
+//! agent whose shack runs Make rope bag, and who holds the wire snares. Synthetic clicks and keys go through the router onto the
 //! rows' stamped geometry, found by their accessible names, and the next frame's handler stage
 //! attaches what the dialog asked for.
 
@@ -12,6 +12,8 @@ const comp = ha.sim.comp;
 const roster = ha.sim.roster;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
+const Tag = ha.sim.ecs.Tag;
+const holdings = ha.sim.queries.holdings;
 const recipe_overlay = @import("./recipe_dialog.zig").recipe_overlay;
 
 const testing = std.testing;
@@ -19,6 +21,8 @@ const testing = std.testing;
 const RecipeFixture = struct {
     world: *World,
     e: Entity,
+    /// The agent's shack.
+    shack: Entity = 0,
     st: uic.UiState.RecipeState = .{},
     /// The dialog stood open after this frame's build.
     shown: bool = false,
@@ -60,16 +64,12 @@ const RecipeRig = struct {
         self.driver = uic.FrameDriver.init(&self.ui, &self.arena, testing.io, .none);
         self.world = try World.init(testing.allocator);
         const cat = &self.res.game.catalog;
-        const e = self.world.spawn(.{
-            comp.Vigor{ .v = 10, .max = 10 },
-            comp.InventoryFood{ .v = 10, .quality = 1, .spoils = 0 },
-            comp.InventoryBiomass{ .v = 40 },
-            comp.Buildings{},
-            comp.Generators{},
-            comp.Granted{},
-        });
-        self.world.get(e, comp.Generators).?.attached[cat.buildingIndex("shack").?] = cat.actionIndex("make_rope_bag").?;
-        self.fx = .{ .world = &self.world, .e = e };
+        const e = self.world.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
+        ha.sim.systems.stacks.set(&self.world, cat, e, .Shack, 1);
+        ha.sim.systems.stacks.set(&self.world, cat, e, .WireSnares, 1);
+        const shack = holdings.find(&self.world, e, .Shack).?;
+        self.world.add(shack, comp.GeneratorRun{ .attached = slotOf(cat, "make_rope_bag") });
+        self.fx = .{ .world = &self.world, .e = e, .shack = shack };
     }
 
     fn tearDown(self: *RecipeRig) void {
@@ -85,7 +85,7 @@ const RecipeRig = struct {
 
     /// Open the shack's dialog and run two frames, so the rows are stamped.
     fn open(self: *RecipeRig, r: *uic.Replay) !void {
-        self.fx.st = .{ .open = true, .bi = self.res.game.catalog.buildingIndex("shack").? };
+        self.fx.st = .{ .open = true, .bi = @intFromEnum(Tag.Shack) };
         try r.idle(2);
     }
 
@@ -103,11 +103,23 @@ const RecipeRig = struct {
         try r.frame(&.{ .{ .pointer_press = .{ .x = x, .y = y } }, .{ .pointer_release = .{ .x = x, .y = y } } });
     }
 
-    fn attached(self: *RecipeRig) ?u16 {
-        const cat = &self.res.game.catalog;
-        return self.world.get(self.fx.e, comp.Generators).?.attached[cat.buildingIndex("shack").?];
+    /// The id of the recipe the shack runs.
+    fn attached(self: *RecipeRig) []const u8 {
+        const slot = self.world.get(self.fx.shack, comp.GeneratorRun).?.attached.?;
+        return self.world.get(self.fx.shack, comp.Generator).?.v[slot];
+    }
+
+    fn run(self: *RecipeRig) *comp.GeneratorRun {
+        return self.world.get(self.fx.shack, comp.GeneratorRun).?;
     }
 };
+
+/// The place of recipe `id` in the shack's `Generator.v`.
+fn slotOf(cat: *const roster.Catalog, id: []const u8) ?u8 {
+    const gen = roster.find_good(cat, ha.sim.tag.Shack).?.component(comp.Generator).?;
+    for (gen.v, 0..) |listed, i| if (std.mem.eql(u8, listed, id)) return @intCast(i);
+    return null;
+}
 
 test "recipes: the dialog opens on the recipe running, one row per recipe the shack lists" {
     var rig: RecipeRig = undefined;
@@ -117,48 +129,45 @@ test "recipes: the dialog opens on the recipe running, one row per recipe the sh
     try rig.open(&r);
     try testing.expect(rig.fx.shown);
     const cat = &rig.res.game.catalog;
-    for (cat.building("shack").?.recipes) |id| _ = try rig.node(cat.actions[cat.actionIndex(id).?].name);
+    for (roster.find_good(cat, ha.sim.tag.Shack).?.component(comp.Generator).?.v) |id| _ = try rig.node(roster.find_recipe(cat, id).?.name);
     const running = try rig.node("Make rope bag");
     try testing.expect(running.state.selected);
     try testing.expectEqual(@as(?u64, running.key), rig.ui.focusedKey());
     try testing.expect(!(try rig.node("Make sandals")).state.selected);
 }
 
-test "recipes: a click on another recipe attaches it and closes; the one before keeps its progress" {
+test "recipes: a click on another recipe attaches it and closes; its cycle starts again in the generator's mode" {
     var rig: RecipeRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    const cat = &rig.res.game.catalog;
-    const rope_bag = cat.actionIndex("make_rope_bag").?;
-    rig.world.get(rig.fx.e, comp.Generators).?.progress[rope_bag] = 7;
+    rig.run().progress = 7;
+    rig.run().mode = .on;
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(RecipeFixture, &rig.fx));
     try rig.open(&r);
 
     try rig.click(&r, "Make sandals");
     try testing.expect(!rig.fx.st.open and !rig.fx.shown);
-    try testing.expectEqual(cat.actionIndex("make_sandals"), rig.attached());
-    try testing.expectEqual(@as(f32, 7), rig.world.get(rig.fx.e, comp.Generators).?.progress[rope_bag]);
-    // A switched recipe starts off, like any other.
-    try testing.expectEqual(comp.Generators.Mode.off, rig.world.get(rig.fx.e, comp.Generators).?.mode[cat.actionIndex("make_sandals").?]);
+    try testing.expectEqualStrings("make_sandals", rig.attached());
+    try testing.expectEqual(@as(f32, 0), rig.run().progress);
+    try testing.expectEqual(comp.GeneratorRun.Mode.on, rig.run().mode);
 }
 
 test "recipes: a click on the recipe running, or Escape, closes without a change" {
     var rig: RecipeRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    const cat = &rig.res.game.catalog;
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(RecipeFixture, &rig.fx));
     try rig.open(&r);
     try rig.click(&r, "Make rope bag");
     try testing.expect(!rig.fx.st.open);
     try testing.expectEqual(@as(usize, 0), rig.res.game.events.len(ha.sim.events.AttachRecipe));
-    try testing.expectEqual(cat.actionIndex("make_rope_bag"), rig.attached());
+    try testing.expectEqualStrings("make_rope_bag", rig.attached());
 
     try rig.open(&r);
     try r.frame(&.{.{ .key_press = .{ .key = .escape } }});
     try r.frame(&.{.{ .key_release = .{ .key = .escape } }});
     try testing.expect(!rig.fx.st.open);
-    try testing.expectEqual(cat.actionIndex("make_rope_bag"), rig.attached());
+    try testing.expectEqualStrings("make_rope_bag", rig.attached());
 }
 
 test "recipes: a generator with one recipe has no dialog" {
@@ -166,7 +175,7 @@ test "recipes: a generator with one recipe has no dialog" {
     try rig.setUp();
     defer rig.tearDown();
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(RecipeFixture, &rig.fx));
-    rig.fx.st = .{ .open = true, .bi = rig.res.game.catalog.buildingIndex("wire_snares").? };
+    rig.fx.st = .{ .open = true, .bi = @intFromEnum(Tag.WireSnares) };
     try r.idle(1);
     try testing.expect(!rig.fx.st.open and !rig.fx.shown);
 }

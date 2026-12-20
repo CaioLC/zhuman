@@ -62,43 +62,43 @@ fn only(res: *Resources, comptime T: type) ?T {
     return first;
 }
 
+const snares = Id.of("make_wire_snares").?;
+
 test "build refuses without mutating and emits Refused" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const bed = res.catalog.buildingIndex("wire_snares").?;
-    const e = agent(&w, 1); // short of the build order
-    _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .bi = bed });
+    const e = agent(&w, &res, 1); // short of the build order
+    _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .recipe = snares });
     ecs.run(&w, &res, build);
     try testing.expect(!w.has(e, comp.Busy));
-    try testing.expectEqual(@as(f32, 1), w.get(e, comp.InventoryBiomass).?.v);
+    try testing.expectEqual(@as(f32, 1), holdings.amount(&w, e, .Wood));
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v);
     try testing.expectEqual(events.Refused{ .agent = e, .event = .begin_build, .reason = .short }, only(&res, events.Refused).?);
     try testing.expect(only(&res, events.WorkBegun) == null);
 }
 
-test "build begins the work and emits WorkBegun; cancel salvages and emits BuildCancelled" {
+test "build begins the work and emits WorkBegun; cancel frees the body and emits BuildCancelled" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const bed = res.catalog.buildingIndex("wire_snares").?;
-    const order = res.catalog.buildings[bed].input.consumes.biomass;
-    const e = agent(&w, order);
-    _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .bi = bed });
+    const order = roster.find_recipe(&res.catalog, snares.slice()).?.cost.biomass;
+    const e = agent(&w, &res, order);
+    _ = res.events.writer(events.BeginBuild).push(.{ .agent = e, .recipe = snares });
     ecs.run(&w, &res, build);
-    try testing.expect(w.get(e, comp.Busy).?.isBuild(bed));
+    try testing.expect(w.get(e, comp.Busy).?.isBuild(snares.slice()));
     const begun = only(&res, events.WorkBegun).?;
-    try testing.expect(begun.doing.build == bed);
+    try testing.expect(begun.doing.build.is(snares.slice()));
     try testing.expectEqual(order, begun.paid.total());
 
     _ = res.events.writer(events.CancelBuild).push(.{ .agent = e });
     ecs.run(&w, &res, cancel);
     try testing.expect(!w.has(e, comp.Busy));
     const back = only(&res, events.BuildCancelled).?;
-    try testing.expectEqual(bed, back.bi);
-    try testing.expectApproxEqAbs(order * res.config.cancel_refund, back.refund.total(), 1e-5);
+    try testing.expect(back.recipe.is(snares.slice()));
+    try testing.expectEqual(@as(usize, 0), back.refund.slice().len); // its cost names no goods to salvage
     try testing.expect(only(&res, events.Refused) == null);
 }
 
@@ -107,10 +107,10 @@ test "cancel refuses on an idle body without mutating and emits Refused" {
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const e = agent(&w, 5);
+    const e = agent(&w, &res, 5);
     _ = res.events.writer(events.CancelBuild).push(.{ .agent = e });
     ecs.run(&w, &res, cancel);
-    try testing.expectEqual(@as(f32, 5), w.get(e, comp.InventoryBiomass).?.v);
+    try testing.expectEqual(@as(f32, 5), holdings.amount(&w, e, .Wood));
     try testing.expectEqual(events.Refused{ .agent = e, .event = .cancel_build, .reason = .nothing_to_cancel }, only(&res, events.Refused).?);
     try testing.expect(only(&res, events.BuildCancelled) == null);
 }

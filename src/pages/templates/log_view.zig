@@ -125,3 +125,13 @@ test "timeStamp: day from 1, time of day from the day's fraction" {
     try x("D1 18:00", timeStamp(&buf, 14.999999, 20)); // float drift absorbed
     try x("", timeStamp(&buf, 5, 0));
 }
+
+test "a line's tone paints the role of the same name, normal as fg" {
+    const eq = std.testing.expectEqual;
+    const R = style.ThemeRole;
+    try eq(R.dim, style.toneRole(Tone.dim));
+    try eq(R.fg, style.toneRole(Tone.normal));
+    try eq(R.good, style.toneRole(Tone.good));
+    try eq(R.warn, style.toneRole(Tone.warn));
+    try eq(R.danger, style.toneRole(Tone.danger));
+}

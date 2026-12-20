@@ -5,7 +5,6 @@
 const std = @import("std");
 const ha = @import("ha");
 
-const comp = ha.sim.comp;
 const uic = ha.ui_client;
 const vd = uic.style.verdict;
 const World = ha.sim.ecs.World;
@@ -81,10 +80,7 @@ test "PLAYER ends on the work pace: 100% at the normal ration, the slowest pace'
 test "PLAYER with no projection carries no lines, the pace among them" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    const e = w.spawn(.{comp.Granted{}, comp.Buildings{}});
-    const b = try project(arena.allocator(), &w, e);
+    const b = try project(arena.allocator(), null);
     try std.testing.expectEqual(@as(usize, 0), b.lines.len);
     try std.testing.expectEqualStrings("no projection", b.note.?);
 }

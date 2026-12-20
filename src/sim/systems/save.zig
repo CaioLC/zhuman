@@ -385,7 +385,6 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, file_versi
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-const run = @import("./run.zig");
 const ration = @import("./ration.zig");
 const encode = save_file.encode;
 const decode = save_file.decode;
@@ -410,16 +409,24 @@ fn only(res: *const Resources, comptime T: type) !?T {
     return first;
 }
 
-/// An Act I run with a little of everything: goods, a build in progress,
-/// a second entity with a tag, and a `Sim` with lines, reach, a passerby and an offer standing.
-fn settle(res: *Resources, w: *World) Entity {
+/// A player as a run spawns one: rested, eating, holding nothing.
+fn spawnPlayer(w: *World) Entity {
+    return w.spawn(.{ comp.Vigor{}, comp.Metabolism{}, comp.Holdings{}, tags.Player{} });
+}
+
+/// An Act I run with a little of everything: goods, one spent to zero, a generator with its run, a
+/// build in progress, a second entity with a tag, and a `Sim` with lines, reach and a passerby.
+fn seedRun(res: *Resources, w: *World) Entity {
     const cat = &res.catalog;
-    const e = run.spawn_player(w);
-    stacks_sys.set(w, cat, e, cat.goodIndex("sandals").?, 2);
-    stacks_sys.set(w, cat, e, cat.goodIndex("hatchet").?, 1);
-    w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
-    effects.apply(w, e, cat);
-    w.add(e, comp.Busy{ .doing = .{ .build = cat.goodIndex("hatchet").? }, .total = 5, .remaining = 2.125, .quality = 0.7 });
+    const e = spawnPlayer(w);
+    stacks_sys.set(w, cat, e, .Sandals, 2);
+    stacks_sys.set(w, cat, e, .Berries, 6.5);
+    stacks_sys.set(w, cat, e, .Hatchet, 1);
+    stacks_sys.set(w, cat, e, .Hatchet, 0); // spent, kept at zero
+    stacks_sys.set(w, cat, e, .Shack, 1);
+    w.add(holdings.find(w, e, .Shack).?, comp.GeneratorRun{ .attached = 1, .mode = .auto, .progress = 3.5 });
+    stacks_sys.set(w, cat, e, .FarmBed, 1);
+    w.add(e, comp.Busy{ .doing = .{ .build = Id.of("make_root_cellar").? }, .total = 5, .remaining = 2.125, .quality = 0.7 });
     w.get(e, comp.Vigor).?.v = 7.3;
 
     _ = w.spawn(.{ comp.Vigor{ .v = 1, .max = 3 }, tags.Dead{} });
@@ -428,9 +435,9 @@ fn settle(res: *Resources, w: *World) Entity {
     sim.elapsed = 1234.5;
     sim.tutorial_done = true;
     _ = res.random().int(u64);
-    sim.reach_seen[cat.goodIndex("hatchet").?] = true;
+    sim.reach_seen.insert(.RootCellar);
     sim.encounter = .{ .phase = .present, .id = 3, .remaining = 17.5, .stock = .{ 1, 2.5, 3, 4, 1, 1, 1 }, .visit = .{ -1, 2.5, 0, 1, 0, 0, -1 }, .sold = .{ 2, 0, 0, 0, 0, 0, 1 }, .bought = .{ 0, 3, 1, 0, 0, 0, 0 }, .level = .{ -2, 0, 4, 1, 0, -4, 0 } };
-    _ = neighbours_sys.post(&sim.neighbours.act_one, .{ .good = cat.goodIndex("sandals").? }, 1, 1);
+    sim.exchange = .{ .standing = true };
     sim.difficulty = .harsh;
     sim.log.now = 10;
     sim.log.push(.normal, "You wake alone. Cold. Hungry.");
@@ -453,9 +460,16 @@ fn expectWorldsEqual(a: *const World, b: *const World) !void {
     while (e < @max(a.next_id, b.next_id)) : (e += 1) {
         inline for (@typeInfo(comp).@"struct".decl_names) |name| {
             const T = @field(comp, name);
-            if (T == comp.Label) continue;
             try testing.expectEqual(a.has(e, T), b.has(e, T));
-            if (a.get(e, T)) |va| try testing.expect(std.meta.eql(va.*, b.get(e, T).?.*));
+            if (a.get(e, T)) |va| {
+                const vb = b.get(e, T).?;
+                if (T == comp.Generator) {
+                    try testing.expectEqual(va.v.len, vb.v.len);
+                    for (va.v, vb.v) |x, y| try testing.expectEqualStrings(x, y);
+                } else if (T == comp.Holdings) {
+                    try testing.expectEqualSlices(Entity, va.slice(), vb.slice());
+                } else try testing.expect(std.meta.eql(va.*, vb.*));
+            }
         }
         inline for (@typeInfo(tags).@"struct".decl_names) |name| {
             try testing.expectEqual(a.has(e, @field(tags, name)), b.has(e, @field(tags, name)));
@@ -467,22 +481,12 @@ fn expectSimsEqual(a: *Sim, b: *Sim) !void {
     try testing.expectEqual(a.elapsed, b.elapsed);
     try testing.expectEqual(a.tutorial_done, b.tutorial_done);
     try testing.expectEqual(a.prng.s, b.prng.s);
-    try testing.expectEqual(a.reach_seen, b.reach_seen);
+    try testing.expect(a.reach_seen.eql(b.reach_seen));
     try testing.expect(std.meta.eql(a.encounter, b.encounter));
     try testing.expect(std.meta.eql(a.merchant, b.merchant));
     try testing.expectEqual(a.exchange, b.exchange);
     try testing.expectEqual(a.population, b.population);
     try testing.expectEqual(a.difficulty, b.difficulty);
-    const na = &a.neighbours;
-    const nb = &b.neighbours;
-    try testing.expectEqual(na.n, nb.n);
-    for (neighbours.peopleOf(na), neighbours.peopleOf(nb)) |x, y| try testing.expect(std.meta.eql(x, y));
-    try testing.expect(std.meta.eql(na.sell_posts, nb.sell_posts));
-    try testing.expect(std.meta.eql(na.buy_posts, nb.buy_posts));
-    try testing.expectEqual(na.act_one.qty, nb.act_one.qty);
-    try testing.expectEqual(na.history_len, nb.history_len);
-    for (na.history[0..na.history_len], nb.history[0..nb.history_len]) |x, y| try testing.expectEqual(x, y);
-    try testing.expectEqual(na.seeded, nb.seeded);
     try testing.expectEqual(a.log.pushed, b.log.pushed);
     try testing.expectEqual(a.log.now, b.log.now);
     try testing.expectEqual(a.log.head, b.log.head);
@@ -503,22 +507,27 @@ test "a run survives capture, ZON and apply exactly" {
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    _ = settle(&res, &w);
-    try testing.expectEqual(@as(u32, 1), neighbours.offerCount(&res.sim.neighbours.act_one));
+    _ = seedRun(&res, &w);
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     const s = try capture(a, &res, &w);
-    try testing.expectEqual(@as(usize, 2), s.agents.len);
+    try testing.expectEqual(@as(usize, 2), s.agents.len); // the player and the dead; the goods under the player
+    try testing.expectEqual(@as(usize, 5), s.agents[0].goods.?.len);
+    try testing.expect(s.agents[1].goods == null); // no agent
     const text = try encode(a, &s);
+    // Goods by their tags' names, the run's recipe by id, nothing a definition sets.
+    try testing.expect(std.mem.indexOf(u8, text, "\"Sandals\"") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "\"make_rope_bag\"") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "decay") == null);
     const back = try decode(a, try a.dupeSentinel(u8, text, 0));
 
     var res2 = Resources{ .catalog = try shipped() };
     defer res2.catalog.deinit();
     var w2 = try World.init(testing.allocator);
     defer w2.deinit();
-    _ = run.spawn_player(&w2); // what the load replaces
+    _ = spawnPlayer(&w2); // what the load replaces
     res2.states.set(.act_one);
     const report = apply(&res2, &w2, &back);
     try testing.expectEqual(@as(u32, 0), report.dropped);
@@ -534,7 +543,7 @@ test "the run's difficulty survives a save; a file written without it loads as t
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    _ = run.spawn_player(&w);
+    _ = spawnPlayer(&w);
     res.sim.difficulty = .barren;
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -561,73 +570,75 @@ test "the run's difficulty survives a save; a file written without it loads as t
     try testing.expectEqual(res_mod.Difficulty.temperate, res2.requested.difficulty);
 }
 
-test "an Act I run's offers survive a save by their holdings' ids; one naming a good the roster lacks is dropped" {
-    var res = Resources{ .catalog = try shipped(), .states = .{ .current = .act_one } };
-    defer res.catalog.deinit();
-    const cat = &res.catalog;
-    var w = try World.init(testing.allocator);
-    defer w.deinit();
-    _ = run.spawn_player(&w);
-    _ = neighbours_sys.post(&res.sim.neighbours.act_one, .{ .good = cat.goodIndex("hatchet").? }, 1, 1);
-    _ = neighbours_sys.post(&res.sim.neighbours.act_one, .{ .good = cat.goodIndex("sandals").? }, 2, 2);
-
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const text = try encode(a, &(try capture(a, &res, &w)));
-    try testing.expect(std.mem.indexOf(u8, text, "\"hatchet\"") != null);
-    const back = try decode(a, try a.dupeSentinel(u8, text, 0));
-
-    var res2 = Resources{ .catalog = try shipped() };
-    defer res2.catalog.deinit();
-    var w2 = try World.init(testing.allocator);
-    defer w2.deinit();
-    try testing.expectEqual(@as(u32, 0), apply(&res2, &w2, &back).dropped);
-    try expectSimsEqual(&res.sim, &res2.sim);
-    try testing.expectEqual(@as(u32, 2), neighbours.standing(&res2.sim.neighbours).offers);
-
-    var gone = back;
-    gone.sim.neighbours.act_one = &.{ .{ .id = "sandals", .qty = 1 }, .{ .id = "no_such_good", .qty = 1 } };
-    var w3 = try World.init(testing.allocator);
-    defer w3.deinit();
-    try testing.expectEqual(@as(u32, 1), apply(&res2, &w3, &gone).dropped);
-    try testing.expectEqual(@as(u16, 1), neighbours.offerOf(&res2.sim.neighbours.act_one, .{ .good = cat.goodIndex("sandals").? }));
-    try testing.expectEqual(@as(u32, 1), neighbours.offerCount(&res2.sim.neighbours.act_one));
-}
-
-test "a record naming an id the roster no longer has is dropped and counted" {
+test "an older file's neighbour book is passed over: the run loads, and a capture writes none" {
     var res = Resources{ .catalog = try shipped() };
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    const goods = [_]GoodSave{ .{ .id = "sandals", .count = 1 }, .{ .id = "no_such_good", .count = 3 } };
-    const verbs = [_][]const u8{ "forage", "no_such_verb" };
-    const agents = [_]AgentSave{.{
-        .tags = &.{.Player},
-        .vigor = .{},
-        .granted = .{},
-        .verbs = &verbs,
-        .goods = &goods,
-        .busy = .{ .doing = .{ .labor = "no_such_verb" }, .total = 1, .remaining = 1, .quality = 1 },
-    }};
-    const s = Save{
-        .version = version,
-        .state = .act_one,
-        .sim = .{ .elapsed = 0, .tutorial_done = false, .prng = .{ 1, 2, 3, 4 }, .reach_seen = &.{"gone_too"}, .encounter = .{}, .merchant = .{}, .exchange = .{}, .population = 48, .neighbours = .{}, .log = .{} },
-        .agents = &agents,
-    };
-    const report = apply(&res, &w, &s);
-    // The good, the work and the reach entry; the older file's own verbs are passed over.
-    try testing.expectEqual(@as(u32, 3), report.dropped);
-    try testing.expectEqual(@as(f32, 1), stacks.amount(&w, 0, res.catalog.goodIndex("sandals").?));
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const old =
+        \\.{ .version = 6, .state = .act_two,
+        \\   .sim = .{ .elapsed = 0, .tutorial_done = false, .prng = .{ 1, 2, 3, 4 }, .reach_seen = .{}, .encounter = .{}, .merchant = .{}, .exchange = .{}, .population = 48, .log = .{},
+        \\       .neighbours = .{
+        \\           .agents = .{ .{ .first = 1, .trade = .fisher, .sells = .{ 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, .coin = 22 } },
+        \\           .sell_posts = .{ .{}, .{ .qty = 2, .price = 5 } },
+        \\           .act_one = .{ .{ .id = "sandals", .qty = 1 } },
+        \\           .history = .{ .{ .item = 0, .coin = 4 } },
+        \\           .seeded = true,
+        \\       } },
+        \\   .agents = .{} }
+    ;
+    try testing.expectEqual(@as(u32, 0), apply(&res, &w, &(try decode(a, try a.dupeSentinel(u8, old, 0)))).dropped);
+    try testing.expectEqual(GameState.act_two, res.states.current);
+    const text = try encode(a, &(try capture(a, &res, &w)));
+    try testing.expect(std.mem.indexOf(u8, text, "neighbours") == null);
+}
+
+test "an older file's balances and buildings load; a name or an id the roster no longer has is dropped and counted" {
+    var res = Resources{ .catalog = try shipped() };
+    defer res.catalog.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const old =
+        \\.{ .version = 6, .state = .act_one,
+        \\   .sim = .{ .elapsed = 0, .tutorial_done = false, .prng = .{ 1, 2, 3, 4 }, .reach_seen = .{ "gone_too", "RootCellar", "Sandals" }, .encounter = .{}, .merchant = .{}, .exchange = .{}, .population = 48, .log = .{} },
+        \\   .agents = .{ .{
+        \\       .tags = .{.Player},
+        \\       .vigor = .{},
+        \\       .food = .{ .v = 11.6, .quality = 1, .spoils = 0.1 },
+        \\       .biomass = .{ .v = 31 },
+        \\       .coin = .{ .v = 4 },
+        \\       .granted = .{ .vigor_ceiling = 1, .food_quality = 0, .spoil_scale = 0.5 },
+        \\       .verbs = .{ "forage", "no_such_verb" },
+        \\       .goods = .{ .{ .id = "Sandals", .count = 1 }, .{ .id = "sandals", .count = 3 }, .{ .id = "Shack", .count = 1, .run = .{ .attached = "no_such_recipe", .mode = .on, .progress = 2 } } },
+        \\       .buildings = .{ .{ .id = "FarmBed", .count = 1 }, .{ .id = "root_cellar", .count = 1 } },
+        \\       .busy = .{ .doing = .{ .labor = "no_such_verb" }, .total = 1, .remaining = 1, .quality = 1 },
+        \\   } } }
+    ;
+    const report = apply(&res, &w, &(try decode(a, try a.dupeSentinel(u8, old, 0))));
+    // An older id for the sandals and the cellar, the Shack's recipe, the reach entry and the work;
+    // the balances, the granted record and the verbs are passed over.
+    try testing.expectEqual(@as(u32, 5), report.dropped);
+    try testing.expect(w.has(0, tags.Player) and w.has(0, comp.Holdings));
+    try testing.expectEqual(@as(f32, 1), holdings.amount(&w, 0, .Sandals));
+    try testing.expectEqual(@as(f32, 1), holdings.amount(&w, 0, .FarmBed)); // a building kept apart, placed as a good
+    const run = w.get(holdings.find(&w, 0, .Shack).?, comp.GeneratorRun).?;
+    try testing.expectEqual(comp.GeneratorRun{ .attached = null, .mode = .on, .progress = 0 }, run.*);
     try testing.expect(!w.has(0, comp.Busy));
-    try testing.expect(w.has(0, tags.Player));
+    try testing.expect(res.sim.reach_seen.contains(.RootCellar));
+    try testing.expect(!res.sim.reach_seen.contains(.Sandals)); // a good has no reach
+    const text = try encode(a, &(try capture(a, &res, &w)));
+    for ([_][]const u8{ "granted", "biomass", "verbs", "buildings" }) |gone| try testing.expect(std.mem.indexOf(u8, text, gone) == null);
 }
 
 test "a version-3 file's labor in progress loads and goes on" {
     var res = Resources{ .catalog = try shipped(), .states = .{ .current = .act_one } };
     defer res.catalog.deinit();
-    const cat = &res.catalog;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -639,8 +650,7 @@ test "a version-3 file's labor in progress loads and goes on" {
     var w3 = try World.init(testing.allocator);
     defer w3.deinit();
     try testing.expectEqual(@as(u32, 0), apply(&res, &w3, &(try decode(a, try a.dupeSentinel(u8, old, 0)))).dropped);
-    const busy = w3.get(0, comp.Busy).?;
-    try testing.expect(busy.isLabor(cat.actionIndex("forage").?));
+    try testing.expect(w3.get(0, comp.Busy).?.isLabor("forage"));
 }
 
 test "a version-2 file's generator records are passed over; a capture writes none" {
@@ -677,7 +687,7 @@ test "write then read through a directory; peek gives the act, the day and the p
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    _ = settle(&res, &w);
+    _ = seedRun(&res, &w);
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -708,7 +718,7 @@ test "SaveRun writes the slot it names, and LoadRun reads it back into an equal 
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    _ = settle(&res, &w);
+    _ = seedRun(&res, &w);
     _ = res.events.writer(events.SaveRun).push(.{ .slot = 1 });
     ecs.run(&w, &res, save_run);
     try testing.expectEqual(@as(?events.Saved, .{ .slot = 1 }), try only(&res, events.Saved));
@@ -718,7 +728,7 @@ test "SaveRun writes the slot it names, and LoadRun reads it back into an equal 
     defer res2.catalog.deinit();
     var w2 = try World.init(testing.allocator);
     defer w2.deinit();
-    _ = run.spawn_player(&w2); // what the load replaces
+    _ = spawnPlayer(&w2); // what the load replaces
     res2.states.set(.act_two);
     _ = res2.events.writer(events.LoadRun).push(.{ .slot = 1 });
     ecs.run(&w2, &res2, load_run);
@@ -736,7 +746,7 @@ test "a SaveRun the run cannot take writes nothing and is refused" {
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    _ = run.spawn_player(&w);
+    _ = spawnPlayer(&w);
     // On the title, then in an act with a transition pending.
     _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
     ecs.run(&w, &res, save_run);
@@ -761,7 +771,7 @@ test "a LoadRun of an empty slot is refused and leaves the run as it was" {
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    const e = settle(&res, &w);
+    const e = seedRun(&res, &w);
     const next_id = w.next_id;
     res.time.dt = 0.05;
     _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 2 });
@@ -784,7 +794,7 @@ test "after a load no handler reads an event written before it" {
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    const e = settle(&res, &w);
+    const e = seedRun(&res, &w);
     const rate = w.get(e, comp.Metabolism).?.rate;
     _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
     ecs.run(&w, &res, save_run);

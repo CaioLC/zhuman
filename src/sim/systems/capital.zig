@@ -19,7 +19,6 @@ const effects = @import("../queries/effects.zig");
 const effects_sys = @import("./effects.zig");
 const ledger = @import("../queries/ledger.zig");
 const ledger_sys = @import("./ledger.zig");
-const actions = @import("./actions.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
@@ -182,14 +181,8 @@ fn logged(w: *World, res: *Resources) void {
     world.run(w, res, @import("./log.zig").log);
 }
 
-fn spawn_test_agent(w: *World, materials: f32) Entity {
-    return w.spawn(.{
-        comp.Vigor{ .v = 10, .max = 10 },
-        comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0.05 },
-        comp.InventoryBiomass{ .v = materials },
-        comp.Buildings{},
-        comp.Granted{},
-    });
+fn heldVerb(w: *World, e: Entity, cat: *const Catalog, id: []const u8) bool {
+    return effects.held(cat, &holdings.tally(w, e).?, recipe(cat, id));
 }
 
 fn count(w: *World, e: Entity, cat: *const Catalog, id: []const u8) u32 {
@@ -197,283 +190,194 @@ fn count(w: *World, e: Entity, cat: *const Catalog, id: []const u8) u32 {
     return w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?];
 }
 
-fn heldVerb(w: *World, e: Entity, cat: *const Catalog, id: []const u8) bool {
-    return effects.held(cat, effects.holdingsOf(w, e).?, cat.actionIndex(id).?);
+/// The last live event of `T`, or null when there is none.
+fn last(res: *Resources, comptime T: type) ?T {
+    var cursor: u64 = 0;
+    const r = res.events.readerAt(T, &cursor);
+    var out: ?T = null;
+    while (r.next()) |ev| out = ev;
+    return out;
 }
 
-test "build pays upfront and starts the work; finish raises the garden bed and opens its recipe" {
+test "build pays upfront and starts the work; finish raises the root cellar and its first unit" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const bed = cat.buildingIndex("farm_bed").?;
-    const price = cat.buildings[bed].input.consumes;
-    const e = spawn_test_agent(&w, price.biomass); // exactly the order — spendable to 0
-    try testing.expect(!heldVerb(&w, e, cat, "tend_garden")); // no bed, no recipe
+    const cellar = recipe(cat, "make_root_cellar");
+    const price = cellar.cost;
+    const e = spawn_test_agent(&w, &res, 20, price.biomass); // exactly the order — spendable to 0
+    stacks_sys.set(&w, cat, e, .Shovel, 1); // its gate
 
-    try testing.expect(begin(&w, e, &res, bed) == null);
+    try testing.expect(begin(&w, e, &res, "make_root_cellar") == null);
 
-    // Paid and busy — the bed doesn't exist until the work completes.
-    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "farm_bed"));
-    try testing.expect(!heldVerb(&w, e, cat, "tend_garden"));
-    try testing.expectEqual(10 - price.energy, w.get(e, comp.Vigor).?.v);
-    try testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryBiomass).?.v); // spent to 0
-    const b = w.get(e, comp.Busy).?;
-    try testing.expect(b.isBuild(bed));
+    // Paid and busy — the cellar doesn't exist until the work completes.
+    try testing.expectEqual(@as(u32, 0), capital.buildingCount(&w, e, .RootCellar));
+    try testing.expectEqual(20 - price.energy, w.get(e, comp.Vigor).?.v);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // spent to 0, in wood
+    const b = w.get(e, comp.Busy).?.*;
+    try testing.expect(b.isBuild("make_root_cellar"));
     try testing.expectEqual(res_mod.hours_to_secs(price.hours, res.config.secs_per_day), b.total);
-
-    finish(&w, e, &res, bed);
-    logged(&w, &res);
-    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "farm_bed"));
-    try testing.expect(heldVerb(&w, e, cat, "tend_garden")); // the recipe it runs
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    var want: [160]u8 = undefined;
-    const line = try std.mem.print(&want, "{s} built. {s}", .{ cat.buildings[bed].name, cat.buildings[bed].copy });
-    try testing.expectEqualStrings(line, res.sim.log.get(0).text());
-}
-
-test "begin refuses when unaffordable or busy; the quote says why" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = try test_res();
-    defer res.catalog.deinit();
-    const cat = &res.catalog;
-    const rod = cat.buildingIndex("wire_snares").?;
-    const order = cat.buildings[rod].input.consumes.biomass;
-    const e = spawn_test_agent(&w, order - 1); // one material short
-
-    try testing.expectEqual(capital.Standing.short, capital.quote(&w, e, cat, .temperate, rod).?.standing);
-    try testing.expectEqual(roster.Resource.biomass, capital.quote(&w, e, cat, .temperate, rod).?.short.?);
-    try testing.expectEqual(Reason.short, begin(&w, e, &res, rod).?);
-    try testing.expect(!w.has(e, comp.Busy)); // refused, no work started
-    try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v); // unpaid
-
-    w.get(e, comp.InventoryBiomass).?.v = order + 12;
-    _ = begin(&w, e, &res, rod); // starts the build
-    try testing.expectEqual(capital.Standing.busy, capital.quote(&w, e, cat, .temperate, rod).?.standing);
-    try testing.expectEqual(Reason.busy, begin(&w, e, &res, rod).?); // must refuse, not double-pay
-    try testing.expectEqual(@as(f32, 12), w.get(e, comp.InventoryBiomass).?.v); // paid once
+    const begun = only(&res, events.WorkBegun).?;
+    try testing.expect(begun.doing.build.is("make_root_cellar"));
+    try testing.expectEqual(Tag.Wood, begun.paid.slice()[0].good); // the receipt names the goods
+    try testing.expectEqual(price.biomass, begun.paid.total());
 
     w.remove(e, comp.Busy);
-    finish(&w, e, &res, rod);
-    try testing.expectEqual(@as(u32, 1), capital.quote(&w, e, cat, .temperate, rod).?.count); // owned, and still buildable
-    _ = begin(&w, e, &res, rod); // 12 materials short of a second
+    finish(&w, e, &res, b.doing.build);
+    try testing.expectEqual(@as(u32, 1), capital.buildingCount(&w, e, .RootCellar));
+    try testing.expect(capital.owns(&w, e, cat, .RootCellar));
+    const done = only(&res, events.WorkDone).?;
+    try testing.expect(done.doing.build.is("make_root_cellar"));
+    try testing.expectEqual(Tag.RootCellar, done.receipt.slice()[0].good);
+    try testing.expectEqual(@as(u32, 1), done.owned);
+}
+
+test "begin refuses when unaffordable or busy, and a name that raises nothing; the quote says why" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const snares = recipe(cat, "make_wire_snares");
+    const order = snares.cost.biomass;
+    const e = spawn_test_agent(&w, &res, 10, order - 1); // one material short
+
+    try testing.expectEqual(capital.Standing.short, capital.quote(&w, e, cat, .temperate, snares).?.standing);
+    try testing.expectEqual(Reason.short, begin(&w, e, &res, "make_wire_snares").?);
+    try testing.expect(!w.has(e, comp.Busy)); // refused, no work started
+    try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v); // unpaid
+    try testing.expectEqual(Reason.unavailable, begin(&w, e, &res, "forage").?); // labor, not a build
+    try testing.expectEqual(Reason.unavailable, begin(&w, e, &res, "make_nothing").?);
+
+    stacks_sys.set(&w, cat, e, .Wood, order + 3);
+    try testing.expect(begin(&w, e, &res, "make_wire_snares") == null); // starts the build
+    try testing.expectEqual(capital.Standing.busy, capital.quote(&w, e, cat, .temperate, snares).?.standing);
+    try testing.expectEqual(Reason.busy, begin(&w, e, &res, "make_wire_snares").?); // must refuse, not double-pay
+    try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Wood)); // paid once
+
+    w.remove(e, comp.Busy);
+    finish(&w, e, &res, roster.id_of(snares));
+    try testing.expectEqual(@as(u32, 1), capital.quote(&w, e, cat, .temperate, snares).?.count); // owned, and still buildable
+    _ = begin(&w, e, &res, "make_wire_snares"); // short of a second
     try testing.expect(!w.has(e, comp.Busy));
 }
 
-test "a repeat build is stock: the count rises, the effect does not" {
+test "a repeat build is stock: the count rises, one kind raised" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const bed = cat.buildingIndex("wire_snares").?;
-    const e = spawn_test_agent(&w, cat.buildings[bed].input.consumes.biomass * 3);
+    const snares = recipe(cat, "make_wire_snares");
+    const e = spawn_test_agent(&w, &res, 10, snares.cost.biomass * 3);
 
-    _ = begin(&w, e, &res, bed);
-    finish(&w, e, &res, bed);
+    _ = begin(&w, e, &res, "make_wire_snares");
     w.remove(e, comp.Busy);
-    const once = w.get(e, comp.Vigor).?.max;
-    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "leaf_bed"));
-    try testing.expectEqual(@as(f32, 11), once); // the first bed is capital in use
+    finish(&w, e, &res, roster.id_of(snares));
+    try testing.expectEqual(@as(u32, 1), capital.buildingCount(&w, e, .WireSnares));
 
-    _ = begin(&w, e, &res, bed);
-    finish(&w, e, &res, bed);
+    _ = begin(&w, e, &res, "make_wire_snares");
     w.remove(e, comp.Busy);
-    try testing.expectEqual(@as(u32, 2), count(&w, e, cat, "leaf_bed"));
-    try testing.expectEqual(once, w.get(e, comp.Vigor).?.max); // no second ceiling
-    logged(&w, &res);
-    try testing.expectEqualStrings("Another leaf bed. You have 2.", res.sim.log.get(0).text());
+    finish(&w, e, &res, roster.id_of(snares));
+    try testing.expectEqual(@as(u32, 2), capital.buildingCount(&w, e, .WireSnares));
+    try testing.expectEqual(@as(u32, 2), last(&res, events.WorkDone).?.owned);
     try testing.expectEqual(@as(u32, 1), capital.buildingsOwned(&w, e, cat)); // kinds, not units
 }
 
-test "a spare good keeps its effect; the last one takes it" {
+test "a spare good stays owned; the last one leaves, and its breaking is an event" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const sandals = cat.goodIndex("sandals").?;
-    const forage = cat.actionIndex("forage").?;
-    const e = spawn_test_agent(&w, 0);
-    const base = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy;
-    acquire(&w, e, &res, sandals, 2);
-    const once = effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy;
-    try testing.expect(once < base); // the first pair is capital in use
+    const e = spawn_test_agent(&w, &res, 10, 0);
+    try testing.expect(!heldVerb(&w, e, cat, "hunt"));
+    acquire(&w, e, &res, .Spear, 2);
+    try testing.expect(heldVerb(&w, e, cat, "hunt")); // the spear opens the hunt
 
-    // Losing a spare keeps the discount; losing the last pair takes it back.
-    break_one(&w, e, &res, sandals);
-    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(once, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy);
-    break_one(&w, e, &res, sandals);
-    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "sandals"));
-    try testing.expectEqual(base, effects.verb(cat, effects.holdingsOf(&w, e).?, forage, .temperate).?.consumes.energy);
-    logged(&w, &res);
-    try testing.expectEqualStrings("Your sandals broke.", res.sim.log.get(0).text());
+    // Losing a spare keeps the verb; losing the last spear takes it.
+    break_one(&w, e, &res, .Spear);
+    try testing.expectEqual(@as(f32, 1), holdings.amount(&w, e, .Spear));
+    try testing.expect(heldVerb(&w, e, cat, "hunt"));
+    break_one(&w, e, &res, .Spear);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Spear));
+    try testing.expect(!heldVerb(&w, e, cat, "hunt"));
+    try testing.expectEqual(Tag.Spear, last(&res, events.GoodBroke).?.good);
+    break_one(&w, e, &res, .Spear); // nothing left to break: no event
+    try testing.expectEqual(@as(usize, 2), res.events.len(events.GoodBroke));
+
+    // A trade with no agent moves nothing.
+    const stranger = w.spawn(.{comp.Vigor{}});
+    acquire(&w, stranger, &res, .Spear, 1);
+    try testing.expect(holdings.find(&w, stranger, .Spear) == null);
 }
 
-test "the hatchet unlocks splitting wood; a building on it refuses until then" {
+test "the shelter waits on its gates, and owning it ends Act I" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const shelter = recipe(cat, "make_shelter");
+    const e = spawn_test_agent(&w, &res, 13, shelter.cost.biomass + 80); // the price and 80 over
+    stacks_sys.set(&w, cat, e, .Firepit, 1);
+    stacks_sys.set(&w, cat, e, .LeafBed, 1);
+
+    // Its gate: without the rope bag the shelter needs it.
+    try testing.expectEqual(capital.Standing.needs, capital.quote(&w, e, cat, .temperate, shelter).?.standing);
+    try testing.expectEqualStrings("RopeBag", capital.firstUnmetGate(&w, e, cat, shelter).?);
+    try testing.expectEqual(Reason.needs, begin(&w, e, &res, "make_shelter").?);
+    try testing.expect(!w.has(e, comp.Busy));
+
+    stacks_sys.set(&w, cat, e, .RopeBag, 1);
+    try testing.expect(begin(&w, e, &res, "make_shelter") == null);
+    try testing.expect(w.get(e, comp.Busy).?.isBuild("make_shelter"));
+    try testing.expectEqual(@as(f32, 13 - shelter.cost.energy), w.get(e, comp.Vigor).?.v);
+    try testing.expectEqual(@as(f32, 80), holdings.amount(&w, e, .Wood)); // what was over the price
+    try testing.expect(!capital.ownsMilestone(&w, e, cat, .act_one));
+
+    w.remove(e, comp.Busy);
+    finish(&w, e, &res, roster.id_of(shelter));
+    try testing.expect(capital.ownsMilestone(&w, e, cat, .act_one));
+}
+
+test "cancel salvages half the build's goods, frees the body, and raises nothing" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res_over(.{
-        .actions =
-        \\.{ .{ .id = "chop_wood", .name = "Split wood", .input = .{ .consumes = .{ .energy = 3.0, .hours = 5.0 }, .requires = .{ .any = .{"hatchet"} } },
-        \\      .output = .{ .biomass = .{ .uniform = 8.0 } } } }
-        ,
         .goods =
-        \\.{ .{ .id = "hatchet", .name = "Hatchet" } }
+        \\.{
+        \\    .{ .name = "Wood", .attr = .{ .good = true, .biomass = 1.0 }, .effects = null, .copy = null },
+        \\    .{ .name = "Plank", .attr = .{ .good = true, .biomass = 2.0 }, .effects = null, .copy = null },
+        \\    .{ .name = "SawPit", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\}
         ,
-        .buildings =
-        \\.{ .buildings = .{
-        \\    .{ .id = "work_gloves", .name = "Chopping block",
-        \\       .input = .{ .consumes = .{ .energy = 1.0, .hours = 4.0, .biomass = 4.0 }, .requires = .{ .all = .{"chop_wood"} } },
-        \\       .effects = .{ .{ .scale = .{ .target = "chop_wood", .stat = .energy, .by = 0.75 } } } },
-        \\} }
+        .recipes =
+        \\.{ .{ .id = "make_saw_pit", .name = "Build saw pit", .cost = .{ .energy = 2.0, .hours = 8.0, .biomass = 6.0, .items = .{.{ .name = "Plank", .n = 4 }} },
+        \\      .gates = null, .output = .{ .items = .{.{ .name = "SawPit", .draw = .{ .fixed = 1.0 } }} } } }
         ,
     });
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const e = spawn_test_agent(&w, 100);
-    const hatchet = cat.goodIndex("hatchet").?;
-    const gloves = cat.buildingIndex("work_gloves").?;
-    try testing.expect(!heldVerb(&w, e, cat, "chop_wood")); // not held bare-handed
+    const e = spawn_test_agent(&w, &res, 10, 6);
+    stacks_sys.set(&w, cat, e, .Plank, 4);
 
-    // No hatchet ⟹ no Split wood ⟹ the block has nothing to improve.
-    try testing.expectEqual(capital.Standing.needs, capital.quote(&w, e, cat, .temperate, gloves).?.standing);
-    try testing.expectEqual(Reason.needs, begin(&w, e, &res, gloves).?);
-    try testing.expect(!w.has(e, comp.Busy)); // refused, not a panic
-    try testing.expectEqual(@as(f32, 100), w.get(e, comp.InventoryBiomass).?.v); // unpaid
-
-    acquire(&w, e, &res, hatchet, 1);
-    try testing.expect(heldVerb(&w, e, cat, "chop_wood"));
-    try testing.expect(capital.gatesMet(&w, e, cat, gloves));
-    _ = begin(&w, e, &res, gloves);
-    try testing.expect(w.has(e, comp.Busy));
-    w.remove(e, comp.Busy);
-
-    break_one(&w, e, &res, hatchet);
-    try testing.expect(!heldVerb(&w, e, cat, "chop_wood")); // the verb leaves with the tool
-}
-
-/// An agent stocked to build a shelter: its gate (the rope bag and leaf bed) and the unlock's
-/// three conditions all met, and enough materials for the price.
-fn spawn_settler(w: *World, cat: *const Catalog) Entity {
-    const e = w.spawn(.{
-        comp.Vigor{ .v = 13, .max = 20 }, // 13 >= the absolute 12, max is irrelevant
-        comp.InventoryFood{ .v = 25, .quality = 1, .spoils = 0 }, // >= the unlock's 15
-        comp.InventoryBiomass{ .v = cat.building("shelter").?.input.consumes.biomass + 80 }, // the price and 80 over
-        comp.Buildings{},
-        comp.Granted{},
-    });
-    stacks_sys.set(w, cat, e, cat.goodIndex("rope_bag").?, 1);
-    const blds = w.get(e, comp.Buildings).?;
-    for ([_][]const u8{ "root_cellar", "farm_bed", "wire_snares", "coop" }) |id| {
-        blds.count[cat.buildingIndex(id).?] = 1; // five buildings raised >= the unlock's 5
-    }
-    return e;
-}
-
-test "the shelter is offered only once its standing conditions are met" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = try test_res();
-    defer res.catalog.deinit();
-    const cat = &res.catalog;
-    const shelter = cat.buildingIndex("shelter").?;
-    const e = spawn_settler(&w, cat);
-
-    try testing.expectEqual(@as(u32, 5), capital.buildingsOwned(&w, e, cat));
-    try testing.expect(capital.unlockMet(&w, e, cat, shelter));
-    try testing.expect(!capital.ownsMilestone(&w, e, cat, .act_one));
-
-    _ = begin(&w, e, &res, shelter);
-    try testing.expect(w.get(e, comp.Busy).?.isBuild(shelter));
-    try testing.expectEqual(@as(f32, 5), w.get(e, comp.Vigor).?.v); // 13 - 8 energy
-    try testing.expectEqual(@as(f32, 80), w.get(e, comp.InventoryBiomass).?.v); // what was over the price
-
-    // Vigor fell below the absolute 12 mid-build — the work is already paid for, so it stands.
-    try testing.expect(!capital.unlockMet(&w, e, cat, shelter));
-
-    finish(&w, e, &res, shelter);
-    try testing.expect(capital.ownsMilestone(&w, e, cat, .act_one));
-    try testing.expectEqual(@as(u32, 4), capital.capacity(&w, e, cat));
-}
-
-test "each standing condition refuses the shelter on its own" {
-    var res = try test_res();
-    defer res.catalog.deinit();
-    const cat = &res.catalog;
-    const shelter = cat.buildingIndex("shelter").?;
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    // Its gate: without the rope bag the shelter needs it, before any standing condition.
-    {
-        const e = spawn_settler(&w, cat);
-        stacks_sys.set(&w, cat, e, cat.goodIndex("rope_bag").?, 0);
-        try testing.expect(capital.unlockMet(&w, e, cat, shelter)); // five buildings still
-        try testing.expectEqual(capital.Standing.needs, capital.quote(&w, e, cat, .temperate, shelter).?.standing);
-        try testing.expectEqualStrings("rope_bag", capital.firstUnmetGate(&w, e, cat, shelter).?);
-        try testing.expectEqual(Reason.needs, begin(&w, e, &res, shelter).?);
-    }
-    // Too tired: below the absolute 12 current vigor refuses, regardless of the ceiling.
-    {
-        const e = spawn_settler(&w, cat);
-        w.get(e, comp.Vigor).?.v = 7;
-        try testing.expectEqual(capital.Standing.unlock, capital.quote(&w, e, cat, .temperate, shelter).?.standing);
-        try testing.expectEqual(Reason.unlock, begin(&w, e, &res, shelter).?);
-        try testing.expect(!w.has(e, comp.Busy));
-    }
-    // Boundary: an *absolute* 12, independent of `max`.
-    {
-        const e = spawn_settler(&w, cat);
-        const v = w.get(e, comp.Vigor).?;
-        for ([_]f32{ 12, 20, 100 }) |ceiling| {
-            v.max = ceiling;
-            v.v = 11.99;
-            try testing.expect(!capital.unlockMet(&w, e, cat, shelter));
-            v.v = 12;
-            try testing.expect(capital.unlockMet(&w, e, cat, shelter));
-        }
-    }
-    // Larder too thin.
-    {
-        const e = spawn_settler(&w, cat);
-        w.get(e, comp.InventoryFood).?.v = 14;
-        try testing.expect(!capital.unlockMet(&w, e, cat, shelter));
-    }
-    // Nothing built yet - a full larder is not a settled life.
-    {
-        const e = spawn_settler(&w, cat);
-        w.get(e, comp.Buildings).?.count[cat.buildingIndex("wire_snares").?] = 0;
-        try testing.expectEqual(@as(u32, 4), capital.buildingsOwned(&w, e, cat));
-        try testing.expect(!capital.unlockMet(&w, e, cat, shelter));
-    }
-}
-
-test "cancel salvages half the build order, frees the body, and opens nothing" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = try test_res();
-    defer res.catalog.deinit();
-    const cat = &res.catalog;
-    const rod = cat.buildingIndex("farm_bed").?;
-    const order = cat.buildings[rod].input.consumes.biomass;
-    const price = cat.buildings[rod].input.consumes;
-    const e = spawn_test_agent(&w, order);
-
-    _ = begin(&w, e, &res, rod);
-    try testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryBiomass).?.v); // paid in full
+    try testing.expect(begin(&w, e, &res, "make_saw_pit") == null);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Plank)); // the item line first
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // then the materials
 
     try testing.expect(cancel_build(&w, e, &res) == null);
-    logged(&w, &res);
     try testing.expect(!w.has(e, comp.Busy)); // the body is free again
-    try testing.expectEqual(@as(u32, 0), count(&w, e, cat, "farm_bed")); // and owns nothing for the trouble
-    try testing.expect(!heldVerb(&w, e, cat, "tend_garden"));
-    try testing.expectApproxEqAbs(order * res.config.cancel_refund, w.get(e, comp.InventoryBiomass).?.v, 1e-5);
-    try testing.expectEqualStrings("You gave up on the garden bed. Salvaged 10 materials.", res.sim.log.get(0).text());
+    try testing.expectEqual(@as(u32, 0), capital.buildingCount(&w, e, .SawPit)); // and owns nothing for the trouble
+    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, holdings.amount(&w, e, .Plank), 1e-5);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // a stockpile is not given back
+    const back = only(&res, events.BuildCancelled).?;
+    try testing.expect(back.recipe.is("make_saw_pit"));
+    try testing.expectEqual(Tag.Plank, back.refund.slice()[0].good);
     // The energy is gone with the hours — cancelling is an exit, not an undo.
-    try testing.expectEqual(10 - price.energy, w.get(e, comp.Vigor).?.v);
+    try testing.expectEqual(@as(f32, 8), w.get(e, comp.Vigor).?.v);
 }
 
 test "cancel refuses on labor, and on an idle body" {
@@ -481,37 +385,24 @@ test "cancel refuses on labor, and on an idle body" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_test_agent(&w, 5);
+    const e = spawn_test_agent(&w, &res, 10, 5);
 
     try testing.expectEqual(Reason.nothing_to_cancel, cancel_build(&w, e, &res).?); // nothing in progress
 
-    w.add(e, comp.Busy{ .doing = .{ .labor = res.catalog.actionIndex("forage").? }, .total = 10, .remaining = 4, .quality = 1 });
+    w.add(e, comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = 10, .remaining = 4, .quality = 1 });
     try testing.expectEqual(Reason.nothing_to_cancel, cancel_build(&w, e, &res).?); // `Busy` covers labor too
     try testing.expect(w.has(e, comp.Busy)); // still foraging
-    try testing.expectEqual(@as(f32, 5), w.get(e, comp.InventoryBiomass).?.v);
+    try testing.expectEqual(@as(f32, 5), holdings.amount(&w, e, .Wood));
+    try testing.expect(only(&res, events.BuildCancelled) == null);
 }
 
-test "a bought tool folds in; selling it restores the terms without it" {
+test "a build whose recipe is gone finishes as nothing" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const cat = &res.catalog;
-    const rod = cat.goodIndex("fish_rod").?;
-    const net = cat.goodIndex("fish_net").?;
-    const fish = cat.actionIndex("fish").?;
-    const e = spawn_test_agent(&w, 0);
-    acquire(&w, e, &res, rod, 1);
-    const base_energy = cat.actions[fish].input.consumes.energy;
-    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy);
-
-    acquire(&w, e, &res, net, 1); // the net's cut folds in beside the rod, which has none
-    try testing.expectApproxEqAbs(base_energy * 0.7, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy, 1e-6);
-    try testing.expectEqual(@as(u32, 1), count(&w, e, cat, "fish_rod")); // the rod is still owned (sellable)
-
-    try testing.expectEqual(@as(u32, 1), release(&w, e, &res, net, 1)); // sell the net
-    try testing.expectEqual(base_energy, effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate).?.consumes.energy); // the rod's terms
-    try testing.expectEqual(@as(u32, 1), release(&w, e, &res, rod, 1)); // sell the rod too
-    try testing.expect(effects.verb(cat, effects.holdingsOf(&w, e).?, fish, .temperate) == null); // no fishing tool left ⇒ the verb goes
-    try testing.expectEqual(@as(u32, 0), release(&w, e, &res, rod, 1)); // nothing left to release
+    const e = spawn_test_agent(&w, &res, 10, 0);
+    finish(&w, e, &res, Id.of("make_nothing").?);
+    try testing.expect(only(&res, events.WorkLost).?.doing.build.is("make_nothing"));
+    try testing.expect(only(&res, events.WorkDone) == null);
 }

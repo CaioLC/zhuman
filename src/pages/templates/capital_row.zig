@@ -722,20 +722,34 @@ test "a lane dropped at a width class is a hidden track" {
 test "the cost cell is the order, then the energy" {
     var cat = try roster.load(std.testing.allocator, roster.shipped, null);
     defer cat.deinit();
+    const recipe = struct {
+        fn of(c: *const roster.Catalog, id: []const u8) *const roster.Recipe {
+            return roster.find_recipe(c, id).?;
+        }
+    }.of;
     var buf: [40]u8 = undefined;
-    try std.testing.expectEqualStrings("10ma", orderText(&buf, &cat.building("root_cellar").?.input.consumes));
-    try std.testing.expectEqualStrings("10e", energyText(&buf, &cat.building("root_cellar").?.input.consumes));
-    try std.testing.expectEqualStrings("Shovel", needsName(&cat, cat.building("root_cellar").?));
-    try std.testing.expectEqualStrings("Firepit", needsName(&cat, cat.building("shelter").?));
-    try std.testing.expectEqualStrings("a tool", needsName(&cat, cat.building("wire_snares").?));
+    const cellar = recipe(&cat, "make_root_cellar");
+    var want: [40]u8 = undefined;
+    try std.testing.expectEqualStrings(try std.fmt.bufPrint(&want, "{d:.0}ma", .{cellar.cost.biomass}), orderText(&buf, &cellar.cost));
+    try std.testing.expectEqualStrings(try std.fmt.bufPrint(&want, "{d:.0}e", .{cellar.cost.energy}), energyText(&buf, &cellar.cost));
+    try std.testing.expectEqualStrings("2 Corn", orderText(&buf, &recipe(&cat, "make_flour").cost));
+    try std.testing.expectEqualStrings("Shovel", needsName(&cat, cellar));
+    try std.testing.expectEqualStrings("Firepit", needsName(&cat, recipe(&cat, "make_shelter")));
+    try std.testing.expectEqualStrings("a tool", needsName(&cat, recipe(&cat, "make_wire_snares")));
 }
 
 test "recipeType reads what the building does" {
     var cat = try roster.load(std.testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    try std.testing.expectEqualStrings("generator", recipeType(&cat, cat.building("farm_bed").?));
-    try std.testing.expectEqualStrings("generator", recipeType(&cat, cat.building("shack").?)); // several recipes
-    try std.testing.expectEqualStrings("storage", recipeType(&cat, cat.building("root_cellar").?));
-    try std.testing.expectEqualStrings("comfort", recipeType(&cat, cat.building("wire_snares").?));
-    try std.testing.expectEqualStrings("tool", recipeType(&cat, cat.building("forge").?));
+    const def = struct {
+        fn of(c: *const roster.Catalog, comptime T: type) *const roster.GoodDef {
+            return roster.find_good(c, T).?;
+        }
+    }.of;
+    const tag = ha.sim.tag;
+    try std.testing.expectEqualStrings("generator", recipeType(&cat, def(&cat, tag.FarmBed)));
+    try std.testing.expectEqualStrings("generator", recipeType(&cat, def(&cat, tag.Shack))); // several recipes
+    try std.testing.expectEqualStrings("milestone", recipeType(&cat, def(&cat, tag.Shelter)));
+    try std.testing.expectEqualStrings("tool", recipeType(&cat, def(&cat, tag.Forge))); // opens Forge parts
+    try std.testing.expectEqualStrings("building", recipeType(&cat, def(&cat, tag.RootCellar)));
 }

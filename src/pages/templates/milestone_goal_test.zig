@@ -67,19 +67,16 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     var w = try World.init(testing.allocator);
     defer w.deinit();
 
-    // A rested, stocked body with five buildings raised, the leaf bed among them, holding the
-    // rope bag and the order.
+    // A rested body holding what the Shelter's recipe gates on (the firepit, the rope bag and
+    // the leaf bed) and its order, as wood, through the debug door.
     const e = ha.sim.systems.run.spawn_player(&w);
-    w.get(e, comp.Vigor).?.* = .{ .v = 15, .max = 15 };
-    w.get(e, comp.InventoryFood).?.v = 16;
-    w.get(e, comp.InventoryBiomass).?.v = cat.buildings[cat.buildingIndex("shelter").?].input.consumes.biomass + 10;
-    for ([_][]const u8{ "root_cellar", "farm_bed", "wire_snares", "coop" }) |id| w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?] = 1;
-    // The rope bag, and what the goods and buildings do, through the debug door.
+    const shelter = roster.raised_by(cat, "Shelter").?;
+    const order = ha.sim.queries.effects.price(shelter, res.game.sim.difficulty).biomass;
     const poker = res.game.events.writer(ha.sim.events.DebugPoke);
-    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("rope_bag").?), .count = 1 } } });
-    _ = poker.push(.{ .agent = e, .what = .settle });
+    _ = poker.push(.{ .agent = e, .what = .{ .vigor = .{ .v = 15, .max = 15 } } });
+    for ([_]ha.sim.ecs.Tag{ .Firepit, .RopeBag, .LeafBed }) |good| _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = good, .count = 1 } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Wood, .count = @as(u32, @intFromFloat(@ceil(order))) + 10 } } });
     ha.sim.ecs.run(&w, &res.game, ha.sim.systems.debug.poke);
-    const shelter = cat.buildingIndex("shelter").?;
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -89,10 +86,10 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     var fx = ShelterFixture{ .world = &w, .e = e };
     var r = uic.Replay.init(&driver, uic.replay.hostOf(ShelterFixture, &fx));
 
-    // The hands on a lean-to: everything is on hand, so the card waits on them, not on inputs.
-    const spear = cat.buildingIndex("lean_to").?;
-    w.add(e, comp.Busy{ .doing = .{ .build = spear }, .total = 10, .remaining = 5, .quality = 1 });
-    try testing.expectEqual(views.Quotes.BuildStanding.busy, views.quotes(&w, &res.game, e).?.builds[shelter].?.standing);
+    // The hands on a farm bed: everything is on hand, so the card waits on them, not on inputs.
+    const bed = roster.id_of(roster.find_recipe(cat, "make_farm_bed").?);
+    w.add(e, comp.Busy{ .doing = .{ .build = bed }, .total = 10, .remaining = 5, .quality = 1 });
+    try testing.expectEqual(ha.sim.queries.capital.Standing.busy, views.build(&w, &res.game, e, shelter).?.standing);
     try r.idle(2);
     try testing.expect((controlNamed(&res, "HANDS BUSY") orelse return error.NoSuchControl).state.disabled);
 
@@ -107,10 +104,9 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     try click(&r, x, y);
     try testing.expectEqual(@as(usize, 1), res.game.events.len(ha.sim.events.BeginBuild));
 
-    // The simulation begins the build: the order is paid, the energy spent (vigor falls below
-    // the Shelter's standing condition, which the build does not read again), and the hands
-    // are on it.
-    try testing.expectEqual(@as(?ha.sim.events.Refused.Reason, null), capital.begin(&w, e, &res.game, shelter));
+    // The simulation begins the build: the order is paid, the energy spent, and the hands are
+    // on it.
+    try testing.expectEqual(@as(?ha.sim.events.Refused.Reason, null), capital.begin(&w, e, &res.game, shelter.id));
     try r.idle(1);
     try testing.expect(controlNamed(&res, "BUILD SHELTER \u{2192}") == null);
     const building = controlNamed(&res, "\u{25A0} BUILDING") orelse return error.NoSuchControl;

@@ -178,13 +178,27 @@ const testing = std.testing;
 fn rig() !Resources {
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
     res.sim.encounter = .{ .phase = .present, .id = 1 };
-    res.sim.encounter.stock = (res_mod.market.Schedule{}).satchel;
+    res.sim.encounter.stock = (market_mod.Schedule{}).satchel;
     res.events.update();
     return res;
 }
 
-fn trader(w: *World) ecs.Entity {
-    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{ .v = 6, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 12 }, comp.Buildings{}, comp.Granted{} });
+/// An agent holding 6 food and 12 materials: 6 corn, a food each, and 12 wood, a material each.
+fn trader(w: *World, cat: *const roster.Catalog) Entity {
+    const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
+    stacks_sys.set(w, cat, e, .Corn, 6);
+    stacks_sys.set(w, cat, e, .Wood, 12);
+    return e;
+}
+
+/// The agent's food: the total of the goods that count toward it.
+fn larder(w: *const World, e: Entity) f32 {
+    return holdings.total(w, e, comp.Food);
+}
+
+/// The agent's materials: the total of the goods that count toward them.
+fn materials(w: *const World, e: Entity) f32 {
+    return holdings.total(w, e, comp.Biomass);
 }
 
 /// Food for two materials a lot, eight in stock, against the visit `rev`.
@@ -197,11 +211,11 @@ test "barter refuses a stale quote without mutating and emits Refused" {
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const e = trader(&w);
+    const e = trader(&w, &res.catalog);
     _ = res.events.writer(events.Barter).push(.{ .agent = e, .quote = foodQuote(2), .lots = 1 });
     ecs.run(&w, &res, barter);
-    try testing.expectEqual(@as(f32, 12), w.get(e, comp.InventoryBiomass).?.v);
-    try testing.expectEqual(@as(f32, 6), w.get(e, comp.InventoryFood).?.v);
+    try testing.expectEqual(@as(f32, 12), materials(&w, e));
+    try testing.expectEqual(@as(f32, 6), larder(&w, e));
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded));
     var cursor: u64 = 0;
     try testing.expectEqual(events.Refused{ .agent = e, .event = .barter, .reason = .stale }, res.events.readerAt(events.Refused, &cursor).next().?);
@@ -212,23 +226,21 @@ test "barter settles once and emits Traded with the passerby" {
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
-    const e = trader(&w);
+    const e = trader(&w, &res.catalog);
     _ = res.events.writer(events.Barter).push(.{ .agent = e, .quote = foodQuote(1), .lots = 3 });
     ecs.run(&w, &res, barter);
     ecs.run(&w, &res, barter); // the event is consumed once
-    try testing.expectApproxEqAbs(@as(f32, 6), w.get(e, comp.InventoryBiomass).?.v, 1e-5);
-    try testing.expectApproxEqAbs(@as(f32, 9), w.get(e, comp.InventoryFood).?.v, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 6), materials(&w, e), 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 9), larder(&w, e), 1e-5);
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Refused));
     var cursor: u64 = 0;
     const r = res.events.readerAt(events.Traded, &cursor);
     const got = r.next().?;
     try testing.expectEqual(events.Who.passerby, got.with);
-    try testing.expectEqual(res_mod.market.Direction.buy, got.direction);
+    try testing.expectEqual(market_mod.Direction.buy, got.direction);
     try testing.expectApproxEqAbs(@as(f32, 6), got.biomass_moved, 1e-5);
     try testing.expect(r.next() == null);
 }
-
-const effects = @import("../queries/effects.zig");
 
 fn test_res() !Resources {
     var res: Resources = .{
@@ -237,22 +249,12 @@ fn test_res() !Resources {
     };
     // A present passerby with a stocked satchel.
     res.sim.encounter = .{ .phase = .present, .id = 1 };
-    res.sim.encounter.stock = (res_mod.market.Schedule{}).satchel;
+    res.sim.encounter.stock = (market_mod.Schedule{}).satchel;
     return res;
 }
 
-fn spawn_trader(w: *World) Entity {
-    return w.spawn(.{
-        comp.Vigor{ .v = 10, .max = 10 },
-        comp.InventoryFood{ .v = 6, .quality = 1, .spoils = 0 },
-        comp.InventoryBiomass{ .v = 12 },
-        comp.Buildings{},
-        comp.Granted{},
-    });
-}
-
 fn held(w: *World, e: Entity, res: *Resources, verb: []const u8) bool {
-    return effects.held(&res.catalog, effects.holdingsOf(w, e).?, res.catalog.actionIndex(verb).?);
+    return effects.held(&res.catalog, &holdings.tally(w, e).?, roster.find_recipe(&res.catalog, verb).?);
 }
 
 test "a buy moves both bundles atomically and decrements the satchel" {
@@ -260,7 +262,7 @@ test "a buy moves both bundles atomically and decrements the satchel" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w);
+    const e = trader(&w, &res.catalog);
 
     // Buy a fishing rod for 2 food + 4 materials.
     var q = Quote{
@@ -276,14 +278,14 @@ test "a buy moves both bundles atomically and decrements the satchel" {
         .receive = Bundle.one(.fish_hook, 1),
     };
 
-    try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_rod"));
+    try testing.expect(!capital.owns(&w, e, &res.catalog, .FishingRod));
     try testing.expect(resolve(&w, e, &res, &q, 1) == null);
-    // Give side left the player.
-    try testing.expectApproxEqAbs(@as(f32, 4), w.get(e, comp.InventoryFood).?.v, 1e-5); // 6-2
-    try testing.expectApproxEqAbs(@as(f32, 8), w.get(e, comp.InventoryBiomass).?.v, 1e-5); // 12-4
-    // Receive side arrived + its effect (the fishing verb) applied once.
-    try testing.expect(capital.owns(&w, e, &res.catalog, "fish_rod"));
-    try testing.expect(held(&w, e, &res, "fish"));
+    // Give side left the agent.
+    try testing.expectApproxEqAbs(@as(f32, 4), larder(&w, e), 1e-5); // 6-2
+    try testing.expectApproxEqAbs(@as(f32, 8), materials(&w, e), 1e-5); // 12-4
+    // Receive side arrived, and the fishing verb with it.
+    try testing.expect(capital.owns(&w, e, &res.catalog, .FishingRod));
+    try testing.expect(held(&w, e, &res, "go_fish"));
     // The satchel decremented.
     try testing.expectEqual(@as(f32, 0), market.stockOf(&res.sim.encounter, .fish_hook));
     try testing.expectEqual(@as(usize, 1), res.events.len(events.Traded)); // one event
@@ -294,9 +296,9 @@ test "a sell releases the good, credits materials, and passes it to the passerby
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w);
+    const e = trader(&w, &res.catalog);
     // Own a hatchet to sell; its verb comes with it.
-    capital_sys.acquire(&w, e, &res, res.catalog.goodIndex("hatchet").?, 1);
+    capital_sys.acquire(&w, e, &res, .Hatchet, 1);
     try testing.expect(held(&w, e, &res, "chop_wood"));
 
     var q = Quote{
@@ -311,11 +313,11 @@ test "a sell releases the good, credits materials, and passes it to the passerby
     var cursor: u64 = 0;
     const traded = res.events.readerAt(events.Traded, &cursor).next().?;
     try testing.expectEqual(events.Who.passerby, traded.with);
-    try testing.expectEqual(res_mod.market.Direction.sell, traded.direction);
+    try testing.expectEqual(market_mod.Direction.sell, traded.direction);
     try testing.expectApproxEqAbs(@as(f32, 5), traded.biomass_moved, 1e-5);
-    try testing.expectApproxEqAbs(@as(f32, 17), w.get(e, comp.InventoryBiomass).?.v, 1e-5); // 12+5
+    try testing.expectApproxEqAbs(@as(f32, 17), materials(&w, e), 1e-5); // 12+5
     // The good left and its verb with it.
-    try testing.expect(!capital.owns(&w, e, &res.catalog, "hatchet"));
+    try testing.expect(!capital.owns(&w, e, &res.catalog, .Hatchet));
     try testing.expect(!held(&w, e, &res, "chop_wood"));
     // The passerby now carries a whetstone, and the sale is the only event.
     try testing.expectEqual(@as(f32, 2), market.stockOf(&res.sim.encounter, .whetstone)); // 1 + 1
@@ -327,7 +329,7 @@ test "every refusal path rolls back — nothing moves" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w);
+    const e = trader(&w, &res.catalog);
 
     var q = Quote{
         .id = 1,
@@ -335,30 +337,30 @@ test "every refusal path rolls back — nothing moves" {
         .direction = .buy,
         .give = blk: {
             var g = Bundle{};
-            g.add(.biomass, 999); // more than the player holds
+            g.add(.biomass, 999); // more than the agent holds
             break :blk g;
         },
         .receive = Bundle.one(.fish_hook, 1),
     };
 
     // Unaffordable → nothing changes.
-    const before_mat = w.get(e, comp.InventoryBiomass).?.v;
+    const before_mat = materials(&w, e);
     try testing.expectEqual(Reason.unaffordable, resolve(&w, e, &res, &q, 1).?);
-    try testing.expectEqual(before_mat, w.get(e, comp.InventoryBiomass).?.v);
-    try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_rod"));
+    try testing.expectEqual(before_mat, materials(&w, e));
+    try testing.expect(!capital.owns(&w, e, &res.catalog, .FishingRod));
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded));
 
     // Affordable but stale (a different passerby now) → still nothing.
     q.give = Bundle.one(.biomass, 2);
     res.sim.encounter.id = 2;
     try testing.expectEqual(Reason.stale, resolve(&w, e, &res, &q, 1).?);
-    try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_rod"));
+    try testing.expect(!capital.owns(&w, e, &res.catalog, .FishingRod));
 
     // Departed → nothing.
     res.sim.encounter.id = 1;
     res.sim.encounter.phase = .departed;
     try testing.expectEqual(Reason.departed, resolve(&w, e, &res, &q, 1).?);
-    try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_rod"));
+    try testing.expect(!capital.owns(&w, e, &res.catalog, .FishingRod));
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded)); // never an event for a failed trade
 }
 
@@ -367,7 +369,7 @@ test "selling a good you do not own is refused, not a panic" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w); // owns no hatchet
+    const e = trader(&w, &res.catalog); // owns no hatchet
 
     var q = Quote{
         .id = 1,
@@ -377,7 +379,7 @@ test "selling a good you do not own is refused, not a panic" {
         .receive = Bundle.one(.biomass, 5),
     };
     try testing.expectEqual(Reason.not_owned, resolve(&w, e, &res, &q, 1).?);
-    try testing.expectApproxEqAbs(@as(f32, 12), w.get(e, comp.InventoryBiomass).?.v, 1e-5); // unchanged
+    try testing.expectApproxEqAbs(@as(f32, 12), materials(&w, e), 1e-5); // unchanged
 }
 
 test "several lots scale both bundles linearly, decrement stock by lots, and tally the visit" {
@@ -385,7 +387,7 @@ test "several lots scale both bundles linearly, decrement stock by lots, and tal
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w);
+    const e = trader(&w, &res.catalog);
 
     // Buy food at 2 materials a lot, three lots.
     const q = Quote{
@@ -397,8 +399,8 @@ test "several lots scale both bundles linearly, decrement stock by lots, and tal
         .stock = 8,
     };
     try testing.expect(resolve(&w, e, &res, &q, 3) == null);
-    try testing.expectApproxEqAbs(@as(f32, 6), w.get(e, comp.InventoryBiomass).?.v, 1e-5); // 12-6
-    try testing.expectApproxEqAbs(@as(f32, 9), w.get(e, comp.InventoryFood).?.v, 1e-5); // 6+3
+    try testing.expectApproxEqAbs(@as(f32, 6), materials(&w, e), 1e-5); // 12-6
+    try testing.expectApproxEqAbs(@as(f32, 9), larder(&w, e), 1e-5); // 6+3
     try testing.expectApproxEqAbs(@as(f32, -6), res.sim.encounter.visit[@backingInt(Ware.biomass)], 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 3), res.sim.encounter.visit[@backingInt(Ware.food)], 1e-5);
 
@@ -406,9 +408,9 @@ test "several lots scale both bundles linearly, decrement stock by lots, and tal
     var short_stock = q;
     short_stock.stock = 2;
     try testing.expectEqual(Reason.sold_out, resolve(&w, e, &res, &short_stock, 3).?);
-    // More lots than the player can pay for is refused whole.
+    // More lots than the agent can pay for is refused whole.
     try testing.expectEqual(Reason.unaffordable, resolve(&w, e, &res, &q, 4).?);
-    try testing.expectApproxEqAbs(@as(f32, 6), w.get(e, comp.InventoryBiomass).?.v, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 6), materials(&w, e), 1e-5);
 }
 
 test "a bulk buy takes its units from the satchel and the payment goes into it; an overdraw is refused" {
@@ -416,21 +418,21 @@ test "a bulk buy takes its units from the satchel and the payment goes into it; 
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w); // 6 food, 12 materials
+    const e = trader(&w, &res.catalog); // 6 food, 12 materials
     const enc = &res.sim.encounter;
 
     // Two food at the asking rate: the satchel's food falls by two, its materials rise by the payment.
-    const full = (res_mod.market.Schedule{}).satchel;
+    const full = (market_mod.Schedule{}).satchel;
     const food = market.buy_quote(enc, .food);
     try testing.expect(resolve(&w, e, &res, &food, 2) == null);
     try testing.expectApproxEqAbs(full[@backingInt(Ware.food)] - 2, market.stockOf(enc, .food), 1e-5);
-    try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] + 2 * res_mod.market.food_ask, market.stockOf(enc, .biomass), 1e-4);
-    try testing.expectApproxEqAbs(@as(f32, 8), w.get(e, comp.InventoryFood).?.v, 1e-5);
+    try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] + 2 * market_mod.food_ask, market.stockOf(enc, .biomass), 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 8), larder(&w, e), 1e-5);
 
     // A satchel with one food left refuses a quote for two, whole.
     enc.stock[@backingInt(Ware.food)] = 1;
     try testing.expectEqual(Reason.sold_out, resolve(&w, e, &res, &food, 2).?);
-    try testing.expectApproxEqAbs(@as(f32, 8), w.get(e, comp.InventoryFood).?.v, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 8), larder(&w, e), 1e-5);
 }
 
 test "a sell is paid out of the satchel at the visit's price, up to what the passerby wants" {
@@ -438,26 +440,26 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w); // 6 food, 12 materials
+    const e = trader(&w, &res.catalog); // 6 food, 12 materials
     const enc = &res.sim.encounter;
 
-    const full = (res_mod.market.Schedule{}).satchel;
-    const bid = res_mod.market.food_bid;
+    const full = (market_mod.Schedule{}).satchel;
+    const bid = market_mod.food_bid;
     const first = market.sell_quote(enc, .food);
     try testing.expect(resolve(&w, e, &res, &first, 1) == null);
-    try testing.expectApproxEqAbs(12 + bid, w.get(e, comp.InventoryBiomass).?.v, 1e-5); // one food's worth
+    try testing.expectApproxEqAbs(12 + bid, materials(&w, e), 1e-5); // one food's worth
     try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] - bid, market.stockOf(enc, .biomass), 1e-4); // paid out of the satchel
     try testing.expectApproxEqAbs(full[@backingInt(Ware.food)] + 1, market.stockOf(enc, .food), 1e-5); // it carries the food
     try testing.expectEqual(@as(u16, 1), market.soldOf(enc, .food));
     // The same quote again: the price has not moved, two lots at once settle.
     try testing.expect(resolve(&w, e, &res, &first, 2) == null);
-    try testing.expectApproxEqAbs(12 + 3 * bid, w.get(e, comp.InventoryBiomass).?.v, 1e-5);
+    try testing.expectApproxEqAbs(12 + 3 * bid, materials(&w, e), 1e-5);
     try testing.expectEqual(@as(u16, 3), market.soldOf(enc, .food));
     // More than it still wants is refused whole, though the quote's own stock allowed it.
-    w.get(e, comp.InventoryFood).?.v = 10;
+    stacks_sys.set(&w, &res.catalog, e, .Corn, 10);
     enc.sold[@backingInt(Ware.food)] = market.wanted(.food) - 3;
     try testing.expectEqual(Reason.sold_out, resolve(&w, e, &res, &first, 4).?);
-    try testing.expectApproxEqAbs(@as(f32, 10), w.get(e, comp.InventoryFood).?.v, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 10), larder(&w, e), 1e-5);
 
     // A satchel that cannot pay refuses the sell.
     const second = market.sell_quote(enc, .food);
@@ -467,7 +469,7 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     // A sell lot of materials is paid in food.
     const mats = market.sell_quote(enc, .biomass);
     try testing.expect(resolve(&w, e, &res, &mats, 1) == null);
-    try testing.expectApproxEqAbs(10 + mats.receive.qtyOf(.food), w.get(e, comp.InventoryFood).?.v, 1e-5);
+    try testing.expectApproxEqAbs(10 + mats.receive.qtyOf(.food), larder(&w, e), 1e-5);
     var cursor: u64 = 0;
     const r = res.events.readerAt(events.Traded, &cursor);
     _ = r.next().?;
@@ -476,32 +478,32 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     try testing.expectEqual(Ware.food, paid.item);
     // A buy counts on the passerby's tally too.
     const rod = market.buy_quote(enc, .fish_hook);
-    w.get(e, comp.InventoryFood).?.v = rod.give.qtyOf(.food);
-    w.get(e, comp.InventoryBiomass).?.v = rod.give.qtyOf(.biomass);
+    stacks_sys.set(&w, &res.catalog, e, .Corn, rod.give.qtyOf(.food));
+    stacks_sys.set(&w, &res.catalog, e, .Wood, rod.give.qtyOf(.biomass));
     try testing.expect(resolve(&w, e, &res, &rod, 1) == null);
     try testing.expectEqual(@as(u16, 1), enc.bought[@backingInt(Ware.fish_hook)]);
 }
 
-test "a tool with a prerequisite is its holder's: the net is refused to a player without the rod" {
+test "a tool with a prerequisite is its holder's: the net is refused to an agent without the rod" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w);
+    const e = trader(&w, &res.catalog);
     const net = market.buy_quote(&res.sim.encounter, .fish_net);
     // What the net costs, and a little over.
-    w.get(e, comp.InventoryFood).?.v = net.give.qtyOf(.food) + 3;
-    w.get(e, comp.InventoryBiomass).?.v = net.give.qtyOf(.biomass) + 12;
+    stacks_sys.set(&w, &res.catalog, e, .Corn, net.give.qtyOf(.food) + 3);
+    stacks_sys.set(&w, &res.catalog, e, .Wood, net.give.qtyOf(.biomass) + 12);
     try testing.expect(!offered(&w, e, &res.catalog, .fish_net));
     try testing.expectEqual(Reason.not_owned, resolve(&w, e, &res, &net, 1).?);
-    try testing.expect(!capital.owns(&w, e, &res.catalog, "fish_net"));
+    try testing.expect(!capital.owns(&w, e, &res.catalog, .FishingNet));
 
-    capital_sys.acquire(&w, e, &res, res.catalog.goodIndex("fish_rod").?, 1);
+    capital_sys.acquire(&w, e, &res, .FishingRod, 1);
     try testing.expect(offered(&w, e, &res.catalog, .fish_net));
     try testing.expect(resolve(&w, e, &res, &net, 1) == null);
-    try testing.expect(capital.owns(&w, e, &res.catalog, "fish_net"));
-    try testing.expectApproxEqAbs(@as(f32, 3), w.get(e, comp.InventoryFood).?.v, 1e-5); // the little over
-    try testing.expectApproxEqAbs(@as(f32, 12), w.get(e, comp.InventoryBiomass).?.v, 1e-5);
+    try testing.expect(capital.owns(&w, e, &res.catalog, .FishingNet));
+    try testing.expectApproxEqAbs(@as(f32, 3), larder(&w, e), 1e-5); // the little over
+    try testing.expectApproxEqAbs(@as(f32, 12), materials(&w, e), 1e-5);
 }
 
 test "the cookpot is anyone's to buy; the work gloves are the hatchet holder's" {
@@ -509,25 +511,24 @@ test "the cookpot is anyone's to buy; the work gloves are the hatchet holder's" 
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_trader(&w);
+    const e = trader(&w, &res.catalog);
     const pot = market.buy_quote(&res.sim.encounter, .cookpot);
     const gloves = market.buy_quote(&res.sim.encounter, .work_gloves);
     // What the two cost together.
-    w.get(e, comp.InventoryFood).?.v = pot.give.qtyOf(.food) + gloves.give.qtyOf(.food);
-    w.get(e, comp.InventoryBiomass).?.v = pot.give.qtyOf(.biomass) + gloves.give.qtyOf(.biomass);
+    stacks_sys.set(&w, &res.catalog, e, .Corn, pot.give.qtyOf(.food) + gloves.give.qtyOf(.food));
+    stacks_sys.set(&w, &res.catalog, e, .Wood, pot.give.qtyOf(.biomass) + gloves.give.qtyOf(.biomass));
 
     try testing.expect(offered(&w, e, &res.catalog, .cookpot));
     try testing.expect(resolve(&w, e, &res, &pot, 1) == null);
-    try testing.expect(capital.owns(&w, e, &res.catalog, "cookpot"));
-    try testing.expectEqual(@as(u8, 2), w.get(e, comp.InventoryFood).?.quality); // its effect landed
-    try testing.expectApproxEqAbs(gloves.give.qtyOf(.food), w.get(e, comp.InventoryFood).?.v, 1e-5); // the gloves' price is left
-    try testing.expectApproxEqAbs(gloves.give.qtyOf(.biomass), w.get(e, comp.InventoryBiomass).?.v, 1e-5);
+    try testing.expect(capital.owns(&w, e, &res.catalog, .Cookpot));
+    try testing.expectApproxEqAbs(gloves.give.qtyOf(.food), larder(&w, e), 1e-5); // the gloves' price is left
+    try testing.expectApproxEqAbs(gloves.give.qtyOf(.biomass), materials(&w, e), 1e-5);
 
     try testing.expect(!offered(&w, e, &res.catalog, .work_gloves));
     try testing.expectEqual(Reason.not_owned, resolve(&w, e, &res, &gloves, 1).?);
-    capital_sys.acquire(&w, e, &res, res.catalog.goodIndex("hatchet").?, 1);
+    capital_sys.acquire(&w, e, &res, .Hatchet, 1);
     try testing.expect(resolve(&w, e, &res, &gloves, 1) == null);
-    try testing.expect(capital.owns(&w, e, &res.catalog, "work_gloves"));
+    try testing.expect(capital.owns(&w, e, &res.catalog, .WorkGloves));
 }
 
 test "take saturates at zero and give adds to the satchel" {

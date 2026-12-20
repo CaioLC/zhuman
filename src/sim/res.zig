@@ -931,16 +931,3 @@ test "Config.pace: the normal ration keeps the pace, a meager or unfed body the 
     try std.testing.expect(feast - 1.0 < 1.0 - slowest);
     try std.testing.expect(top < 1.0 / cfg.regen_at_normal);
 }
-
-test "bundle carries typed lines and reports quantities" {
-    var b = market.Bundle{};
-    b.add(.food, 2.5);
-    b.add(.biomass, 6);
-    try std.testing.expectEqual(@as(usize, 2), b.len);
-    try std.testing.expectApproxEqAbs(@as(f32, 2.5), b.qtyOf(.food), 1e-6);
-    try std.testing.expectApproxEqAbs(@as(f32, 6), b.qtyOf(.biomass), 1e-6);
-    try std.testing.expectEqual(@as(f32, 0), b.qtyOf(.fish_hook)); // absent ⇒ 0
-    // The one-item convenience form.
-    const w = market.Bundle.one(.whetstone, 1);
-    try std.testing.expectEqual(@as(f32, 1), w.qtyOf(.whetstone));
-}

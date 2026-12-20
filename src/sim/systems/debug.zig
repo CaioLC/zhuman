@@ -141,79 +141,91 @@ fn dayStart(cfg: *const res_mod.Config, day: u32) f32 {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
+const holdings = @import("../queries/holdings.zig");
+const Id = @import("../kernel/text.zig").Id;
 
-test "a poke sets the named component, the rate clamped into the band" {
+fn shipped() !Catalog {
+    return roster.load(testing.allocator, roster.shipped, null);
+}
+
+test "a poke sets the named component, the rate clamped into the band, and a generator's mode and recipe" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = res_mod.Resources{};
+    var res = res_mod.Resources{ .catalog = try shipped() };
+    defer res.catalog.deinit();
     res.events.update();
-    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryFood{}, comp.InventoryBiomass{}, comp.Metabolism{}, comp.Granted{}, comp.Buildings{} });
-    const bed = w.spawn(.{ comp.Owner{ .holder = e, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
+    const e = w.spawn(.{ comp.Vigor{}, comp.Metabolism{}, comp.Holdings{} });
+    const bed = w.spawn(.{ comp.Owner{ .holder = e, .amount = 1 }, comp.Generator{ .v = &.{ "tend_garden", "make_flour" } } });
     const poker = res.events.writer(events.DebugPoke);
-    _ = poker.push(.{ .agent = e, .what = .{ .food = 7.8 } });
     _ = poker.push(.{ .agent = e, .what = .{ .vigor = .{ .v = 14.4, .max = 15 } } });
     _ = poker.push(.{ .agent = e, .what = .{ .rate = 99 } });
-    _ = poker.push(.{ .agent = e, .what = .{ .biomass = 31 } });
-    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = 2, .count = 3 } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Sandals, .count = 3 } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Shack, .count = 1 } } });
     _ = poker.push(.{ .agent = e, .what = .{ .generator_mode = .{ .building = bed, .mode = .auto } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .attach = .{ .building = bed, .slot = 1 } } });
     ecs.run(&w, &res, poke);
-    try testing.expectEqual(@as(f32, 7.8), w.get(e, comp.InventoryFood).?.v);
     try testing.expectEqual(comp.Vigor{ .v = 14.4, .max = 15 }, w.get(e, comp.Vigor).?.*);
     try testing.expectEqual(res.config.metabolism_rate_max, w.get(e, comp.Metabolism).?.rate);
-    try testing.expectEqual(@as(f32, 31), w.get(e, comp.InventoryBiomass).?.v);
-    try testing.expectEqual(@as(f32, 3), @import("../queries/stacks.zig").amount(&w, e, 2));
-    try testing.expectEqual(comp.GeneratorRun.Mode.auto, w.get(bed, comp.GeneratorRun).?.mode);
+    try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Sandals));
+    try testing.expectEqual(@as(f32, 1), holdings.amount(&w, e, .Shack)); // a building is a good
+    try testing.expectEqual(comp.GeneratorRun{ .attached = 1, .mode = .auto, .progress = 0 }, w.get(bed, comp.GeneratorRun).?.*);
     // Read once: a second run applies nothing again.
-    w.get(e, comp.InventoryFood).?.v = 1;
+    w.get(e, comp.Vigor).?.v = 1;
     ecs.run(&w, &res, poke);
-    try testing.expectEqual(@as(f32, 1), w.get(e, comp.InventoryFood).?.v);
+    try testing.expectEqual(@as(f32, 1), w.get(e, comp.Vigor).?.v);
+    // Back to none.
+    _ = poker.push(.{ .agent = e, .what = .{ .attach = .{ .building = bed, .slot = null } } });
+    ecs.run(&w, &res, poke);
+    try testing.expectEqual(@as(?u8, null), w.get(bed, comp.GeneratorRun).?.attached);
 }
 
 test "a poke at a missing agent or a missing component changes nothing" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = res_mod.Resources{};
+    var res = res_mod.Resources{ .catalog = try shipped() };
+    defer res.catalog.deinit();
     res.events.update();
     const e = w.spawn(.{comp.Vigor{}});
-    const gone = w.spawn(.{comp.InventoryFood{}});
+    const gone = w.spawn(.{ comp.Vigor{}, comp.Holdings{} });
     const theirs = w.spawn(.{ comp.Owner{ .holder = gone, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
+    const mine = w.spawn(.{ comp.Owner{ .holder = e, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
     w.despawn(gone);
     const poker = res.events.writer(events.DebugPoke);
-    _ = poker.push(.{ .agent = gone, .what = .{ .food = 9 } });
-    _ = poker.push(.{ .agent = e, .what = .{ .food = 9 } });
+    _ = poker.push(.{ .agent = gone, .what = .{ .vigor = .{ .v = 9, .max = 9 } } });
+    _ = poker.push(.{ .agent = gone, .what = .{ .good = .{ .good = .Sandals, .count = 1 } } });
     _ = poker.push(.{ .agent = e, .what = .{ .rate = 2 } });
-    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = 0, .count = 1 } } });
-    _ = poker.push(.{ .agent = e, .what = .settle });
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Sandals, .count = 1 } } }); // no agent
     _ = poker.push(.{ .agent = e, .what = .{ .generator_mode = .{ .building = theirs, .mode = .on } } });
     _ = poker.push(.{ .agent = e, .what = .{ .generator_mode = .{ .building = e, .mode = .on } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .attach = .{ .building = mine, .slot = 1 } } }); // no such slot
+    _ = poker.push(.{ .agent = e, .what = .{ .busy = .{ .doing = .{ .labor = Id.of("no_such_recipe").? }, .left = 1 } } });
     ecs.run(&w, &res, poke);
     try testing.expectEqual(comp.Vigor{}, w.get(e, comp.Vigor).?.*);
-    try testing.expect(!w.has(e, comp.InventoryFood));
     try testing.expect(!w.has(e, comp.Metabolism));
-    try testing.expect(!w.has(e, comp.Granted));
+    try testing.expect(holdings.find(&w, e, .Sandals) == null);
+    try testing.expect(holdings.find(&w, gone, .Sandals) == null);
     try testing.expect(!w.has(theirs, comp.GeneratorRun));
+    try testing.expect(!w.has(mine, comp.GeneratorRun));
     try testing.expect(!w.has(e, comp.GeneratorRun));
-    try testing.expect(w.get(gone, comp.InventoryFood) == null);
+    try testing.expect(!w.has(e, comp.Busy));
+    try testing.expect(w.get(gone, comp.Vigor) == null);
 }
 
-test "the run's pokes set the clock, the log, the visitors, the book, the Exchange, the population and the state" {
+test "the run's pokes set the clock, the log, the visitors, the Exchange, the population and the state" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{};
     res.events.update();
     const e = w.spawn(.{comp.Vigor{}});
-    var line: @FieldType(events.DebugPoke.What, "log_line") = .{ .day = 3, .hour = 6, .tone = .warn, .len = 5, .text = @splat(0) };
-    @memcpy(line.text[0..5], "Cold.");
-    var taken: @FieldType(res_mod.market.MerchantVisit, "taken") = @splat(0);
+    var taken: @FieldType(market_mod.merchant.Visit, "taken") = @splat(0);
     taken[1] = 2;
     res.sim.log.push(.normal, "Before the poke.");
     const poker = res.events.writer(events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .day = 4 } });
     _ = poker.push(.{ .agent = e, .what = .clear_log });
-    _ = poker.push(.{ .agent = e, .what = .{ .log_line = line } });
+    _ = poker.push(.{ .agent = e, .what = .{ .log_line = .of(3, 6, .warn, "Cold.") } });
     _ = poker.push(.{ .agent = e, .what = .{ .passerby = .present } });
     _ = poker.push(.{ .agent = e, .what = .{ .merchant = .{ .present = false, .days = 1, .taken = taken } } });
-    _ = poker.push(.{ .agent = e, .what = .neighbours });
     _ = poker.push(.{ .agent = e, .what = .{ .exchange = .{ .standing = true } } });
     _ = poker.push(.{ .agent = e, .what = .{ .population = 520 } });
     _ = poker.push(.{ .agent = e, .what = .{ .state = .act_two } });
@@ -229,13 +241,12 @@ test "the run's pokes set the clock, the log, the visitors, the book, the Exchan
     try testing.expectEqual(2 * spd + res_mod.hours_to_secs(6, spd), res.sim.log.get(0).at);
     try testing.expectEqual(res.sim.elapsed, res.sim.log.now);
     // The passerby is here with a full satchel; the merchant away a day, two of lot 1 taken.
-    const sched = res_mod.market.Schedule{};
-    try testing.expectEqual(res_mod.market.Phase.present, res.sim.encounter.phase);
+    const sched = market_mod.Schedule{};
+    try testing.expectEqual(market_mod.Phase.present, res.sim.encounter.phase);
     try testing.expectEqual(sched.satchel, res.sim.encounter.stock);
     try testing.expect(!res.sim.merchant.present);
     try testing.expectEqual(spd, res.sim.merchant.remaining);
     try testing.expectEqual(taken, res.sim.merchant.taken);
-    try testing.expect(res.sim.neighbours.seeded);
     try testing.expect(res.sim.exchange.standing);
     try testing.expectEqual(@as(f32, 520), res.sim.population);
     // The state is a request the next tick applies.
@@ -245,14 +256,14 @@ test "the run's pokes set the clock, the log, the visitors, the book, the Exchan
     // The absent passerby is a fresh encounter.
     _ = poker.push(.{ .agent = e, .what = .{ .passerby = .absent } });
     ecs.run(&w, &res, poke);
-    try testing.expectEqual(res_mod.market.Encounter{}, res.sim.encounter);
+    try testing.expectEqual(market_mod.Encounter{}, res.sim.encounter);
 }
 
 test "a hold poke stills the tick's time, and the update set spends none" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{ .states = .{ .current = .act_one } };
-    const e = w.spawn(.{ comp.Vigor{}, @import("../tags.zig").Player{} });
+    const e = w.spawn(.{ comp.Vigor{}, tags.Player{} });
     // A frame's time, as the host sets it before the tick; the hold was written by the last build.
     res.time.dt = 0.05;
     _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .hold });
@@ -265,18 +276,38 @@ test "a hold poke stills the tick's time, and the update set spends none" {
     try testing.expectEqual(@as(f32, 0.05), res.sim.elapsed);
 }
 
-test "a busy poke replaces the work in progress, the fraction left of its whole" {
+test "a busy poke replaces the work in progress, the fraction left of its recipe's hours" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = res_mod.Resources{ .catalog = try @import("../roster.zig").load(testing.allocator, @import("../roster.zig").shipped, null) };
+    var res = res_mod.Resources{ .catalog = try shipped() };
     defer res.catalog.deinit();
     res.events.update();
-    const e = w.spawn(.{ comp.Vigor{}, comp.Busy{ .doing = .{ .labor = 0 }, .total = 10, .remaining = 1, .quality = 0.5 } });
-    _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .{ .busy = .{ .doing = .{ .build = 0 }, .left = 0.5 } } });
+    const e = w.spawn(.{ comp.Vigor{}, comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = 10, .remaining = 1, .quality = 0.5 } });
+    const doing = comp.Busy.Doing{ .build = Id.of("make_root_cellar").? };
+    _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .{ .busy = .{ .doing = doing, .left = 0.5 } } });
     ecs.run(&w, &res, poke);
     const b = w.get(e, comp.Busy).?;
-    try testing.expectEqual(comp.Busy.Doing{ .build = 0 }, b.doing);
-    try testing.expect(b.total > 0);
+    try testing.expectEqual(doing, b.doing);
+    const hours = roster.find_recipe(&res.catalog, "make_root_cellar").?.cost.hours;
+    try testing.expectEqual(res_mod.hours_to_secs(hours, res.config.secs_per_day), b.total);
     try testing.expectEqual(b.total * 0.5, b.remaining);
     try testing.expectEqual(@as(f32, 1), b.quality);
+}
+
+test "a reach poke marks seen, by tag, the buildings listed and affordable now" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = res_mod.Resources{ .catalog = try shipped() };
+    defer res.catalog.deinit();
+    res.events.update();
+    const e = w.spawn(.{ comp.Vigor{}, comp.Holdings{} });
+    // The root cellar is gated on the shovel and costs ten materials.
+    stacks_sys.set(&w, &res.catalog, e, .Shovel, 1);
+    _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .reach_seen });
+    ecs.run(&w, &res, poke);
+    try testing.expect(!res.sim.reach_seen.contains(.RootCellar)); // listed, not affordable
+    stacks_sys.set(&w, &res.catalog, e, .Wood, 20);
+    _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .reach_seen });
+    ecs.run(&w, &res, poke);
+    try testing.expect(res.sim.reach_seen.contains(.RootCellar));
 }

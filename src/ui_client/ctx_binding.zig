@@ -1053,6 +1053,28 @@ test "regression: text input keeps its 128-byte whole-edit refusal" {
     try std.testing.expectEqualStrings("iron ore", ed.text()); // unchanged, not truncated
 }
 
+test "a catalog's hidden set holds names, toggles them, and refuses one past its capacity" {
+    var h: UiState.CatalogState.Hidden = .empty;
+    h.toggle("forage");
+    h.set("FarmBed");
+    h.set("forage"); // held already
+    try std.testing.expectEqual(@as(usize, 2), h.count());
+    try std.testing.expect(h.isSet("forage") and h.isSet("FarmBed") and !h.isSet("Farm"));
+    h.toggle("forage");
+    try std.testing.expect(!h.isSet("forage") and h.isSet("FarmBed"));
+    // A name longer than an id cannot be held.
+    h.set("a_name_longer_than_any_id_may_be_written");
+    try std.testing.expectEqual(@as(usize, 1), h.count());
+    // Full, a further name is refused.
+    var buf: [8]u8 = undefined;
+    for (1..UiState.CatalogState.Hidden.capacity) |i| h.set(std.fmt.bufPrint(&buf, "r{d}", .{i}) catch unreachable);
+    try std.testing.expectEqual(@as(usize, UiState.CatalogState.Hidden.capacity), h.count());
+    h.set("one_more");
+    try std.testing.expect(!h.isSet("one_more"));
+    // Bitwise zero is the empty set.
+    try std.testing.expectEqual(@as(usize, 0), std.mem.zeroes(UiState.CatalogState).hidden.count());
+}
+
 // ---- range slider value math -------------------------------------------------------
 
 test "SliderModel.snap clamps to range and snaps to the nearest step" {

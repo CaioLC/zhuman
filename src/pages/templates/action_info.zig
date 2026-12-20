@@ -96,21 +96,24 @@ pub fn kind_icon(kind: ha.sim.kernel.dist.Kind) []const u8 {
     };
 }
 
-test "a tile writes a verb's goods by name, a resource by its letter, at the quality given" {
+test "a tile writes a verb's goods by name at the quality given, and its cost by letter and name" {
     const testing = std.testing;
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const goods = ha.sim.queries.stacks.Held{};
+    const effects = ha.sim.queries.effects;
     var buf: [48]u8 = undefined;
 
     // Making sandals yields one pair, a fixed draw.
-    const sandals = ha.sim.queries.effects.terms(&cat, &goods, null, cat.actionIndex("make_sandals").?, .temperate);
-    const made = yieldOf(&cat, &buf, &sandals, 1);
-    try testing.expectEqualStrings("+1 sandals", made.text);
+    const sandals = effects.terms(roster.find_recipe(&cat, "make_sandals").?, .temperate);
+    const made = yieldOf(&buf, &sandals, 1);
+    try testing.expectEqualStrings("+1 Sandals", made.text);
     try testing.expectEqual(dist.Kind.fixed, made.kind);
 
-    // A resource keeps its letter, and quality scales the band.
-    const traps = ha.sim.queries.effects.terms(&cat, &goods, null, cat.actionIndex("check_traps").?, .temperate);
-    try testing.expectEqualStrings("+0\u{2013}3fo", yieldOf(&cat, &buf, &traps, 1).text);
-    try testing.expectEqualStrings("+0\u{2013}2fo", yieldOf(&cat, &buf, &traps, 0.5).text);
+    // Quality scales the band, and a harsher run's yield the draw.
+    const traps = effects.terms(roster.find_recipe(&cat, "check_traps").?, .temperate);
+    try testing.expectEqualStrings("+0\u{2013}3 Meat", yieldOf(&buf, &traps, 1).text);
+    try testing.expectEqualStrings("+0\u{2013}2 Meat", yieldOf(&buf, &traps, 0.5).text);
+    try testing.expectEqualStrings("\u{2212}2e \u{2212}0.3fo", costText(&buf, &traps.cost));
+    const flour = roster.find_recipe(&cat, "make_flour").?;
+    try testing.expectEqualStrings("\u{2212}2e \u{2212}2 Corn", costText(&buf, &flour.cost));
 }

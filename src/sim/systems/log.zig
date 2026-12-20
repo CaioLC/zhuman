@@ -184,13 +184,13 @@ fn recipeName(w: *const ecs.World, cat: *const roster.Catalog, building: ecs.Ent
 // ============================ Tests ==========================================
 
 const testing = std.testing;
+const tags = @import("../tags.zig");
 const Tone = @import("../log.zig").Tone;
 const Receipt = @FieldType(events.WorkDone, "receipt");
 
-/// The index of the good named `name` in the catalog's goods.
-fn goodAt(cat: *const roster.Catalog, name: []const u8) u16 {
-    for (cat.goods, 0..) |g, i| if (std.mem.eql(u8, g.name, name)) return @intCast(i);
-    @panic("no such good");
+/// Recipe `id` as an event carries it.
+fn idOf(id: []const u8) Id {
+    return Id.of(id).?;
 }
 
 const Rig = struct {
@@ -224,12 +224,12 @@ const Rig = struct {
 test "WorkBegun: labor says what it paid and warns when that wearies; a build says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
-    const forage = rig.res.catalog.actionIndex("forage").?;
+    const forage = idOf("forage");
     var paid = Receipt{};
-    paid.add(goodAt(&rig.res.catalog, "Wood"), 1);
+    paid.add(.Wood, 1);
     rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .weary = true, .energy = 4, .paid = paid });
     rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .energy = 4, .paid = paid });
-    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .build = 0 }, .weary = true, .energy = 2 });
+    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .build = idOf("make_root_cellar") }, .weary = true, .energy = 2 });
     try rig.run();
     try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
     try expectLine(&rig, 2, .normal, "You spent 4.0e 1 Wood.");
@@ -262,42 +262,62 @@ test "the body's events: food ran out, a fall in band, death; a climb is silent"
     try expectLine(&rig, 0, .danger, "You perished, cold and starved.");
 }
 
-test "WorkDone: labor's line, a miss, a first build, a repeat build; WorkLost" {
+test "WorkDone: labor's line, a first good's copy, a miss, a first build, a repeat build; WorkLost" {
     var rig = try Rig.init();
     defer rig.deinit();
     const cat = &rig.res.catalog;
-    const forage = cat.actionIndex("forage").?;
-    const spear = goodAt(cat, "Spear");
-    const sandals = goodAt(cat, "Sandals");
+    const forage = idOf("forage");
     var r = Receipt{};
-    r.add(goodAt(cat, "Berries"), 2.6);
-    r.add(goodAt(cat, "Fish"), 1.5);
-    var one = Receipt{};
-    one.add(spear, 1);
-    var pair = Receipt{};
-    pair.add(sandals, 1);
+    r.add(.Berries, 2.6);
+    r.add(.Fish, 1.5);
+    var bed = Receipt{};
+    bed.add(.LeafBed, 1);
+    var spear = Receipt{};
+    spear.add(.Spear, 1);
+    var cellar = Receipt{};
+    cellar.add(.RootCellar, 1);
+    var snares = Receipt{};
+    snares.add(.WireSnares, 1);
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r });
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage } });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = spear }, .receipt = one, .owned = 1 });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = sandals }, .receipt = pair, .owned = 2 });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = idOf("make_leaf_bed") }, .receipt = bed, .first_good = .LeafBed });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = idOf("make_spear") }, .receipt = spear, .first_good = .Spear }); // no copy
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_root_cellar") }, .receipt = cellar, .owned = 1 });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_wire_snares") }, .receipt = snares, .owned = 2 });
     rig.emit(events.WorkLost{ .agent = 0, .doing = .{ .labor = forage } });
     try rig.run();
-    try testing.expectEqual(@as(usize, 5), rig.res.sim.log.count);
-    try expectLine(&rig, 4, .normal, "You gathered 3 Berries and 2 Fish.");
-    try expectLine(&rig, 3, .dim, "You gathered nothing.");
-    try expectLine(&rig, 2, .good, cat.goods[spear].copy);
-    try expectLine(&rig, 1, .good, "Another sandals. You have 2.");
+    try testing.expectEqual(@as(usize, 8), rig.res.sim.log.count);
+    try expectLine(&rig, 7, .normal, "You gathered 3 Berries and 2 Fish.");
+    try expectLine(&rig, 6, .dim, "You gathered nothing.");
+    try expectLine(&rig, 5, .normal, "You gathered 1 LeafBed.");
+    try expectLine(&rig, 4, .good, roster.find_good(cat, tags.LeafBed).?.copy.?);
+    try expectLine(&rig, 3, .normal, "You gathered 1 Spear.");
+    var buf: [256]u8 = undefined;
+    try expectLine(&rig, 2, .good, try std.fmt.bufPrint(&buf, "RootCellar built. {s}", .{roster.find_good(cat, tags.RootCellar).?.copy.?}));
+    try expectLine(&rig, 1, .good, "Another WireSnares. You have 2.");
     try expectLine(&rig, 0, .dim, "The work came to nothing.");
+}
+
+test "a build whose recipe the roster no longer has is still worded" {
+    var rig = try Rig.init();
+    defer rig.deinit();
+    rig.emit(events.BuildCancelled{ .agent = 0, .recipe = idOf("make_nothing") });
+    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_nothing") }, .owned = 1 });
+    rig.emit(events.RecipeInReach{ .agent = 0, .recipe = idOf("forage") }); // raises no building
+    try rig.run();
+    try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
+    try expectLine(&rig, 2, .warn, "You gave up on the build.");
+    try expectLine(&rig, 1, .good, "You built it.");
+    try expectLine(&rig, 0, .good, "A new building is within reach.");
 }
 
 test "a cancelled build names its salvage; a collected cycle names its recipe" {
     var rig = try Rig.init();
     defer rig.deinit();
-    const cat = &rig.res.catalog;
     var refund = Receipt{};
-    refund.add(goodAt(cat, "Wood"), 5);
-    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").?, .refund = refund });
-    rig.emit(events.BuildCancelled{ .agent = 0, .bi = cat.buildingIndex("wire_snares").? });
+    refund.add(.Wood, 5);
+    rig.emit(events.BuildCancelled{ .agent = 0, .recipe = idOf("make_wire_snares"), .refund = refund });
+    rig.emit(events.BuildCancelled{ .agent = 0, .recipe = idOf("make_wire_snares") });
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     const bed = w.spawn(.{ comp.Owner{ .holder = 0, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
@@ -305,8 +325,8 @@ test "a cancelled build names its salvage; a collected cycle names its recipe" {
     rig.emit(events.Collected{ .agent = 0, .building = bed + 1, .slot = 0 }); // gone
     ecs.run(&w, &rig.res, log);
     try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
-    try expectLine(&rig, 3, .warn, "You gave up on the leaf bed. Salvaged 5 Wood.");
-    try expectLine(&rig, 2, .warn, "You gave up on the leaf bed. Salvaged 0 units.");
+    try expectLine(&rig, 3, .warn, "You gave up on the WireSnares. Salvaged 5 Wood.");
+    try expectLine(&rig, 2, .warn, "You gave up on the WireSnares. Salvaged 0 units.");
     try expectLine(&rig, 1, .good, "Tend garden cycle collected.");
     try expectLine(&rig, 0, .good, "A generator's cycle collected.");
 }
@@ -328,26 +348,37 @@ test "Traded with the passerby: a buy, and a sell naming the materials paid" {
     defer rig.deinit();
     rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .biomass_moved = 4 });
     rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .sell, .biomass_moved = 5, .paid = .{ .item = .biomass, .qty = 5 } });
-    const cookpot = rig.res.catalog.goodIndex("cookpot").?;
-    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .acquired = cookpot });
+    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .acquired = .Cookpot });
+    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .sell, .paid = .{ .item = .food, .qty = 2 } });
     try rig.run();
-    try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
-    try expectLine(&rig, 2, .good, "You trade with the passerby.");
-    try expectLine(&rig, 0, .good, rig.res.catalog.goods[cookpot].copy);
-    try expectLine(&rig, 1, .good, "You sell to the passerby for 5.0 materials.");
+    try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
+    try expectLine(&rig, 3, .good, "You trade with the passerby.");
+    try expectLine(&rig, 2, .good, "You sell to the passerby for 5.0 materials.");
+    try expectLine(&rig, 1, .good, roster.find_good(&rig.res.catalog, tags.Cookpot).?.copy.?);
+    try expectLine(&rig, 0, .good, "You sell to the passerby for 2.0 food.");
+}
+
+test "Traded with the merchant names the lot and how many" {
+    var rig = try Rig.init();
+    defer rig.deinit();
+    rig.emit(events.Traded{ .agent = 0, .with = .merchant, .direction = .buy, .lot = 0, .lots = 1 });
+    rig.emit(events.Traded{ .agent = 0, .with = .merchant, .direction = .sell, .lot = 12, .lots = 3 });
+    try rig.run();
+    try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
+    try expectLine(&rig, 1, .good, "You trade for " ++ merchant.lots[0].lot ++ ".");
+    try expectLine(&rig, 0, .good, "You sell " ++ merchant.lots[12].lot ++ ", 3 lots.");
 }
 
 test "a broken good, a building in reach; GoodsChanged says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
-    const cat = &rig.res.catalog;
-    rig.emit(events.GoodBroke{ .agent = 0, .gi = cat.goodIndex("sandals").? });
-    rig.emit(events.RecipeInReach{ .agent = 0, .bi = cat.buildingIndex("coop").? });
+    rig.emit(events.GoodBroke{ .agent = 0, .good = .Sandals });
+    rig.emit(events.RecipeInReach{ .agent = 0, .recipe = idOf("make_coop") });
     rig.emit(events.GoodsChanged{ .agent = 0 });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
-    try expectLine(&rig, 1, .warn, "Your sandals broke.");
-    try expectLine(&rig, 0, .good, "A new building is within reach: chicken coop.");
+    try expectLine(&rig, 1, .warn, "Your Sandals broke.");
+    try expectLine(&rig, 0, .good, "A new building is within reach: Coop.");
 }
 
 test "Loaded: the slot, then the records the roster no longer has; Saved says nothing" {

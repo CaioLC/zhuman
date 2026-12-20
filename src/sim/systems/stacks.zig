@@ -72,23 +72,23 @@ pub fn despawnWith(w: *World, holder: Entity) void {
 
 const testing = std.testing;
 
-test "a stack spawns from its good's record, grows, and despawns at zero" {
+test "a stack spawns from its good's definition, grows, and stays at zero once spent" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    const agent = w.spawn(.{comp.Granted{}});
-    const wood = cat.goodIndex("wood").?;
-    put(&w, &cat, agent, wood, 2.5);
-    const e = stacks.find(&w, agent, wood).?;
+    const agent = w.spawn(.{comp.Holdings{}});
+    put(&w, &cat, agent, .Wood, 2.5);
+    const e = holdings.find(&w, agent, .Wood).?;
     try testing.expectEqual(@as(f32, 1), w.get(e, comp.Biomass).?.v); // wood counts as materials
     try testing.expect(!w.has(e, comp.Food));
-    put(&w, &cat, agent, wood, 1);
-    try testing.expectEqual(@as(f32, 3.5), stacks.amount(&w, agent, wood));
-    try testing.expectEqual(@as(f32, 3.5), stacks.of(&w, agent).amount[wood]);
-    put(&w, &cat, agent, wood, -10); // never below zero
-    try testing.expect(stacks.find(&w, agent, wood) == null);
-    try testing.expectEqual(@as(f32, 0), stacks.amount(&w, agent, wood));
+    put(&w, &cat, agent, .Wood, 1);
+    try testing.expectEqual(@as(f32, 3.5), holdings.amount(&w, agent, .Wood));
+    try testing.expectEqual(@as(f32, 3.5), holdings.tally(&w, agent).?.amount.get(.Wood));
+    put(&w, &cat, agent, .Wood, -10); // never below zero
+    try testing.expectEqual(e, holdings.find(&w, agent, .Wood).?); // the same entity, at zero
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, agent, .Wood));
+    try testing.expect(!holdings.tally(&w, agent).?.has(.Wood));
 }
 
 test "a holder's stacks are its own, and go with it" {
@@ -96,14 +96,13 @@ test "a holder's stacks are its own, and go with it" {
     defer cat.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
-    const a = w.spawn(.{comp.Granted{}});
-    const b = w.spawn(.{comp.Granted{}});
-    const egg = cat.goodIndex("egg").?;
-    set(&w, &cat, a, egg, 2);
-    set(&w, &cat, b, egg, 5);
-    try testing.expectEqual(@as(f32, 2), stacks.amount(&w, a, egg));
-    try testing.expect(w.has(stacks.find(&w, a, egg).?, comp.Decay)); // eggs decay
+    const a = w.spawn(.{comp.Holdings{}});
+    const b = w.spawn(.{comp.Holdings{}});
+    set(&w, &cat, a, .Eggs, 2);
+    set(&w, &cat, b, .Eggs, 5);
+    try testing.expectEqual(@as(f32, 2), holdings.amount(&w, a, .Eggs));
+    try testing.expect(w.has(holdings.find(&w, a, .Eggs).?, comp.Decay)); // eggs decay
     despawnWith(&w, b);
-    try testing.expect(stacks.find(&w, b, egg) == null);
-    try testing.expectEqual(@as(f32, 2), stacks.amount(&w, a, egg));
+    try testing.expect(holdings.find(&w, b, .Eggs) == null);
+    try testing.expectEqual(@as(f32, 2), holdings.amount(&w, a, .Eggs));
 }

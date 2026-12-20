@@ -31,7 +31,6 @@ const button = @import("./button.zig");
 const capital_row = @import("./capital_row.zig");
 const deal_slip = @import("./deal_slip.zig");
 const generator_tile = @import("./generator_tile.zig");
-const market_view = @import("./market_view.zig");
 const menu_dialog = @import("./menu_dialog.zig");
 const menu_list = @import("./menu_list.zig");
 const milestone_goal = @import("./milestone_goal.zig");
@@ -191,7 +190,7 @@ fn OldButton(comptime variant: button.Variant) type {
     };
 }
 
-// deal_slip.zig `action`, market_view.zig PROPOSE (accept = enabled): `lit = enabled and q.hot()`,
+// deal_slip.zig `action`: `lit = enabled and q.hot()`,
 //   line = if (!enabled) line else if (lit) acc else fg; ink = if (!enabled) line2 else if (lit) acc else fg
 fn oldCtaOutline(f: Facts, q: Interaction) Want {
     const lit = f.enabled and q.hot();
@@ -209,38 +208,6 @@ fn oldGeneratorMode(comptime rest: Role) OldFn {
             return .{ .text = if (!q.disabled and q.hot()) .acc else rest };
         }
     }.f;
-}
-
-// market_view.zig segButton: `hot = q.hover_focus()`,
-//   outline = if (pressed) line2 else bg; ink = if (pressed or hot) fg else dim
-fn oldSegOutline(f: Facts, _: Interaction) Want {
-    return .{ .outline = if (f.on) .line2 else .bg };
-}
-fn oldSegLabel(f: Facts, q: Interaction) Want {
-    return .{ .text = if (f.on or q.hover_focus()) .fg else .dim };
-}
-
-// market_view.zig personRow/goodRow: `hot = q.hover_focus()`,
-//   fill = if (chosen or hot) panel else bg; outline = if (chosen) line2 else if (hot) panel else bg
-fn oldMarketRow(f: Facts, q: Interaction) Want {
-    const hot = q.hover_focus();
-    return .{ .fill = if (f.on or hot) .panel else .bg, .outline = if (f.on) .line2 else if (hot) .panel else .bg };
-}
-
-// market_view.zig goodRow name: `.ink = if (chosen) .acc else .fg`.
-fn oldGoodName(f: Facts, _: Interaction) Want {
-    return .{ .text = if (f.on) .acc else .fg };
-}
-
-// market_view.zig INVENTORY: `lit = st.stall or sq.hover_focus()`,
-//   outline = if (lit) acc else line2; fill = if (st.stall) panel else bg; ink = if (lit) acc else dim
-fn oldStallBox(f: Facts, q: Interaction) Want {
-    const lit = f.on or q.hover_focus();
-    return .{ .outline = if (lit) .acc else .line2, .fill = if (f.on) .panel else .bg };
-}
-fn oldStallLabel(f: Facts, q: Interaction) Want {
-    const lit = f.on or q.hover_focus();
-    return .{ .text = if (lit) .acc else .dim };
 }
 
 // menu_dialog.zig slotRow: `hot = enabled and q.hover_focus()`,
@@ -376,7 +343,7 @@ fn OldCapitalRow(comptime kind: capital_row.Kind) type {
     };
 }
 
-fn OldMilestone(comptime state: milestone_goal.Lifecycle) type {
+fn OldMilestone(comptime state: milestone_goal.Stage) type {
     return struct {
         // milestone_goal.zig: `tone = toneColor(presentationOf(state).tone)`, danger while
         //   locked/unfunded/busy, good while ready/done, acc while building; readiness
@@ -429,8 +396,6 @@ test "state rules: calls to action, steppers and page buttons" {
     const gated = Publish{ .gate = true };
     _ = try rig.expectLook("deal_slip action outline", deal_slip.action_outline, .owner, gated, oldCtaOutline);
     _ = try rig.expectLook("deal_slip action label", deal_slip.action_label, .child, gated, oldCtaLabel);
-    _ = try rig.expectLook("market PROPOSE outline", market_view.propose_outline, .owner, gated, oldCtaOutline);
-    _ = try rig.expectLook("market PROPOSE label", market_view.propose_label, .child, gated, oldCtaLabel);
     _ = try rig.expectLook("paginator outline", paginator.page_outline, .owner, gated, oldStepOutline);
     _ = try rig.expectLook("paginator glyph", paginator.page_glyph, .child, gated, oldStepGlyph);
     _ = try rig.expectLook("stepper outline", quantity_stepper.step_outline, .owner, gated, oldStepOutline);
@@ -444,10 +409,6 @@ test "state rules: rows, menus and the rail" {
     defer rig.tearDown();
     const gated = Publish{ .gate = true };
     const chosen = Publish{ .selected = true };
-    _ = try rig.expectLook("market row", market_view.row_look, .owner, chosen, oldMarketRow);
-    _ = try rig.expectLook("market good name", market_view.good_name, .child, chosen, oldGoodName);
-    _ = try rig.expectLook("market stall box", market_view.stall_outline, .owner, chosen, oldStallBox);
-    _ = try rig.expectLook("market stall label", market_view.stall_label, .child, chosen, oldStallLabel);
     _ = try rig.expectLook("trade ledger row", trade_dialog.row_look, .owner, chosen, oldLedgerRow);
     _ = try rig.expectLook("menu slot row", menu_dialog.slot_look, .owner, gated, oldSlotRow);
     _ = try rig.expectLook("menu slot what", menu_dialog.slot_what, .child, gated, oldSlotWhat);
@@ -463,8 +424,6 @@ test "state rules: chips, choices, tabs, sort headers and the generator mode cor
     try rig.setUp();
     defer rig.tearDown();
     const pressed = Publish{ .selected = true, .checked = true };
-    _ = try rig.expectLook("market seg outline", market_view.seg_outline, .owner, pressed, oldSegOutline);
-    _ = try rig.expectLook("market seg label", market_view.seg_label, .child, pressed, oldSegLabel);
     _ = try rig.expectLook("settings choice outline", settings_panel.choice_outline, .owner, pressed, oldChoiceOutline);
     _ = try rig.expectLook("settings choice label", settings_panel.choice_label, .child, pressed, oldChoiceLabel);
     _ = try rig.expectLook("tab label", tabs.tab_label, .child, .{ .selected = true }, oldTab);
@@ -515,12 +474,12 @@ test "look tables: every BUILD row kind paints what its chain did, in every stat
     try std.testing.expectEqual(@as(usize, 7 * 3 * 12), n);
 }
 
-test "look tables: every milestone lifecycle paints what its chain did, in every state" {
+test "look tables: every milestone stage paints what its chain did, in every state" {
     var rig: Rig = undefined;
     try rig.setUp();
     defer rig.tearDown();
     var n: usize = 0;
-    inline for (comptime std.enums.values(milestone_goal.Lifecycle)) |state| {
+    inline for (comptime std.enums.values(milestone_goal.Stage)) |state| {
         const Old = OldMilestone(state);
         const look = milestone_goal.looks.get(state);
         try std.testing.expectEqual(Old.tone, look.tone);

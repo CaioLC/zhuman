@@ -31,3 +31,15 @@ pub fn lede(parent: El, id: []const u8, text: []const u8, measure: ?f32) !El {
     const node = if (measure) |w| try parent.text_fit(id, text, .{ .wrap = w }) else try parent.text(id, text);
     return node.with_style(.{ style.body, style.muted });
 }
+
+test "biomass reads as materials, and every stockpile a cost spends has words and a two-letter unit" {
+    const testing = std.testing;
+    try testing.expectEqualStrings("ma", stockpile("biomass").letter);
+    try testing.expectEqualStrings("materials", stockpile("biomass").word);
+    try testing.expectEqualStrings("Materials", stockpile("biomass").label);
+    try testing.expectEqualStrings("MA", stockpile("biomass").abbrev);
+    try testing.expectEqualStrings("co", stockpileNamed("coin").?.letter);
+    try testing.expect(stockpileNamed("energy") == null and stockpileNamed("materials") == null);
+    try testing.expectEqual(@as(usize, 6), cost_stockpiles.len);
+    inline for (cost_stockpiles) |field| try testing.expectEqual(@as(usize, 2), stockpile(field).letter.len);
+}

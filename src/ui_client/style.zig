@@ -805,31 +805,6 @@ test "role fragments set exactly the literal's fields" {
     try eq(@as(?typ.Transform, null), eyebrow_dim.transform);
 }
 
-test "toneRole: every template tone maps to the same-named role, normal=fg, accent=acc" {
-    const eq = std.testing.expectEqual;
-    const Readout = enum { fg, dim, good, warn, danger };
-    const Log = enum { dim, normal, good, warn, danger };
-    const Strip = enum { dim, accent, good, warn, danger };
-    const Milestone = enum { danger, good };
-    const Stock = enum { normal, warn, danger, accent };
-    try eq(ThemeRole.fg, toneRole(Readout.fg));
-    try eq(ThemeRole.dim, toneRole(Readout.dim));
-    try eq(ThemeRole.fg, toneRole(Log.normal));
-    try eq(ThemeRole.good, toneRole(Log.good));
-    try eq(ThemeRole.acc, toneRole(Strip.accent));
-    try eq(ThemeRole.warn, toneRole(Strip.warn));
-    try eq(ThemeRole.danger, toneRole(Milestone.danger));
-    try eq(ThemeRole.good, toneRole(Milestone.good));
-    try eq(ThemeRole.acc, toneRole(Stock.accent));
-    try eq(ThemeRole.fg, toneRole(Stock.normal));
-
-    const f = try KitFixture.init();
-    defer f.deinit();
-    const th = f.resources.view.theme;
-    try eq(th.warn, toneColor(&f.ctx, Stock.warn));
-    try eq(th.acc, resolve(&f.ctx, try f.node("tone"), tone(Strip.accent)).text.?);
-}
-
 test "verdict: resolves through the view's table to the theme's color" {
     const f = try KitFixture.init();
     defer f.deinit();

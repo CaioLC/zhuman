@@ -171,6 +171,7 @@ fn ensure(w: *World, building: Entity) *comp.GeneratorRun {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
+const tags = @import("../tags.zig");
 
 /// The catalog the tests run against: a forage verb, a garden bed's one recipe and a shack's two.
 const rig_recipes =
@@ -195,15 +196,15 @@ const Rig = struct {
     fn init(self: *Rig) !void {
         self.w = try World.init(testing.allocator);
         errdefer self.w.deinit();
-        self.res = .{ .catalog = roster.Catalog.init(testing.allocator) };
+        self.res = .{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
         errdefer self.res.catalog.deinit();
-        try self.res.catalog.load_recipes(rig_recipes, null);
         self.res.events.update();
-        self.agent = self.w.spawn(.{comp.Vigor{ .v = 10, .max = 10 }});
-        const other = self.w.spawn(.{comp.Vigor{ .v = 10, .max = 10 }});
-        self.bed = self.w.spawn(.{ comp.Owner{ .holder = self.agent, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
-        self.shack = self.w.spawn(.{ comp.Owner{ .holder = self.agent, .amount = 1 }, comp.Generator{ .v = &.{ "make_sandals", "make_rope_bag" } } });
-        self.theirs = self.w.spawn(.{ comp.Owner{ .holder = other, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
+        const cat = &self.res.catalog;
+        self.agent = self.w.spawn(.{ comp.Holdings{}, comp.Vigor{ .v = 10, .max = 10 } });
+        const other = self.w.spawn(.{ comp.Holdings{}, comp.Vigor{ .v = 10, .max = 10 } });
+        self.bed = roster.spawn_good(&self.w, cat, tags.FarmBed, self.agent, 1).?;
+        self.shack = roster.spawn_good(&self.w, cat, tags.Shack, self.agent, 1).?;
+        self.theirs = roster.spawn_good(&self.w, cat, tags.FarmBed, other, 1).?;
     }
 
     fn deinit(self: *Rig) void {
@@ -211,9 +212,14 @@ const Rig = struct {
         self.res.catalog.deinit();
     }
 
-    /// The garden bed's cycle, in game-seconds.
+    /// Tend garden, the farm bed's recipe.
+    fn garden(self: *const Rig) *const roster.Recipe {
+        return roster.find_recipe(&self.res.catalog, "tend_garden").?;
+    }
+
+    /// The farm bed's cycle, in game-seconds.
     fn cycle(self: *const Rig) f32 {
-        return res_mod.hours_to_secs(24.0, self.res.config.secs_per_day);
+        return res_mod.hours_to_secs(self.garden().cost.hours, self.res.config.secs_per_day);
     }
 
     fn runOf(self: *Rig, building: Entity) *comp.GeneratorRun {
@@ -270,7 +276,7 @@ test "toggle moves the generator through on, auto, off, and refuses one it canno
     }
     try testing.expect(rig.refusal() == null);
 
-    rig.toggle(rig.shack); // two recipes, none attached
+    rig.toggle(rig.shack); // five recipes, none attached
     try testing.expectEqual(events.Refused{ .agent = rig.agent, .event = .toggle_generator, .reason = .unavailable }, rig.refusal().?);
     try testing.expect(!rig.w.has(rig.shack, comp.GeneratorRun));
 }
@@ -286,6 +292,27 @@ test "a generator the agent does not hold refuses every event and changes nothin
     try testing.expectEqual(@as(usize, 3), rig.res.events.len(events.Refused));
     rig.toggle(rig.agent); // an agent is no generator
     try testing.expectEqual(@as(usize, 4), rig.res.events.len(events.Refused));
+}
+
+test "a generator spent to zero, or held by no agent, is no one's: it stands nowhere and the update passes it by" {
+    var rig: Rig = undefined;
+    try rig.init();
+    defer rig.deinit();
+    const cat = &rig.res.catalog;
+    rig.toggle(rig.bed); // on
+    rig.w.get(rig.bed, comp.Owner).?.amount = 0;
+    try testing.expect(holderOf(&rig.w, rig.bed) == null);
+    try testing.expect(quote(&rig.w, cat, &rig.res.config, .temperate, rig.bed) == null);
+    rig.advance(1);
+    try testing.expectEqual(@as(f32, 0), rig.runOf(rig.bed).progress);
+    rig.toggle(rig.bed);
+    try testing.expectEqual(Reason.unavailable, rig.refusal().?.reason);
+    try testing.expectEqual(comp.GeneratorRun.Mode.on, rig.runOf(rig.bed).mode);
+
+    const body = rig.w.spawn(.{comp.Vigor{}}); // a body without `Holdings` is no agent
+    const stray = roster.spawn_good(&rig.w, cat, tags.FarmBed, body, 1).?;
+    try testing.expect(holderOf(&rig.w, stray) == null);
+    try testing.expectEqual(rig.agent, holderOf(&rig.w, rig.shack).?);
 }
 
 test "attaching another recipe swaps it in and starts the cycle again; the mode stays" {
@@ -306,7 +333,7 @@ test "attaching another recipe swaps it in and starts the cycle again; the mode 
     try testing.expectEqual(@as(f32, 0), rig.runOf(rig.shack).progress);
     try testing.expectEqual(comp.GeneratorRun.Mode.on, rig.runOf(rig.shack).mode);
 
-    rig.attachSlot(rig.shack, 2); // past the list
+    rig.attachSlot(rig.shack, @intCast(rig.w.get(rig.shack, comp.Generator).?.v.len)); // past the list
     try testing.expectEqual(Reason.unavailable, rig.refusal().?.reason);
     try testing.expectEqual(@as(?u8, 0), rig.runOf(rig.shack).attached);
 }
@@ -343,7 +370,7 @@ test "collect takes the energy, starts the cycle again and emits Collected; refu
 
     rig.advance(rig.cycle());
     rig.collectNow(rig.bed);
-    try testing.expectEqual(@as(f32, 8), rig.w.get(rig.agent, comp.Vigor).?.v); // 2e paid
+    try testing.expectEqual(10 - rig.garden().cost.energy, rig.w.get(rig.agent, comp.Vigor).?.v); // the energy paid
     try testing.expectEqual(@as(f32, 0), rig.runOf(rig.bed).progress);
     var cursor: u64 = 0;
     try testing.expectEqual(events.Collected{ .agent = rig.agent, .building = rig.bed, .slot = 0 }, rig.res.events.readerAt(events.Collected, &cursor).next().?);
@@ -355,7 +382,7 @@ test "an auto generator collects itself when ready, and waits while its holder c
     defer rig.deinit();
     rig.toggle(rig.bed);
     rig.toggle(rig.bed); // auto
-    rig.w.get(rig.agent, comp.Vigor).?.v = 2; // the energy would take vigor to zero
+    rig.w.get(rig.agent, comp.Vigor).?.v = rig.garden().cost.energy; // the energy would take vigor to zero
     rig.advance(rig.cycle());
     try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.Collected));
     try testing.expectEqual(Standing.energy, quote(&rig.w, &rig.res.catalog, &rig.res.config, .temperate, rig.bed).?.standing);

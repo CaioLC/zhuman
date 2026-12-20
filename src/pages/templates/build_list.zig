@@ -685,120 +685,124 @@ fn verbHeld(world: *const World, e: Entity, cat: *const roster.Catalog, id: []co
 // ============================ Tests =====================================================
 
 const testing = std.testing;
+const stacks_sys = ha.sim.systems.stacks;
 
-const act_one_test = Shelf{ .act = 1, .gates_hide = true, .subtitle = "" };
+const act_one_test = Shelf{ .act = .act_one, .gates_hide = true, .subtitle = "" };
 
 test "the milestone card names the good its gate still needs" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
     var buf: [64]u8 = undefined;
-    var lower: [48]u8 = undefined;
-    try testing.expectEqualStrings("needs a rope bag", needsPhrase(&buf, &lower, &cat, "rope_bag"));
-    try testing.expectEqualStrings("needs Split wood", needsPhrase(&buf, &lower, &cat, "chop_wood"));
+    try testing.expectEqualStrings("needs a RopeBag", needsPhrase(&buf, &cat, "RopeBag"));
+    try testing.expectEqualStrings("needs an IronOre", needsPhrase(&buf, &cat, "IronOre"));
+    try testing.expectEqualStrings("needs Split wood", needsPhrase(&buf, &cat, "chop_wood"));
 }
 
-test "the milestone lifecycle maps every standing, the raise under way and what is on hand" {
-    const S = views.Quotes.BuildStanding;
-    const L = milestone_mod.Lifecycle;
+test "the milestone stage maps every standing, the raise under way and what is on hand" {
+    const S = capital.Standing;
+    const L = milestone_mod.Stage;
     const Row = struct { S, L, L };
     // standing, then the card with the inputs on hand and with something short, hands not on
     // this build.
     const want = [_]Row{
         .{ .ready, .ready, .ready },
         .{ .needs, .locked, .locked },
-        .{ .unlock, .locked, .locked },
         .{ .busy, .busy, .unfunded },
         .{ .energy, .unfunded, .unfunded },
         .{ .short, .unfunded, .unfunded },
     };
     try testing.expectEqual(std.enums.values(S).len, want.len);
     for (want) |w| {
-        try testing.expectEqual(w[1], milestoneLifecycle(w[0], false, true));
-        try testing.expectEqual(w[2], milestoneLifecycle(w[0], false, false));
+        try testing.expectEqual(w[1], milestoneStage(w[0], false, true));
+        try testing.expectEqual(w[2], milestoneStage(w[0], false, false));
         // The raise under way is building whatever the quote reads.
-        try testing.expectEqual(L.building, milestoneLifecycle(w[0], true, true));
-        try testing.expectEqual(L.building, milestoneLifecycle(w[0], true, false));
+        try testing.expectEqual(L.building, milestoneStage(w[0], true, true));
+        try testing.expectEqual(L.building, milestoneStage(w[0], true, false));
     }
 }
 
-test "a raise under way names the price's resources paid" {
+test "a raise under way names the price's stockpiles and goods paid" {
     var buf: [160]u8 = undefined;
-    const shelter: roster.Consumes = .{ .energy = 8, .hours = 144, .biomass = 120 };
+    const shelter: roster.Cost = .{ .energy = 8, .hours = 144, .biomass = 120 };
     try testing.expectEqualStrings("The Shelter is going up. Materials are paid.", paidSentence(&buf, "The Shelter is going up.", &shelter));
-    const two: roster.Consumes = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
+    const two: roster.Cost = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
     try testing.expectEqualStrings("The Cellar is going up. Food and materials are paid.", paidSentence(&buf, "The Cellar is going up.", &two));
+    const with_goods: roster.Cost = .{ .energy = 8, .hours = 1, .biomass = 80, .items = &.{.{ .name = "Rope", .n = 2 }} };
+    try testing.expectEqualStrings("The Cellar is going up. Materials and Rope are paid.", paidSentence(&buf, "The Cellar is going up.", &with_goods));
 }
 
 test "the explanation holds the price's order, then the authored rest" {
     var buf: [160]u8 = undefined;
-    const shelter: roster.Consumes = .{ .energy = 8, .hours = 144, .biomass = 240 };
+    const shelter: roster.Cost = .{ .energy = 8, .hours = 144, .biomass = 240 };
     try testing.expectEqualStrings("Hold 240 materials with a settled body.", holdSentence(&buf, &shelter, "with a settled body."));
-    const two: roster.Consumes = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
+    const two: roster.Cost = .{ .energy = 8, .hours = 1, .food = 2, .biomass = 80 };
     try testing.expectEqualStrings("Hold 2 food and 80 materials now.", holdSentence(&buf, &two, "now."));
     try testing.expectEqualStrings("240ma 8e \u{00B7} 6.0d", costText(&buf, &shelter, 1));
+    const with_goods: roster.Cost = .{ .energy = 8, .hours = 24, .biomass = 10, .items = &.{.{ .name = "Rope", .n = 2 }} };
+    try testing.expectEqualStrings("Hold 10 materials and 2 Rope now.", holdSentence(&buf, &with_goods, "now."));
+    try testing.expectEqualStrings("10ma 2 Rope 8e \u{00B7} 1.0d", costText(&buf, &with_goods, 1));
 }
 
-test "the shipped Shelter's explanation reads its record's order" {
+test "the shipped Shelter's explanation reads its recipe's order" {
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const rec = &cat.buildings[cat.buildingIndex("shelter").?];
+    const rec = roster.find_recipe(&cat, "make_shelter").?;
     var buf: [160]u8 = undefined;
     var want: [32]u8 = undefined;
-    const lead = try std.fmt.bufPrint(&want, "Hold {d:.0} materials ", .{rec.input.consumes.biomass});
+    const lead = try std.fmt.bufPrint(&want, "Hold {d:.0} materials ", .{rec.cost.biomass});
     const rest = @import("./act_one_surface.zig").build_shelf.milestone.?.explanation;
-    const got = holdSentence(&buf, &rec.input.consumes, rest);
+    const got = holdSentence(&buf, &rec.cost, rest);
     try testing.expect(std.mem.startsWith(u8, got, lead));
     try testing.expect(std.mem.endsWith(u8, got, rest));
 }
 
-test "the authored total counts this shelf's recipes only" {
+test "the authored total counts the act's recipes that raise a building, never the milestone's" {
     var cat = try roster.load(testing.allocator, .{
-        .actions =
-        \\.{ .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
-        ,
         .goods =
-        \\.{ .{ .id = "net", .name = "Net" } }
+        \\.{
+        \\    .{ .name = "FishingRod", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Shelter", .attr = .{ .building = true, .milestone = .act_one }, .effects = null, .copy = null },
+        \\    .{ .name = "Firepit", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Kiln", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\}
         ,
-        .buildings =
-        \\.{ .buildings = .{
-        \\    .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-        \\    .{ .id = "hut", .name = "Hut", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .milestone = .act_one },
-        \\    .{ .id = "kiln", .name = "Kiln", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"hut"} } } },
-        \\} }
+        .recipes =
+        \\.{
+        \\    .{ .id = "forage", .name = "Forage", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null, .output = .{} },
+        \\    .{ .id = "make_rod", .name = "Make rod", .cost = .{}, .gates = null, .output = .{ .items = .{.{ .name = "FishingRod", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "make_shelter", .name = "Build shelter", .cost = .{}, .gates = null, .output = .{ .items = .{.{ .name = "Shelter", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "make_firepit", .name = "Build firepit", .cost = .{}, .gates = null, .output = .{ .items = .{.{ .name = "Firepit", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "make_kiln", .name = "Build kiln", .cost = .{}, .gates = .{ .all = .{"Shelter"} }, .output = .{ .items = .{.{ .name = "Kiln", .draw = .{ .fixed = 1 } }} } },
+        \\}
         ,
     }, null);
     defer cat.deinit();
-    try testing.expectEqual(@as(usize, 1), authoredTotal(&cat, act_one_test));
+    try testing.expectEqual(@as(usize, 1), authoredTotal(&cat, act_one_test)); // the firepit
+    try testing.expectEqual(@as(usize, 1), authoredTotal(&cat, .{ .act = .act_two, .subtitle = "" })); // the kiln, past the shelter
 }
 
-/// A fresh player holding `biomass` materials.
-fn actor(w: *World, biomass: f32) Entity {
-    const e = ha.sim.systems.run.spawn_player(w);
-    w.get(e, comp.InventoryBiomass).?.v = biomass;
+/// A body with `biomass` materials in wood, its stockpile's goods.
+fn actor(w: *World, cat: *const roster.Catalog, biomass: f32) Entity {
+    const e = w.spawn(.{ comp.Vigor{}, comp.Metabolism{}, comp.Holdings{} });
+    stacks_sys.set(w, cat, e, .Wood, biomass / roster.find_good(cat, ha.sim.tag.Wood).?.component(comp.Biomass).?.v);
     return e;
 }
 
-/// Agent `e`'s quotes at difficulty `d`, as the view works them out.
-fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty) views.Quotes {
-    var q: views.Quotes = undefined;
-    views.Quotes.fill(w, e, cat, .{}, d, &q);
-    return q;
-}
-
-test "sortEntries: STATE groups by state (ready, reach, owned, blocked, locked) in either direction" {
+test "sortEntries: STATE groups by state (ready, reach, owned, blocked) in either direction" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w, 14);
-    // Own a leaf bed, and list the gated buildings too, so the shelf carries owned rows beside
+    const e = actor(&w, &cat, 14);
+    // Own the snares, and list the gated buildings too, so the shelf carries owned rows beside
     // ready, in-reach and gated ones: the STATE sort must group them, not interleave by reach.
-    w.get(e, comp.Buildings).?.count[cat.buildingIndex("wire_snares").?] = 1;
-    const every = Shelf{ .act = 1, .subtitle = "" };
-    var buf: [roster.max_buildings]Entry = undefined;
-    const list = collect(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), every, "", &buf);
+    stacks_sys.set(&w, &cat, e, .WireSnares, 1);
+    const every = Shelf{ .act = .act_one, .subtitle = "" };
+    const buf = try testing.allocator.alloc(Entry, cat.recipes.len);
+    defer testing.allocator.free(buf);
+    const list = collect(&w, e, &cat, .temperate, every, "", buf);
 
-    var seen: [6]bool = @splat(false);
+    var seen: [7]bool = @splat(false);
     for (list) |ent| seen[stateRank(ent.kind)] = true;
     try testing.expect(seen[stateRank(.owned)] and seen[stateRank(.blocked)]);
     try testing.expect(seen[stateRank(.ready)] or seen[stateRank(.reach)]);
@@ -821,9 +825,10 @@ test "sortEntries: name ascending is A–Z" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w, 10);
-    var buf: [roster.max_buildings]Entry = undefined;
-    const list = collect(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), Shelf{ .act = 1, .subtitle = "" }, "", &buf);
+    const e = actor(&w, &cat, 10);
+    const buf = try testing.allocator.alloc(Entry, cat.recipes.len);
+    defer testing.allocator.free(buf);
+    const list = collect(&w, e, &cat, .temperate, Shelf{ .act = .act_one, .subtitle = "" }, "", buf);
     sortEntries(list, .name, .ascending);
     for (list[1..], 0..) |ent, i| try testing.expect(std.ascii.lessThanIgnoreCase(list[i].name, ent.name) or std.ascii.eqlIgnoreCase(list[i].name, ent.name));
 }
@@ -833,23 +838,42 @@ test "Act I: the shelf lists the recipes whose gates pass; a gated one appears w
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = ha.sim.systems.run.spawn_player(&w);
-    var buf: [roster.max_buildings]Entry = undefined;
-    // A fresh body: the recipes without a gate; the chicken coop, which gates on the garden
-    // bed, is absent.
-    const fresh = collect(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, "", &buf);
+    const e = actor(&w, &cat, 0);
+    const buf = try testing.allocator.alloc(Entry, cat.recipes.len);
+    defer testing.allocator.free(buf);
+    // A fresh body: the recipes without a gate; the root cellar, which gates on the shovel, is
+    // absent.
+    const fresh = collect(&w, e, &cat, .temperate, act_one_test, "", buf);
     try testing.expectEqual(shelfTotal(&w, e, &cat, act_one_test), fresh.len);
-    const coop = cat.buildingIndex("coop").?;
-    try testing.expect(!onShelf(&w, e, &cat, act_one_test, coop));
+    const cellar = roster.find_recipe(&cat, "make_root_cellar").?;
+    try testing.expect(!onShelf(&w, e, &cat, act_one_test, cellar));
+    for (fresh) |ent| try testing.expect(roster.raises(&cat, ent.q.recipe) != null); // every row raises a building
 
-    // Own a garden bed: the coop is listed (short, so dimmed), and the shelf grows by one.
-    w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
-    try testing.expect(onShelf(&w, e, &cat, act_one_test, coop));
-    const after = collect(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, "", &buf);
+    // Hold a shovel: the cellar is listed (short, so dimmed), and the shelf grows by one.
+    stacks_sys.set(&w, &cat, e, .Shovel, 1);
+    try testing.expect(onShelf(&w, e, &cat, act_one_test, cellar));
+    const after = collect(&w, e, &cat, .temperate, act_one_test, "", buf);
     try testing.expectEqual(fresh.len + 1, after.len);
     var kind: ?Kind = null;
-    for (after) |ent| if (ent.gi == coop) {
+    for (after) |ent| if (ent.q.recipe == cellar) {
         kind = ent.kind;
     };
     try testing.expectEqual(@as(?Kind, .reach), kind);
+}
+
+test "a build's in: reads its stockpiles by field and word, and out: its building's line" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var cat = try roster.load(testing.allocator, roster.shipped, null);
+    defer cat.deinit();
+    const e = actor(&w, &cat, 0);
+    const buf = try testing.allocator.alloc(Entry, cat.recipes.len);
+    defer testing.allocator.free(buf);
+    const every = Shelf{ .act = .act_one, .subtitle = "" };
+    const all = collect(&w, e, &cat, .temperate, every, "", buf).len;
+    const mats = collect(&w, e, &cat, .temperate, every, "in:materials", buf).len;
+    try testing.expect(mats > 0 and mats == collect(&w, e, &cat, .temperate, every, "in:biomass", buf).len and mats <= all);
+    const cellar = collect(&w, e, &cat, .temperate, every, "out:\"twice as long\"", buf);
+    try testing.expectEqual(@as(usize, 1), cellar.len);
+    try testing.expectEqualStrings("make_root_cellar", cellar[0].q.recipe.id);
 }

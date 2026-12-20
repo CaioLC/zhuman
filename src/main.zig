@@ -613,8 +613,7 @@ test "the host hears a save as the menu's note and the slot it filled, and a loa
     tickAndHear(&world, &res);
     try tmp.dir.access(testing.io, "slot1.zon", .{});
     try testing.expectEqualStrings("Saved to slot 1.", res.menu.flash().?);
-    try testing.expect(res.saves.slots[0].filled);
-    try testing.expectEqual(@as(u32, 3), res.saves.slots[0].day);
+    try testing.expectEqual(@as(u32, 3), res.saves.slots[0].?.day);
     try testing.expectEqual(@as(?usize, 0), res.saves.latest());
 
     // A pending transition refuses the save.
@@ -622,7 +621,7 @@ test "the host hears a save as the menu's note and the slot it filled, and a loa
     _ = res.game.events.writer(events.SaveRun).push(.{ .slot = 1 });
     tickAndHear(&world, &res);
     try testing.expectEqualStrings("Cannot save now.", res.menu.flash().?);
-    try testing.expect(!res.saves.slots[1].filled);
+    try testing.expect(res.saves.slots[1] == null);
 
     // An empty slot does not load.
     _ = res.game.events.writer(events.LoadRun).push(.{ .slot = 2 });
@@ -636,7 +635,7 @@ test "the host hears a save as the menu's note and the slot it filled, and a loa
     res.menu.open = false;
     res.playback.paused = false;
     res.log_heard = 7;
-    _ = res.game.events.writer(events.BeginLabor).push(.{ .agent = e, .ai = 0 }); // from the run that is gone
+    _ = res.game.events.writer(events.BeginLabor).push(.{ .agent = e, .recipe = ha.sim.kernel.text.Id.of("forage").? }); // from the run that is gone
     _ = res.game.events.writer(events.LoadRun).push(.{ .slot = 0 });
     tickAndHear(&world, &res);
     try testing.expectEqual(@as(usize, 0), res.game.events.len(events.BeginLabor));

@@ -260,61 +260,71 @@ fn fixture() !Catalog {
     return roster.load(testing.allocator, roster.shipped, null);
 }
 
-fn expectTerms(a: *const Verb, b: *const Verb) !void {
-    try testing.expectEqual(a.consumes.energy, b.consumes.energy);
-    try testing.expectEqual(a.consumes.hours, b.consumes.hours);
-    for (std.enums.values(Resource)) |r| {
-        try testing.expectEqual(a.consumes.get(r), b.consumes.get(r));
-        try testing.expectEqual(a.output.get(r), b.output.get(r));
+fn expectCost(a: roster.Cost, b: roster.Cost) !void {
+    inline for (@typeInfo(roster.Cost).@"struct".field_names) |field| {
+        if (comptime @FieldType(roster.Cost, field) == f32) try testing.expectEqual(@field(a, field), @field(b, field));
     }
-    try testing.expectEqual(a.output.vigor, b.output.vigor);
+    try testing.expectEqual(a.items.ptr, b.items.ptr);
 }
 
-test "a scale on an absent output is nothing to scale; an add inserts it, or adds to an input" {
-    var v = Verb{
-        .consumes = .{ .energy = 1, .hours = 1 },
-        .output = .{ .food = .{ .normal = 2 } },
-    };
-    tweak(&v, .{ .target = "x", .stat = .{ .output = .biomass }, .by = 3 }, .scale);
-    try testing.expect(v.output.biomass == null);
-    tweak(&v, .{ .target = "x", .stat = .{ .output = .food }, .by = 3 }, .scale);
-    try testing.expectEqual(roster.Draw{ .normal = 6 }, v.output.food.?); // shape preserved
-    tweak(&v, .{ .target = "x", .stat = .{ .input = .biomass }, .by = 1 }, .add);
-    try testing.expectEqual(@as(f32, 1), v.consumes.biomass);
-    tweak(&v, .{ .target = "x", .stat = .{ .output = .biomass }, .by = 2 }, .add);
-    try testing.expectEqual(roster.Draw{ .fixed = 2 }, v.output.biomass.?);
-    tweak(&v, .{ .target = "x", .stat = .{ .output = .food }, .by = 1 }, .add);
-    try testing.expectEqual(roster.Draw{ .normal = 7 }, v.output.food.?);
-}
-
-test "temperate is the authored terms bit for bit, for every verb, owned goods or not, and every price" {
+test "temperate is the authored terms bit for bit, for every recipe, and every price" {
     var cat = try fixture();
     defer cat.deinit();
-    var goods = stacks.Held{};
-    var buildings = comp.Buildings{};
-    for (0..2) |pass| {
-        if (pass == 1) {
-            for (&goods.amount) |*c| c.* = 1; // every good owned: every tweak folded in
-            for (&buildings.count) |*c| c.* = 1;
-        }
-        for (cat.actions, 0..) |rec, ai| {
-            const v = terms(&cat, &goods, &buildings, ai, .temperate);
-            if (pass == 0) try expectTerms(&Verb{ .consumes = rec.input.consumes, .output = rec.output }, &v);
-            // The scaling is the last step, after every good's tweak: temperate adds nothing.
-            var unscaled = Verb{ .consumes = rec.input.consumes, .output = rec.output };
-            for (cat.goods, 0..) |g, gi| {
-                if (goods.has(gi)) if (g.effects) |fx| foldGood(&unscaled, rec.id, fx);
-            }
-            for (cat.buildings, 0..) |b, bi| {
-                if (standing(&cat, &buildings, bi)) foldInto(&unscaled, rec.id, b.effects);
-            }
-            try expectTerms(&unscaled, &v);
-        }
+    for (cat.recipes) |*r| {
+        const v = terms(r, .temperate);
+        try expectCost(r.cost, v.cost);
+        try testing.expectEqual(r.output.items.ptr, v.output.items.ptr);
+        try testing.expectEqual(@as(f32, 1), v.yield);
+        if (roster.raises(&cat, r) != null) try expectCost(r.cost, price(r, .temperate));
     }
-    for (cat.buildings, 0..) |g, gi| {
-        const p = price(&cat, gi, .temperate);
-        try testing.expectEqual(g.input.consumes.energy, p.energy);
-        try testing.expectEqual(g.input.consumes.hours, p.hours);
-        for (std.enums.values(Resource)) |r| try testing.expectEqual(g.input.consumes.get(r), p.get(r));
-    }
+}
+
+test "a harsher run scales the energy and the resources, to the tenth for a verb and whole for a build, and its yields; never the hours" {
+    var cat = try fixture();
+    defer cat.deinit();
+    const fish = terms(roster.find_recipe(&cat, "go_fish").?, .harsh); // 3.0e, 6h, 0.2 materials
+    try testing.expectApproxEqAbs(@as(f32, 3.8), fish.cost.energy, 1e-5); // 3.75, to the tenth
+    try testing.expectApproxEqAbs(@as(f32, 0.3), fish.cost.biomass, 1e-5); // 0.25, to the tenth
+    try testing.expectEqual(@as(f32, 6), fish.cost.hours);
+    try testing.expectEqual(Difficulty.harsh.yield(), fish.yield);
+    const shelter = price(roster.find_recipe(&cat, "make_shelter").?, .harsh); // 120 materials
+    try testing.expectEqual(@as(f32, 150), shelter.biomass);
+}
+
+test "a verb is held while its gates pass; a generator's recipe and a building's never are" {
+    var cat = try fixture();
+    defer cat.deinit();
+    var h = Tally{};
+    const recipe = struct {
+        fn of(c: *const Catalog, id: []const u8) *const Recipe {
+            return roster.find_recipe(c, id).?;
+        }
+    }.of;
+    try testing.expect(held(&cat, &h, recipe(&cat, "forage"))); // no gate
+    try testing.expect(!held(&cat, &h, recipe(&cat, "go_fish")));
+    try testing.expectEqualStrings("FishingRod", firstUnmet(&cat, &h, &recipe(&cat, "go_fish").gates.?).?); // `any`'s first
+    h.amount.set(.FishingNet, 1);
+    try testing.expect(held(&cat, &h, recipe(&cat, "go_fish"))); // one of `any`
+    try testing.expect(verb(&cat, &h, recipe(&cat, "go_fish"), .temperate) != null);
+    try testing.expect(verb(&cat, &h, recipe(&cat, "hunt"), .temperate) == null);
+    h.amount.set(.FarmBed, 1);
+    try testing.expect(!held(&cat, &h, recipe(&cat, "tend_garden"))); // the farm bed runs it
+    h.amount.set(.Firepit, 1);
+    h.amount.set(.RopeBag, 1);
+    h.amount.set(.LeafBed, 1);
+    try testing.expect(gatesMet(&cat, &h, &recipe(&cat, "make_shelter").gates.?));
+    try testing.expect(!held(&cat, &h, recipe(&cat, "make_shelter"))); // it is built
+}
+
+test "a gate passes on a good held, a building no recipe raises and a recipe held; a name the catalog lacks never" {
+    var cat = try fixture();
+    defer cat.deinit();
+    var h = Tally{};
+    try testing.expect(gatePasses(&cat, &h, "Shack")); // nothing raises it
+    try testing.expect(!gatePasses(&cat, &h, "Firepit"));
+    try testing.expect(!gatePasses(&cat, &h, "burn_charcoal")); // gated by the firepit
+    h.amount.set(.Firepit, 1);
+    try testing.expect(gatePasses(&cat, &h, "Firepit"));
+    try testing.expect(gatePasses(&cat, &h, "burn_charcoal"));
+    try testing.expect(!gatePasses(&cat, &h, "NoSuchThing"));
 }

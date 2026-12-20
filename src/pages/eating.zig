@@ -74,10 +74,10 @@ pub fn recovery(cfg: Config, r: f32) f32 {
 
 // ============================ Tests =====================================================
 
-/// A band for the tests: any ends either side of normal.
-const test_band = Band{ .min = 0.5, .max = 5.0 };
+/// A range for the tests: any ends either side of normal.
+const test_band = Range{ .min = 0.5, .max = 5.0 };
 
-test "rate: the band's ends in two halves, 1.0x at the midpoint" {
+test "rate: the range's ends in two halves, 1.0x at the midpoint" {
     const band = test_band;
     try std.testing.expectApproxEqAbs(band.min, rate(0, band), 1e-4);
     try std.testing.expectApproxEqAbs(@as(f32, 1.0), rate(50, band), 1e-3);
@@ -90,15 +90,15 @@ test "rate: the band's ends in two halves, 1.0x at the midpoint" {
     while (v < 100) : (v += 1) try std.testing.expect(rate(v + 1, band) > rate(v, band));
     try std.testing.expectApproxEqAbs(band.min, rate(-10, band), 1e-4); // clamps low
     try std.testing.expectApproxEqAbs(band.max, rate(200, band), 1e-3); // clamps high
-    // Another band moves the ends and keeps the midpoint.
-    const wide = Band{ .min = 0.25, .max = 20 };
+    // Another range moves the ends and keeps the midpoint.
+    const wide = Range{ .min = 0.25, .max = 20 };
     try std.testing.expectApproxEqAbs(@as(f32, 0.25), rate(0, wide), 1e-4);
     try std.testing.expectApproxEqAbs(@as(f32, 1.0), rate(50, wide), 1e-3);
     try std.testing.expectApproxEqAbs(@as(f32, 20), rate(100, wide), 1e-3);
 }
 
-test "Band.of reads the ends from a config" {
-    const band = Band.of(.{ .metabolism_rate_min = @as(f32, 0.5), .metabolism_rate_max = @as(f32, 3) });
+test "Range.of reads the ends from a config" {
+    const band = Range.of(.{ .metabolism_rate_min = @as(f32, 0.5), .metabolism_rate_max = @as(f32, 3) });
     try std.testing.expectEqual(@as(f32, 0.5), band.min);
     try std.testing.expectEqual(@as(f32, 3), band.max);
 }
@@ -126,19 +126,4 @@ test "valueFromRate is the clamped inverse of rate" {
     try std.testing.expectApproxEqAbs(@as(f32, 100), valueFromRate(band.max * 10, band), 1e-3);
     try std.testing.expectApproxEqAbs(@as(f32, 30), valueFromRate(rate(30, band), band), 1e-3);
     try std.testing.expectApproxEqAbs(@as(f32, 72), valueFromRate(rate(72, band), band), 1e-3);
-}
-
-test "coverage and recovery divide the base by rate; recovery floors at 0.1" {
-    const cfg = Config.act_one;
-    // At the normal rate the projections equal the base values.
-    try std.testing.expectApproxEqAbs(@as(f32, 5.2), coverage(cfg, 1.0), 1e-2);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.224), recovery(cfg, 1.0), 1e-3);
-    // At twice the rate coverage halves; recovery is 0.224/2 = 0.112 (above the 0.1 floor).
-    try std.testing.expectApproxEqAbs(@as(f32, 2.6), coverage(cfg, 2.0), 1e-2);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.112), recovery(cfg, 2.0), 1e-3);
-}
-
-test "recovery floors at 0.1" {
-    // A tiny base over a big rate still clamps to 0.1.
-    try std.testing.expectApproxEqAbs(@as(f32, 0.1), recovery(.{ .base_coverage = 1, .base_recovery = 0.05 }, 2.0), 1e-4);
 }

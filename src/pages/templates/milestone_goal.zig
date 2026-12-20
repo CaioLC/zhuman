@@ -297,7 +297,7 @@ pub fn milestone_goal(parent: El, id: []const u8, goal: Goal) !Milestone {
     return .{ .clicked = clicked, .expanded = disclosure_state.expanded };
 }
 
-test "milestone lifecycle readiness words" {
+test "milestone stage readiness words" {
     try std.testing.expectEqualStrings("locked", presentationOf(.locked).readiness);
     try std.testing.expectEqualStrings("inputs short", presentationOf(.unfunded).readiness);
     try std.testing.expectEqualStrings("hands busy", presentationOf(.busy).readiness);
@@ -306,11 +306,11 @@ test "milestone lifecycle readiness words" {
     try std.testing.expectEqualStrings("done", presentationOf(.done).readiness);
 }
 
-test "milestone looks pin every lifecycle's inks" {
+test "milestone looks pin every stage's inks" {
     const R = style.ThemeRole;
     const x = std.testing.expectEqual;
     // tone, wash alpha, CTA rest, kicker verdict
-    const Row = struct { Lifecycle, R, u8, R, ?style.Verdict };
+    const Row = struct { Stage, R, u8, R, ?style.Verdict };
     const want = [_]Row{
         .{ .locked, .danger, 20, .dim, null },
         .{ .unfunded, .danger, 20, .dim, null },
@@ -319,7 +319,7 @@ test "milestone looks pin every lifecycle's inks" {
         .{ .building, .acc, 26, .acc, null },
         .{ .done, .good, 28, .dim, .met },
     };
-    try x(std.enums.values(Lifecycle).len, want.len);
+    try x(std.enums.values(Stage).len, want.len);
     for (want) |w| {
         const l = looks.get(w[0]);
         try x(w[1], l.tone);

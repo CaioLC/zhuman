@@ -588,38 +588,48 @@ fn actor(w: *World) Entity {
     return e;
 }
 
-/// Agent `e`'s quotes at difficulty `d`, as the view works them out.
-fn quotesOf(w: *const World, e: Entity, cat: *const roster.Catalog, d: ha.sim.res.Difficulty) views.Quotes {
-    var q: views.Quotes = undefined;
-    views.Quotes.fill(w, e, cat, .{}, d, &q);
-    return q;
+/// Hold every good the act's verbs name in their gates, so the actor holds every verb.
+fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
+    for (cat.recipes) |*r| {
+        if (!act_one_test.holds(cat, r)) continue;
+        const g = r.gates orelse continue;
+        for ([_][]const []const u8{ g.all, g.any[0..@min(g.any.len, 1)] }) |list| for (list) |name| {
+            if (std.meta.stringToEnum(Tag, name)) |t| stacks_sys.set(w, cat, e, t, 1);
+        };
+    }
 }
 
-/// Own the goods that open the Act I verbs the actor does not start with, through the debug door
-/// the fixture harness seeds through (`DebugPoke`), over a `sim.Resources` that borrows `cat`.
-fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    var game = ha.sim.res.Resources{ .catalog = cat.* };
-    const poker = game.events.writer(ha.sim.events.DebugPoke);
-    for ([_][]const u8{ "hatchet", "fish_rod", "spear", "firepit" }) |id| _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex(id).?), .count = 1 } } });
-    ha.sim.ecs.run(w, &game, ha.sim.systems.debug.poke);
+/// The agent's entity of the building tagged `t`.
+fn buildingOf(w: *World, e: Entity, t: Tag) Entity {
+    return holdings.find(w, e, t).?;
+}
+
+/// The place of recipe `id` in the generator `t`'s `Generator.v`.
+fn slotIn(cat: *const roster.Catalog, t: Tag, id: []const u8) u8 {
+    const gen = roster.find_good_named(cat, @tagName(t)).?.component(comp.Generator).?;
+    for (gen.v, 0..) |listed, i| if (std.mem.eql(u8, listed, id)) return @intCast(i);
+    unreachable;
 }
 
 /// Act I's three generators, in catalog order: the shack running Make rope bag switched off, a
 /// farm bed whose Tend garden is on and ready, and the snares on and accumulating.
 fn ownGenerators(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    const blds = w.get(e, comp.Buildings).?;
-    const gens = w.get(e, comp.Generators).?;
-    for ([_][]const u8{ "wire_snares", "farm_bed" }) |id| blds.count[cat.buildingIndex(id).?] = 1;
-    gens.attached[cat.buildingIndex("shack").?] = cat.actionIndex("make_rope_bag").?;
-    gens.mode[cat.actionIndex("tend_garden").?] = .on;
-    gens.progress[cat.actionIndex("tend_garden").?] = 1e9;
-    gens.mode[cat.actionIndex("check_traps").?] = .on;
+    stacks_sys.set(w, cat, e, .FarmBed, 1);
+    stacks_sys.set(w, cat, e, .WireSnares, 1);
+    w.add(buildingOf(w, e, .Shack), comp.GeneratorRun{ .attached = slotIn(cat, .Shack, "make_rope_bag") });
+    w.add(buildingOf(w, e, .FarmBed), comp.GeneratorRun{ .mode = .on, .progress = 1e9 });
+    w.add(buildingOf(w, e, .WireSnares), comp.GeneratorRun{ .mode = .on });
+}
+
+/// Agent `e`'s entries at difficulty `d`.
+fn heldAt(w: *const World, e: Entity, cat: *const roster.Catalog, d: res_mod.Difficulty, buf: []Entry) []Entry {
+    return held(w, e, cat, .{}, d, act_one_test, buf);
 }
 
 /// How many of `list` are verbs.
 fn verbCount(list: []const Entry) usize {
     var n: usize = 0;
-    for (list) |ent| n += @intFromBool(ent.kind == .verb);
+    for (list) |*ent| n += @intFromBool(ent.kind() == .verb);
     return n;
 }
 
@@ -634,16 +644,21 @@ test "an equipped actor lists every verb of the act in authored order" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     const verbs = verbCount(list);
     try testing.expectEqual(authoredTotal(&cat, act_one_test), verbs);
-    for (list[1..verbs], 0..) |ent, i| try testing.expect(ent.index > list[i].index);
-    // The shack stands for everyone, so even a bare actor lists it after the verbs.
+    for (list[1..verbs], 0..) |ent, i| try testing.expect(@intFromPtr(ent.of.verb.recipe) > @intFromPtr(list[i].of.verb.recipe));
+    // No verb is a generator's recipe or a building's.
+    for (list[0..verbs]) |ent| {
+        try testing.expect(roster.generator_of(&cat, ent.id) == null);
+        try testing.expect(roster.raises(&cat, ent.of.verb.recipe) == null);
+    }
+    // The shack the actor holds is listed after the verbs.
     try testing.expectEqual(verbs + 1, list.len);
-    try testing.expectEqualStrings("shack", list[verbs].id);
+    try testing.expectEqualStrings("Shack", list[verbs].id);
 }
 
 test "the list is the verbs, then the held generators" {
@@ -651,27 +666,27 @@ test "the list is the verbs, then the held generators" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     const verbs = authoredTotal(&cat, act_one_test);
     try testing.expectEqual(verbs + 3, list.len);
-    for (list[0..verbs]) |ent| try testing.expectEqual(Kind.verb, ent.kind);
-    // One entry per generator building, keyed by its id.
-    const want = [_][]const u8{ "shack", "farm_bed", "wire_snares" };
-    for (list[verbs..], want) |ent, id| {
-        try testing.expectEqual(Kind.generator, ent.kind);
+    for (list[0..verbs]) |*ent| try testing.expectEqual(Kind.verb, ent.kind());
+    // One entry per generator building, keyed by its tag.
+    const want = [_][]const u8{ "Shack", "FarmBed", "WireSnares" };
+    for (list[verbs..], want) |*ent, id| {
+        try testing.expectEqual(Kind.generator, ent.kind());
         try testing.expectEqualStrings(id, ent.id);
-        try testing.expectEqualStrings(id, cat.buildings[ent.index].id);
+        try testing.expectEqualStrings(id, ent.of.generator.def.name);
     }
     // The snares sort by their own name and search by the recipe they run as well.
-    try testing.expectEqualStrings("Wire snares", list[verbs + 2].name);
+    try testing.expectEqualStrings("WireSnares", list[verbs + 2].name);
     var work: [max_entries]Entry = undefined;
     const found = filtered(&work, list, "traps", .all);
     try testing.expectEqual(@as(usize, 1), found.len);
-    try testing.expectEqualStrings("wire_snares", found[0].id);
+    try testing.expectEqualStrings("WireSnares", found[0].id);
 }
 
 test "a generator with several recipes is listed empty until one is attached" {
@@ -679,20 +694,20 @@ test "a generator with several recipes is listed empty until one is attached" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     var buf: [max_entries]Entry = undefined;
     var work: [max_entries]Entry = undefined;
-    const bare = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const bare = heldAt(&w, e, &cat, .temperate, &buf);
     const shack = bare[verbCount(bare)];
-    try testing.expectEqualStrings("shack", shack.id);
+    try testing.expectEqualStrings("Shack", shack.id);
     try testing.expectEqualStrings("empty", shack.state);
     try testing.expect(!shack.ready);
     try testing.expectEqual(@as(usize, 1), filtered(&work, bare, "state:empty", .all).len);
     try testing.expectEqual(@as(usize, 0), filtered(&work, bare, "sandals", .all).len);
 
     // Attached, it runs the recipe, off until switched on, and answers to the recipe's name.
-    w.get(e, comp.Generators).?.attached[cat.buildingIndex("shack").?] = cat.actionIndex("make_sandals").?;
-    const attached = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    w.add(buildingOf(&w, e, .Shack), comp.GeneratorRun{ .attached = slotIn(&cat, .Shack, "make_sandals") });
+    const attached = heldAt(&w, e, &cat, .temperate, &buf);
     try testing.expectEqualStrings("off", attached[verbCount(attached)].state);
     try testing.expectEqual(@as(usize, 1), filtered(&work, attached, "make sandals", .all).len);
 }
@@ -702,17 +717,17 @@ test "type: and the catalog state's kind keep one kind" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     const verbs = authoredTotal(&cat, act_one_test);
     var work: [max_entries]Entry = undefined;
 
     const by_type = filtered(&work, list, "type:generator", .all);
     try testing.expectEqual(@as(usize, 3), by_type.len);
-    for (by_type) |ent| try testing.expectEqual(Kind.generator, ent.kind);
+    for (by_type) |*ent| try testing.expectEqual(Kind.generator, ent.kind());
     try testing.expectEqual(verbs, verbCount(list));
     try testing.expectEqual(verbs, filtered(&work, list, "type:verb", .all).len);
     try testing.expectEqual(verbs, filtered(&work, list, "-type:generator", .all).len);
@@ -724,7 +739,7 @@ test "type: and the catalog state's kind keep one kind" {
     st.kind = @intFromEnum(Show.generators);
     const gens = filtered(&work, list, "", Show.of(st.kind));
     try testing.expectEqual(@as(usize, 3), gens.len);
-    for (gens) |ent| try testing.expectEqual(Kind.generator, ent.kind);
+    for (gens) |*ent| try testing.expectEqual(Kind.generator, ent.kind());
     st.kind = @intFromEnum(Show.verbs);
     try testing.expectEqual(verbs, filtered(&work, list, "", Show.of(st.kind)).len);
     // The kind and the query both hold: no verb is a generator.
@@ -737,30 +752,30 @@ test "a generator answers in: and out: from its cycle's lines, state: from its s
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     var work: [max_entries]Entry = undefined;
 
     // The rope bag and the garden eat biomass and the snares' round eats food; the garden and the
-    // snares yield food.
+    // snares yield food (corn and meat).
     try testing.expectEqual(@as(usize, 2), filtered(&work, list, "type:generator in:biomass", .all).len);
     try testing.expectEqual(@as(usize, 1), filtered(&work, list, "type:generator in:biomass out:food", .all).len);
     const baited = filtered(&work, list, "type:generator in:food out:food", .all);
     try testing.expectEqual(@as(usize, 1), baited.len);
-    try testing.expectEqualStrings("wire_snares", baited[0].id);
+    try testing.expectEqualStrings("WireSnares", baited[0].id);
 
     const ready = filtered(&work, list, "type:generator state:ready", .all);
     try testing.expectEqual(@as(usize, 1), ready.len);
-    try testing.expectEqualStrings("farm_bed", ready[0].id);
+    try testing.expectEqualStrings("FarmBed", ready[0].id);
     const off = filtered(&work, list, "state:off", .all);
     try testing.expectEqual(@as(usize, 1), off.len);
-    try testing.expectEqualStrings("shack", off[0].id);
+    try testing.expectEqualStrings("Shack", off[0].id);
     const accumulating = filtered(&work, list, "state:accumulating", .all);
     try testing.expectEqual(@as(usize, 1), accumulating.len);
-    try testing.expectEqualStrings("wire_snares", accumulating[0].id);
+    try testing.expectEqualStrings("WireSnares", accumulating[0].id);
     // `is:` reads the type as well as the state.
     try testing.expectEqual(@as(usize, 3), filtered(&work, list, "is:generator", .all).len);
 }
@@ -770,10 +785,10 @@ test "in: and out: match the verb's lines; state: its standing" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     const n = list.len;
     var work: [max_entries]Entry = undefined;
 
@@ -786,27 +801,27 @@ test "in: and out: match the verb's lines; state: its standing" {
     for (baited) |ent| try testing.expect(std.mem.find(u8, ent.ins(), "biomass") != null);
 
     // With no materials on hand, nothing that spends them can begin.
-    w.get(e, comp.InventoryBiomass).?.v = 0;
+    stacks_sys.set(&w, &cat, e, .Wood, 0);
     var none: [max_entries]Entry = undefined;
-    const empty = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &none);
+    const empty = heldAt(&w, e, &cat, .temperate, &none);
     try testing.expectEqual(@as(usize, 0), filtered(&work, empty, "in:biomass state:ready", .all).len);
 }
 
-test "in: and out: find a good by its name and by the resource it counts toward" {
+test "in: and out: find a good by its name and by the stockpile it counts toward" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     var work: [max_entries]Entry = undefined;
 
     // Forage yields berries, which count as food; Split wood yields wood, which counts as
     // materials, the word the player reads for biomass.
     const finds = [_]struct { []const u8, []const u8 }{
-        .{ "out:berries", "forage" },   .{ "out:food", "forage" },     .{ "out:Berries", "forage" },
+        .{ "out:berries", "forage" },   .{ "out:food", "forage" },       .{ "out:Berries", "forage" },
         .{ "out:wood", "chop_wood" },   .{ "out:biomass", "chop_wood" }, .{ "out:materials", "chop_wood" },
     };
     for (finds) |f| {
@@ -819,8 +834,8 @@ test "in: and out: find a good by its name and by the resource it counts toward"
 
     // A good spent reads the same way: making flour eats corn, which counts as food.
     var line: [128]u8 = undefined;
-    const flour = &cat.actions[cat.actionIndex("make_flour").?];
-    try testing.expectEqualStrings("food Corn", line[0..joinRequires(&cat, &line, &flour.input.consumes)]);
+    const flour = roster.find_recipe(&cat, "make_flour").?;
+    try testing.expectEqualStrings("food Corn", line[0..joinRequires(&cat, &line, &flour.cost)]);
 }
 
 test "actions tiles keep their height and top inset by density" {
@@ -833,9 +848,13 @@ test "actions tiles keep their height and top inset by density" {
     try testing.expectEqual(@as(f32, 7), action_tile_mod.nameTop(.compact));
 }
 
+/// A recipe no catalog holds, for the entries the sort tests make up.
+const no_recipe = roster.Recipe{ .id = "", .name = "", .cost = .{}, .gates = null, .output = .{} };
+
 /// An entry with only what the sort reads: its name, its authored place and its keys.
 fn sortable(name: []const u8, order: u16, rank: u8, energy: f32, hours: f32) Entry {
-    return .{ .kind = .verb, .index = order, .id = name, .name = name, .state = "", .ready = false, .order = order, .energy = energy, .hours = hours, .rank = rank };
+    const quote = actions.Quote{ .verb = .{ .cost = .{}, .output = .{} }, .standing = .ready, .quality = 1 };
+    return .{ .of = .{ .verb = .{ .recipe = &no_recipe, .quote = quote } }, .id = name, .name = name, .state = "", .ready = false, .order = order, .energy = energy, .hours = hours, .rank = rank };
 }
 
 /// The names of `list` in order, joined by spaces, into `buf`.
@@ -914,11 +933,11 @@ test "the held entries carry their authored place, price and state rank" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     for (list, 0..) |ent, i| try testing.expectEqual(@as(u16, @intCast(i)), ent.order);
     const verbs = authoredTotal(&cat, act_one_test);
     // The generators: the shack switched off, the ready bed, the snares accumulating.
@@ -926,7 +945,7 @@ test "the held entries carry their authored place, price and state rank" {
     try testing.expectEqual(@as(u8, 3), list[verbs + 1].rank);
     try testing.expectEqual(@as(u8, 2), list[verbs + 2].rank);
     // A generator's price and time are its recipe's.
-    const spec = cat.actions[cat.actionIndex("check_traps").?].input.consumes;
+    const spec = roster.find_recipe(&cat, "check_traps").?.cost;
     try testing.expectEqual(spec.energy, list[verbs + 2].energy);
     try testing.expectEqual(spec.hours, list[verbs + 2].hours);
     // `STATE` puts a ready entry first and the shack that is off last.
@@ -934,7 +953,7 @@ test "the held entries carry their authored place, price and state rank" {
     @memcpy(work[0..list.len], list);
     sortEntries(work[0..list.len], .state, .none);
     try testing.expectEqual(@as(u8, 3), work[0].rank);
-    try testing.expectEqualStrings("shack", work[list.len - 1].id);
+    try testing.expectEqualStrings("Shack", work[list.len - 1].id);
 }
 
 /// The view of `list` in force under `st`, filtered by `query_text` and its kind and sorted by
@@ -956,11 +975,11 @@ test "hiding moves an entry from the full grid to the hidden view; unhide all re
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     const verbs = authoredTotal(&cat, act_one_test);
     var work: [max_entries]Entry = undefined;
 
@@ -982,10 +1001,11 @@ test "hiding moves an entry from the full grid to the hidden view; unhide all re
     try testing.expectEqual(@as(usize, 2), hidden.len);
     try testing.expect(has(hidden, list[0].id) and has(hidden, list[verbs].id));
 
-    // A generator is numbered by its building index, after every action's.
-    try testing.expectEqual(roster.max_actions + @as(usize, list[verbs].index), slot(&list[verbs]));
-    try testing.expectEqual(slot(&list[verbs]), slotOf(&cat, list[verbs].id).?);
-    try testing.expectEqual(slot(&list[0]), slotOf(&cat, list[0].id).?);
+    // The set holds a verb by its recipe's id and a generator by its building's tag.
+    try testing.expect(st.hidden.isSet(list[0].of.verb.recipe.id) and st.hidden.isSet("Shack"));
+    try testing.expectEqualStrings(list[verbs].id, keyOf(&cat, "Shack").?);
+    try testing.expectEqualStrings(list[0].id, keyOf(&cat, list[0].id).?);
+    try testing.expect(keyOf(&cat, "Berries") == null and keyOf(&cat, "no_such_verb") == null);
 
     // Unhiding one keeps the view open on the other.
     toggleHidden(&st, &list[0]);
@@ -1009,11 +1029,11 @@ test "the kind, the query and the sort apply in the hidden view" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     ownGenerators(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
-    const list = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
+    const list = heldAt(&w, e, &cat, .temperate, &buf);
     const verbs = authoredTotal(&cat, act_one_test);
     var work: [max_entries]Entry = undefined;
 
@@ -1031,7 +1051,7 @@ test "the kind, the query and the sort apply in the hidden view" {
 
     const off = viewed(&work, list, &st, "state:off");
     try testing.expectEqual(@as(usize, 1), off.len);
-    try testing.expectEqualStrings("shack", off[0].id);
+    try testing.expectEqualStrings("Shack", off[0].id);
 
     // `NAME` orders the hidden entries A to Z; `DEFAULT` descending reverses the authored order.
     st.sort = @intFromEnum(Sort.name);
@@ -1049,16 +1069,16 @@ test "the shelf lists every verb on its terms at the run's difficulty" {
     defer w.deinit();
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
-    const e = actor(&w);
+    const e = actor(&w, &cat);
     equipAll(&w, e, &cat);
     var buf: [max_entries]Entry = undefined;
     var hard: [max_entries]Entry = undefined;
-    const authored = held(&w, e, &cat, .temperate, &quotesOf(&w, e, &cat, .temperate), act_one_test, &buf);
-    const barren = held(&w, e, &cat, .barren, &quotesOf(&w, e, &cat, .barren), act_one_test, &hard);
+    const authored = heldAt(&w, e, &cat, .temperate, &buf);
+    const barren = heldAt(&w, e, &cat, .barren, &hard);
     try testing.expectEqual(authored.len, barren.len);
     for (authored, barren) |a, b| {
-        try testing.expectEqual(a.index, b.index);
-        try testing.expectEqual(ha.sim.res.Difficulty.barren.costOf(a.energy, .tenth), b.energy);
+        try testing.expectEqualStrings(a.id, b.id);
+        try testing.expectEqual(res_mod.Difficulty.barren.costOf(a.energy, .tenth), b.energy);
         try testing.expectEqual(a.hours, b.hours); // time is not a cost
     }
 }

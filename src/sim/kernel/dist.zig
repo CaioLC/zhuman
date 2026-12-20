@@ -43,6 +43,11 @@ pub const Dist = union(Kind) {
     }
 };
 
+test "a scaled draw keeps its kind and multiplies its scale" {
+    try std.testing.expectEqual(Dist{ .poisson = 2 }, (Dist{ .poisson = 4 }).scaledBy(0.5));
+    try std.testing.expectEqual(Dist{ .fixed = 1 }, (Dist{ .fixed = 1 }).scaledBy(1));
+}
+
 /// Display summary: the p10–p90 band (10th–90th percentile) and the mean.
 pub const Stats = struct { p10: f32, p90: f32, mean: f32 };
 

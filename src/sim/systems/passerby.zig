@@ -113,17 +113,18 @@ fn remember(enc: *Encounter, rng: std.Random) void {
 
 const testing = std.testing;
 const secs_per_day: f32 = 120.0; // an arbitrary clock for the encounter's own tests
-const Phase = res_mod.market.Phase;
+const Phase = market_mod.Phase;
 
 const spawn_player = @import("./run.zig").spawn_player;
+const stacks_sys = @import("./stacks.zig");
 
 /// Give `e` one each of the first `n` buildings of the catalog that a recipe raises.
 fn camp(w: *World, e: Entity, cat: *const roster.Catalog, n: u32) void {
     var left = n;
-    for (cat.buildings, 0..) |b, bi| {
+    for (cat.goods) |*g| {
         if (left == 0) return;
-        if (b.stands()) continue;
-        w.get(e, comp.Buildings).?.count[bi] = 1;
+        if (!g.tag(tag.Building) or roster.raised_by(cat, g.name) == null) continue;
+        stacks_sys.set(w, cat, e, roster.tag_of(g), 1);
         left -= 1;
     }
 }

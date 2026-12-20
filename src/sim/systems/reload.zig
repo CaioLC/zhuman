@@ -163,11 +163,16 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
 // ============================ Tests =====================================================
 
 const testing = std.testing;
+const holdings = @import("../queries/holdings.zig");
+const stacks_sys = @import("./stacks.zig");
+const Id = text.Id;
 
-const actions_a =
+const recipes_a =
     \\.{
-    \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-    \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "forage", .name = "Forage", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null, .output = .{} },
+    \\    .{ .id = "go_fish", .name = "Fish", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null, .output = .{} },
+    \\    .{ .id = "make_rod", .name = "Make rod", .cost = .{ .hours = 2.0 }, .gates = null, .output = .{} },
+    \\    .{ .id = "make_net", .name = "Make net", .cost = .{ .hours = 2.0 }, .gates = null, .output = .{} },
     \\}
 ;
 /// The verbs of `actions_a` without Forage.
@@ -176,89 +181,125 @@ const actions_fish =
 ;
 const goods_a =
     \\.{
-    \\    .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-    \\    .{ .id = "bed", .name = "Bed", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
-    \\    .{ .id = "hut", .name = "Hut", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .name = "Berries", .attr = .{ .good = true, .consumable = true, .food = 0.2 }, .effects = null, .copy = null },
+    \\    .{ .name = "FishingRod", .attr = .{ .good = true, .wear = 0.02 }, .effects = null, .copy = null },
+    \\    .{ .name = "Shack", .attr = .{ .building = true, .generator = .{ "make_rod", "make_net" } }, .effects = null, .copy = null },
     \\}
 ;
 
-/// The same roster reordered, with a verb and a good added at the front.
-const actions_b =
+/// The same roster reordered and retuned, with a recipe and a good added at the front: the berries
+/// feed more, decay and are no longer consumable, the rod wears no more, and the Shack lists its
+/// recipes in another order, with one more.
+const recipes_b =
     \\.{
-    \\    .{ .id = "hunt", .name = "Hunt", .input = .{ .consumes = .{ .energy = 2.0, .hours = 2.0 } } },
-    \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-    \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .id = "hunt", .name = "Hunt", .cost = .{ .energy = 2.0, .hours = 2.0 }, .gates = null, .output = .{} },
+    \\    .{ .id = "make_net", .name = "Make net", .cost = .{ .hours = 2.0 }, .gates = null, .output = .{} },
+    \\    .{ .id = "go_fish", .name = "Fish", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null, .output = .{} },
+    \\    .{ .id = "make_rod", .name = "Make rod", .cost = .{ .hours = 2.0 }, .gates = null, .output = .{} },
+    \\    .{ .id = "forage", .name = "Forage", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null, .output = .{} },
     \\}
 ;
 const goods_b =
     \\.{
-    \\    .{ .id = "net", .name = "Net", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-    \\    .{ .id = "hut", .name = "Hut", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-    \\    .{ .id = "bed", .name = "Bed", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } }, .effects = .{ .{ .vigor_ceiling = 2.0 } } },
-    \\    .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
+    \\    .{ .name = "FishingNet", .attr = .{ .good = true }, .effects = null, .copy = null },
+    \\    .{ .name = "Shack", .attr = .{ .building = true, .generator = .{ "hunt", "make_rod", "make_net" } }, .effects = null, .copy = null },
+    \\    .{ .name = "FishingRod", .attr = .{ .good = true }, .effects = null, .copy = null },
+    \\    .{ .name = "Berries", .attr = .{ .good = true, .food = 0.5, .decay = 0.1 }, .effects = null, .copy = null },
     \\}
 ;
 fn rig(src: roster.Sources) !Resources {
     return .{ .catalog = try roster.load(testing.allocator, src, null) };
 }
 
-fn agent(w: *World) Entity {
-    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.Buildings{}, comp.Granted{} });
+/// An agent holding three berries, a rod and a Shack running `make_net`, at work fishing.
+fn agent(w: *World, cat: *const Catalog) Entity {
+    const e = w.spawn(.{ comp.Vigor{}, comp.Holdings{} });
+    stacks_sys.set(w, cat, e, .Berries, 3);
+    stacks_sys.set(w, cat, e, .FishingRod, 1);
+    stacks_sys.set(w, cat, e, .Shack, 1);
+    w.add(holdings.find(w, e, .Shack).?, comp.GeneratorRun{ .attached = 1, .mode = .auto, .progress = 2 });
+    w.add(e, comp.Busy{ .doing = .{ .labor = Id.of("go_fish").? }, .total = 1, .remaining = 1, .quality = 1 });
+    return e;
 }
 
-test "a swap carries goods, work, the reach seen-set and the Act I offers to the new indices by id" {
+test "a swap puts each holding's new definition back in place, and keeps a generator's recipe, the work and the reach set" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = try rig(.{ .recipes = actions_a, .goods = goods_a });
+    var res = try rig(.{ .recipes = recipes_a, .goods = goods_a });
     defer res.catalog.deinit();
-    const e = agent(&w);
-    const a = &res.catalog;
-    @import("./stacks.zig").set(&w, a, e, a.goodIndex("rod").?, 2);
-    @import("./stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
-    capital.settle(&w, e, a);
-    try testing.expectEqual(@as(f32, 12), w.get(e, comp.Vigor).?.max);
-    w.add(e, comp.Busy{ .doing = .{ .labor = a.actionIndex("fish").? }, .total = 1, .remaining = 1, .quality = 1 });
-    res.sim.reach_seen[a.goodIndex("hut").?] = true;
-    _ = @import("./neighbours.zig").post(&res.sim.neighbours.act_one, .{ .good = a.goodIndex("rod").? }, 1, 1);
+    const e = agent(&w, &res.catalog);
+    const berries = holdings.find(&w, e, .Berries).?;
+    const rod = holdings.find(&w, e, .FishingRod).?;
+    const shack = holdings.find(&w, e, .Shack).?;
+    res.sim.reach_seen.insert(.Shack);
 
-    swap(&res, &w, try roster.load(testing.allocator, .{ .recipes = actions_b, .goods = goods_b }, null));
-    const b = &res.catalog;
-    const goods = @import("../queries/stacks.zig").of(&w, e);
-    try testing.expectEqual(@as(f32, 2), goods.amount[b.goodIndex("rod").?]);
-    try testing.expectEqual(@as(f32, 1), goods.amount[b.goodIndex("bed").?]);
-    try testing.expectEqual(@as(f32, 0), goods.amount[b.goodIndex("net").?]);
-    try testing.expectEqual(@as(f32, 12), w.get(e, comp.Vigor).?.max); // the bed still counts once
-    try testing.expect(w.get(e, comp.Busy).?.isLabor(b.actionIndex("fish").?));
-    try testing.expect(res.sim.reach_seen[b.goodIndex("hut").?]);
-    try testing.expect(!res.sim.reach_seen[b.goodIndex("net").?]);
-    try testing.expectEqual(@as(u16, 1), @import("../queries/neighbours.zig").offerOf(&res.sim.neighbours.act_one, .{ .good = b.goodIndex("rod").? })); // index 0 there, 3 here
-    try testing.expectEqual(@as(u32, 1), @import("../queries/neighbours.zig").offerCount(&res.sim.neighbours.act_one));
+    swap(&res, &w, try roster.load(testing.allocator, .{ .recipes = recipes_b, .goods = goods_b }, null));
+    // The same entities, their amounts kept, each with what its new definition sets.
+    try testing.expectEqual(berries, holdings.find(&w, e, .Berries).?);
+    try testing.expectEqual(comp.Owner{ .holder = e, .amount = 3 }, w.get(berries, comp.Owner).?.*);
+    try testing.expectEqual(@as(f32, 0.5), w.get(berries, comp.Food).?.v);
+    try testing.expectEqual(@as(f32, 0.1), w.get(berries, comp.Decay).?.v);
+    try testing.expect(!w.has(berries, tags.Consumable));
+    try testing.expect(w.has(berries, tags.Berries) and w.has(berries, tags.Good));
+    try testing.expect(!w.has(rod, comp.Wear));
+    try testing.expect(w.has(rod, tags.FishingRod) and w.has(rod, tags.Good));
+    // The Shack's list is the new catalog's, and its run follows `make_net` to its new slot.
+    const gen = w.get(shack, comp.Generator).?;
+    try testing.expectEqual(roster.find_good(&res.catalog, tags.Shack).?.component(comp.Generator).?.v.ptr, gen.v.ptr);
+    try testing.expectEqual(comp.GeneratorRun{ .attached = 2, .mode = .auto, .progress = 2 }, w.get(shack, comp.GeneratorRun).?.*);
+    try testing.expectEqualStrings("make_net", gen.v[2]);
+    try testing.expect(w.get(e, comp.Busy).?.isLabor("go_fish"));
+    try testing.expect(res.sim.reach_seen.contains(.Shack));
+    try testing.expectEqual(@as(usize, 0), res.sim.log.count);
 }
 
-test "a record the new files drop takes its count and its work with it" {
+test "a good the new files drop goes, a recipe a generator no longer lists comes off it, and work on a recipe they lack stops" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = try rig(.{ .recipes = actions_a, .goods = goods_a });
+    var res = try rig(.{ .recipes = recipes_a, .goods = goods_a });
     defer res.catalog.deinit();
-    const e = agent(&w);
-    const a = &res.catalog;
-    @import("./stacks.zig").set(&w, a, e, a.goodIndex("bed").?, 1);
-    capital.settle(&w, e, a);
-    w.add(e, comp.Busy{ .doing = .{ .build = a.goodIndex("bed").? }, .total = 1, .remaining = 1, .quality = 1 });
+    const e = agent(&w, &res.catalog);
+    const shack = holdings.find(&w, e, .Shack).?;
 
-    // The bed is gone from the new goods, and Forage from the new verbs.
-    swap(&res, &w, try roster.load(testing.allocator, .{ .recipes = actions_fish, .goods =
-        \\.{ .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
+    // The rod is gone from the new goods, `make_net` from the Shack's list and fishing from the
+    // recipes.
+    swap(&res, &w, try roster.load(testing.allocator, .{
+        .recipes =
+        \\.{
+        \\    .{ .id = "forage", .name = "Forage", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null, .output = .{} },
+        \\    .{ .id = "make_rod", .name = "Make rod", .cost = .{ .hours = 2.0 }, .gates = null, .output = .{} },
+        \\}
+        ,
+        .goods =
+        \\.{
+        \\    .{ .name = "Berries", .attr = .{ .good = true, .food = 0.2 }, .effects = null, .copy = null },
+        \\    .{ .name = "Shack", .attr = .{ .building = true, .generator = .{"make_rod"} }, .effects = null, .copy = null },
+        \\}
+        ,
     }, null));
-    try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.max); // its ceiling went with it
+    try testing.expect(holdings.find(&w, e, .FishingRod) == null);
+    try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Berries));
+    try testing.expectEqual(comp.GeneratorRun{ .attached = null, .mode = .auto, .progress = 0 }, w.get(shack, comp.GeneratorRun).?.*);
     try testing.expect(!w.has(e, comp.Busy));
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
+    try testing.expectEqualStrings("The work in progress is gone from the roster.", res.sim.log.get(0).text());
+
+    // A building that runs nothing now keeps no run.
+    swap(&res, &w, try roster.load(testing.allocator, .{
+        .recipes = recipes_a,
+        .goods =
+        \\.{ .{ .name = "Shack", .attr = .{ .building = true }, .effects = null, .copy = null } }
+        ,
+    }, null));
+    try testing.expect(!w.has(shack, comp.Generator));
+    try testing.expect(!w.has(shack, comp.GeneratorRun));
+    try testing.expect(w.has(shack, tags.Shack) and w.has(shack, tags.Building));
 }
 
 test "a bad file keeps the catalog and logs why" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = try rig(.{ .recipes = actions_a, .goods = goods_a });
+    var res = try rig(.{ .recipes = recipes_a, .goods = goods_a });
     defer res.catalog.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -273,18 +314,18 @@ test "a bad file keeps the catalog and logs why" {
 test "a directory overrides the files it holds and falls back for the rest" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = try rig(.{ .recipes = actions_a, .goods = goods_a });
+    var res = try rig(.{ .recipes = recipes_a, .goods = goods_a });
     defer res.catalog.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    // Only the goods file is overridden: the shipped goods with the spear renamed, since the
-    // shipped verbs' gates name the shipped goods. The verbs are the shipped ones.
-    const goods = try std.mem.replaceOwned(u8, testing.allocator, roster.shipped.goods, "\"Spear\"", "\"Long spear\"");
+    // Only the goods file is overridden: the shipped goods with the Shack's words changed, since
+    // the shipped recipes name the shipped goods. The recipes are the shipped ones.
+    const goods = try std.mem.replaceOwned(u8, testing.allocator, roster.shipped.goods, "A roof of sorts, and a bench to make things on.", "A roof.");
     defer testing.allocator.free(goods);
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = goods });
     reloadDir(testing.io, &res, &w, tmp.dir);
-    try testing.expectEqualStrings("Long spear", res.catalog.good("spear").?.name);
-    try testing.expect(res.catalog.action("chop_wood") != null); // from the shipped verbs
+    try testing.expectEqualStrings("A roof.", roster.find_good(&res.catalog, tags.Shack).?.copy.?);
+    try testing.expect(roster.find_recipe(&res.catalog, "chop_wood") != null); // from the shipped recipes
 }
 
 test "RosterChanged reloads the roster once however many arrived, and without one nothing reloads" {

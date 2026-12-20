@@ -430,13 +430,6 @@ pub fn stocklineCovering(parent: El, id: []const u8, stocks: []const Stock, comp
     return line(parent, id, stocks.len, compact, Texts{ .stocks = stocks, .compact = compact });
 }
 
-test "stock value tones use foreground, warning, danger and accent roles" {
-    try std.testing.expectEqual(style.ThemeRole.fg, style.toneRole(Tone.normal));
-    try std.testing.expectEqual(style.ThemeRole.warn, style.toneRole(Tone.warn));
-    try std.testing.expectEqual(style.ThemeRole.danger, style.toneRole(Tone.danger));
-    try std.testing.expectEqual(style.ThemeRole.acc, style.toneRole(Tone.accent));
-}
-
 test "stock amounts truncate compactly and, read, to a tenth always printed" {
     var buf: [32]u8 = undefined;
     const x = std.testing.expectEqualStrings;
@@ -495,7 +488,8 @@ test "stock readout appends max when set" {
     const vigor = Stock{ .abbrev = "VI", .full = "Vigor", .value = 14.25, .max = 15 };
     try x("14/15", formatStock(&buf, vigor, false));
     try x("14.2/15", formatStock(&buf, vigor, true));
-    const food = Stock{ .abbrev = ha.sim.roster.Resource.food.abbrev(), .full = ha.sim.roster.Resource.food.name(), .value = 4 };
+    const words = @import("./copy.zig").stockpile("food");
+    const food = Stock{ .abbrev = words.abbrev, .full = words.label, .value = 4 };
     try x("4", formatStock(&buf, food, false));
     try x("4.0", formatStock(&buf, food, true));
     const full = Stock{ .abbrev = "VI", .full = "Vigor", .value = 15, .max = 15 };

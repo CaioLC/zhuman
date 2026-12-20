@@ -195,7 +195,7 @@ test "market identity map mirrors prototype signal copy action and tone" {
     try std.testing.expectEqualStrings("\u{25CF} PASSERBY", passerby.signal);
     try std.testing.expectEqualStrings("Fishing rod, hatchet, preserved food.", passerby.copy);
     try std.testing.expectEqualStrings("TRADE \u{2192}", passerby.action);
-    try std.testing.expectEqual(Tone.warn, passerby.tone);
+    try std.testing.expectEqual(Role.warn, passerby.tone);
 }
 
 test "market strip geometry mirrors prototype border box" {
@@ -208,15 +208,15 @@ test "market strip geometry mirrors prototype border box" {
 test "activity identity map mirrors prototype signal and tone" {
     const idle = activityIdentity(.idle);
     try std.testing.expectEqualStrings("\u{25CB} IDLING", idle.signal);
-    try std.testing.expectEqual(Tone.dim, idle.tone);
+    try std.testing.expectEqual(Role.dim, idle.tone);
 
     const working = activityIdentity(.working);
     try std.testing.expectEqualStrings("\u{25CF} WORKING", working.signal);
-    try std.testing.expectEqual(Tone.accent, working.tone);
+    try std.testing.expectEqual(Role.acc, working.tone);
 
     const building = activityIdentity(.building);
     try std.testing.expectEqualStrings("\u{25A0} BUILDING", building.signal);
-    try std.testing.expectEqual(Tone.warn, building.tone);
+    try std.testing.expectEqual(Role.warn, building.tone);
 
     // Activity and market share one strip box.
     try std.testing.expectEqual(@as(f32, 32), market_h);

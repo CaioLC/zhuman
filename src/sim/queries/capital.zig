@@ -183,31 +183,97 @@ pub fn opens(cat: *const Catalog, id: []const u8) ?u16 {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
+const stacks_sys = @import("../systems/stacks.zig");
 
-/// The simulation's resources with the shipped catalog. The caller deinits the catalog.
-fn test_res() !Resources {
-    return .{
-        .sim = .{ .prng = std.Random.DefaultPrng.init(7) },
-        .catalog = try roster.load(testing.allocator, roster.shipped, null),
-    };
+fn shipped() !Catalog {
+    return roster.load(testing.allocator, roster.shipped, null);
 }
 
-fn spawn_test_agent(w: *World, materials: f32) Entity {
-    return w.spawn(.{
-        comp.Vigor{ .v = 10, .max = 10 },
-        comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0.05 },
-        comp.InventoryBiomass{ .v = materials },
-        comp.Buildings{},
-        comp.Granted{},
-    });
+fn spawn_agent(w: *World) Entity {
+    return w.spawn(.{ comp.Vigor{ .v = 20, .max = 20 }, comp.Holdings{} });
 }
 
-test "a building with no unlock has no standing conditions" {
-    var w = try World.init(std.testing.allocator);
+test "a build is quoted by the recipe that raises it: needs, short, energy, busy and ready" {
+    var cat = try shipped();
+    defer cat.deinit();
+    var w = try World.init(testing.allocator);
     defer w.deinit();
-    var res = try test_res();
-    defer res.catalog.deinit();
-    const cat = &res.catalog;
-    const e = spawn_test_agent(&w, 0);
-    try testing.expect(unlockMet(&w, e, cat, cat.buildingIndex("coop").?));
+    const e = spawn_agent(&w);
+    const cellar = roster.find_recipe(&cat, "make_root_cellar").?;
+    try testing.expect(quote(&w, e, &cat, .temperate, roster.find_recipe(&cat, "forage").?) == null); // raises nothing
+
+    var q = quote(&w, e, &cat, .temperate, cellar).?;
+    try testing.expectEqualStrings("RootCellar", q.building.name);
+    try testing.expectEqual(Standing.needs, q.standing); // no shovel
+    try testing.expectEqualStrings("Shovel", firstUnmetGate(&w, e, &cat, cellar).?);
+    try testing.expectEqual(@as(f32, 0), q.reach); // no materials
+
+    stacks_sys.set(&w, &cat, e, .Shovel, 1);
+    q = quote(&w, e, &cat, .temperate, cellar).?;
+    try testing.expectEqual(Standing.short, q.standing);
+    stacks_sys.set(&w, &cat, e, .Wood, cellar.cost.biomass / 2);
+    try testing.expectApproxEqAbs(@as(f32, 0.5), quote(&w, e, &cat, .temperate, cellar).?.reach, 1e-5);
+    stacks_sys.set(&w, &cat, e, .Wood, cellar.cost.biomass); // exactly the price: spendable to 0
+    q = quote(&w, e, &cat, .temperate, cellar).?;
+    try testing.expect(q.ready());
+    try testing.expectEqual(@as(f32, 1), q.reach);
+    try testing.expectEqual(@as(u32, 0), q.count);
+
+    w.get(e, comp.Vigor).?.v = cellar.cost.energy; // exactly the energy: strict
+    try testing.expectEqual(Standing.energy, quote(&w, e, &cat, .temperate, cellar).?.standing);
+    w.get(e, comp.Vigor).?.v = 20;
+    w.add(e, comp.Busy{ .doing = .{ .build = roster.id_of(cellar) }, .total = 1, .remaining = 1, .quality = 1 });
+    try testing.expectEqual(Standing.busy, quote(&w, e, &cat, .temperate, cellar).?.standing);
+}
+
+test "owning a building is holding its tag; the Shack stands for everyone and is no kind raised" {
+    var cat = try shipped();
+    defer cat.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    const e = spawn_agent(&w);
+    const stranger = w.spawn(.{comp.Vigor{}});
+    try testing.expect(owns(&w, e, &cat, .Shack));
+    try testing.expect(!owns(&w, stranger, &cat, .Shack)); // no agent
+    try testing.expect(!owns(&w, e, &cat, .RootCellar));
+    try testing.expectEqual(@as(u32, 0), buildingsOwned(&w, e, &cat));
+
+    stacks_sys.set(&w, &cat, e, .RootCellar, 2);
+    stacks_sys.set(&w, &cat, e, .FarmBed, 1);
+    stacks_sys.set(&w, &cat, e, .Wood, 5); // a good, not a building
+    try testing.expect(owns(&w, e, &cat, .RootCellar));
+    try testing.expect(owns(&w, e, &cat, .Wood));
+    try testing.expectEqual(@as(u32, 2), buildingCount(&w, e, .RootCellar));
+    try testing.expectEqual(@as(u32, 2), buildingsOwned(&w, e, &cat)); // kinds, not units
+    try testing.expectEqual(@as(u32, 2), quote(&w, e, &cat, .temperate, roster.find_recipe(&cat, "make_root_cellar").?).?.count);
+}
+
+test "the shelter ends Act I and is never listed; a gated building is listed once its gate passes" {
+    var cat = try shipped();
+    defer cat.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    const e = spawn_agent(&w);
+    const shelter = roster.find_recipe(&cat, "make_shelter").?;
+    const cellar = roster.find_recipe(&cat, "make_root_cellar").?;
+    try testing.expect(!listed(&w, e, &cat, shelter, .act_one)); // a milestone
+    try testing.expect(!listed(&w, e, &cat, cellar, .act_one)); // no shovel
+    try testing.expect(listed(&w, e, &cat, roster.find_recipe(&cat, "make_farm_bed").?, .act_one)); // no gate
+    try testing.expect(!listed(&w, e, &cat, roster.find_recipe(&cat, "make_farm_bed").?, .act_two));
+    stacks_sys.set(&w, &cat, e, .Shovel, 1);
+    try testing.expect(listed(&w, e, &cat, cellar, .act_one));
+
+    try testing.expect(!ownsMilestone(&w, e, &cat, .act_one));
+    stacks_sys.set(&w, &cat, e, .Shelter, 1);
+    try testing.expect(ownsMilestone(&w, e, &cat, .act_one));
+    try testing.expect(!ownsMilestone(&w, e, &cat, .act_two));
+}
+
+test "a good opens the first verb whose gate names it; a building's recipe is no verb" {
+    var cat = try shipped();
+    defer cat.deinit();
+    try testing.expectEqualStrings("go_fish", opens(&cat, .FishingRod).?.id);
+    try testing.expectEqualStrings("burn_charcoal", opens(&cat, .Firepit).?.id);
+    try testing.expect(opens(&cat, .RopeBag) == null); // only the shelter's recipe names it
+    try testing.expect(opens(&cat, .Berries) == null);
 }

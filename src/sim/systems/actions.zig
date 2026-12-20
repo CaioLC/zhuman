@@ -126,15 +126,10 @@ fn logged(w: *World, res: *Resources) void {
     world.run(w, res, @import("./log.zig").log);
 }
 
-/// An agent with `vigor` and `materials`; Forage, which has no gate, is its.
-fn spawn_agent(w: *World, vigor: f32, materials: f32) Entity {
-    const e = w.spawn(.{
-        comp.Vigor{ .v = vigor, .max = 10 },
-        comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
-        comp.InventoryBiomass{ .v = materials },
-        comp.Buildings{},
-        comp.Granted{},
-    });
+/// An agent with `vigor` and `materials` of wood; Forage, which has no gate, is its.
+fn spawn_agent(w: *World, res: *Resources, vigor: f32, materials: f32) Entity {
+    const e = w.spawn(.{ comp.Vigor{ .v = vigor, .max = 10 }, comp.Holdings{} });
+    if (materials > 0) stacks_sys.put(w, &res.catalog, e, .Wood, materials);
     return e;
 }
 
@@ -144,31 +139,30 @@ test "begin pays upfront and starts the work silently; finish deposits and logs 
     var res = try test_res();
     defer res.catalog.deinit();
     // 0 materials on purpose: a zero-input action must act at stock 0.
-    const e = spawn_agent(&w, 10, 0);
-    const forage = res.catalog.actionIndex("forage").?;
+    const e = spawn_agent(&w, &res, 10, 0);
 
-    try testing.expect(begin(&w, e, &res, forage) == null);
+    try testing.expect(begin(&w, e, &res, "forage") == null);
     logged(&w, &res);
 
     // Paid and busy — but nothing delivered yet.
     try testing.expectApproxEqAbs(@as(f32, 8.3), w.get(e, comp.Vigor).?.v, 1e-5); // 10 − 1.7 energy
     const b = w.get(e, comp.Busy).?;
-    try testing.expect(b.isLabor(forage));
+    try testing.expect(b.isLabor("forage"));
     try testing.expectEqual(res_mod.hours_to_secs(4, res.config.secs_per_day), b.total); // Forage's 4h
     try testing.expectEqual(@as(f32, 1.0), b.quality); // locked at full strength
-    try testing.expectEqual(@as(f32, 0), w.get(e, comp.InventoryFood).?.v); // no deposit
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Berries)); // no deposit
     try testing.expect(res.sim.tutorial_done); // a successful begin sets run-progression memory
 
     // A second begin while busy must refuse, leaving no trace.
-    try testing.expectEqual(Reason.busy, begin(&w, e, &res, forage).?);
+    try testing.expectEqual(Reason.busy, begin(&w, e, &res, "forage").?);
     try testing.expectApproxEqAbs(@as(f32, 8.3), w.get(e, comp.Vigor).?.v, 1e-5); // unpaid
 
     logged(&w, &res);
     try testing.expectEqual(@as(usize, 1), res.sim.log.count); // the payment, as the work begins
     try testing.expectEqualStrings("You spent 1.7e.", res.sim.log.get(0).text());
-    finish(&w, e, &res, forage, b.quality);
+    finish(&w, e, &res, b.doing.labor, b.quality);
     logged(&w, &res);
-    try testing.expect(w.get(e, comp.InventoryFood).?.v >= 0); // yield deposited (≥ 0 draw)
+    try testing.expect(holdings.amount(&w, e, .Berries) >= 0); // yield deposited (≥ 0 draw)
     try testing.expectEqual(@as(usize, 2), res.sim.log.count); // and the yield, as it finishes
     try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You gathered "));
 }
@@ -179,21 +173,21 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     var res = try test_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const e = spawn_agent(&w, 10, 0);
-    const fish = cat.actionIndex("fish").?;
-    stacks_sys.set(&w, cat, e, cat.goodIndex("fish_rod").?, 1);
+    const e = spawn_agent(&w, &res, 10, 0);
+    const fish = roster.find_recipe(cat, "go_fish").?;
+    try testing.expect(actions.quote(&w, e, cat, res.config, .temperate, fish) == null); // no rod
+    stacks_sys.set(&w, cat, e, .FishingRod, 1);
     const q = actions.quote(&w, e, cat, res.config, .temperate, fish).?;
-    try testing.expectEqual(actions.Standing.short, q.standing);
-    try testing.expectEqual(roster.Resource.biomass, q.short.?);
+    try testing.expectEqual(actions.Standing.short, q.standing); // the bait
     try testing.expectEqual(@as(f32, 1.0), q.quality);
 
-    w.get(e, comp.InventoryBiomass).?.v = 0.2; // exactly the bait — spendable to 0
+    stacks_sys.put(&w, cat, e, .Wood, 0.2); // exactly the bait — spendable to 0
     try testing.expect(actions.quote(&w, e, cat, res.config, .temperate, fish).?.ready());
     w.get(e, comp.Vigor).?.v = 3.0; // exactly the price — strict gate refuses
     try testing.expectEqual(actions.Standing.energy, actions.quote(&w, e, cat, res.config, .temperate, fish).?.standing);
     w.get(e, comp.Vigor).?.v = 3.4; // 34%: weary, so the quality drops a step
     try testing.expectEqual(res.config.weary_yield, actions.quote(&w, e, cat, res.config, .temperate, fish).?.quality);
-    w.add(e, comp.Busy{ .doing = .{ .labor = fish }, .total = 1, .remaining = 1, .quality = 1 });
+    w.add(e, comp.Busy{ .doing = .{ .labor = roster.id_of(fish) }, .total = 1, .remaining = 1, .quality = 1 });
     try testing.expectEqual(actions.Standing.busy, actions.quote(&w, e, cat, res.config, .temperate, fish).?.standing);
 }
 
@@ -202,10 +196,9 @@ test "begin warns once when its own toll crosses into weakness, and locks pre-pa
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, 4, 0); // 40% — paying 1.7 lands at 23%, across the WEARY line
-    const forage = res.catalog.actionIndex("forage").?;
+    const e = spawn_agent(&w, &res, 4, 0); // 40% — paying 1.7 lands at 23%, across the WEARY line
 
-    _ = begin(&w, e, &res, forage);
+    _ = begin(&w, e, &res, "forage");
     logged(&w, &res);
     try testing.expectApproxEqAbs(@as(f32, 2.3), w.get(e, comp.Vigor).?.v, 1e-5); // 4 − 1.7
     try testing.expectEqual(@as(usize, 2), res.sim.log.count); // the payment, then the weakness warning
@@ -220,10 +213,9 @@ test "begin refuses when energy would hit zero, leaving no trace" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, 1.7, 0); // exactly the price — strict gate must refuse
-    const forage = res.catalog.actionIndex("forage").?;
+    const e = spawn_agent(&w, &res, 1.7, 0); // exactly the price — strict gate must refuse
 
-    try testing.expectEqual(Reason.energy, begin(&w, e, &res, forage).?);
+    try testing.expectEqual(Reason.energy, begin(&w, e, &res, "forage").?);
     logged(&w, &res);
 
     try testing.expectApproxEqAbs(@as(f32, 1.7), w.get(e, comp.Vigor).?.v, 1e-5); // unpaid
@@ -232,21 +224,20 @@ test "begin refuses when energy would hit zero, leaving no trace" {
     try testing.expect(!res.sim.tutorial_done); // a refused action records no progress
 }
 
-test "a resource amount is paid at begin and named in the line the finish writes" {
+test "a stockpile is paid at begin in the goods that count toward it, and the line names them" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, 10, 3);
-    stacks_sys.set(&w, &res.catalog, e, res.catalog.goodIndex("fish_rod").?, 1);
-    const fish = res.catalog.actionIndex("fish").?;
-    _ = begin(&w, e, &res, fish);
+    const e = spawn_agent(&w, &res, 10, 3);
+    stacks_sys.set(&w, &res.catalog, e, .FishingRod, 1);
+    _ = begin(&w, e, &res, "go_fish");
     logged(&w, &res);
-    try testing.expectEqual(@as(f32, 2.8), w.get(e, comp.InventoryBiomass).?.v); // the bait
+    try testing.expectApproxEqAbs(@as(f32, 2.8), holdings.amount(&w, e, .Wood), 1e-5); // the bait
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You spent 3.0e "));
+    try testing.expectEqualStrings("You spent 3.0e 0.2 Wood.", res.sim.log.get(0).text());
     const b = w.get(e, comp.Busy).?.*;
-    finish(&w, e, &res, fish, b.quality);
+    finish(&w, e, &res, b.doing.labor, b.quality);
     logged(&w, &res);
     try testing.expectEqual(@as(usize, 2), res.sim.log.count);
     try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You gathered "));
@@ -257,10 +248,9 @@ test "a verb lost mid-task finishes as nothing" {
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, 10, 0);
-    const fish = res.catalog.actionIndex("fish").?;
+    const e = spawn_agent(&w, &res, 10, 0);
     // Never held the rod: the busy marker is stale, and finishing it must not crash.
-    finish(&w, e, &res, fish, 1);
+    finish(&w, e, &res, Id.of("go_fish").?, 1);
     logged(&w, &res);
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
     try testing.expectEqualStrings("The work came to nothing.", res.sim.log.get(0).text());

@@ -76,6 +76,7 @@ pub fn detect_death(states: *States, living: LivingPlayer) void {
 
 const testing = std.testing;
 const effects = @import("../queries/effects.zig");
+const holdings = @import("../queries/holdings.zig");
 
 test "new_run requests Act I once for several events, and nothing without one" {
     var w = try World.init(std.testing.allocator);
@@ -125,18 +126,19 @@ test "the player holds every verb with no gate from the first breath, and no gat
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var cat = try roster.load(testing.allocator, .{
-        .actions =
-        \\.{
-        \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"rod"} } } },
-        \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-        \\}
-        ,
         .goods =
-        \\.{ .{ .id = "rod", .name = "Rod" } }
+        \\.{ .{ .name = "FishingRod", .attr = .{ .good = true }, .effects = null, .copy = null } }
+        ,
+        .recipes =
+        \\.{
+        \\    .{ .id = "fish", .name = "Fish", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = .{ .all = .{"FishingRod"} }, .output = .{} },
+        \\    .{ .id = "forage", .name = "Forage", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null, .output = .{} },
+        \\}
         ,
     }, null);
     defer cat.deinit();
     const e = spawn_player(&w);
-    try testing.expect(effects.held(&cat, effects.holdingsOf(&w, e).?, cat.actionIndex("forage").?));
-    try testing.expect(!effects.held(&cat, effects.holdingsOf(&w, e).?, cat.actionIndex("fish").?));
+    const h = holdings.tally(&w, e).?;
+    try testing.expect(effects.held(&cat, &h, roster.find_recipe(&cat, "forage").?));
+    try testing.expect(!effects.held(&cat, &h, roster.find_recipe(&cat, "fish").?));
 }

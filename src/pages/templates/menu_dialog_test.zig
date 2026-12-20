@@ -142,7 +142,7 @@ test "menu: while the curtain is open a save is not asked for, and the menu says
 /// The save screen with slot 2 filled, then a click on it: the overwrite screen, stamped.
 fn openOverwrite(rig: *MenuRig, r: *uic.Replay) !void {
     rig.res.game.saves_dir = std.Io.Dir.cwd();
-    rig.res.saves.slots[1] = .{ .filled = true, .act = 1, .day = 12, .people = 1 };
+    rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     try rig.openSave(r);
     try rig.click(r, "Slot 2");
     try r.idle(2);
@@ -206,7 +206,7 @@ test "menu: an overwrite screen whose slot is no longer filled shows the save li
     defer rig.tearDown();
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try openOverwrite(&rig, &r);
-    rig.res.saves.slots[1] = .{};
+    rig.res.saves.slots[1] = null;
     try r.idle(1);
     try testing.expectEqual(Screen.save, rig.res.menu.screen);
     try testing.expectError(error.NoSuchControl, rig.node("OVERWRITE"));
@@ -217,7 +217,7 @@ test "menu: beside a filled slot an empty slot still saves in one click" {
     try rig.setUp();
     defer rig.tearDown();
     rig.res.game.saves_dir = std.Io.Dir.cwd();
-    rig.res.saves.slots[1] = .{ .filled = true, .act = 1, .day = 12, .people = 1 };
+    rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSave(&r);
     try rig.click(&r, "Slot 3");
@@ -230,7 +230,7 @@ test "menu: a click on a filled slot of the load screen loads it in one click" {
     try rig.setUp();
     defer rig.tearDown();
     rig.res.game.saves_dir = std.Io.Dir.cwd();
-    rig.res.saves.slots[1] = .{ .filled = true, .act = 1, .day = 12, .people = 1 };
+    rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     rig.res.menu.show(&rig.res.playback);
     rig.res.menu.screen = .load;

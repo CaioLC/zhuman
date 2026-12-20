@@ -53,6 +53,18 @@ test "snake and pascal are inverses on a type's name" {
     try std.testing.expectEqualStrings("RootCellar", comptime pascal(snake("RootCellar")));
 }
 
+test "an id holds its text inline, refuses one too long, and equals another with the same text" {
+    const a = Id.of("make_root_cellar").?;
+    try std.testing.expectEqualStrings("make_root_cellar", a.slice());
+    try std.testing.expect(a.is("make_root_cellar") and !a.is("make_root"));
+    try std.testing.expect(std.meta.eql(a, Id.of("make_root_cellar").?));
+    const longest: [Id.capacity]u8 = @splat('a');
+    const past: [Id.capacity + 1]u8 = @splat('a');
+    try std.testing.expect(Id.of(&longest) != null);
+    try std.testing.expect(Id.of(&past) == null);
+    try std.testing.expect(Id.of("").?.is(""));
+}
+
 test "lowerName puts a sentence-case name into a sentence" {
     var buf: [48]u8 = undefined;
     try std.testing.expectEqualStrings("fishing rod", lowerName("Fishing rod", &buf));

@@ -1328,30 +1328,26 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     var rig = try seedRig(find("act_one_working").?);
     defer freeRig(&rig);
     const e = rig.player;
+    const holdings = ha.sim.queries.holdings;
 
-    // Check that balances are set (exact values depend on catalog health bonuses)
-    const vigor = rig.world.get(e, comp.Vigor).?;
-    try testing.expect(vigor.v > 0);
-    try testing.expect(vigor.max >= 15); // At least the fixture's max, possibly more from health bonuses
-    try testing.expectApproxEqAbs(@as(f32, 11.6), rig.world.get(e, comp.InventoryFood).?.v, 1e-4);
-    try testing.expectEqual(@as(f32, 31), rig.world.get(e, comp.InventoryBiomass).?.v);
+    // The body, and the stockpiles as the goods that count toward them.
+    try testing.expectEqual(comp.Vigor{ .v = 14, .max = 15 }, rig.world.get(e, comp.Vigor).?.*);
+    try testing.expectEqual(@as(f32, 12), holdings.total(&rig.world, e, comp.Food));
+    try testing.expectEqual(@as(f32, 31), holdings.total(&rig.world, e, comp.Biomass));
+    try testing.expectEqual(@as(f32, 12), holdings.amount(&rig.world, e, .Corn));
+    try testing.expectEqual(@as(f32, 31), holdings.amount(&rig.world, e, .Wood));
 
-    // Check the goods held and the buildings raised
-    const goods = ha.sim.queries.stacks.of(&rig.world, e);
-    const buildings = rig.world.get(e, comp.Buildings).?;
-    const sandals_gi = rig.res.catalog.goodIndex("sandals").?;
-    const hatchet_gi = rig.res.catalog.goodIndex("hatchet").?;
-    const root_cellar_gi = rig.res.catalog.buildingIndex("root_cellar").?;
-    const leaf_bed_gi = rig.res.catalog.buildingIndex("wire_snares").?;
-    try testing.expectEqual(@as(f32, 2), goods.amount[sandals_gi]);
-    try testing.expectEqual(@as(f32, 2), goods.amount[hatchet_gi]);
-    try testing.expectEqual(@as(u32, 1), buildings.count[root_cellar_gi]);
-    try testing.expectEqual(@as(u32, 1), buildings.count[leaf_bed_gi]);
+    // The goods held and the buildings raised, each by its tag.
+    try testing.expectEqual(@as(f32, 2), holdings.amount(&rig.world, e, .Sandals));
+    try testing.expectEqual(@as(f32, 2), holdings.amount(&rig.world, e, .Hatchet));
+    try testing.expectEqual(@as(f32, 1), holdings.amount(&rig.world, e, .RootCellar));
+    try testing.expectEqual(@as(f32, 1), holdings.amount(&rig.world, e, .WireSnares));
 
-    // The owned tools open the three verbs beyond the starting two.
+    // The owned tools open the verbs they gate.
     const cat = &rig.res.catalog;
-    for ([_][]const u8{ "chop_wood", "fish", "hunt" }) |verb| {
-        try testing.expect(ha.sim.queries.effects.held(cat, ha.sim.queries.effects.holdingsOf(&rig.world, e).?, cat.actionIndex(verb).?));
+    const tally = holdings.tally(&rig.world, e).?;
+    for ([_][]const u8{ "chop_wood", "go_fish", "hunt" }) |verb| {
+        try testing.expect(ha.sim.queries.effects.held(cat, &tally, ha.sim.roster.find_recipe(cat, verb).?));
     }
 }
 
@@ -1361,13 +1357,13 @@ test "the ACTIONS fixtures open on the kind and the hidden view they name" {
     const cat = &rig.res.catalog;
     var spec = find("act_one_actions_generators").?;
     spec.kind = .all;
-    spec.hidden = &.{ "scavenge", "tend_garden" };
+    spec.hidden = &.{ "scavenge", "FarmBed" };
     spec.show_hidden = true;
     const hidden = catalogOf(spec, cat).?;
     try testing.expect(hidden.show_hidden);
     try testing.expectEqual(@as(usize, 2), hidden.hidden.count());
-    try testing.expect(hidden.hidden.isSet(t.actionsSlotOf(cat, "scavenge").?));
-    try testing.expect(hidden.hidden.isSet(t.actionsSlotOf(cat, "tend_garden").?));
+    try testing.expect(hidden.hidden.isSet("scavenge"));
+    try testing.expect(hidden.hidden.isSet("FarmBed"));
     const kind = catalogOf(find("act_one_actions_generators").?, cat).?;
     try testing.expectEqual(@as(u8, @intFromEnum(t.ActionsShow.generators)), kind.kind);
     try testing.expectEqual(@as(usize, 0), kind.hidden.count());
@@ -1378,13 +1374,15 @@ test "the default fixture leaves the spawn baseline untouched" {
     var rig = try seedRig(find("act_one_default").?);
     defer freeRig(&rig);
     const e = rig.player;
-    // No body balance named → rested spawn vigor (10/10), the thin larder, empty stockpile.
+    const holdings = ha.sim.queries.holdings;
+    // No body balance named: rested spawn vigor (10/10), and no good that counts toward FOOD or
+    // MATERIALS.
     try testing.expectEqual(ha.sim.baselines.vigor_ceiling, rig.world.get(e, comp.Vigor).?.v);
-    try testing.expectEqual(ha.sim.baselines.food_units, rig.world.get(e, comp.InventoryFood).?.v);
-    try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryBiomass).?.v);
-    // Only the two generators are named: no tool is owned.
-    const sandals_gi = rig.res.catalog.goodIndex("sandals").?;
-    try testing.expectEqual(@as(f32, 0), ha.sim.queries.stacks.amount(&rig.world, e, sandals_gi));
+    try testing.expectEqual(@as(f32, 0), holdings.total(&rig.world, e, comp.Food));
+    try testing.expectEqual(@as(f32, 0), holdings.total(&rig.world, e, comp.Biomass));
+    // Only the three generators are named: no tool is owned.
+    try testing.expectEqual(@as(f32, 1), holdings.amount(&rig.world, e, .Shack));
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&rig.world, e, .Sandals));
     // No passerby.
     try testing.expect(!market.dealable(&rig.res.sim.encounter));
 }
@@ -1393,9 +1391,9 @@ test "the passerby fixture seeds a dealable encounter with a full satchel" {
     var rig = try seedRig(find("act_one_passerby").?);
     defer freeRig(&rig);
     try testing.expect(market.dealable(&rig.res.sim.encounter));
-    const sched = ha.sim.res.market.Schedule{};
-    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.res.market.Ware.food)], market.stockOf(&rig.res.sim.encounter, .food));
-    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.res.market.Ware.biomass)], market.stockOf(&rig.res.sim.encounter, .biomass));
+    const sched = ha.sim.market.Schedule{};
+    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.market.Ware.food)], market.stockOf(&rig.res.sim.encounter, .food));
+    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.market.Ware.biomass)], market.stockOf(&rig.res.sim.encounter, .biomass));
 }
 
 test "the low-stock fixture reaches a danger-toned scarcity state" {
@@ -1403,10 +1401,10 @@ test "the low-stock fixture reaches a danger-toned scarcity state" {
     defer freeRig(&rig);
     const e = rig.player;
     const vigor = rig.world.get(e, comp.Vigor).?;
-    // Weary/spent band and an empty larder — the danger tones the screenshot matrix wants.
+    // Weary/spent band and no food or materials: the danger tones the screenshot matrix wants.
     try testing.expect(vigor.v / vigor.max <= rig.res.config.weary_frac);
-    try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryFood).?.v);
-    try testing.expectEqual(@as(f32, 0), rig.world.get(e, comp.InventoryBiomass).?.v);
+    try testing.expectEqual(@as(f32, 0), ha.sim.queries.holdings.total(&rig.world, e, comp.Food));
+    try testing.expectEqual(@as(f32, 0), ha.sim.queries.holdings.total(&rig.world, e, comp.Biomass));
 }
 
 test "seeding is deterministic: the same spec yields identical state twice" {
@@ -1419,7 +1417,7 @@ test "seeding is deterministic: the same spec yields identical state twice" {
         o.* = .{
             .elapsed = rig.res.sim.elapsed,
             .vigor = rig.world.get(rig.player, comp.Vigor).?.v,
-            .biomass = rig.world.get(rig.player, comp.InventoryBiomass).?.v,
+            .biomass = ha.sim.queries.holdings.total(&rig.world, rig.player, comp.Biomass),
         };
     }
     try testing.expectEqual(seen[0], seen[1]);
@@ -1434,7 +1432,7 @@ test "each screen's fixture puts the run in the state that screen shows" {
     };
 }
 
-test "every fixture settles by its first frame in the state its screen shows, its events within the events store" {
+test "every fixture settles by its first frame in the state its screen shows, its stockpiles what it names, its events within the events store" {
     for (catalog) |spec| {
         var rig = try seedRig(spec);
         defer freeRig(&rig);
@@ -1442,14 +1440,34 @@ test "every fixture settles by its first frame in the state its screen shows, it
             std.debug.print("fixture {s} is in {s}\n", .{ spec.name, @tagName(rig.res.states.current) });
             return err;
         };
+        // Each stockpile it names reads that amount, the goods that count toward it; a settlement
+        // names only stockpiles the table seeds.
+        if (spec.settlement) |st| for (st.stocks) |a| {
+            try testing.expect(for (stockpile_goods) |entry| {
+                if (std.mem.eql(u8, entry[0], a.stockpile)) break true;
+            } else false);
+        };
+        inline for (stockpile_goods) |entry| if (named(spec, entry[0])) |n| {
+            const have = ha.sim.queries.holdings.total(&rig.world, rig.player, @field(comp, ha.sim.kernel.text.pascal(entry[0])));
+            testing.expectEqual(@as(f32, @floatFromInt(n)), have) catch |err| {
+                std.debug.print("fixture {s}: {s} reads {d}\n", .{ spec.name, entry[0], have });
+                return err;
+            };
+        };
         // Two frames of pokes stand at once; none was refused.
         try testing.expectEqual(@as(u32, 0), rig.res.events.dropped(DebugPoke));
         try testing.expectEqual(spec.day, 1 + @as(u32, @intFromFloat(rig.res.sim.elapsed / rig.res.config.secs_per_day)));
     }
 }
 
-test "every fixture's log line fits the poke that writes it" {
-    for (catalog) |spec| for (spec.log) |line| try testing.expect(line.text.len <= ha.sim.log.max_len);
+/// The amount `spec` seeds stockpile `name` at, its settlement's over its balances', or null.
+fn named(spec: Spec, name: []const u8) ?u32 {
+    if (spec.settlement) |st| for (st.stocks) |a| {
+        if (std.mem.eql(u8, a.stockpile, name)) return a.n;
+    };
+    if (std.mem.eql(u8, name, "food")) return spec.balances.food;
+    if (std.mem.eql(u8, name, "biomass")) return spec.balances.biomass;
+    return null;
 }
 
 test "a fixture's log is its history, each line at its day and hour, and the clock the day's" {
@@ -1463,7 +1481,7 @@ test "a fixture's log is its history, each line at its day and hour, and the clo
     for (spec.log, 0..) |line, i| {
         const entry = log.get(spec.log.len - 1 - i);
         // The entry's live bytes, what `Entry.text` answers.
-        try testing.expectEqualStrings(line.text, entry.buf[0..entry.len]);
+        try testing.expectEqualStrings(line.slice(), entry.buf[0..entry.len]);
         try testing.expectEqual(line.tone, entry.tone);
         try testing.expectEqual(@as(f32, @floatFromInt(line.day - 1)) * spd + ha.sim.hours_to_secs(line.hour, spd), entry.at);
     }
@@ -1506,17 +1524,16 @@ test "a fixture holds its run's time still: frames that pass time leave every se
         write(&rig.res, &rig.world, find("act_one_shelter_building").?);
     }
     try testing.expectEqual(@as(f32, 46) * spd, rig.res.sim.elapsed);
-    try testing.expectEqual(@as(f32, 16), rig.world.get(rig.player, comp.InventoryFood).?.v);
+    try testing.expectEqual(@as(f32, 16), ha.sim.queries.holdings.total(&rig.world, rig.player, comp.Food));
     const b = rig.world.get(rig.player, comp.Busy).?;
     try testing.expectEqual(b.total * 0.5, b.remaining);
 }
 
-test "an Act II fixture is past the curtain with its book, the merchant two fifths into its stay" {
+test "an Act II fixture is past the curtain, the merchant two fifths into its stay" {
     var rig = try seedRig(find("act_two_actions").?);
     defer freeRig(&rig);
     const spd = rig.res.config.secs_per_day;
     try testing.expect(rig.res.states.in(.act_two));
-    try testing.expect(rig.res.sim.neighbours.seeded);
     try testing.expect(rig.res.sim.merchant.present);
     try testing.expectApproxEqAbs(2.4 * spd, rig.res.sim.merchant.remaining, 1e-3);
     // The granary going up, half done.
@@ -1544,6 +1561,5 @@ test "Act II fixtures seed the merchant away, its lots sold, and the Exchange st
         try testing.expect(rig.res.states.in(.act_three));
         try testing.expect(rig.res.sim.exchange.standing);
         try testing.expectEqual(@as(f32, 520), rig.res.sim.population);
-        try testing.expect(rig.res.sim.neighbours.seeded);
     }
 }

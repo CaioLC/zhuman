@@ -100,6 +100,7 @@ const comp = @import("./components.zig");
 const tag = @import("./tags.zig");
 const events = @import("./events.zig");
 const roster = @import("./roster.zig");
+const Id = @import("./kernel/text.zig").Id;
 const states_list = @typeInfo(GameState).@"enum".field_names;
 
 /// Whether system `f` reads an event through a scheduled reader: a handler.
@@ -283,12 +284,9 @@ test "paused, a handler's event still becomes its log line before it expires" {
     newRun(&w, &res);
     const e = player(&w);
     res.time.dt = 0;
-    // Low enough that Forage's toll wearies, so beginning it writes a line.
-    const vigor = w.get(e, comp.Vigor).?;
-    vigor.v = vigor.max * 0.4;
+    // Beginning labor writes a line: what it paid.
     const lines = res.sim.log.count;
-    const forage = res.catalog.actionIndex("forage").?;
-    _ = res.events.writer(events.BeginLabor).push(.{ .agent = e, .ai = forage });
+    _ = res.events.writer(events.BeginLabor).push(.{ .agent = e, .recipe = Id.of("forage").? });
     tick(&w, &res); // the handler begins the work and the log words WorkBegun, paused
     try testing.expect(w.has(e, comp.Busy));
     try testing.expectEqual(lines + 1, res.sim.log.count);
@@ -351,16 +349,16 @@ test "a new run begins at the difficulty asked for; a change mid-run waits for t
     var res = try rig();
     defer res.catalog.deinit();
     const actions = @import("./queries/actions.zig");
-    const forage = res.catalog.actionIndex("forage").?;
-    const authored = res.catalog.actions[forage].input.consumes.energy;
+    const forage = roster.find_recipe(&res.catalog, "forage").?;
+    const authored = forage.cost.energy;
 
     res.requested.difficulty = .harsh;
     newRun(&w, &res);
     try testing.expectEqual(Difficulty.harsh, res.sim.difficulty); // from the first breath
     const e = player(&w);
     const energy = struct {
-        fn of(wd: *ecs.World, r: *Resources, p: ecs.Entity, ai: u16) f32 {
-            return actions.verbOf(wd, p, &r.catalog, ai, r.sim.difficulty).?.consumes.energy;
+        fn of(wd: *ecs.World, r: *Resources, p: ecs.Entity, recipe: *const roster.Recipe) f32 {
+            return actions.verbOf(wd, p, &r.catalog, recipe, r.sim.difficulty).?.cost.energy;
         }
     }.of;
     try testing.expectEqual(Difficulty.harsh.costOf(authored, .tenth), energy(&w, &res, e, forage));

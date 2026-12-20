@@ -116,7 +116,7 @@ const Rig = struct {
         self.res.catalog.deinit();
     }
 
-    fn deposit(self: *Rig, holder: Entity, good: events.Tag, amount: f32) void {
+    fn deposit(self: *Rig, holder: Entity, good: ecs.Tag, amount: f32) void {
         _ = self.res.events.writer(events.Deposit).push(.{ .holder = holder, .good = good, .amount = amount });
     }
 

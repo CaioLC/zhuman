@@ -342,53 +342,45 @@ test "an outlook projects at the clamped rate" {
     }
 }
 
-test "Quotes answers what the gates answer, slot by slot" {
+test "labor, build and generator are the queries' answers at the run's difficulty" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
     defer res.catalog.deinit();
+    res.sim.difficulty = .harsh;
     const cat = &res.catalog;
-    const e = w.spawn(.{
-        comp.Vigor{ .v = 10, .max = 10 },
-        comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
-        comp.InventoryBiomass{ .v = 0 },
-        comp.Buildings{},
-        comp.Granted{},
-    });
-    const bed = cat.buildingIndex("wire_snares").?;
-    const fish = cat.actionIndex("fish").?;
+    const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
+    // The rod opens Fish, whose bait is short; the farm bed is a generator.
     const poker = res.events.writer(ha.sim.events.DebugPoke);
-    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("spear").?), .count = 1 } } });
-    // The rod opens Fish, whose bait is short.
-    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("fish_rod").?), .count = 1 } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .FishingRod, .count = 1 } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .FarmBed, .count = 1 } } });
     ha.sim.ecs.run(&w, &res, ha.sim.systems.debug.poke);
-    w.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
+    const bed = ha.sim.queries.holdings.find(&w, e, .FarmBed).?;
+    w.add(bed, comp.GeneratorRun{ .mode = .on, .progress = 1e9 });
 
-    const got = Quotes.of(&w, &res, e).?;
-    for (0..cat.actions.len) |i| {
-        const want = actions.quote(&w, e, cat, res.config, .temperate, @intCast(i));
-        try testing.expectEqual(want == null, got.verbs[i] == null);
+    for (cat.recipes) |*r| {
+        const want = actions.quote(&w, e, cat, res.config, .harsh, r);
+        const got = labor(&w, &res, e, r);
+        try testing.expectEqual(want == null, got == null);
         if (want) |v| {
-            try testing.expectEqual(v.standing, got.verbs[i].?.standing);
-            try testing.expectEqual(v.quality, got.verbs[i].?.quality);
+            try testing.expectEqual(v.standing, got.?.standing);
+            try testing.expectEqual(v.verb.cost.energy, got.?.verb.cost.energy);
+        }
+        const want_b = capital.quote(&w, e, cat, .harsh, r);
+        const got_b = build(&w, &res, e, r);
+        try testing.expectEqual(want_b == null, got_b == null);
+        if (want_b) |b| {
+            try testing.expectEqual(b.standing, got_b.?.standing);
+            try testing.expectEqual(b.price.biomass, got_b.?.price.biomass);
         }
     }
-    for (0..cat.buildings.len) |i| {
-        const want = capital.quote(&w, e, cat, .temperate, @intCast(i));
-        try testing.expectEqual(want == null, got.builds[i] == null);
-        if (want) |b| {
-            try testing.expectEqual(b.standing, got.builds[i].?.standing);
-            try testing.expectEqual(b.count, got.builds[i].?.count);
-            try testing.expectEqual(b.reach, got.builds[i].?.reach);
-        }
-    }
-    for (cat.actions.len..roster.max_actions) |i| try testing.expect(got.verbs[i] == null);
+    try testing.expectEqual(actions.Standing.short, labor(&w, &res, e, roster.find_recipe(cat, "go_fish").?).?.standing);
+    try testing.expect(labor(&w, &res, e, roster.find_recipe(cat, "tend_garden").?) == null); // the bed runs it
+    try testing.expectEqual(capital.Standing.short, build(&w, &res, e, roster.find_recipe(cat, "make_wire_snares").?).?.standing);
+    try testing.expect(build(&w, &res, e, roster.find_recipe(cat, "forage").?) == null); // raises nothing
 
-    // The short slot names the resource that is short.
-    const fish_q = got.verbs[fish].?;
-    try testing.expectEqual(Quotes.VerbStanding.short, fish_q.standing);
-    try testing.expectEqual(roster.Resource.biomass, fish_q.short.?);
-    const bed_q = got.builds[bed].?;
-    try testing.expectEqual(Quotes.BuildStanding.short, bed_q.standing);
-    try testing.expectEqual(roster.Resource.biomass, bed_q.short.?);
+    const g = generator(&w, &res, bed).?;
+    try testing.expectEqual(generators.Standing.ready, g.standing);
+    try testing.expectEqualStrings("tend_garden", g.recipe.id);
+    try testing.expectEqual(@as(f32, 1), cycleFraction(g));
 }

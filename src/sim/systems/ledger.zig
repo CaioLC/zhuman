@@ -102,8 +102,21 @@ pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output
 
 const testing = std.testing;
 
-fn fixture() !Catalog {
-    return roster.load(testing.allocator, roster.shipped, null);
+/// A catalog of four goods: berries spoil fastest, fish slower, corn not at all, all food; wood is
+/// materials.
+fn foods() !Catalog {
+    var cat = Catalog.init(testing.allocator);
+    errdefer cat.deinit();
+    try cat.load_goods(
+        \\.{
+        \\    .{ .name = "Berries", .attr = .{ .good = true, .food = 0.2, .decay = 0.5 }, .effects = null, .copy = null },
+        \\    .{ .name = "Fish", .attr = .{ .good = true, .food = 1.0, .decay = 0.3 }, .effects = null, .copy = null },
+        \\    .{ .name = "Corn", .attr = .{ .good = true, .food = 0.5 }, .effects = null, .copy = null },
+        \\    .{ .name = "Wood", .attr = .{ .good = true, .biomass = 1.0 }, .effects = null, .copy = null },
+        \\    .{ .name = "Plank", .attr = .{ .good = true, .biomass = 2.0 }, .effects = null, .copy = null },
+        \\}
+    , null);
+    return cat;
 }
 
 test "a resource reads and moves the inventory component; a missing stock holds nothing" {
@@ -121,70 +134,87 @@ test "a resource reads and moves the inventory component; a missing stock holds 
     try testing.expect(!move(&w, bare, .food, 1));
 }
 
-test "short names the first unpayable resource; an amount may be spent to exactly zero" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    const e = w.spawn(.{ comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 5 } });
-    const both = roster.Consumes{ .biomass = 5, .food = 1 };
-    try testing.expectEqual(Resource.food, ledger.short(&w, e, &both, 1).?); // materials are exactly affordable
-    const materials = roster.Consumes{ .energy = 9, .biomass = 5 };
-    try testing.expect(ledger.short(&w, e, &materials, 1) == null); // energy is not the ledger's
-    pay(&w, e, &Catalog.empty, &materials, 1);
-    try testing.expectEqual(@as(f32, 0), ledger.balance(&w, e, .biomass));
-    try testing.expectEqual(Resource.biomass, ledger.short(&w, e, &.{ .biomass = 1 }, 0.1).?); // scaled
-    const r = ledger.receiptOf(&Catalog.empty, &both, 0.5);
-    try testing.expectEqual(@as(usize, 2), r.slice().len);
-    try testing.expectEqual(ledger.Item{ .resource = .food }, r.slice()[0].item); // `Resource` order
-    try testing.expectEqual(@as(f32, 2.5), r.slice()[1].qty);
-}
-
-test "a good item moves a fractional amount on its stack, never below zero" {
-    var cat = try fixture();
+test "a stockpile is paid across its goods, soonest-spoiling first, then the most per unit, and the receipt names them" {
+    var cat = try foods();
     defer cat.deinit();
-    var w = try World.init(std.testing.allocator);
+    var w = try World.init(testing.allocator);
     defer w.deinit();
-    const e = w.spawn(.{comp.Granted{}});
-    const gi = cat.goodIndex("sandals").?;
-    try testing.expect(give(&w, e, &cat, "sandals", 2.4));
-    try testing.expectApproxEqAbs(@as(f32, 2.4), ledger.heldItem(&w, e, .{ .good = gi }), 1e-6);
-    try testing.expect(give(&w, e, &cat, "sandals", -5));
-    try testing.expectEqual(@as(f32, 0), ledger.heldItem(&w, e, .{ .good = gi }));
-    try testing.expect(!give(&w, e, &cat, "nothing", 1)); // unknown item
+    const e = w.spawn(.{comp.Holdings{}});
+    give(&w, &cat, e, .Berries, 10); // 2 food
+    give(&w, &cat, e, .Fish, 3); // 3 food
+    give(&w, &cat, e, .Corn, 4); // 2 food
+    try testing.expectApproxEqAbs(@as(f32, 7), holdings.total(&w, e, comp.Food), 1e-5);
+    try testing.expect(!ledger.short(&w, e, &cat, &.{ .food = 7 }, 1)); // spent to exactly zero
+    try testing.expect(ledger.short(&w, e, &cat, &.{ .food = 7.5 }, 1));
+
+    const r = pay(&w, e, &cat, &.{ .food = 4, .energy = 9, .hours = 3 }, 1); // energy and hours are not the ledger's
+    try testing.expectEqual(@as(usize, 2), r.slice().len);
+    try testing.expectEqual(Tag.Berries, r.slice()[0].good);
+    try testing.expectApproxEqAbs(@as(f32, 10), r.slice()[0].qty, 1e-5); // all of them first
+    try testing.expectEqual(Tag.Fish, r.slice()[1].good);
+    try testing.expectApproxEqAbs(@as(f32, 2), r.slice()[1].qty, 1e-5); // then two fish
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Berries)); // kept, at zero
+    try testing.expectApproxEqAbs(@as(f32, 1), holdings.amount(&w, e, .Fish), 1e-5);
+    try testing.expectEqual(@as(f32, 4), holdings.amount(&w, e, .Corn)); // never spoils: last
+    try testing.expectApproxEqAbs(@as(f32, 3), holdings.total(&w, e, comp.Food), 1e-5);
 }
 
-test "draw samples each yield at quality and scale and reports what landed" {
-    var w = try World.init(std.testing.allocator);
+test "an equal spoil is paid from the most per unit first; a stockpile at scale" {
+    var cat = try foods();
+    defer cat.deinit();
+    var w = try World.init(testing.allocator);
     defer w.deinit();
-    var prng = std.Random.DefaultPrng.init(5);
-    const e = w.spawn(.{ comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 0 } });
-    const out = roster.Output{ .food = .{ .fixed = 4 }, .biomass = .{ .uniform = 2 } };
-    const r = draw(&w, e, &Catalog.empty, &out, .{}, prng.random(), 0.5, 1);
-    try testing.expectEqual(@as(usize, 2), r.slice().len);
-    try testing.expectEqual(@as(f32, 2), r.slice()[0].qty); // 4 × 0.5 quality
-    try testing.expectEqual(@as(f32, 2), ledger.balance(&w, e, .food));
-    try testing.expect(ledger.balance(&w, e, .biomass) > 0);
-    try testing.expectEqual(ledger.Item{ .resource = .biomass }, r.slice()[1].item);
+    const e = w.spawn(.{comp.Holdings{}});
+    give(&w, &cat, e, .Wood, 3); // 3 materials
+    give(&w, &cat, e, .Plank, 2); // 4 materials
+    const r = pay(&w, e, &cat, &.{ .biomass = 6 }, 0.5); // 3 materials
+    try testing.expectEqual(@as(usize, 1), r.slice().len);
+    try testing.expectEqual(Tag.Plank, r.slice()[0].good);
+    try testing.expectApproxEqAbs(@as(f32, 1.5), r.slice()[0].qty, 1e-5);
+    try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Wood));
 }
 
 test "a cost's goods are short, paid and refunded, and a yield deposits them" {
-    var cat = try fixture();
+    var cat = try foods();
     defer cat.deinit();
-    var w = try World.init(std.testing.allocator);
+    var w = try World.init(testing.allocator);
     defer w.deinit();
     var prng = std.Random.DefaultPrng.init(5);
-    const e = w.spawn(.{ comp.Granted{}, comp.Buildings{}, comp.InventoryBiomass{ .v = 4 } });
-    const plank = cat.goodIndex("plank").?;
-    const cost = roster.Consumes{ .biomass = 1, .items = &.{.{ .id = "plank", .n = 2 }} };
-    try testing.expectEqual(plank, ledger.shortGood(&w, e, &cat, &cost, 1).?);
+    const e = w.spawn(.{comp.Holdings{}});
+    give(&w, &cat, e, .Wood, 4);
+    const cost = roster.Cost{ .biomass = 1, .items = &.{.{ .name = "Plank", .n = 2 }} };
+    try testing.expectEqual(Tag.Plank, ledger.shortGood(&w, e, &cat, &cost, 1).?);
     try testing.expect(!ledger.affords(&w, e, &cat, &cost, 1));
-    const out = roster.Output{ .items = &.{.{ .id = "plank", .draw = .{ .fixed = 3 } }} };
-    const landed = draw(&w, e, &cat, &out, .{}, prng.random(), 1, 1);
+    const out = roster.Output{ .items = &.{.{ .name = "Plank", .draw = .{ .fixed = 3 } }} };
+    const landed = draw(&w, e, &cat, &out, 1, prng.random(), 1, 1);
     try testing.expect(ledger.hasGood(&landed));
-    try testing.expectEqual(ledger.Item{ .good = plank }, landed.slice()[0].item);
+    try testing.expectEqual(Tag.Plank, landed.slice()[0].good);
     try testing.expect(ledger.affords(&w, e, &cat, &cost, 1));
-    pay(&w, e, &cat, &cost, 1);
-    try testing.expectEqual(@as(f32, 1), ledger.heldItem(&w, e, .{ .good = plank }));
+    // Four planks' worth of materials are the two planks the line takes: not enough left over.
+    try testing.expect(ledger.short(&w, e, &cat, &.{ .biomass = 7.5, .items = &.{.{ .name = "Plank", .n = 2 }} }, 1));
+    const paid = pay(&w, e, &cat, &cost, 1);
+    try testing.expectEqual(Tag.Plank, paid.slice()[0].good); // the item line first
+    try testing.expectApproxEqAbs(@as(f32, 2), paid.slice()[0].qty, 1e-5);
+    try testing.expectEqual(Tag.Plank, paid.slice()[1].good); // then the material, the most per unit
+    try testing.expectApproxEqAbs(@as(f32, 0.5), paid.slice()[1].qty, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 0.5), holdings.amount(&w, e, .Plank), 1e-5);
     const back = refund(&w, e, &cat, &cost, 0.5);
-    try testing.expectEqual(@as(f32, 1), back.slice()[1].qty); // 2 × 0.5, after the resource line
-    try testing.expectEqual(@as(f32, 2), ledger.heldItem(&w, e, .{ .good = plank }));
+    try testing.expectEqual(@as(usize, 1), back.slice().len); // the goods only
+    try testing.expectApproxEqAbs(@as(f32, 1.5), holdings.amount(&w, e, .Plank), 1e-5);
+}
+
+test "draw samples each good at quality, yield and scale and reports what landed" {
+    var cat = try foods();
+    defer cat.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    var prng = std.Random.DefaultPrng.init(5);
+    const e = w.spawn(.{comp.Holdings{}});
+    const out = roster.Output{ .items = &.{ .{ .name = "Berries", .draw = .{ .fixed = 4 } }, .{ .name = "Wood", .draw = .{ .uniform = 2 } } } };
+    const r = draw(&w, e, &cat, &out, 1.5, prng.random(), 0.5, 1);
+    try testing.expectEqual(@as(usize, 2), r.slice().len);
+    try testing.expectEqual(Tag.Berries, r.slice()[0].good);
+    try testing.expectEqual(@as(f32, 3), r.slice()[0].qty); // 4 × 1.5 yield × 0.5 quality
+    try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Berries));
+    try testing.expectEqual(Tag.Wood, r.slice()[1].good);
 }

@@ -11,6 +11,7 @@ const ledger = @import("../queries/ledger.zig");
 const effects = @import("../queries/effects.zig");
 const roster = @import("../roster.zig");
 const events = @import("../events.zig");
+const Id = @import("../kernel/text.zig").Id;
 const Resources = res_mod.Resources;
 const World = world.World;
 const Entity = world.Entity;
@@ -236,13 +237,10 @@ test "resolve_busy ticks the work and resolves it exactly once, at completion" {
     res.catalog = try roster.load(std.testing.allocator, roster.shipped, null);
     defer res.catalog.deinit();
     res.time.dt = res_mod.hours_to_secs(2, res.config.secs_per_day); // 2h per tick
-    const forage = res.catalog.actionIndex("forage").?; // 4h of work
+    const forage = Id.of("forage").?; // 4h of work
     const e = w.spawn(.{
         comp.Vigor{ .v = 10, .max = 10 },
-        comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
-        comp.InventoryBiomass{ .v = 0 },
-        comp.Buildings{},
-        comp.Granted{},
+        comp.Holdings{},
         comp.Busy{ .doing = .{ .labor = forage }, .total = res_mod.hours_to_secs(4, res.config.secs_per_day), .remaining = res_mod.hours_to_secs(4, res.config.secs_per_day), .quality = 1 },
     });
 
@@ -254,7 +252,7 @@ test "resolve_busy ticks the work and resolves it exactly once, at completion" {
     ecs.run(&w, &res, resolve_busy); // 4h — done: deposit + receipt, Busy gone
     logged(&w, &res);
     try std.testing.expect(!w.has(e, comp.Busy));
-    try std.testing.expect(w.get(e, comp.InventoryFood).?.v >= 0);
+    try std.testing.expect(@import("../queries/holdings.zig").amount(&w, e, .Berries) >= 0);
     try std.testing.expectEqual(@as(usize, 1), res.sim.log.count);
 
     ecs.run(&w, &res, resolve_busy); // idle tick — nothing to resolve
@@ -394,7 +392,7 @@ test "resolve_busy works a job off at the pace the body's ration keeps" {
     var res = test_res(0);
     const total: f32 = 100;
     res.time.dt = total / 2; // half the job at the normal pace
-    const job = comp.Busy{ .doing = .{ .labor = 0 }, .total = total, .remaining = total, .quality = 1 };
+    const job = comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = total, .remaining = total, .quality = 1 };
     const fed = comp.InventoryFood{ .v = 50, .spoils = 0 };
     const normal = w.spawn(.{ job, fed, comp.Metabolism{ .rate = 1.0 } });
     const meager = w.spawn(.{ job, fed, comp.Metabolism{ .rate = res.config.metabolism_rate_min } });
@@ -416,86 +414,101 @@ test "resolve_busy works a job off at the pace the body's ration keeps" {
     try std.testing.expect(left(&w, feast) < left(&w, normal) and left(&w, normal) < left(&w, meager));
 }
 
-test "track_reach logs a recipe once it is listed and affordable, not on repeats, and re-arms when it leaves the shelf" {
+/// What `reached` read: how many `RecipeInReach`, and whether one names the recipe asked for.
+const Reached = struct { n: usize, names: bool };
+
+/// Every `RecipeInReach` written since `cursor`, the cursor moved past them: how many, and
+/// whether one names recipe `id`.
+fn reached(res: *Resources, cursor: *u64, id: []const u8) Reached {
+    const r = res.events.readerAt(events.RecipeInReach, cursor);
+    var out = Reached{ .n = 0, .names = false };
+    while (r.next()) |ev| {
+        out.n += 1;
+        if (ev.recipe.is(id)) out.names = true;
+    }
+    return out;
+}
+
+test "track_reach announces a building once it is listed and affordable, not on repeats, and re-arms when it leaves the shelf" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
     res.catalog = try roster.load(std.testing.allocator, roster.shipped, null);
     defer res.catalog.deinit();
-    const garden = res.catalog.buildingIndex("farm_bed").?;
-    // Nothing stockpiled: every recipe is short, so nothing is in reach.
-    const e = w.spawn(.{ comp.Vigor{}, comp.InventoryBiomass{ .v = 0 }, comp.Buildings{}, comp.Granted{}, tag.Player{} });
+    const set = @import("./stacks.zig").set;
+    var cursor: u64 = 0;
+    // Nothing stockpiled: every building is short, so nothing is in reach.
+    const e = w.spawn(.{ comp.Vigor{}, comp.Holdings{}, tag.Player{} });
     ecs.run(&w, &res, track_reach);
-    logged(&w, &res);
-    try std.testing.expectEqual(@as(usize, 0), res.sim.log.count);
+    try std.testing.expectEqual(@as(usize, 0), reached(&res, &cursor, "").n);
 
-    // A hundred and fifty materials: every listed recipe the stock covers is announced, once
-    // each; the chicken coop (gated on a garden bed) is absent, so it is not.
-    w.get(e, comp.InventoryBiomass).?.v = 150;
+    // A hundred and fifty materials: every listed building the stock covers is announced, once
+    // each; the root cellar (gated on a shovel) is absent, so it is not.
+    set(&w, &res.catalog, e, .Wood, 150);
     ecs.run(&w, &res, track_reach);
-    logged(&w, &res);
-    const crude = res.sim.log.count;
-    try std.testing.expect(crude > 0);
-    for (0..crude) |k| try std.testing.expect(std.mem.find(u8, res.sim.log.get(k).text(), "chicken coop") == null);
-    try std.testing.expectEqual(@import("../log.zig").Tone.good, res.sim.log.get(0).tone);
-    try std.testing.expect(std.mem.find(u8, res.sim.log.get(0).text(), "within reach") != null);
+    const crude = reached(&res, &cursor, "make_root_cellar");
+    try std.testing.expect(crude.n > 0);
+    try std.testing.expect(!crude.names);
 
     // Spending the stock and gathering it again announces nothing new.
-    w.get(e, comp.InventoryBiomass).?.v = 0;
+    set(&w, &res.catalog, e, .Wood, 0);
     ecs.run(&w, &res, track_reach);
-    w.get(e, comp.InventoryBiomass).?.v = 150;
+    set(&w, &res.catalog, e, .Wood, 150);
     ecs.run(&w, &res, track_reach);
-    logged(&w, &res);
-    try std.testing.expectEqual(crude, res.sim.log.count);
+    try std.testing.expectEqual(@as(usize, 0), reached(&res, &cursor, "").n);
 
-    // Own a garden bed: the chicken coop is listed and affordable — one line.
-    w.get(e, comp.Buildings).?.count[garden] = 1;
+    // Hold a shovel: the root cellar is listed and affordable — one announcement.
+    set(&w, &res.catalog, e, .Shovel, 1);
     ecs.run(&w, &res, track_reach);
-    logged(&w, &res);
-    try std.testing.expectEqual(crude + 1, res.sim.log.count);
-    try std.testing.expect(std.mem.find(u8, res.sim.log.get(0).text(), "chicken coop") != null);
+    const cellar = reached(&res, &cursor, "make_root_cellar");
+    try std.testing.expectEqual(@as(usize, 1), cellar.n);
+    try std.testing.expect(cellar.names);
     ecs.run(&w, &res, track_reach);
-    logged(&w, &res);
-    try std.testing.expectEqual(crude + 1, res.sim.log.count); // no repeat
+    try std.testing.expectEqual(@as(usize, 0), reached(&res, &cursor, "").n); // no repeat
 
-    // The gate going away (the garden bed lost) re-arms the announcement; regaining it logs
+    // The gate going away (the shovel lost) re-arms the announcement; regaining it announces
     // again.
-    w.get(e, comp.Buildings).?.count[garden] = 0;
+    set(&w, &res.catalog, e, .Shovel, 0);
     ecs.run(&w, &res, track_reach);
-    logged(&w, &res);
-    try std.testing.expectEqual(crude + 1, res.sim.log.count); // losing it does not log
-    w.get(e, comp.Buildings).?.count[garden] = 1;
+    try std.testing.expectEqual(@as(usize, 0), reached(&res, &cursor, "").n); // losing it says nothing
+    set(&w, &res.catalog, e, .Shovel, 1);
     ecs.run(&w, &res, track_reach);
-    logged(&w, &res);
-    try std.testing.expectEqual(crude + 2, res.sim.log.count); // re-armed: one more
+    try std.testing.expectEqual(@as(usize, 1), reached(&res, &cursor, "make_root_cellar").n); // re-armed: one more
 }
 
-test "track_reach announces this act's recipes only" {
+test "track_reach announces this act's buildings only" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
     res.catalog = try roster.load(std.testing.allocator, .{
-        .actions =
-        \\.{
-        \\    .{ .id = "forage", .name = "Forage", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } },
-        \\    .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .any = .{"rod"} } } },
-        \\}
-        ,
         .goods =
         \\.{
-        \\    .{ .id = "rod", .name = "Rod", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0, .biomass = 1.0 } } },
-        \\    .{ .id = "hook", .name = "Hook", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{"fish"} } } },
-        \\    .{ .id = "hut", .name = "Hut", .milestone = .act_one },
-        \\    .{ .id = "weir", .name = "Weir", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 }, .requires = .{ .all = .{ "fish", "hut" } } } },
+        \\    .{ .name = "FishingRod", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Shelter", .attr = .{ .building = true, .milestone = .act_one }, .effects = null, .copy = null },
+        \\    .{ .name = "RootCellar", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Smokehouse", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\}
+        ,
+        .recipes =
+        \\.{
+        \\    .{ .id = "go_fish", .name = "Fish", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = .{ .any = .{"FishingRod"} }, .output = .{} },
+        \\    .{ .id = "make_shelter", .name = "Build shelter", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null,
+        \\       .output = .{ .items = .{.{ .name = "Shelter", .draw = .{ .fixed = 1.0 } }} } },
+        \\    .{ .id = "make_root_cellar", .name = "Build root cellar", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = .{ .all = .{"go_fish"} },
+        \\       .output = .{ .items = .{.{ .name = "RootCellar", .draw = .{ .fixed = 1.0 } }} } },
+        \\    .{ .id = "make_smokehouse", .name = "Build smokehouse", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = .{ .all = .{ "go_fish", "Shelter" } },
+        \\       .output = .{ .items = .{.{ .name = "Smokehouse", .draw = .{ .fixed = 1.0 } }} } },
         \\}
         ,
     }, null);
     defer res.catalog.deinit();
-    const e = w.spawn(.{ comp.Vigor{}, comp.Buildings{}, comp.Granted{}, tag.Player{} });
-    @import("./stacks.zig").set(&w, &res.catalog, e, res.catalog.goodIndex("rod").?, 1);
+    const e = w.spawn(.{ comp.Vigor{}, comp.Holdings{}, tag.Player{} });
+    @import("./stacks.zig").set(&w, &res.catalog, e, .FishingRod, 1);
     ecs.run(&w, &res, track_reach);
-    logged(&w, &res);
-    // The hook (this act) is announced; the weir (the next act) is not.
-    try std.testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try std.testing.expect(std.mem.find(u8, res.sim.log.get(0).text(), "hook") != null);
+    // The root cellar (this act) is announced; the smokehouse (the next act) and the shelter (the
+    // act's milestone) are not.
+    var cursor: u64 = 0;
+    const got = reached(&res, &cursor, "make_root_cellar");
+    try std.testing.expectEqual(@as(usize, 1), got.n);
+    try std.testing.expect(got.names);
 }

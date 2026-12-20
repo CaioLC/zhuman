@@ -765,6 +765,104 @@ test "attr: each value is parsed as its key's type, and a wrong one is refused a
     try testing.expectEqual(@as(usize, 2), cat.goods.len);
 }
 
+/// A catalog over `goods` and `recipes`, checked and derived as `load` does.
+fn inline_catalog(goods: [:0]const u8, recipes: [:0]const u8) !Catalog {
+    var cat = Catalog.init(testing.allocator);
+    errdefer cat.deinit();
+    var d = Diagnostics{};
+    cat.load_goods(goods, &d) catch |err| {
+        std.debug.print("goods: {s}\n", .{d.message()});
+        return err;
+    };
+    cat.load_recipes(recipes, &d) catch |err| {
+        std.debug.print("recipes: {s}\n", .{d.message()});
+        return err;
+    };
+    try cat.check(&d);
+    try cat.derive();
+    return cat;
+}
+
+test "a recipe opens where its gates do, a good with the earliest recipe that makes it, and past a milestone the next act" {
+    var cat = try inline_catalog(
+        \\.{
+        \\    .{ .name = "Shelter", .attr = .{ .building = true, .milestone = .act_one }, .effects = null, .copy = null },
+        \\    .{ .name = "Firepit", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\    .{ .name = "FarmBed", .attr = .{ .building = true, .generator = .{"tend_garden"} }, .effects = null, .copy = null },
+        \\    .{ .name = "Berries", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\    .{ .name = "FishingRod", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Fish", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Corn", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Shack", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\}
+    ,
+        \\.{
+        \\    .{ .id = "forage", .name = "Forage", .cost = .{}, .gates = null, .output = .{ .items = .{.{ .name = "Berries", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "make_firepit", .name = "Build firepit", .cost = .{}, .gates = null, .output = .{ .items = .{.{ .name = "Firepit", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "make_shelter", .name = "Build shelter", .cost = .{}, .gates = .{ .all = .{"Firepit"} }, .output = .{ .items = .{.{ .name = "Shelter", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "make_rod", .name = "Make rod", .cost = .{}, .gates = .{ .all = .{"Shelter"} }, .output = .{ .items = .{.{ .name = "FishingRod", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "go_fish", .name = "Fish", .cost = .{}, .gates = .{ .any = .{ "FishingRod", "Firepit" } }, .output = .{ .items = .{.{ .name = "Fish", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "fish_well", .name = "Fish well", .cost = .{}, .gates = .{ .all = .{ "FishingRod", "Firepit" } }, .output = .{} },
+        \\    .{ .id = "after_fishing", .name = "After fishing", .cost = .{}, .gates = .{ .all = .{"fish_well"} }, .output = .{} },
+        \\    .{ .id = "make_farm_bed", .name = "Build farm bed", .cost = .{}, .gates = .{ .all = .{"Shelter"} }, .output = .{ .items = .{.{ .name = "FarmBed", .draw = .{ .fixed = 1 } }} } },
+        \\    .{ .id = "tend_garden", .name = "Tend garden", .cost = .{}, .gates = null, .output = .{ .items = .{.{ .name = "Corn", .draw = .{ .fixed = 1 } }} } },
+        \\}
+    );
+    defer cat.deinit();
+    const act = struct {
+        fn recipe(c: *const Catalog, id: []const u8) Act {
+            return act_of_recipe(c, find_recipe(c, id).?);
+        }
+        fn good(c: *const Catalog, name: []const u8) Act {
+            return act_of_good(c, find_good_named(c, name).?);
+        }
+    };
+    try testing.expectEqual(Act.act_one, act.recipe(&cat, "forage")); // no gate
+    try testing.expectEqual(Act.act_one, act.recipe(&cat, "make_shelter")); // gated in Act I
+    try testing.expectEqual(Act.act_one, act.good(&cat, "Shelter")); // raised in Act I
+    try testing.expectEqual(Act.act_two, act.recipe(&cat, "make_rod")); // past the milestone
+    try testing.expectEqual(Act.act_two, act.good(&cat, "FishingRod")); // made in Act II
+    try testing.expectEqual(Act.act_one, act.recipe(&cat, "go_fish")); // `any`: the earliest
+    try testing.expectEqual(Act.act_one, act.good(&cat, "Fish"));
+    try testing.expectEqual(Act.act_two, act.recipe(&cat, "fish_well")); // `all`: the latest
+    try testing.expectEqual(Act.act_two, act.recipe(&cat, "after_fishing")); // through a recipe's id
+    try testing.expectEqual(Act.act_two, act.recipe(&cat, "tend_garden")); // its generator's act
+    try testing.expectEqual(Act.act_two, act.good(&cat, "Corn"));
+    try testing.expectEqual(Act.act_one, act.good(&cat, "Shack")); // nothing makes it
+
+    // Before a catalog is derived, everything is Act I's.
+    var raw = Catalog.init(testing.allocator);
+    defer raw.deinit();
+    try raw.load_recipes(
+        \\.{ .{ .id = "make_rod", .name = "Make rod", .cost = .{}, .gates = .{ .all = .{"Shelter"} }, .output = .{} } }
+    , null);
+    try testing.expectEqual(Act.act_one, act_of_recipe(&raw, &raw.recipes[0]));
+}
+
+test "a recipe's generator, the building a recipe raises and the recipe that raises it" {
+    var cat = try loaded();
+    defer cat.deinit();
+    try testing.expectEqualStrings("FarmBed", generator_of(&cat, "tend_garden").?.name);
+    try testing.expectEqualStrings("Shack", generator_of(&cat, "make_sandals").?.name);
+    try testing.expect(generator_of(&cat, "forage") == null); // by hand
+    try testing.expectEqualStrings("Shelter", raises(&cat, find_recipe(&cat, "make_shelter").?).?.name);
+    try testing.expect(raises(&cat, find_recipe(&cat, "forage").?) == null); // berries are no building
+    try testing.expectEqualStrings("make_root_cellar", raised_by(&cat, "RootCellar").?.id);
+    try testing.expect(raised_by(&cat, "Shack") == null);
+    try testing.expectEqual(ecs.Tag.FishingRod, tag_of(find_good_named(&cat, "FishingRod").?));
+    try testing.expect(id_of(find_recipe(&cat, "go_fish").?).is("go_fish"));
+}
+
+test "a recipe's id longer than an id may be is refused" {
+    var cat = Catalog.init(testing.allocator);
+    defer cat.deinit();
+    var d = Diagnostics{};
+    try testing.expectError(error.Invalid, cat.load_recipes(
+        \\.{ .{ .id = "make_a_very_long_name_past_the_cap", .name = "Long", .cost = .{}, .gates = null, .output = .{} } }
+    , &d));
+    try testing.expect(std.mem.indexOf(u8, d.message(), "make_a_very_long_name_past_the_cap") != null);
+}
+
 test "the files' paths follow `File`, and every shipped file holds records" {
     var cat = try loaded();
     defer cat.deinit();

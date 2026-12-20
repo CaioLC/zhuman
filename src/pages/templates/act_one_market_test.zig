@@ -12,7 +12,6 @@ const comp = ha.sim.comp;
 const roster = ha.sim.roster;
 const World = ha.sim.ecs.World;
 const play_game = @import("../play_game.zig");
-const mv = @import("./market_view.zig");
 
 const testing = std.testing;
 
@@ -53,7 +52,7 @@ fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, w: *World, res: *ha.res.Resources,
     try step(r, w, res, &.{});
 }
 
-test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer through the sim" {
+test "Act I MARKET is a focus view: the strips and the log step aside, the Status rail collapsed on entry" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
     var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
@@ -62,19 +61,11 @@ test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer
     res.platform.font = &fonts;
     res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
     defer res.game.catalog.deinit();
-    const cat = &res.game.catalog;
     res.game.states = .{ .current = .act_one };
     var w = try World.init(testing.allocator);
     defer w.deinit();
 
-    // Two hatchets, one spare; one pair of sandals, none spare: seeded through the debug door,
-    // before the tick lists them.
-    const e = ha.sim.systems.run.spawn_player(&w);
-    const poker = res.game.events.writer(ha.sim.events.DebugPoke);
-    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("hatchet").?), .count = 2 } } });
-    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .gi = @intCast(cat.goodIndex("sandals").?), .count = 1 } } });
-    _ = poker.push(.{ .agent = e, .what = .settle });
-    ha.sim.ecs.run(&w, &res.game, ha.sim.systems.debug.poke);
+    _ = ha.sim.systems.run.spawn_player(&w);
     // More lines than the log shows, so the log is a scroll stop the test can find by name.
     for (0..6) |_| res.game.sim.log.push(.normal, "You return with 3 food.");
     ha.sim.schedule.tick(&w, &res.game);
@@ -99,7 +90,6 @@ test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer
     try testing.expect(control(&res, "TRADE \u{2192}") == null);
     try testing.expect(control(&res, "Event log") == null);
     try testing.expect(!(control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
-    try testing.expectEqualStrings("0 offers \u{00b7} 0 wants", try mv.standingLine(arena.allocator(), &res.game.sim.neighbours));
 
     // Opened again there, it stays open; BUILD kept its own memory; MARKET collapses on the
     // next entry.
@@ -110,16 +100,4 @@ test "Act I MARKET is a focus view, and its INVENTORY posts a spare good's offer
     try testing.expect(control(&res, "Event log") != null);
     try clickNamed(&r, &ui, &w, &res, "MARKET");
     try testing.expect(!(control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
-
-    // INVENTORY: the spare hatchet steps up; the only pair of sandals and the larder do not.
-    try clickNamed(&r, &ui, &w, &res, "Inventory");
-    try testing.expect((control(&res, "More sandals") orelse return error.NoSuchControl).state.disabled);
-    try testing.expect((control(&res, "More food") orelse return error.NoSuchControl).state.disabled);
-    try testing.expect(!(control(&res, "More hatchet") orelse return error.NoSuchControl).state.disabled);
-    try clickNamed(&r, &ui, &w, &res, "More hatchet");
-    try testing.expectEqual(@as(u16, 1), ha.sim.queries.neighbours.offerOf(&res.game.sim.neighbours.act_one, .{ .good = cat.goodIndex("hatchet").? }));
-    try testing.expectEqualStrings("1 offer \u{00b7} 0 wants", try mv.standingLine(arena.allocator(), &res.game.sim.neighbours));
-    // Posted at the spare: it steps down, not up.
-    try testing.expect((control(&res, "More hatchet") orelse return error.NoSuchControl).state.disabled);
-    try testing.expect(!(control(&res, "Fewer hatchet") orelse return error.NoSuchControl).state.disabled);
 }

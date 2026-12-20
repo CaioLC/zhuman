@@ -173,38 +173,37 @@ test "yield_factor: two stable levels split at the WEARY threshold" {
     try testing.expectEqual(cfg.weary_yield, yield_factor(.spent, cfg));
 }
 
-/// The index of the good named `name` in the catalog's goods.
-fn goodAt(cat: *const Catalog, name: []const u8) u16 {
-    for (cat.goods, 0..) |g, i| if (std.mem.eql(u8, g.name, name)) return @intCast(i);
-    @panic("no such good");
-}
-
 test "labor's begin line names what it paid, a fraction to a tenth" {
-    var cat = try roster.load(testing.allocator, roster.shipped, null);
-    defer cat.deinit();
     var buf: [192]u8 = undefined;
     var paid = Receipt{};
-    paid.add(goodAt(&cat, "Wood"), 1);
-    try testing.expectEqualStrings("You spent 1.7e 1 Wood.", spentText(&buf, &cat, 1.7, paid));
-    paid.add(goodAt(&cat, "Rope"), 0.5);
-    try testing.expectEqualStrings("You spent 4.0e 1 Wood 0.5 Rope.", spentText(&buf, &cat, 4, paid));
-    try testing.expectEqualStrings("You spent 1.7e.", spentText(&buf, &cat, 1.7, .{}));
+    paid.add(.Wood, 1);
+    try testing.expectEqualStrings("You spent 1.7e 1 Wood.", spentText(&buf, 1.7, paid));
+    paid.add(.Rope, 0.5);
+    try testing.expectEqualStrings("You spent 4.0e 1 Wood 0.5 Rope.", spentText(&buf, 4, paid));
+    try testing.expectEqualStrings("You spent 1.7e.", spentText(&buf, 1.7, .{}));
 }
 
 test "labor's finish line names what landed, in line order, and a miss as nothing" {
-    var cat = try roster.load(testing.allocator, roster.shipped, null);
-    defer cat.deinit();
     var buf: [192]u8 = undefined;
     var r = Receipt{};
-    r.add(goodAt(&cat, "Berries"), 2.6);
-    r.add(goodAt(&cat, "Fish"), 0.2); // rounds to nothing
-    try testing.expectEqualStrings("You gathered 3 Berries.", gatheredText(&buf, &cat, r));
+    r.add(.Berries, 2.6);
+    r.add(.Fish, 0.2); // rounds to nothing
+    try testing.expectEqualStrings("You gathered 3 Berries.", gatheredText(&buf, r));
     r.lines[1].qty = 1.5;
-    try testing.expectEqualStrings("You gathered 3 Berries and 2 Fish.", gatheredText(&buf, &cat, r));
+    try testing.expectEqualStrings("You gathered 3 Berries and 2 Fish.", gatheredText(&buf, r));
     try testing.expectEqual(@as(usize, 2), landed(r));
-    r.add(goodAt(&cat, "Flax"), 4);
-    try testing.expectEqualStrings("You gathered 3 Berries, 2 Fish and 4 Flax.", gatheredText(&buf, &cat, r));
+    r.add(.Flax, 4);
+    try testing.expectEqualStrings("You gathered 3 Berries, 2 Fish and 4 Flax.", gatheredText(&buf, r));
     r.len = 0;
-    try testing.expectEqualStrings("You gathered nothing.", gatheredText(&buf, &cat, r));
+    try testing.expectEqualStrings("You gathered nothing.", gatheredText(&buf, r));
     try testing.expectEqual(@as(usize, 0), landed(r));
+}
+
+test "the activity strip names the recipe the body works on" {
+    var cat = try roster.load(testing.allocator, roster.shipped, null);
+    defer cat.deinit();
+    const Id = @import("../kernel/text.zig").Id;
+    try testing.expectEqualStrings("Forage", doing_label(&cat, .{ .labor = Id.of("forage").? }));
+    try testing.expectEqualStrings("Build coop", doing_label(&cat, .{ .build = Id.of("make_coop").? }));
+    try testing.expectEqualStrings("work", doing_label(&cat, .{ .labor = Id.of("gone").? }));
 }

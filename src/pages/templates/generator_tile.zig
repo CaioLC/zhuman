@@ -257,20 +257,11 @@ const GenRig = struct {
 
     /// An agent owning one farm bed, on and its Tend garden cycle complete: ready to collect.
     fn gardener(self: *GenRig) GenFixture {
-        const e = self.world.spawn(.{
-            comp.Vigor{ .v = 10, .max = 10 },
-            comp.InventoryFood{ .v = 0, .quality = 1, .spoils = 0 },
-            comp.InventoryBiomass{ .v = 10 },
-            comp.Buildings{},
-            comp.Generators{},
-            comp.Granted{},
-        });
-        const cat = &self.res.game.catalog;
-        const ai: u16 = cat.actionIndex("tend_garden").?;
-        self.world.get(e, comp.Buildings).?.count[cat.buildingIndex("farm_bed").?] = 1;
-        self.world.get(e, comp.Generators).?.progress[ai] = 1e9;
-        self.world.get(e, comp.Generators).?.mode[ai] = .on;
-        return .{ .world = &self.world, .e = e, .ai = ai };
+        const e = self.world.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
+        ha.sim.systems.stacks.set(&self.world, &self.res.game.catalog, e, .FarmBed, 1);
+        const bed = ha.sim.queries.holdings.find(&self.world, e, .FarmBed).?;
+        self.world.add(bed, comp.GeneratorRun{ .mode = .on, .progress = 1e9 });
+        return .{ .world = &self.world, .e = e, .building = bed };
     }
 };
 
@@ -278,11 +269,11 @@ const GenRig = struct {
 const GenFixture = struct {
     world: *World,
     e: Entity,
-    ai: u16,
+    building: Entity,
     tile_key: u64 = 0,
     toggle_key: u64 = 0,
     /// The mode `toggleAndCollect` returned, the one the corner's label reads.
-    shown: comp.Generators.Mode = .on,
+    shown: Mode = .on,
     /// The click the tile's own lifecycle reported (before its toggle was built).
     tile_lifecycle_click: bool = false,
     /// The tile's click once the toggle resolved, the one that decides a collect.
@@ -304,7 +295,7 @@ const GenFixture = struct {
     pub fn build(self: *GenFixture, ctx: *UiCtx) anyerror!uic.Trees {
         const root = try el.root(ctx, "root");
         const tile = try place(root, "tile", 0, 0, 300, 75);
-        const ready = views.quotes(self.world, &ctx.res.game, self.e).?.generators[self.ai].?.ready();
+        const ready = views.generator(self.world, &ctx.res.game, self.building).?.ready();
         self.tile_lifecycle_click = tile.control(.{ .enabled = ready, .name = "Garden bed", .role = .tile }).clicked;
         if (self.with_hide) {
             const corner = try place(tile, "hide", 240, 0, 60, 20);
@@ -312,7 +303,7 @@ const GenFixture = struct {
             self.hide_key = corner.get().key;
         }
         const toggle = try place(tile, "toggle", 240, 48, 60, 27);
-        self.shown = toggleAndCollect(tile, toggle, self.world, self.e, self.ai, "Garden bed");
+        self.shown = toggleAndCollect(tile, toggle, self.world, self.e, self.building, "Garden bed");
         self.tile_collect_click = tile.query().clicked;
         self.tile_key = tile.get().key;
         self.toggle_key = toggle.get().key;
@@ -326,13 +317,13 @@ const GenFixture = struct {
         return out;
     }
 
-    fn mode(self: *const GenFixture) comp.Generators.Mode {
-        return self.world.get(self.e, comp.Generators).?.mode[self.ai];
+    fn mode(self: *const GenFixture) Mode {
+        return self.world.get(self.building, comp.GeneratorRun).?.mode;
     }
 
     /// A collect restarts the cycle; an uncollected bed keeps its full progress.
     fn collected(self: *const GenFixture) bool {
-        return self.world.get(self.e, comp.Generators).?.progress[self.ai] == 0;
+        return self.world.get(self.building, comp.GeneratorRun).?.progress == 0;
     }
 };
 
@@ -379,7 +370,7 @@ test "generator: a pointer click on the tile body collects and does not toggle" 
     try testing.expect(fx.tile_collect_click);
     try testing.expect(fx.collected());
     try testing.expect(fx.mode() == .on and fx.shown == .on);
-    try testing.expect(rig.world.get(fx.e, comp.InventoryFood).?.v > 0);
+    try testing.expect(rig.world.get(fx.e, comp.Vigor).?.v < 10); // the recipe's energy, paid
 }
 
 test "generator: a click on the hide corner neither collects nor toggles" {
@@ -449,7 +440,7 @@ test "generator: the published name carries the mode the label shows on the togg
 
     // The label reads `fx.shown`; the snapshot published on the same frame agrees with it, and
     // a three-way cycle publishes no `checked`.
-    const want = [_]struct { comp.Generators.Mode, []const u8 }{
+    const want = [_]struct { Mode, []const u8 }{
         .{ .auto, "Garden bed generator \u{00B7} auto" },
         .{ .off, "Garden bed generator \u{00B7} off" },
         .{ .on, "Garden bed generator \u{00B7} on" },

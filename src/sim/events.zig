@@ -412,19 +412,19 @@ const testing = std.testing;
 
 test "a receipt keeps its lines in order, sums them, and drops a line past its capacity" {
     var r = Receipt{};
-    r.add(3, 1.5);
-    r.add(0, 2);
+    r.add(.Wood, 1.5);
+    r.add(.Berries, 2);
     try testing.expectEqual(@as(usize, 2), r.slice().len);
-    try testing.expectEqual(Receipt.Line{ .good = 3, .qty = 1.5 }, r.slice()[0]);
+    try testing.expectEqual(Receipt.Line{ .good = .Wood, .qty = 1.5 }, r.slice()[0]);
     try testing.expectEqual(@as(f32, 3.5), r.total());
-    for (0..Receipt.capacity) |_| r.add(1, 1);
+    for (0..Receipt.capacity) |_| r.add(.Fish, 1);
     try testing.expectEqual(@as(u8, Receipt.capacity), r.len);
 }
 
 test "two receipts with the same lines are equal" {
     var a = Receipt{};
     var b = Receipt{};
-    a.add(2, 4);
-    b.add(2, 4);
+    a.add(.Rope, 4);
+    b.add(.Rope, 4);
     try testing.expect(std.meta.eql(a, b));
 }
