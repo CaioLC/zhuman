@@ -102,6 +102,15 @@ pub fn World(comptime comps: type, comptime tags: type) type {
         tags: *Storages(tags),
         allocator: std.mem.Allocator,
 
+        /// Every tag by its declared name: how data names a tag at run time (a field of an event,
+        /// a key), where the tag itself is a type. `TagType` turns one back into its type.
+        pub const Tag = std.meta.DeclEnum(tags);
+
+        /// The tag type `t` names.
+        pub fn TagType(comptime t: Tag) type {
+            return @field(tags, @tagName(t));
+        }
+
         /// An empty world: allocates the two storage structs and empties every set. A world
         /// holds pointers to them, so a copy of the value shares them: initialize it once, pass
         /// it by pointer, and `deinit` it once.
