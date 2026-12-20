@@ -644,8 +644,9 @@ Exchange is `exchange.State` on `Sim`, its price `exchange.cost`, a `roster.Cost
 `raise_exchange` handler pays the same way.
 
 **The receive side of a trade is not built.** The food and materials the passerby hands the
-agent, the stockpiles and coin a merchant lot hands over, and coin as a price or a balance name
-components and functions that no longer exist (`systems/barter.zig`, `systems/merchant.zig`; [`../docs/branch_roadmap.md`](../docs/branch_roadmap.md), ACT2-02).
+agent and the stockpiles and coin a merchant lot hands over land nowhere, and a lot priced in
+coin is refused, since no one holds coin (`systems/barter.zig`, `systems/merchant.zig`;
+[`../docs/roadmap.md`](../docs/roadmap.md), ACT2-02).
 
 **`barter.resolve` is all-or-nothing.** The `barter` handler calls it for each `Barter`
 event. It revalidates the quote, against the agent's food and materials as stockpiles
@@ -759,7 +760,7 @@ them, opens with the earliest recipe that yields it, or in Act I when none does.
 within a bounded set, so the passes settle. Each act's ACTIONS and BUILD shelves list the
 records of that act, and `capital.listed` and `track_reach` take a building's recipe by it; no
 shipped gate leads past the Shelter, so every shipped record is Act I's
-([`../docs/branch_roadmap.md`](../docs/branch_roadmap.md), ACT2-10).
+([`../docs/roadmap.md`](../docs/roadmap.md), ACT2-10).
 
 **Effects.** A good's or a building's `.effects` names an event for each moment of owning it,
 `.{ .on_first, .on_new, .on_destroy, .on_last }`, each a name or `null`, or is `null` for one
