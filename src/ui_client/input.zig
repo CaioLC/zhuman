@@ -3,6 +3,9 @@ const sdl = @import("sdl3");
 
 pub const Point = struct { x: f32 = 0, y: f32 = 0 };
 pub const PointerKind = enum { mouse, touch, pen, unknown };
+/// Which pointer an event comes from: its kind and the platform's id for it. The default is the
+/// anonymous mouse, the identity SDL reports for an ordinary desktop mouse.
+pub const PointerId = struct { kind: PointerKind = .mouse, id: ?u64 = null };
 pub const PointerButton = enum { primary, middle, secondary, aux1, aux2 };
 pub const KeyAction = enum { press, repeat, release };
 

@@ -10,8 +10,6 @@ const Resources = ha.res.Resources;
 // CONFIGS
 const fps = 60;
 
-const PointerIdentity = struct { kind: ui_client.PointerKind, id: ?u64 };
-
 fn modifiersFromSdl(mod: sdl.keycode.KeyModifier) ui_client.Modifiers {
     return .{
         .shift = mod.left_shift or mod.right_shift or mod.level5_shift,
@@ -25,7 +23,7 @@ fn modifiersFromSdl(mod: sdl.keycode.KeyModifier) ui_client.Modifiers {
     };
 }
 
-fn mouseIdentity(id: ?sdl.mouse.Id) PointerIdentity {
+fn mouseIdentity(id: ?sdl.mouse.Id) ui_client.PointerId {
     const value = id orelse return .{ .kind = .mouse, .id = null };
     const kind: ui_client.PointerKind = if (value.value == sdl.mouse.Id.touch.value)
         .touch

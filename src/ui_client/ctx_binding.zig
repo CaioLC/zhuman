@@ -6,6 +6,7 @@ const sdl = @import("sdl3");
 const theme = @import("./theme.zig");
 const Resources = @import("../res.zig").Resources;
 const editor = @import("./editor.zig");
+const Id = @import("../sim/kernel/text.zig").Id;
 
 /// The host color type, re-exposed here so the whole `ui_client` layer names one `Color`
 /// (SDL's `pixels.Color`) — the engine carries it opaquely on `RenderData` and never
@@ -333,14 +334,60 @@ pub const UiState = struct {
     /// nothing hidden, the full list.
     pub const CatalogState = struct {
         pub const Direction = enum { none, ascending, descending };
-        /// How many entries a catalog can number for `hidden`.
-        pub const max_hidden = 256;
         sort: usize = 0,
         dir: Direction = .none,
         sort_open: bool = false,
         kind: u8 = 0,
         show_hidden: bool = false,
-        hidden: std.StaticBitSet(max_hidden) = .empty,
+        hidden: Hidden = .empty,
+
+        /// A catalog's hidden entries, each by the name the caller keys it by (a recipe's id, a
+        /// building's tag as written), so an entry stays hidden through a re-sort, a filter and a
+        /// roster reload. Held inline: past `capacity` names, or for a name longer than an `Id`,
+        /// a hide is refused and the entry stays shown. Bitwise zero is empty.
+        pub const Hidden = struct {
+            pub const capacity = 64;
+
+            names: [capacity]Id = @splat(.{}),
+            len: u8 = 0,
+
+            pub const empty: Hidden = .{};
+
+            /// How many names it holds.
+            pub fn count(self: *const Hidden) usize {
+                return self.len;
+            }
+
+            /// Whether it holds `name`.
+            pub fn isSet(self: *const Hidden, name: []const u8) bool {
+                return self.find(name) != null;
+            }
+
+            /// Add `name`; one it holds already, or one it cannot hold, leaves it as it was.
+            pub fn set(self: *Hidden, name: []const u8) void {
+                if (self.find(name) != null or self.len == capacity) return;
+                self.names[self.len] = Id.of(name) orelse return;
+                self.len += 1;
+            }
+
+            /// Drop `name`, when it holds it.
+            pub fn unset(self: *Hidden, name: []const u8) void {
+                const i = self.find(name) orelse return;
+                self.len -= 1;
+                self.names[i] = self.names[self.len];
+                self.names[self.len] = .{};
+            }
+
+            /// Drop `name` when it holds it, else add it.
+            pub fn toggle(self: *Hidden, name: []const u8) void {
+                if (self.isSet(name)) self.unset(name) else self.set(name);
+            }
+
+            fn find(self: *const Hidden, name: []const u8) ?usize {
+                for (self.names[0..self.len], 0..) |*id, i| if (id.is(name)) return i;
+                return null;
+            }
+        };
     };
     /// A trade dialog's state, kept on a **stable** node (the market strip, built every frame)
     /// so it survives the frame-arena rebuild and view switches. `mode` is the active tab (0 =
@@ -371,15 +418,7 @@ pub const UiState = struct {
     /// The MARKET view's state, on the view's always-built owner so it survives a tab switch:
     /// the page of its inventory.
     pub const MarketState = struct {
-        group: u8 = 0,
-        stall: bool = false,
-        side: u8 = 0,
         page: u32 = 0,
-        pick_kind: u8 = 0,
-        pick: u8 = 0,
-        from: ?u8 = null,
-        give: [13]u16 = @splat(0),
-        take: [13]u16 = @splat(0),
     };
     /// Which view a page showed last frame, so a focus view collapses the Status rail on entry
     /// only and the player may open it again while there; and the page's cursor into the
@@ -574,6 +613,24 @@ pub const UiState = struct {
             self.glyph_len = 0;
         }
     };
+};
+
+/// What a settlement produces and demands of one thing a day, as a page shows it (the Act II
+/// rail's SETTLEMENT lines; the table is `pages/act_two/fixtures.zig`'s).
+pub const FlowRecord = struct {
+    /// The line's stable key and its label.
+    key: []const u8,
+    label: []const u8,
+    /// The stockpile the flow fills and drains, by name (`"food"`, as `roster.Cost` names it,
+    /// or `"coin"`); null for energy, which is not held.
+    resource: ?[]const u8 = null,
+    produced: f32,
+    demanded: f32,
+
+    /// Production less demand: positive fills the stock, negative drains it.
+    pub fn net(f: FlowRecord) f32 {
+        return f.produced - f.demanded;
+    }
 };
 
 /// The `glyph_grid` feature's payload. The cells, the palette and the glyph textures are

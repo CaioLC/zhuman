@@ -27,9 +27,8 @@ pub const PointerButton = input_mod.PointerButton;
 pub const Modifiers = input_mod.Modifiers;
 pub const Keycode = sdl.keycode.Keycode;
 
-/// Which pointer a synthetic event comes from. The default is the anonymous mouse, the
-/// identity SDL reports for an ordinary desktop mouse.
-pub const Pointer = struct { kind: PointerKind = .mouse, id: ?u64 = null };
+/// Which pointer a synthetic event comes from (`input.PointerId`).
+pub const PointerId = input_mod.PointerId;
 
 /// One synthetic event. Coordinates are in the input model's space — device px, the
 /// space the layout is solved and hit-tested in.
@@ -50,15 +49,15 @@ pub const Event = union(enum) {
     /// The window changed size: recompute the view metrics and mark geometry stale.
     resize: Resize,
 
-    pub const Move = struct { x: f32, y: f32, pointer: Pointer = .{} };
+    pub const Move = struct { x: f32, y: f32, pointer: PointerId = .{} };
     pub const Button = struct {
         x: f32,
         y: f32,
         button: PointerButton = .primary,
         clicks: u8 = 1,
-        pointer: Pointer = .{},
+        pointer: PointerId = .{},
     };
-    pub const Wheel = struct { x: f32, y: f32, dx: f32 = 0, dy: f32 = 0, pointer: Pointer = .{} };
+    pub const Wheel = struct { x: f32, y: f32, dx: f32 = 0, dy: f32 = 0, pointer: PointerId = .{} };
     pub const Key = struct { key: Keycode, modifiers: Modifiers = .{} };
     pub const Resize = struct { logical_w: f32, logical_h: f32, pixel_density: f32 = 1 };
 };

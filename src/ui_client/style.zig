@@ -237,19 +237,8 @@ pub fn toneRole(value: anytype) ThemeRole {
 
 fn roleOfTone(comptime name: []const u8) ThemeRole {
     if (std.mem.eql(u8, name, "normal")) return .fg;
-    if (std.mem.eql(u8, name, "accent")) return .acc;
     return std.meta.stringToEnum(ThemeRole, name) orelse
         @compileError("tone `" ++ name ++ "` names no theme role");
-}
-
-/// A tone's live color (`toneRole` resolved against the theme).
-pub fn toneColor(ctx: *UiCtx, value: anytype) Color {
-    return roleColor(ctx, toneRole(value));
-}
-
-/// A tone as a glyph-ink fragment.
-pub fn tone(t: anytype) Style {
-    return .{ .ink = toneRole(t) };
 }
 
 /// The color the live view gives verdict `v`: its role in `ctx.res.view.verdicts`, then that
