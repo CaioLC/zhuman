@@ -226,7 +226,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
         // A lot with a prerequisite (the fishing net, the work gloves) is offered only to the
         // holder of that tool: otherwise absent.
         if (!barter.offered(world, e, cat, ware)) continue;
-        const q = market.buy_quote(enc, ware);
+        const q = market.buy_quote(enc, &ctx.res.game.config, ware);
         const c = buyCopy(ware);
         try backed.append(a, .{ .quote = q, .lot = .{
             .id = q.id,
@@ -242,7 +242,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
     for (ware_order, &balances) |ware, b| {
         // A sell lot with a prerequisite shows only while its good is held.
         if (market.prerequisite(ware) != null and b.held <= 0) continue;
-        const q = market.sell_quote(enc, ware);
+        const q = market.sell_quote(enc, &ctx.res.game.config, ware);
         const c = sellCopy(ware);
         try backed.append(a, .{ .quote = q, .lot = .{
             .id = q.id,

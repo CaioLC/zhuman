@@ -24,10 +24,10 @@
 //! overdraw it is refused, and it does not regenerate until the *next* arrival — scarcity is
 //! per-encounter, not per-frame.
 //!
-//! **The spread.** The passerby values a food at `food_bid` materials when an agent gives food
-//! and at `food_ask` when an agent takes it, so a round trip loses a third. The fishing net is
-//! offered only to a holder of the fishing rod, and the work gloves only to a holder of the
-//! hatchet (`queries.market.prerequisite`).
+//! **The spread.** The passerby values a food at `Config.food_bid` materials when an agent gives
+//! food and at `Config.food_ask` when an agent takes it, so a round trip loses a third. The
+//! fishing net is offered only to a holder of the fishing rod, and the work gloves only to a
+//! holder of the hatchet (`queries.market.prerequisite`).
 //!
 //! **Memory.** Within a visit every price is fixed and every lot finite, in both directions: the
 //! satchel bounds what the passerby hands over and `queries.market.wanted` bounds the lots of a
@@ -58,11 +58,6 @@ pub const max_level: i8 = 4;
 /// actor who lives by selling it one thing, visit after visit, still trades at four fifths of
 /// the board's rate at worst.
 pub const passerby_swing: i8 = 2;
-/// The chance one traded lot is noticed; `queries.market.noticed` compounds it over a visit's
-/// lots.
-pub const notice_per_lot: f32 = 0.3;
-/// The chance a ware that did not move at all is repriced.
-pub const notice_idle: f32 = 0.3;
 
 /// One ware's visit, from the trader's side: the lots it handed over (`out`) and took (`in`),
 /// and whether it deals in that direction at all.
@@ -252,17 +247,6 @@ pub const Quote = struct {
         return q;
     }
 };
-
-// ============================ The passerby's board ==========================
-//
-// The board's two food rates. The quotes the board posts from them are `queries/market.zig`'s.
-
-/// Materials a food costs to take, at level 0. The two rates sit either side of what bare hands
-/// make of an hour (about a material for a food), so an actor good at one of the two gains by
-/// trading for the other.
-pub const food_ask: f32 = 1.2;
-/// Materials a food fetches when given, at level 0.
-pub const food_bid: f32 = 0.8;
 
 // ============================ The Act II merchant's visits =========================
 //

@@ -603,8 +603,8 @@ side), then `unaffordable`; every refusal has player-readable copy.
 
 **The board has a spread.** `market.buy_quote` and `market.sell_quote` are the passerby's
 offers, which the page lists and a scripted test takes alike. The passerby values a food at
-`market.food_bid` materials when an agent gives food and at `food_ask` when an agent takes it,
-from either tab, so a round trip loses a third. The two rates sit either side of what bare
+`Config.food_bid` materials when an agent gives food and at `Config.food_ask` when an agent
+takes it, from either tab, so a round trip loses a third. The two rates sit either side of what bare
 hands make of an hour, about a material for a food, so an actor good at making one of the two
 gains by trading for the other: that is what makes living by the rod or by the axe a way
 through the act beside making both (`sim/playthrough.zig` plays all three and reports the
@@ -615,7 +615,7 @@ holder of the hatchet (`market.prerequisite`, `barter.offered`), each absent oth
 **Fixed in a visit, remembered between visits.** Within a visit every price is fixed and every
 lot finite both ways: the satchel bounds what the passerby hands over, and `market.wanted`
 bounds the lots of a ware it takes (food by the unit, materials by the lot of 3, one of each
-tool; `Encounter.sold` counts them). A sell pays the board's rate: a food `food_bid` materials,
+tool; `Encounter.sold` counts them). A sell pays the board's rate: a food `Config.food_bid` materials,
 3 materials the food they would cost, a good the materials of its price.
 Each ware carries a price level on `Encounter.level`, a tenth of the board's price a step
 (`market.modifier`), within `market.passerby_swing` steps either side: narrower than the Coin
@@ -896,7 +896,8 @@ folder every slot is disabled and the game runs without saving.
 The player's settings and the simulation's tuning are in one file. `Settings` is the player's
 choices, kept between launches in the settings file below; `Difficulty` is one of them, and the type whose multipliers
 scale the terms. `Config` is the simulation's tuning: the day's length, the bands, the
-metabolism and the cancel refund, read through `Resources.config` and held by no file.
+metabolism, the cancel refund and the passerby's rates, read through `Resources.config` and held
+by no file.
 
 `Resources.settings` — difficulty, UI scale, brightness, text and window — are kept between
 launches in `settings.zon`, in the same preference folder as the saves. The file is ZON, a
@@ -996,7 +997,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, the reach seen-set (`std.EnumSet` of the buildings' tags), the passerby encounter, the merchant visit, the Exchange, `population`, a stand-in (see `../docs/branch_roadmap.md`), and the run's `difficulty`; `Time`, `Requested`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here, and `Config` and `Difficulty` are re-exported from `formats/config.zig`; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
-| `market.zig` | the shapes of trade, held on `Sim` and read and written by the passerby, barter, merchant and Exchange systems and queries: a trader's memory (its level bounds `max_level` and `passerby_swing`, the chances of a reprice, `Flow`); the passerby's encounter (`Phase`, `Ware`, `Encounter`, `Schedule`) and what a visit's clock did (`Event`); the transfer grammar (`Item`, `Line`, `Bundle`, `Direction`, `Refusal`, `Quote`) and the board's food rates (`food_ask`, `food_bid`); the Coin Merchant (`merchant.Visit`, `merchant.Schedule`, and its stand-in lots: `merchant.Lot`, each term a `roster.ItemAmount`, `merchant.lots` and `merchant.group_of`, the lot each item's price level is kept at); and the Exchange (`exchange.State`, its price `exchange.cost`, a `roster.Cost`, and the population it waits on, `exchange.people_needed`). Imports `std` and the roster |
+| `market.zig` | the shapes of trade, held on `Sim` and read and written by the passerby, barter, merchant and Exchange systems and queries: a trader's memory (its level bounds `max_level` and `passerby_swing`, the chances of a reprice, `Flow`); the passerby's encounter (`Phase`, `Ware`, `Encounter`, `Schedule`) and what a visit's clock did (`Event`); the transfer grammar (`Item`, `Line`, `Bundle`, `Direction`, `Refusal`, `Quote`); the Coin Merchant (`merchant.Visit`, `merchant.Schedule`, and its stand-in lots: `merchant.Lot`, each term a `roster.ItemAmount`, `merchant.lots` and `merchant.group_of`, the lot each item's price level is kept at); and the Exchange (`exchange.State`, its price `exchange.cost`, a `roster.Cost`, and the population it waits on, `exchange.people_needed`). Imports `std` and the roster |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the events, grouped by what they are about, `Refused.Event` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`SaveRun`, `LoadRun`, `Saved`, `Loaded`) among them; and the private `Receipt`, the goods three events say moved |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
@@ -1061,7 +1062,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `../kernel/dist.zig`, `../kernel/text.zig`, the components, the tags and `ecs.zig` |
 | `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for `Sim`, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
-| `config.zig` | the game's knobs: `Settings`, the player's choices, and `Difficulty`, one of them, with its multipliers; `Config`, the simulation's tuning; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` and `res.zig`'s `Band` |
+| `config.zig` | the game's knobs: `Settings`, the player's choices, and `Difficulty`, one of them, with its multipliers; `Config`, the simulation's tuning, the passerby's rates among it; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` and `res.zig`'s `Band` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
 

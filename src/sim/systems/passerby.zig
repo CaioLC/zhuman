@@ -39,7 +39,7 @@ pub fn passerby(
         .none => {},
         .arrived => _ = arrived.push(.{ .who = .passerby }),
         .departed => {
-            remember(&sim.encounter, sim.prng.random());
+            remember(&sim.encounter, cfg, sim.prng.random());
             _ = departed.push(.{ .who = .passerby });
         },
     }
@@ -97,7 +97,7 @@ fn tick(enc: *Encounter, dt: f32, sched: Schedule, spd: f32, kinds: u32) Event {
 /// The visit is over: roll every ware's level against what moved (`market.reprice`). Food for
 /// materials is one exchange met from both tabs, so food's flow is every lot that moved
 /// food out of the satchel against every lot that moved it in; a tool's is its own lots.
-fn remember(enc: *Encounter, rng: std.Random) void {
+fn remember(enc: *Encounter, cfg: *const res_mod.Config, rng: std.Random) void {
     const f = @backingInt(Ware.food);
     const b = @backingInt(Ware.biomass);
     for (&enc.level, 0..) |*l, i| {
@@ -106,13 +106,14 @@ fn remember(enc: *Encounter, rng: std.Random) void {
             .{ .out = @as(u32, enc.bought[f]) + enc.sold[b], .in = @as(u32, enc.bought[b]) + enc.sold[f] }
         else
             .{ .out = enc.bought[i], .in = enc.sold[i] };
-        l.* = std.math.clamp(market.reprice(l.*, flow, rng), -passerby_swing, passerby_swing);
+        l.* = std.math.clamp(market.reprice(cfg, l.*, flow, rng), -passerby_swing, passerby_swing);
     }
 }
 
 // ============================ Tests ==========================================
 
 const testing = std.testing;
+const tuning: res_mod.Config = .{};
 const secs_per_day: f32 = 120.0; // an arbitrary clock for the encounter's own tests
 const Phase = market_mod.Phase;
 
@@ -271,19 +272,19 @@ test "the passerby remembers across visits: levels survive an arrival, the talli
     var visits: u32 = 0;
     while (enc.level[w] < passerby_swing and visits < 200) : (visits += 1) {
         enc.bought[w] = 1;
-        remember(&enc, prng.random());
+        remember(&enc, &tuning, prng.random());
     }
     try testing.expect(visits < 200);
     try testing.expect(enc.level[@backingInt(Ware.biomass)] == 0); // materials ride food's level
-    const dear = market.buy_quote(&enc, .whetstone).give.qtyOf(.biomass);
+    const dear = market.buy_quote(&enc, &tuning, .whetstone).give.qtyOf(.biomass);
     try testing.expect(dear > market.tool_price(.whetstone).biomass);
     // It never climbs past the passerby's swing, however often the hatchet sells.
     for (0..50) |_| {
         enc.bought[w] = 1;
-        remember(&enc, prng.random());
+        remember(&enc, &tuning, prng.random());
     }
     try testing.expectEqual(passerby_swing, enc.level[w]);
-    try testing.expectApproxEqAbs(dear, market.buy_quote(&enc, .whetstone).give.qtyOf(.biomass), 1e-6);
+    try testing.expectApproxEqAbs(dear, market.buy_quote(&enc, &tuning, .whetstone).give.qtyOf(.biomass), 1e-6);
 
     // Leave and come back: the tallies clear, the level stays.
     enc.phase = .present;
@@ -296,5 +297,5 @@ test "the passerby remembers across visits: levels survive an arrival, the talli
     try testing.expectEqual(@as(u32, 2), enc.id);
     try testing.expectEqual(@as(u16, 0), enc.bought[w]);
     try testing.expectEqual(kept, enc.level);
-    try testing.expectApproxEqAbs(dear, market.buy_quote(&enc, .whetstone).give.qtyOf(.biomass), 1e-6);
+    try testing.expectApproxEqAbs(dear, market.buy_quote(&enc, &tuning, .whetstone).give.qtyOf(.biomass), 1e-6);
 }

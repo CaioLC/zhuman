@@ -421,10 +421,10 @@ test "a bulk buy takes its units from the satchel and the payment goes into it; 
 
     // Two food at the asking rate: the satchel's food falls by two, its materials rise by the payment.
     const full = (market_mod.Schedule{}).satchel;
-    const food = market.buy_quote(enc, .food);
+    const food = market.buy_quote(enc, &res.config, .food);
     try testing.expect(resolve(&w, e, &res, &food, 2) == null);
     try testing.expectApproxEqAbs(full[@backingInt(Ware.food)] - 2, market.stockOf(enc, .food), 1e-5);
-    try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] + 2 * market_mod.food_ask, market.stockOf(enc, .biomass), 1e-4);
+    try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] + 2 * res.config.food_ask, market.stockOf(enc, .biomass), 1e-4);
     try testing.expectApproxEqAbs(@as(f32, 8), larder(&w, e), 1e-5);
 
     // A satchel with one food left refuses a quote for two, whole.
@@ -442,8 +442,8 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     const enc = &res.sim.encounter;
 
     const full = (market_mod.Schedule{}).satchel;
-    const bid = market_mod.food_bid;
-    const first = market.sell_quote(enc, .food);
+    const bid = res.config.food_bid;
+    const first = market.sell_quote(enc, &res.config, .food);
     try testing.expect(resolve(&w, e, &res, &first, 1) == null);
     try testing.expectApproxEqAbs(12 + bid, materials(&w, e), 1e-5); // one food's worth
     try testing.expectApproxEqAbs(full[@backingInt(Ware.biomass)] - bid, market.stockOf(enc, .biomass), 1e-4); // paid out of the satchel
@@ -460,12 +460,12 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     try testing.expectApproxEqAbs(@as(f32, 10), larder(&w, e), 1e-5);
 
     // A satchel that cannot pay refuses the sell.
-    const second = market.sell_quote(enc, .food);
+    const second = market.sell_quote(enc, &res.config, .food);
     enc.stock[@backingInt(Ware.biomass)] = bid / 2;
     try testing.expectEqual(Reason.sold_out, resolve(&w, e, &res, &second, 1).?);
 
     // A sell lot of materials is paid in food.
-    const mats = market.sell_quote(enc, .biomass);
+    const mats = market.sell_quote(enc, &res.config, .biomass);
     try testing.expect(resolve(&w, e, &res, &mats, 1) == null);
     try testing.expectApproxEqAbs(10 + mats.receive.qtyOf(.food), larder(&w, e), 1e-5);
     var cursor: u64 = 0;
@@ -475,7 +475,7 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     const paid = r.next().?.paid.?;
     try testing.expectEqual(Ware.food, paid.item);
     // A buy counts on the passerby's tally too.
-    const rod = market.buy_quote(enc, .fish_hook);
+    const rod = market.buy_quote(enc, &res.config, .fish_hook);
     stacks_sys.set(&w, &res.catalog, e, .Corn, rod.give.qtyOf(.food));
     stacks_sys.set(&w, &res.catalog, e, .Wood, rod.give.qtyOf(.biomass));
     try testing.expect(resolve(&w, e, &res, &rod, 1) == null);
@@ -488,7 +488,7 @@ test "a tool with a prerequisite is its holder's: the net is refused to an agent
     var res = try test_res();
     defer res.catalog.deinit();
     const e = trader(&w, &res.catalog);
-    const net = market.buy_quote(&res.sim.encounter, .fish_net);
+    const net = market.buy_quote(&res.sim.encounter, &res.config, .fish_net);
     // What the net costs, and a little over.
     stacks_sys.set(&w, &res.catalog, e, .Corn, net.give.qtyOf(.food) + 3);
     stacks_sys.set(&w, &res.catalog, e, .Wood, net.give.qtyOf(.biomass) + 12);
@@ -510,8 +510,8 @@ test "the cookpot is anyone's to buy; the work gloves are the hatchet holder's" 
     var res = try test_res();
     defer res.catalog.deinit();
     const e = trader(&w, &res.catalog);
-    const pot = market.buy_quote(&res.sim.encounter, .cookpot);
-    const gloves = market.buy_quote(&res.sim.encounter, .work_gloves);
+    const pot = market.buy_quote(&res.sim.encounter, &res.config, .cookpot);
+    const gloves = market.buy_quote(&res.sim.encounter, &res.config, .work_gloves);
     // What the two cost together.
     stacks_sys.set(&w, &res.catalog, e, .Corn, pot.give.qtyOf(.food) + gloves.give.qtyOf(.food));
     stacks_sys.set(&w, &res.catalog, e, .Wood, pot.give.qtyOf(.biomass) + gloves.give.qtyOf(.biomass));

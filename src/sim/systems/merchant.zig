@@ -47,7 +47,7 @@ const group_of = market_mod.merchant.group_of;
 
 /// The visit is over: roll each item's price level against the lots dealt of it. What agents
 /// took of its BUY lots is the flow out, what they brought to its SELL lots the flow in.
-pub fn remember(visit: *Visit, rng: std.Random) void {
+pub fn remember(visit: *Visit, cfg: *const res_mod.Config, rng: std.Random) void {
     for (0..lots.len) |g| {
         if (group_of[g] != g) continue;
         var flow = market_mod.Flow{ .sells = false, .buys = false };
@@ -61,7 +61,7 @@ pub fn remember(visit: *Visit, rng: std.Random) void {
                 flow.out += visit.taken[i];
             }
         }
-        visit.level[g] = market.reprice(visit.level[g], flow, rng);
+        visit.level[g] = market.reprice(cfg, visit.level[g], flow, rng);
     }
 }
 
@@ -100,7 +100,7 @@ pub fn merchant(
             _ = arrived.push(.{ .who = .merchant });
         },
         .departed => {
-            remember(&sim.merchant, sim.prng.random());
+            remember(&sim.merchant, cfg, sim.prng.random());
             _ = departed.push(.{ .who = .merchant });
         },
     }

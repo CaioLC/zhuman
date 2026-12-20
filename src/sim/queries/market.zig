@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const market = @import("../market.zig");
+const Config = @import("../formats/config.zig").Config;
 
 const Ware = market.Ware;
 const Encounter = market.Encounter;
@@ -17,10 +18,6 @@ const Quote = market.Quote;
 const Refusal = market.Refusal;
 const max_level = market.max_level;
 const passerby_swing = market.passerby_swing;
-const notice_per_lot = market.notice_per_lot;
-const notice_idle = market.notice_idle;
-const food_ask = market.food_ask;
-const food_bid = market.food_bid;
 
 // ============================ A trader's memory ================================
 //
@@ -39,25 +36,25 @@ pub fn priced(base: f32, level: i8) f32 {
 
 /// The chance a trader reprices a ware after `lots` of it moved in one visit: none for none,
 /// rising with each lot and never certain.
-pub fn noticed(lots: u32) f32 {
-    return 1.0 - std.math.pow(f32, 1.0 - notice_per_lot, @floatFromInt(lots));
+pub fn noticed(cfg: *const Config, lots: u32) f32 {
+    return 1.0 - std.math.pow(f32, 1.0 - cfg.notice_per_lot, @floatFromInt(lots));
 }
 
 /// A ware's level after a visit of `flow`. Two independent rolls. What the trader sells: lots
-/// taken raise the level with chance `noticed`, none taken lower it with chance `notice_idle`.
+/// taken raise the level with chance `noticed`, none taken lower it with chance `Config.notice_idle`.
 /// What the trader buys: lots brought lower it, none brought raise it, by the same chances. One
 /// step a roll, clamped to `max_level`.
-pub fn reprice(level: i8, flow: Flow, rng: std.Random) i8 {
+pub fn reprice(cfg: *const Config, level: i8, flow: Flow, rng: std.Random) i8 {
     var l: i8 = level;
     if (flow.sells) {
         if (flow.out > 0) {
-            if (rng.float(f32) < noticed(flow.out)) l += 1;
-        } else if (rng.float(f32) < notice_idle) l -= 1;
+            if (rng.float(f32) < noticed(cfg, flow.out)) l += 1;
+        } else if (rng.float(f32) < cfg.notice_idle) l -= 1;
     }
     if (flow.buys) {
         if (flow.in > 0) {
-            if (rng.float(f32) < noticed(flow.in)) l -= 1;
-        } else if (rng.float(f32) < notice_idle) l += 1;
+            if (rng.float(f32) < noticed(cfg, flow.in)) l -= 1;
+        } else if (rng.float(f32) < cfg.notice_idle) l += 1;
     }
     return std.math.clamp(l, -max_level, max_level);
 }
@@ -121,8 +118,8 @@ pub fn takeable(q: *const Quote, enc: *const Encounter, food: f32, biomass: f32)
 
 // ============================ The passerby's board ==========================
 //
-// The posted prices. Food and materials change hands at one rate: a food costs `food_ask`
-// materials to take and fetches `food_bid` to give, both scaled by food's price level, so the two tabs quote the same
+// The posted prices. Food and materials change hands at one rate: a food costs
+// `Config.food_ask` materials to take and fetches `Config.food_bid` to give, both scaled by food's price level, so the two tabs quote the same
 // exchange and a round trip loses a third at every level. A tool costs its food and materials
 // scaled by its own level, and sells back for its materials alone at the same level.
 
@@ -160,12 +157,12 @@ pub fn wanted(ware: Ware) u16 {
 
 /// What the passerby pays for one sell lot of `ware` this visit: materials for a food or a
 /// tool, food for a lot of 3 materials. Fixed for the visit.
-pub fn sell_value(enc: *const Encounter, ware: Ware) f32 {
+pub fn sell_value(enc: *const Encounter, cfg: *const Config, ware: Ware) f32 {
     const level = levelOf(enc, ware);
     return switch (ware) {
-        .food => priced(food_bid, level),
+        .food => priced(cfg.food_bid, level),
         // 3 materials at the rate a food costs to take.
-        .biomass => @round(sell_lot(.biomass) / (food_ask * modifier(level)) * 100) / 100,
+        .biomass => @round(sell_lot(.biomass) / (cfg.food_ask * modifier(level)) * 100) / 100,
         else => priced(tool_price(ware).biomass, level),
     };
 }
@@ -181,16 +178,16 @@ pub fn paid_in(ware: Ware) Ware {
 }
 
 /// The passerby's buy offer for `ware` this visit, its stock the whole lots the satchel holds.
-pub fn buy_quote(enc: *const Encounter, ware: Ware) Quote {
+pub fn buy_quote(enc: *const Encounter, cfg: *const Config, ware: Ware) Quote {
     var q = Quote{ .id = 1 + @as(u32, @backingInt(ware)), .rev = enc.id, .direction = .buy, .give = .{}, .receive = .{} };
     const level = levelOf(enc, ware);
     var per_lot: f32 = 1;
     switch (ware) {
-        .food => q.give.add(.biomass, priced(food_ask, level)),
+        .food => q.give.add(.biomass, priced(cfg.food_ask, level)),
         .biomass => {
             // 2 materials at the rate a food fetches when given.
             per_lot = 2;
-            q.give.add(.food, @round(per_lot / (food_bid * modifier(level)) * 100) / 100);
+            q.give.add(.food, @round(per_lot / (cfg.food_bid * modifier(level)) * 100) / 100);
         },
         else => {
             const p = tool_price(ware);
@@ -205,8 +202,8 @@ pub fn buy_quote(enc: *const Encounter, ware: Ware) Quote {
 
 /// The passerby's offer for `ware` sold to it this visit, at the visit's fixed price. Its stock
 /// is the lots it still wants that its satchel can pay for.
-pub fn sell_quote(enc: *const Encounter, ware: Ware) Quote {
-    const pay = sell_value(enc, ware);
+pub fn sell_quote(enc: *const Encounter, cfg: *const Config, ware: Ware) Quote {
+    const pay = sell_value(enc, cfg, ware);
     const in = paid_in(ware);
     const payable: f32 = @min(@floor((stockOf(enc, in) + 1e-4) / pay), std.math.maxInt(u16));
     return .{
@@ -229,6 +226,7 @@ pub fn merchantDealable(v: *const market.merchant.Visit) bool {
 // ============================ Tests =====================================================
 
 const testing = std.testing;
+const tuning: Config = .{};
 const Schedule = market.Schedule;
 const Direction = market.Direction;
 
@@ -290,22 +288,22 @@ test "quote refusal distinguishes departed, stale, sold-out, unaffordable, and t
 
 test "a sell is fixed for the visit and bounded by what the passerby wants" {
     var enc = Encounter{ .phase = .present, .id = 3, .stock = (Schedule{}).satchel };
-    const q = sell_quote(&enc, .food);
+    const q = sell_quote(&enc, &tuning, .food);
     try testing.expectEqual(Direction.sell, q.direction);
     try testing.expectEqual(@as(u32, 3), q.rev);
-    try testing.expectApproxEqAbs(food_bid, q.receive.qtyOf(.biomass), 1e-5);
+    try testing.expectApproxEqAbs(tuning.food_bid, q.receive.qtyOf(.biomass), 1e-5);
     try testing.expectEqual(wanted(.food), q.stock);
     try testing.expect(takeable(&q, &enc, 1, 0));
     // Lots sold this visit leave the price alone and take from what is wanted.
     enc.sold[@backingInt(Ware.food)] = 2;
-    const again = sell_quote(&enc, .food);
-    try testing.expectApproxEqAbs(food_bid, again.receive.qtyOf(.biomass), 1e-5);
+    const again = sell_quote(&enc, &tuning, .food);
+    try testing.expectApproxEqAbs(tuning.food_bid, again.receive.qtyOf(.biomass), 1e-5);
     try testing.expectEqual(wanted(.food) - 2, again.stock);
     try testing.expect(takeable(&q, &enc, 1, 0)); // the earlier quote still stands
     enc.sold[@backingInt(Ware.food)] = wanted(.food);
-    try testing.expectEqual(@as(u16, 0), sell_quote(&enc, .food).stock);
+    try testing.expectEqual(@as(u16, 0), sell_quote(&enc, &tuning, .food).stock);
     // A tool is wanted once.
-    try testing.expectEqual(@as(u16, 1), sell_quote(&enc, .whetstone).stock);
+    try testing.expectEqual(@as(u16, 1), sell_quote(&enc, &tuning, .whetstone).stock);
 }
 
 test "a price level scales the board and keeps the spread; a trader's bounds at 0.6 and 1.4, the passerby's inside them" {
@@ -317,34 +315,34 @@ test "a price level scales the board and keeps the spread; a trader's bounds at 
     // A level beyond the passerby's swing prices as the swing's edge.
     enc.level[@backingInt(Ware.food)] = max_level;
     try testing.expectEqual(passerby_swing, levelOf(&enc, .food));
-    try testing.expectApproxEqAbs(priced(food_ask, passerby_swing), buy_quote(&enc, .food).give.qtyOf(.biomass), 1e-6);
+    try testing.expectApproxEqAbs(priced(tuning.food_ask, passerby_swing), buy_quote(&enc, &tuning, .food).give.qtyOf(.biomass), 1e-6);
     const board = tool_price(.whetstone);
     var level: i8 = -passerby_swing;
     while (level <= passerby_swing) : (level += 1) {
         enc.level[@backingInt(Ware.food)] = level;
         enc.level[@backingInt(Ware.whetstone)] = level;
         // Food for materials is one rate from either tab, and a round trip loses a third.
-        const take = buy_quote(&enc, .food).give.qtyOf(.biomass); // materials a food costs
-        const fetch = sell_quote(&enc, .food).receive.qtyOf(.biomass); // materials a food fetches
+        const take = buy_quote(&enc, &tuning, .food).give.qtyOf(.biomass); // materials a food costs
+        const fetch = sell_quote(&enc, &tuning, .food).receive.qtyOf(.biomass); // materials a food fetches
         try testing.expectApproxEqAbs(@as(f32, 2.0 / 3.0), fetch / take, 1e-2);
-        const mats = buy_quote(&enc, .biomass);
+        const mats = buy_quote(&enc, &tuning, .biomass);
         try testing.expectApproxEqAbs(fetch, mats.receive.qtyOf(.biomass) / mats.give.qtyOf(.food), 5e-2);
-        const food = sell_quote(&enc, .biomass);
+        const food = sell_quote(&enc, &tuning, .biomass);
         try testing.expectApproxEqAbs(take, food.give.qtyOf(.biomass) / food.receive.qtyOf(.food), 5e-2);
         // A tool sells back for less than it costs.
-        const hatchet = buy_quote(&enc, .whetstone);
+        const hatchet = buy_quote(&enc, &tuning, .whetstone);
         try testing.expectApproxEqAbs(board.biomass * modifier(level), hatchet.give.qtyOf(.biomass), 1e-2);
         try testing.expectApproxEqAbs(board.food * modifier(level), hatchet.give.qtyOf(.food), 1e-2);
-        try testing.expectApproxEqAbs(hatchet.give.qtyOf(.biomass), sell_value(&enc, .whetstone), 1e-4);
+        try testing.expectApproxEqAbs(hatchet.give.qtyOf(.biomass), sell_value(&enc, &tuning, .whetstone), 1e-4);
     }
 }
 
 test "reprice: trades make a move likely, never certain; an unmoved ware drifts the other way" {
     var prng = std.Random.DefaultPrng.init(11);
     const rng = prng.random();
-    try testing.expectEqual(@as(f32, 0), noticed(0));
-    try testing.expectApproxEqAbs(notice_per_lot, noticed(1), 1e-6);
-    try testing.expect(noticed(3) > noticed(2) and noticed(40) < 1.0001);
+    try testing.expectEqual(@as(f32, 0), noticed(&tuning, 0));
+    try testing.expectApproxEqAbs(tuning.notice_per_lot, noticed(&tuning, 1), 1e-6);
+    try testing.expect(noticed(&tuning, 3) > noticed(&tuning, 2) and noticed(&tuning, 40) < 1.0001);
 
     const trials = 4000;
     var up_one: u32 = 0;
@@ -354,62 +352,62 @@ test "reprice: trades make a move likely, never certain; an unmoved ware drifts 
     var up_unsupplied: u32 = 0;
     for (0..trials) |_| {
         // One-directional flows, so a single roll decides.
-        if (reprice(0, .{ .out = 1, .buys = false }, rng) == 1) up_one += 1;
-        if (reprice(0, .{ .out = 5, .buys = false }, rng) == 1) up_five += 1;
-        if (reprice(0, .{ .buys = false }, rng) == -1) down_idle += 1;
-        if (reprice(0, .{ .in = 5, .sells = false }, rng) == -1) down_glut += 1;
-        if (reprice(0, .{ .sells = false }, rng) == 1) up_unsupplied += 1;
+        if (reprice(&tuning, 0, .{ .out = 1, .buys = false }, rng) == 1) up_one += 1;
+        if (reprice(&tuning, 0, .{ .out = 5, .buys = false }, rng) == 1) up_five += 1;
+        if (reprice(&tuning, 0, .{ .buys = false }, rng) == -1) down_idle += 1;
+        if (reprice(&tuning, 0, .{ .in = 5, .sells = false }, rng) == -1) down_glut += 1;
+        if (reprice(&tuning, 0, .{ .sells = false }, rng) == 1) up_unsupplied += 1;
     }
     const n: f32 = trials;
-    try testing.expectApproxEqAbs(noticed(1), @as(f32, @floatFromInt(up_one)) / n, 0.04);
-    try testing.expectApproxEqAbs(noticed(5), @as(f32, @floatFromInt(up_five)) / n, 0.04);
-    try testing.expectApproxEqAbs(notice_idle, @as(f32, @floatFromInt(down_idle)) / n, 0.04);
-    try testing.expectApproxEqAbs(noticed(5), @as(f32, @floatFromInt(down_glut)) / n, 0.04);
-    try testing.expectApproxEqAbs(notice_idle, @as(f32, @floatFromInt(up_unsupplied)) / n, 0.04);
+    try testing.expectApproxEqAbs(noticed(&tuning, 1), @as(f32, @floatFromInt(up_one)) / n, 0.04);
+    try testing.expectApproxEqAbs(noticed(&tuning, 5), @as(f32, @floatFromInt(up_five)) / n, 0.04);
+    try testing.expectApproxEqAbs(tuning.notice_idle, @as(f32, @floatFromInt(down_idle)) / n, 0.04);
+    try testing.expectApproxEqAbs(noticed(&tuning, 5), @as(f32, @floatFromInt(down_glut)) / n, 0.04);
+    try testing.expectApproxEqAbs(tuning.notice_idle, @as(f32, @floatFromInt(up_unsupplied)) / n, 0.04);
     // The bounds hold.
     for (0..50) |_| {
-        try testing.expectEqual(max_level, reprice(max_level, .{ .out = 99, .buys = false }, rng));
-        try testing.expectEqual(-max_level, reprice(-max_level, .{ .in = 99, .sells = false }, rng));
+        try testing.expectEqual(max_level, reprice(&tuning, max_level, .{ .out = 99, .buys = false }, rng));
+        try testing.expectEqual(-max_level, reprice(&tuning, -max_level, .{ .in = 99, .sells = false }, rng));
     }
 }
 
 test "the board's spread: a food costs food_ask materials and fetches food_bid, so a round trip loses a third" {
     const satchel = (Schedule{}).satchel;
     const enc = Encounter{ .phase = .present, .id = 1, .stock = satchel };
-    const buy_food = buy_quote(&enc, .food);
-    try testing.expectApproxEqAbs(food_ask, buy_food.give.qtyOf(.biomass), 1e-6);
+    const buy_food = buy_quote(&enc, &tuning, .food);
+    try testing.expectApproxEqAbs(tuning.food_ask, buy_food.give.qtyOf(.biomass), 1e-6);
     try testing.expectApproxEqAbs(@as(f32, 1), buy_food.receive.qtyOf(.food), 1e-6);
     try testing.expectEqual(@as(u16, @intFromFloat(satchel[@backingInt(Ware.food)])), buy_food.stock); // the satchel's food, a unit a lot
-    const buy_mat = buy_quote(&enc, .biomass);
-    try testing.expectApproxEqAbs(2 / food_bid, buy_mat.give.qtyOf(.food), 1e-2);
+    const buy_mat = buy_quote(&enc, &tuning, .biomass);
+    try testing.expectApproxEqAbs(2 / tuning.food_bid, buy_mat.give.qtyOf(.food), 1e-2);
     try testing.expectApproxEqAbs(@as(f32, 2), buy_mat.receive.qtyOf(.biomass), 1e-6);
     try testing.expectEqual(@as(u16, @intFromFloat(satchel[@backingInt(Ware.biomass)] / 2)), buy_mat.stock); // the satchel's materials, two a lot
-    const sell_mat = sell_quote(&enc, .biomass);
+    const sell_mat = sell_quote(&enc, &tuning, .biomass);
     try testing.expectApproxEqAbs(@as(f32, 3), sell_mat.give.qtyOf(.biomass), 1e-6);
-    try testing.expectApproxEqAbs(3 / food_ask, sell_mat.receive.qtyOf(.food), 1e-2);
+    try testing.expectApproxEqAbs(3 / tuning.food_ask, sell_mat.receive.qtyOf(.food), 1e-2);
     // What a food fetches when given, against what it costs to take.
-    try testing.expectApproxEqAbs(@as(f32, 2.0 / 3.0), food_bid / food_ask, 1e-6);
-    try testing.expectApproxEqAbs(food_bid, sell_quote(&enc, .food).receive.qtyOf(.biomass), 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, 2.0 / 3.0), tuning.food_bid / tuning.food_ask, 1e-6);
+    try testing.expectApproxEqAbs(tuning.food_bid, sell_quote(&enc, &tuning, .food).receive.qtyOf(.biomass), 1e-6);
     // The tools' prices.
-    try testing.expectApproxEqAbs(tool_price(.fish_net).biomass, buy_quote(&enc, .fish_net).give.qtyOf(.biomass), 1e-6);
-    try testing.expectApproxEqAbs(tool_price(.whetstone).food, buy_quote(&enc, .whetstone).give.qtyOf(.food), 1e-6);
-    try testing.expectApproxEqAbs(tool_price(.work_gloves).biomass, buy_quote(&enc, .work_gloves).give.qtyOf(.biomass), 1e-6);
-    try testing.expectApproxEqAbs(tool_price(.cookpot).biomass, buy_quote(&enc, .cookpot).give.qtyOf(.biomass), 1e-6);
+    try testing.expectApproxEqAbs(tool_price(.fish_net).biomass, buy_quote(&enc, &tuning, .fish_net).give.qtyOf(.biomass), 1e-6);
+    try testing.expectApproxEqAbs(tool_price(.whetstone).food, buy_quote(&enc, &tuning, .whetstone).give.qtyOf(.food), 1e-6);
+    try testing.expectApproxEqAbs(tool_price(.work_gloves).biomass, buy_quote(&enc, &tuning, .work_gloves).give.qtyOf(.biomass), 1e-6);
+    try testing.expectApproxEqAbs(tool_price(.cookpot).biomass, buy_quote(&enc, &tuning, .cookpot).give.qtyOf(.biomass), 1e-6);
     // The net costs more than the rod it follows.
     try testing.expect(tool_price(.fish_net).biomass > tool_price(.fish_hook).biomass);
-    try testing.expectEqual(@as(u16, 1), buy_quote(&enc, .cookpot).stock);
+    try testing.expectEqual(@as(u16, 1), buy_quote(&enc, &tuning, .cookpot).stock);
     try testing.expectEqual(@as(?Ware, .fish_hook), prerequisite(.fish_net));
     try testing.expectEqual(@as(?Ware, .whetstone), prerequisite(.work_gloves));
     try testing.expectEqual(@as(?Ware, null), prerequisite(.whetstone));
     try testing.expectEqual(@as(?Ware, null), prerequisite(.cookpot));
     // A good sells for the materials half of its price.
-    try testing.expectApproxEqAbs(tool_price(.cookpot).biomass, sell_value(&enc, .cookpot), 1e-6);
+    try testing.expectApproxEqAbs(tool_price(.cookpot).biomass, sell_value(&enc, &tuning, .cookpot), 1e-6);
 }
 
 test "a sell the satchel cannot pay for is out of stock" {
     var enc = Encounter{ .phase = .present, .id = 1 };
-    enc.stock[@backingInt(Ware.biomass)] = food_bid / 2; // less than a food fetches
-    const q = sell_quote(&enc, .food);
+    enc.stock[@backingInt(Ware.biomass)] = tuning.food_bid / 2; // less than a food fetches
+    const q = sell_quote(&enc, &tuning, .food);
     try testing.expectEqual(@as(u16, 0), q.stock);
     try testing.expectEqual(Refusal.sold_out, refusal(&q, &enc, 5, 0));
 }
