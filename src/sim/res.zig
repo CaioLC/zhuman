@@ -1,7 +1,7 @@
 //! `sim.Resources`
 const std = @import("std");
 const comp = @import("./components.zig");
-const logmod = @import("./log.zig");
+const logmod = @import("./kernel/log.zig");
 const rostermod = @import("./roster.zig");
 const Events = @import("./ecs.zig").Events;
 const Tag = @import("./ecs.zig").Tag;

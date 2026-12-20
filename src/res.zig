@@ -4,8 +4,8 @@ const roster = @import("./sim/roster.zig");
 const savemod = @import("./sim/save_file.zig");
 const simres = @import("./sim/res.zig");
 const thememod = @import("./ui_client/theme.zig");
-const fontmod = @import("./font.zig");
-const assets = @import("./assets.zig");
+const fontmod = @import("./sim/kernel/font.zig");
+const assets = @import("./sim/kernel/assets.zig");
 
 /// Host handles, set once in `Resources.init` and never written again. Read only by
 /// the UI — no sim system touches one.

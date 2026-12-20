@@ -935,7 +935,7 @@ value (a gradient stop, a helper that takes a color).
 
 **Tones are roles.** A template's semantic tone (a status line's value, a strip's signal, a
 stock's value) is a `ThemeRole`, painted with `ink(role)` or `roleColor(ctx, role)`. The one tone
-enum outside this layer is the log's (`sim.log.Tone`, held in a save): `style.toneRole(tone)`
+enum outside this layer is the log's (`sim.kernel.log.Tone`, held in a save): `style.toneRole(tone)`
 maps its tags to the role of the same name, with `normal` → `fg` (resolved at comptime; a tag
 with no role is a compile error).
 
@@ -1064,7 +1064,7 @@ contract). `toDevice` is the single logical→device multiply for a font size, a
 and draw bit-identical. SDL_ttf has no letter-spacing, so tracking is applied per codepoint
 cluster in the host's own measure/draw walk — glyphs rasterize one cluster at a time, which,
 with the ligature-free font build, is what rules ligatures out. `font.zig` is the backend — a
-lazy size-to-font cache keyed by device px — and owns no typography; `Fonts.init` takes the
+lazy size-to-font cache keyed by device px, in `src/sim/kernel/font.zig` — and owns no typography; `Fonts.init` takes the
 size to pre-warm. The face is JetBrains Mono NL; its provenance and license are in
 `docs/fonts.md`.
 

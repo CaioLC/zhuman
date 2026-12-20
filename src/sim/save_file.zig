@@ -39,7 +39,7 @@ const comp = @import("./components.zig");
 const tags = @import("./tags.zig");
 const res_mod = @import("./res.zig");
 const market_mod = @import("./market.zig");
-const logmod = @import("./log.zig");
+const logmod = @import("./kernel/log.zig");
 const GameState = @import("./state.zig").GameState;
 
 const Allocator = std.mem.Allocator;

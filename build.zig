@@ -24,7 +24,7 @@ pub fn build(b: *std.Build) void {
     // `zig build dist`: the Act I demo as one file per platform under `zig-out/dist/`, ready to
     // hand to someone, and beside them the archives that are handed out. Each executable is a
     // release build that needs nothing beside it at runtime (the roster, the typeface and the
-    // images are compiled in, `src/assets.zig`). The typeface's license sits in the same folder
+    // images are compiled in, `src/sim/kernel/assets.zig`). The typeface's license sits in the same folder
     // and in every archive because SIL OFL 1.1 §2 has it travel with the font (provenance:
     // `docs/fonts.md`); so do the roster's files and `assets/MODDING.txt`, the player's guide to
     // editing them. The archives are packed by `tools/pack.zig` from the executables this
@@ -190,7 +190,7 @@ const roster_beside = blk: {
     break :blk files;
 };
 
-/// What the game draws with (`src/assets.zig`): the typeface and the images.
+/// What the game draws with (`src/sim/kernel/assets.zig`): the typeface and the images.
 const asset_files = [_]Embedded{
     .{ .name = "JetBrainsMonoNL-Regular.ttf", .path = "assets/fonts/JetBrainsMonoNL-Regular.ttf" },
     .{ .name = "icons.png", .path = "assets/icons.png" },

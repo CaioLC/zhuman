@@ -124,7 +124,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
                 sim.log.push(.good, std.mem.print(&buf, "Another {s}. You have {d}.", .{ name, f.owned }) catch "You made another.");
             } else {
                 // The building by name, then what it does.
-                var buf: [@import("../log.zig").max_len]u8 = undefined;
+                var buf: [@import("../kernel/log.zig").max_len]u8 = undefined;
                 sim.log.push(.good, if (said(building)) |copy|
                     std.mem.print(&buf, "{s} built. {s}", .{ name, copy }) catch copy
                 else
@@ -211,7 +211,7 @@ fn said(g: *const roster.GoodDef) ?[]const u8 {
 
 const testing = std.testing;
 const tags = @import("../tags.zig");
-const Tone = @import("../log.zig").Tone;
+const Tone = @import("../kernel/log.zig").Tone;
 const Receipt = @FieldType(events.WorkDone, "receipt");
 
 /// Recipe `id` as an event carries it.

@@ -7,8 +7,10 @@ pub const sdl = @import("sdl3");
 pub const ui = @import("ui");
 pub const ui_client = @import("./ui_client/root.zig");
 pub const UiCtx = ui_client.UiCtx;
-pub const font = @import("./font.zig");
-pub const assets = @import("./assets.zig");
+// `font` and `assets` live in `sim/kernel/` but import `sdl3`, which `test-sim` does not give
+// the sim, so the library names them here and `sim/root.zig` does not.
+pub const font = @import("./sim/kernel/font.zig");
+pub const assets = @import("./sim/kernel/assets.zig");
 pub const palette = @import("./palette.zig");
 pub const tokens = @import("./tokens.zig");
 pub const res = @import("./res.zig");
@@ -22,6 +24,7 @@ test {
     _ = tokens;
     _ = res;
     _ = settings_file;
+    _ = font;
     _ = assets;
     _ = sim;
 }

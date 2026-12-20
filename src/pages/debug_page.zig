@@ -367,7 +367,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                 audit_trade.open = true;
             };
 
-            var feed: ha.sim.log.Log = .{};
+            var feed: ha.sim.kernel.log.Log = .{};
             feed.push(.normal, try ctx.arena.print("You return with 4 {s}.", .{t.stockpile("biomass").word}));
             feed.push(.good, "The Root cellar slows what the larder loses.");
             feed.push(.normal, "You finish a second Hatchet. One is effect; one is stock.");

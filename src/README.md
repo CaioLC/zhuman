@@ -979,9 +979,8 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | File | Holds |
 |---|---|
 | `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its events after the tick (`hearSaves`) |
-| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font`, `palette`, `tokens`, `res` (the host resources), `settings_file` and `sim` (the simulation root) |
+| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `palette`, `tokens`, `res` (the host resources), `settings_file` and `sim` (the simulation root). It names the two files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
-| `font.zig` | `Fonts`, a lazy size → `ttf.Font` cache. One font per point size |
 | `settings_file.zig` | the settings file: its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written (see *Settings*) |
 | `res.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
 | `palette.zig` | the game's palette — the ten `Theme` roles, the terminal ground, and the six resource hues |
@@ -992,7 +991,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.log`, `sim.baselines`, `sim.roster`, `sim.save_file`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.baselines`, `sim.roster`, `sim.save_file`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, the reach seen-set (`std.EnumSet` of the buildings' tags), the passerby encounter, the merchant visit, the Exchange, `population`, a stand-in (see `../docs/branch_roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
 | `market.zig` | the shapes of trade, held on `Sim` and read and written by the passerby, barter, merchant and Exchange systems and queries: a trader's memory (its level bounds `max_level` and `passerby_swing`, the chances of a reprice, `Flow`); the passerby's encounter (`Phase`, `Ware`, `Encounter`, `Schedule`) and what a visit's clock did (`Event`); the transfer grammar (`Item`, `Line`, `Bundle`, `Direction`, `Refusal`, `Quote`) and the board's food rates (`food_ask`, `food_bid`); the Coin Merchant (`merchant.Visit`, `merchant.Schedule`, and its stand-in lots: `merchant.Lot`, each term a `roster.ItemAmount`, `merchant.lots` and `merchant.group_of`, the lot each item's price level is kept at); and the Exchange (`exchange.State`, its price `exchange.cost`, a `roster.Cost`, and the population it waits on, `exchange.people_needed`). Imports `std` and the roster |
@@ -1000,7 +999,6 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `events.zig` | the events, grouped by what they are about, `Refused.Event` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`SaveRun`, `LoadRun`, `Saved`, `Loaded`) among them; and the private `Receipt`, the goods three events say moved |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame, which runs the run's save and load before the sets |
-| `log.zig` | `Log`, a 64-entry ring buffer of toned event lines; refuses an over-long line whole. Leaf module |
 | `baselines.zig` | the fresh-agent baseline, read from the component defaults |
 | `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, `kernel/text.zig`, the components, the tags and `ecs.zig` |
 | `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for `Sim`, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
@@ -1047,13 +1045,16 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `barter.zig` | the reads of a passerby trade: a quote's refusal as the handler's reason (`reasonOf`), the tag of the good a tool `Ware` stands for (`goodOf`), and whether the passerby offers a ware to an agent (`offered`) |
 | `save.zig` | whether the run can be saved now (`canSave`, which `save_run` asks): it is in an act, and no transition is pending |
 
-`sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std` and other kernel files, and nothing else of the simulation.
+`sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std`, third-party packages and other kernel files, and nothing else of the simulation.
 
 | File | Holds |
 |---|---|
 | `dist.zig` | the distribution engine: `Dist`, a kind (normal / poisson / uniform / exponential / fixed) with its scale, which is also how a recipe writes a draw, and `Dist.scaledBy`, the draw with its scale multiplied and its kind kept; `sample`, `stats` for the p10–p90 band, and `kindLabel` for the glyphs' spoken names |
 | `text.zig` | a name between a type's `PascalCase` and a file's `snake_case`: `pascal` and `snake`, at comptime; `Id`, a recipe's id held inline, at most `Id.capacity` (31) bytes and zeroed past its length, so a component or an event carries it (`of`, `slice`, `is`); and `lowerName`, a record's name in sentence position |
 | `reload.zig` | `Watch`: a set of files' modification times, looked at on a timer, and whether any appeared, changed or went away. The host watches the roster's `file_paths` and reports a change as `RosterChanged` |
+| `log.zig` | `Log`, a 64-entry ring buffer of toned event lines; refuses an over-long line whole. Leaf module |
+| `font.zig` | `Fonts`, a lazy size → `ttf.Font` cache. One font per point size. Imports `sdl3` |
+| `assets.zig` | the files the game draws with, compiled in (`font`, `icons`, `svg`), and `texture`, an embedded image decoded into a texture. Imports `sdl3` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
 
@@ -1064,7 +1065,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `query.zig` | the catalog query parser |
 | `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `Band`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
 
-Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`res.zig`), `ui_client/` or SDL; the `test-sim` build step, rooted at `sim/root.zig`, is what holds that true. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
+Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`res.zig`), `ui_client/` or SDL but two files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`. `sim/root.zig` names neither, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
 
 `dist`'s `.fixed` kind is exempt from the `scaleOf` 0.2 floor: a fixed draw is its number exactly, so a fixed zero deposits nothing rather than a phantom 0.2.
 
@@ -1078,7 +1079,7 @@ Every file under `sim/` imports its siblings by relative path, and nothing in `s
   `ui_client.icon_sprite`. Unused.
 - `assets/svg/` — the distribution-shape curves an action tile shows.
 
-The typeface, the icon sheet and the curves are compiled into the binary (`assets.zig`, over the
+The typeface, the icon sheet and the curves are compiled into the binary (`sim/kernel/assets.zig`, over the
 files `build.zig` lists in `asset_files`) and decoded from memory, so the executable reads
 nothing from `assets/` to draw; the roster's files are the only ones it looks for on disk, and it
 runs on its compiled-in copy without them. Saves and the settings file live in SDL's per-user

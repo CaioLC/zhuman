@@ -233,7 +233,7 @@ test "the run's pokes set the clock, the log, the visitors, the Exchange, the po
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
     try testing.expectEqual(@as(u64, 1), res.sim.log.pushed);
     try testing.expectEqualStrings("Cold.", res.sim.log.get(0).text());
-    try testing.expectEqual(@import("../log.zig").Tone.warn, res.sim.log.get(0).tone);
+    try testing.expectEqual(@import("../kernel/log.zig").Tone.warn, res.sim.log.get(0).tone);
     try testing.expectEqual(2 * spd + res_mod.hours_to_secs(6, spd), res.sim.log.get(0).at);
     try testing.expectEqual(res.sim.elapsed, res.sim.log.now);
     // The passerby is here with a full satchel; the merchant away a day, two of lot 1 taken.

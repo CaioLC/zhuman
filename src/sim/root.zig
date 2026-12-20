@@ -6,15 +6,17 @@
 //! which `tick` runs before the schedule's sets), `queries`
 //! (the reads: each returns one answer from components, resources and the roster, and imports
 //! nothing under `systems/`) and
-//! `kernel` (the shared utilities, barebones: a kernel file imports `std` and other kernel files,
-//! nothing else of the simulation). `roster` is the authored roster: its files, its definitions,
-//! and the spawn of what an agent owns. `save_file` is the save file: its shape, its write and
-//! its read.
+//! `kernel` (the shared utilities, barebones: a kernel file imports `std`, third-party packages
+//! and other kernel files, nothing else of the simulation). `roster` is the authored roster: its
+//! files, its definitions, and the spawn of what an agent owns. `save_file` is the save file: its
+//! shape, its write and its read.
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
 //! That module is given only `ecs` and the roster files, so a sim file that imports
 //! `ui_client/`, the host `res.zig` or `sdl3` fails the step. The `test` block names every file,
-//! because Zig analyses a file only when something references it.
+//! because Zig analyses a file only when something references it, except the files it cannot
+//! compile: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, so the library root
+//! (`src/root.zig`) names them.
 
 const std = @import("std");
 
@@ -30,7 +32,6 @@ pub const Band = res.Band;
 pub const hours_to_secs = res.hours_to_secs;
 pub const ecs = @import("./ecs.zig");
 pub const events = @import("./events.zig");
-pub const log = @import("./log.zig");
 pub const baselines = @import("./baselines.zig");
 pub const roster = @import("./roster.zig");
 pub const save_file = @import("./save_file.zig");
@@ -80,6 +81,7 @@ pub const kernel = struct {
     pub const dist = @import("./kernel/dist.zig");
     pub const reload = @import("./kernel/reload.zig");
     pub const text = @import("./kernel/text.zig");
+    pub const log = @import("./kernel/log.zig");
 };
 
 test {
@@ -88,7 +90,6 @@ test {
     _ = res;
     _ = ecs;
     _ = events;
-    _ = log;
     _ = baselines;
     _ = roster;
     _ = save_file;

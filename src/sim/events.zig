@@ -31,7 +31,7 @@
 
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
-const log = @import("./log.zig");
+const log = @import("./kernel/log.zig");
 const market = @import("./market.zig");
 const Band = @import("./res.zig").Band;
 const Sim = @import("./res.zig").Sim;

@@ -73,7 +73,7 @@ the theme's values, or `Resources`' contents. `src/ui_client/` binds it to this 
 `res.game.events` rather than calling a system, and read the outcome in the world next frame. The UI build holds `*const World`: a page or template reads components, resources and queries (`src/sim/queries/`) and writes events. No page holds a mutable world; the fixture harness seeds a run through events too (`NewRun`, `DebugPoke`).
 
 ```
-src/sim/                     the simulation: state.zig and schedule.zig (the run's states and the systems each runs, in order), roster.zig (the authored roster: its files, its definitions, the spawn of what an agent owns), save_file.zig (the save file: its shape and its read and write), market.zig (the shapes of trade: the passerby, the Coin Merchant and the Exchange), systems/ (the systems, the operations they carry out, and the run made into a save and back), queries/ (the reads systems and the UI share: each returns one answer, and none imports systems/), kernel/ (barebones shared utilities that import only `std` and each other: the math, the file watch)
+src/sim/                     the simulation: state.zig and schedule.zig (the run's states and the systems each runs, in order), roster.zig (the authored roster: its files, its definitions, the spawn of what an agent owns), save_file.zig (the save file: its shape and its read and write), market.zig (the shapes of trade: the passerby, the Coin Merchant and the Exchange), systems/ (the systems, the operations they carry out, and the run made into a save and back), queries/ (the reads systems and the UI share: each returns one answer, and none imports systems/), kernel/ (barebones shared utilities that import only `std`, third-party packages such as `sdl3`, and each other: the math, the file watch, the log, the font backend, the embedded assets)
 src/sim/ecs.zig              the ECS instantiated over this game's components, tags, sim.Resources
 src/sim/res.zig              sim.Resources: what a system may reach, embedded in the host Resources as `game`
 src/ecs/                     the ECS engine — imports nothing from the game
@@ -85,7 +85,9 @@ game type. `tools/boundary_check.sh` (tier 3) holds both engines to importing on
 `builtin` and their own files.
 
 The sim (`src/sim/`, reached as `ha.sim`) sits beside all of this and knows nothing about the
-UI.
+UI. Two files under it are the exception, and `sim/root.zig` names neither, so `test-sim`
+never compiles them: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`. The library root
+(`src/root.zig`) names them.
 
 ## Conventions
 
