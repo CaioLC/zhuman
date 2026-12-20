@@ -78,7 +78,7 @@ const entries = [_][]const u8{
 /// The entry `HA_DEBUG_PAGE` names, if its value is one of `entries` (any other truthy value
 /// just opens the page on its first entry).
 fn requestedEntry(res: *const ha.host.Resources) ?usize {
-    const raw = res.env("HA_DEBUG_PAGE") orelse return null;
+    const raw = res.dev.debug_page orelse return null;
     for (entries, 0..) |name, i| if (eq(name, raw)) return i;
     return null;
 }

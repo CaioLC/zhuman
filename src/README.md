@@ -919,7 +919,8 @@ text is parsed once and each field read on its own, so a bad field keeps its def
 good ones load: a value of the wrong type, an enum name this build lacks, or a brightness off
 80–140 or its 5-step grid is rejected (not clamped); an unknown field is ignored; text that is
 not ZON is every default. What was wrong is logged once, and the file is not written until a
-setting changes. Under `HA_FIXTURE` or `HA_DEBUG_PAGE` the file is neither read nor written.
+setting changes. Under `HA_FIXTURE` or `HA_DEBUG_PAGE` (`host.Dev`, read once at launch) the
+file is neither read nor written.
 
 The pages edit `res.settings` in place; the host compares it each frame with what
 the file holds (`config.Store`) and writes a change once the settings have held still
@@ -987,7 +988,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its events after the tick (`hearSaves`) |
 | `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `host` (the host resources) and `sim` (the simulation root). It names the two files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
-| `host.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings` (`config.Settings`), `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
+| `host.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings` (`config.Settings`), `dev` (the developer harnesses the environment asked for at launch, `Dev`), `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
 | `ecs/` | the ECS engine package: `World(comps, tags)`, the queries, `Events`, `run`, `States`, `Schedule` (see `ecs/README.md`) |
 
 `sim/` is the simulation: its root, the schema, the resources a system may reach, and the ECS bound to them.

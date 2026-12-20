@@ -160,6 +160,9 @@ const App = struct {
     /// The settings file and when to write it (`config.Store`); `setup` copies what it read
     /// into `resources.settings`.
     settings_file: config.Store = .{},
+    /// The developer harnesses the environment asks for, read once in `init`; `setup` copies
+    /// them into `resources.dev`.
+    dev: ha.host.Dev = .{},
     /// The saved window mode is fullscreen and not yet entered. It is entered after the first
     /// frame is presented, the way the settings panel enters it, because a window made
     /// fullscreen before it has presented leaves the screen frozen for seconds on Windows
@@ -171,7 +174,8 @@ const App = struct {
         try sdl.ttf.init();
         // The settings are read before the window exists, so it opens at their size and mode.
         const pref_dir = openPrefDir(process.io);
-        const settings_store = openSettings(process.io, process.gpa, process.environ_map, pref_dir);
+        const dev = ha.host.Dev.fromEnv(process.environ_map);
+        const settings_store = openSettings(process.io, process.gpa, dev, pref_dir);
         const settings = settings_store.written;
         // Sized to the BUILD panel, the tallest screen: five shelves of tiles, wide enough
         // from Act II's three-digit prices that they wrap two to a row.
@@ -211,6 +215,7 @@ const App = struct {
             .platform_cursors = ui_client.PlatformCursors.init(pages.palette.theme),
             .pref_dir = pref_dir,
             .settings_file = settings_store,
+            .dev = dev,
             .fullscreen_at_launch = settings.window == .fullscreen,
         };
     }
@@ -233,11 +238,8 @@ const App = struct {
     /// Read the settings file from the preference folder. Under a developer harness
     /// (`HA_FIXTURE`, `HA_DEBUG_PAGE`) the player's file is neither read nor written: the
     /// harness renders at the defaults, and what it sets is not the player's choice.
-    fn openSettings(io: std.Io, gpa: std.mem.Allocator, environ: *const std.process.Environ.Map, pref_dir: ?std.Io.Dir) config.Store {
-        const fixture = environ.get("HA_FIXTURE") orelse "";
-        const debug = environ.get("HA_DEBUG_PAGE") orelse "";
-        if (fixture.len > 0) return .{};
-        if (debug.len > 0 and !std.mem.eql(u8, debug, "0") and !std.ascii.eqlIgnoreCase(debug, "false")) return .{};
+    fn openSettings(io: std.Io, gpa: std.mem.Allocator, dev: ha.host.Dev, pref_dir: ?std.Io.Dir) config.Store {
+        if (dev.harness()) return .{};
         const dir = pref_dir orelse return .{};
         return .init(dir, config.read(io, dir, gpa));
     }
@@ -247,6 +249,7 @@ const App = struct {
         self.font = try ha.font.Fonts.init(allocator, ha.assets.font, ui_client.style.default_font);
         self.resources = try Resources.init(allocator, self.io, self.environ, &self.font, &self.renderer, self.window);
         self.resources.settings = self.settings_file.written;
+        self.resources.dev = self.dev;
         // Resolve the reduced-motion policy once here: on only when `HA_REDUCED_MOTION`
         // asks for it. `build_ui` projects it onto `view.reduced_motion` each frame.
         self.resources.motion = ui_client.resolveMotionFromEnv(self.environ);

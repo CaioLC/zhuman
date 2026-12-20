@@ -263,6 +263,32 @@ pub const TitleState = struct {
 };
 
 
+/// The developer harnesses the environment asks for, read once at launch (`fromEnv`, in
+/// `main.zig`). `HA_FIXTURE` names a fixture to render instead of the game; `HA_DEBUG_PAGE` opens
+/// the template-audit page, on the entry it names if it names one. Under either, the player's
+/// settings file is neither read nor written.
+pub const Dev = struct {
+    /// The fixture `HA_FIXTURE` names, or null when it is unset or empty.
+    fixture: ?[]const u8 = null,
+    /// `HA_DEBUG_PAGE`'s value when it opens the page: set, and not empty, `0` or `false`.
+    debug_page: ?[]const u8 = null,
+
+    pub fn fromEnv(environ: *const std.process.Environ.Map) Dev {
+        const fixture = environ.get("HA_FIXTURE") orelse "";
+        const debug = environ.get("HA_DEBUG_PAGE") orelse "";
+        const off = debug.len == 0 or std.mem.eql(u8, debug, "0") or std.ascii.eqlIgnoreCase(debug, "false");
+        return .{
+            .fixture = if (fixture.len > 0) fixture else null,
+            .debug_page = if (off) null else debug,
+        };
+    }
+
+    /// Whether a harness runs instead of the game.
+    pub fn harness(self: Dev) bool {
+        return self.fixture != null or self.debug_page != null;
+    }
+};
+
 /// The save slots as the slot list shows them: what each of the saves folder's files holds
 /// (`sim.res.saves`; the folder is `game.saves_dir`, which the host opens at startup, null when
 /// saving is unavailable), and the host's cursors on the save handlers' events. A slot click in the
@@ -413,6 +439,8 @@ pub const Resources = struct {
     /// The player's settings (`sim/formats/config.zig`), kept between launches in the settings
     /// file.
     settings: config.Settings = .{},
+    /// The developer harnesses asked for at launch.
+    dev: Dev = .{},
     saves: SaveSlots = .{},
     /// A web address a link asked to open this frame (`pages/templates/web_link.zig`), a
     /// string that outlives the frame. The host opens it in the system's browser between

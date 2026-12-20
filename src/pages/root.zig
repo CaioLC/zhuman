@@ -77,7 +77,7 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     // Every page returns its roots in draw order (a dialog's root after the shell it covers).
     // The game is the normal route. The template audit harness is an explicit developer
     // opt-in via a truthy `HA_DEBUG_PAGE` value.
-    if (debugRequested(ui_ctx.res)) {
+    if (ui_ctx.res.dev.debug_page != null) {
         ui_ctx.res.route = .game;
         // The harness samples the live player, so it begins a run if none has begun.
         const states = &ui_ctx.res.game.states;
@@ -88,7 +88,7 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     // The deterministic fixture harness: `HA_FIXTURE=<name>` seeds one named screen state and
     // renders it through the production page. A developer opt-in like the debug page; off unless
     // the variable is set and non-empty. See `fixture.zig`.
-    if (fixtureRequested(ui_ctx.res)) |name| return try withMenu(ui_ctx, try fixture.build_fixture(ui_ctx, world, name));
+    if (ui_ctx.res.dev.fixture) |name| return try withMenu(ui_ctx, try fixture.build_fixture(ui_ctx, world, name));
 
     // The curtain is the UI's response to `ActEnded`, heard with its own cursor. The world has
     // crossed into the next act; the curtain holds it still while the player reads.
@@ -164,25 +164,6 @@ fn withMenu(ctx: *uic.UiCtx, roots: uic.Trees) !uic.Trees {
     try all.appendSlice(ctx.arena, roots);
     try all.append(ctx.arena, menu.root);
     return all.items;
-}
-
-/// Whether to route to the template-audit harness instead of the game. Debug mode is off by
-/// default; any non-empty value other than `0` or `false` explicitly enables it.
-fn debugRequested(res: *const ha.host.Resources) bool {
-    const raw = res.env("HA_DEBUG_PAGE") orelse return false;
-    if (raw.len == 0) return false;
-    if (std.mem.eql(u8, raw, "0")) return false;
-    if (std.ascii.eqlIgnoreCase(raw, "false")) return false;
-    return true;
-}
-
-/// The requested fixture name from `HA_FIXTURE`, or null when the variable is unset or empty.
-/// The name is borrowed from the process environment and routed by `fixture.build_fixture`,
-/// which falls back to the first catalog entry for an unknown name.
-fn fixtureRequested(res: *const ha.host.Resources) ?[]const u8 {
-    const raw = res.env("HA_FIXTURE") orelse return null;
-    if (raw.len == 0) return null;
-    return raw;
 }
 
 test {
