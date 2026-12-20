@@ -11,7 +11,7 @@ const uic = ha.ui_client;
 const style = uic.style;
 const Style = style.Style;
 const El = uic.elements.El;
-const Playback = ha.res.Playback;
+const Playback = ha.host.Playback;
 
 
 /// Open the session menu. The menu owns the temporary pause it introduces.

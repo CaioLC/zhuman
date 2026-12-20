@@ -8,7 +8,7 @@
 //! fact into a verdict without a ctx. Every comparison of two amounts goes through one
 //! tolerance, `delta_eps`.
 //!
-//! A **leaf module**, like `theme.zig`: it imports only that, so `res.zig` can hold a `Roles`
+//! A **leaf module**, like `theme.zig`: it imports only that, so `host.zig` can hold a `Roles`
 //! on `View` without an import cycle.
 
 const std = @import("std");

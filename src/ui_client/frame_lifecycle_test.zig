@@ -36,7 +36,7 @@ const measure = @import("./measure.zig");
 const route = @import("./route.zig");
 const replay = @import("./replay.zig");
 const semantics = @import("./semantics.zig");
-const Resources = @import("../res.zig").Resources;
+const Resources = @import("../host.zig").Resources;
 
 const UiCtx = cb.UiCtx;
 const Node = cb.Node;

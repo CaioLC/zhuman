@@ -183,7 +183,7 @@ const Node = uic.Node;
 const el = uic.elements;
 
 const GenRig = struct {
-    res: ha.res.Resources,
+    res: ha.host.Resources,
     arena: std.heap.ArenaAllocator,
     ui: UiCtx,
     driver: uic.FrameDriver,

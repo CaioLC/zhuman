@@ -4,7 +4,7 @@ const std = @import("std");
 const ui = @import("ui");
 const sdl = @import("sdl3");
 const theme = @import("./theme.zig");
-const Resources = @import("../res.zig").Resources;
+const Resources = @import("../host.zig").Resources;
 const editor = @import("./editor.zig");
 const Id = @import("../sim/kernel/text.zig").Id;
 

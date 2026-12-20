@@ -7,7 +7,7 @@ const std = @import("std");
 const ha = @import("ha");
 const uic = ha.ui_client;
 const style = uic.style;
-const res_mod = ha.res;
+const res_mod = ha.host;
 const Screen = res_mod.MenuScreen;
 const menu_dialog = @import("./menu_dialog.zig").menu_dialog;
 

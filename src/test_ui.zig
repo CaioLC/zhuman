@@ -5,7 +5,7 @@
 //! complete project `test` step. See `build.zig`'s `test-ui` step.
 //!
 //! Lives in `src/` (not `src/ui_client/`) so its module path covers `ui_client/` and
-//! `res.zig` — Zig forbids `@import`ing files above a module's root. The engine's own tests
+//! `host.zig` — Zig forbids `@import`ing files above a module's root. The engine's own tests
 //! run from its package (`build.zig`), in this step and in `test`. Referencing
 //! `features/root.zig` runs the `comptime` conformance check over the feature `list`;
 //! `refAllDecls` then forces the concrete composition/feature/draw bodies to compile

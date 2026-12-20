@@ -17,7 +17,7 @@ const input_mod = @import("input.zig");
 const frame_mod = @import("frame.zig");
 const route = @import("route.zig");
 const view = @import("view.zig");
-const Resources = @import("../res.zig").Resources;
+const Resources = @import("../host.zig").Resources;
 
 pub const UiCtx = cb.UiCtx;
 pub const Trees = frame_mod.Trees;

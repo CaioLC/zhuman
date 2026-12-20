@@ -30,7 +30,7 @@ const MarketFixture = struct {
     }
 };
 
-fn control(res: *const ha.res.Resources, name: []const u8) ?uic.SemanticNode {
+fn control(res: *const ha.host.Resources, name: []const u8) ?uic.SemanticNode {
     for (res.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
     return null;
 }

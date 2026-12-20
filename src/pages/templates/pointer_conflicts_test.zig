@@ -18,7 +18,7 @@ const UiCtx = uic.UiCtx;
 const Node = uic.Node;
 const El = el.El;
 const Trees = uic.Trees;
-const Resources = ha.res.Resources;
+const Resources = ha.host.Resources;
 
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;

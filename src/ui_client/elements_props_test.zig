@@ -19,7 +19,7 @@ const expectEqual = std.testing.expectEqual;
 const scales = [_]f32{ 1, 2 };
 
 const Rig = struct {
-    res: @import("../res.zig").Resources,
+    res: @import("../host.zig").Resources,
     arena: std.heap.ArenaAllocator,
     ui: UiCtx,
 

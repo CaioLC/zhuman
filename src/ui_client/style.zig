@@ -545,7 +545,7 @@ test "apply: decorations + padding write; inert text style on a non-text node is
 
     // `apply` scales padding/gap by `ctx.res.view.scale`, so give it a real ctx with
     // the default view (scale 1) rather than `undefined`.
-    var resources: @import("../res.zig").Resources = undefined;
+    var resources: @import("../host.zig").Resources = undefined;
     resources.view = .{};
     var ctx = cb.UiCtx.init(&resources, std.testing.allocator, arena.allocator());
     defer ctx.deinit();
@@ -688,7 +688,7 @@ test "apply: tint does not disturb text ink; text ink does not disturb svg tint"
 // resolve against known colors and rules read published interaction bits.
 const KitFixture = struct {
     arena: std.heap.ArenaAllocator,
-    resources: @import("../res.zig").Resources,
+    resources: @import("../host.zig").Resources,
     ctx: UiCtx,
 
     fn init() !*KitFixture {

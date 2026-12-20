@@ -27,19 +27,19 @@ const PageFixture = struct {
     }
 };
 
-fn control(res: *const ha.res.Resources, name: []const u8) ?uic.SemanticNode {
+fn control(res: *const ha.host.Resources, name: []const u8) ?uic.SemanticNode {
     for (res.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
     return null;
 }
 
 /// One frame of the page, then a tick of the simulation, as `main.zig` runs them.
-fn step(r: *uic.Replay, w: *World, res: *ha.res.Resources, events: []const uic.replay.Event) !void {
+fn step(r: *uic.Replay, w: *World, res: *ha.host.Resources, events: []const uic.replay.Event) !void {
     try r.frame(events);
     ha.sim.schedule.tick(w, &res.game);
 }
 
 /// Click the control named `name`, then let two frames apply and stamp what it changed.
-fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, w: *World, res: *ha.res.Resources, name: []const u8) !void {
+fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, w: *World, res: *ha.host.Resources, name: []const u8) !void {
     const c = control(res, name) orelse {
         std.debug.print("no control named \"{s}\"\n", .{name});
         return error.NoSuchControl;

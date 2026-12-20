@@ -42,7 +42,7 @@ pub fn build_ui(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
 
 /// Make the screen change a fade was leading to. Runs on the frame the dark is whole, before
 /// the route is read, so the new screen is the one that comes up out of it.
-fn arrive(ctx: *uic.UiCtx, next: ha.res.Transition) void {
+fn arrive(ctx: *uic.UiCtx, next: ha.host.Transition) void {
     switch (next) {
         .arrival => title_page.openArrival(ctx),
         .run => title_page.beginRun(ctx),
@@ -99,7 +99,7 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
         // world has already crossed, so there is no Act I screen left to fade from.
         if (ev.act == .act_one and ui_ctx.res.curtain.show(&ui_ctx.res.playback)) {
             ui_ctx.res.scene = .{};
-            ui_ctx.res.fade.dip(ha.res.FadeState.curtain_in_s);
+            ui_ctx.res.fade.dip(ha.host.FadeState.curtain_in_s);
         }
     }
 
@@ -169,7 +169,7 @@ fn withMenu(ctx: *uic.UiCtx, roots: uic.Trees) !uic.Trees {
 
 /// Whether to route to the template-audit harness instead of the game. Debug mode is off by
 /// default; any non-empty value other than `0` or `false` explicitly enables it.
-fn debugRequested(res: *const ha.res.Resources) bool {
+fn debugRequested(res: *const ha.host.Resources) bool {
     const raw = res.env("HA_DEBUG_PAGE") orelse return false;
     if (raw.len == 0) return false;
     if (std.mem.eql(u8, raw, "0")) return false;
@@ -180,7 +180,7 @@ fn debugRequested(res: *const ha.res.Resources) bool {
 /// The requested fixture name from `HA_FIXTURE`, or null when the variable is unset or empty.
 /// The name is borrowed from the process environment and routed by `fixture.build_fixture`,
 /// which falls back to the first catalog entry for an unknown name.
-fn fixtureRequested(res: *const ha.res.Resources) ?[]const u8 {
+fn fixtureRequested(res: *const ha.host.Resources) ?[]const u8 {
     const raw = res.env("HA_FIXTURE") orelse return null;
     if (raw.len == 0) return null;
     return raw;

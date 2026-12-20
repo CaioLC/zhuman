@@ -82,7 +82,7 @@ const OldFn = fn (Facts, Interaction) Want;
 /// A control owner (marked as `control` marks it) and a label under it, over the default theme,
 /// whose ten roles are ten distinct colours.
 const Rig = struct {
-    res: ha.res.Resources,
+    res: ha.host.Resources,
     arena: std.heap.ArenaAllocator,
     ctx: UiCtx,
     owner: *Node,
@@ -552,7 +552,7 @@ const ThumbFixture = struct {
 };
 
 const ThumbRig = struct {
-    res: ha.res.Resources,
+    res: ha.host.Resources,
     arena: std.heap.ArenaAllocator,
     ui: UiCtx,
     driver: uic.FrameDriver,

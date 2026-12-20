@@ -122,8 +122,8 @@ pub fn build(b: *std.Build) void {
     });
     ui_test_mod.addImport("sdl3", sdl3.module("sdl3"));
     ui_test_mod.addImport("ui", ui_mod);
-    // `res.zig` embeds `sim/res.zig`, which carries the authored roster and the event store, and
-    // decodes the embedded images, and the UI tests compile `res.zig`, so the roster files, the
+    // `host.zig` embeds `sim/res.zig`, which carries the authored roster and the event store, and
+    // decodes the embedded images, and the UI tests compile `host.zig`, so the roster files, the
     // asset files and the `ecs` package resolve here too.
     ui_test_mod.addImport("ecs", ecs_mod);
     embed(b, ui_test_mod, &roster_files);

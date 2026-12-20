@@ -181,7 +181,7 @@ fresh one), `config: Config` the tuning, `time: Time` this frame's real and simu
 `requested: Requested` what the player has asked of the run (the difficulty, *Difficulty*),
 `catalog` the authored roster, `events` the event store (*Events*, below); `hours_to_secs`
 lives beside them. Every field has a default, so
-a sim test builds `sim.Resources{}` whole. The host's `Resources` (`res.zig`) embeds it as the
+a sim test builds `sim.Resources{}` whole. The host's `Resources` (`host.zig`) embeds it as the
 field `game` beside its own: the platform, input, the UI registries, playback, menu, route,
 title, scene, fade, demo, settings, saves and view. The UI reads the simulation through `ctx.res.game.sim`,
 `ctx.res.game.config`, `ctx.res.game.catalog` directly and writes events through
@@ -974,14 +974,14 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 ## Module map
 
-`src/` is the host: the program, its resources, the library root and the test roots, with the game's palette and design tokens. `palette.zig` and `tokens.zig` live here rather than in `pages/` because they import `ui_client/` by relative path and the host `res.zig` carries the palette's resource hues: a file under `pages/` belongs to the executable module, and one file cannot sit in two modules.
+`src/` is the host: the program, its resources, the library root and the test roots, with the game's palette and design tokens. `palette.zig` and `tokens.zig` live here rather than in `pages/` because they import `ui_client/` by relative path and the host `host.zig` carries the palette's resource hues: a file under `pages/` belongs to the executable module, and one file cannot sit in two modules.
 
 | File | Holds |
 |---|---|
 | `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its events after the tick (`hearSaves`) |
-| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `palette`, `tokens`, `res` (the host resources), `settings_file` (from `sim/formats/`) and `sim` (the simulation root). It names the three files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` or the host |
+| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `palette`, `tokens`, `host` (the host resources), `settings_file` (from `sim/formats/`) and `sim` (the simulation root). It names the three files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` or the host |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
-| `res.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
+| `host.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
 | `palette.zig` | the game's palette — the ten `Theme` roles, the terminal ground, and the six resource hues |
 | `tokens.zig` | the non-color design tokens, in logical px |
 | `ecs/` | the ECS engine package: `World(comps, tags)`, the queries, `Events`, `run`, `States`, `Schedule` (see `ecs/README.md`) |
@@ -1059,7 +1059,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `../kernel/dist.zig`, `../kernel/text.zig`, the components, the tags and `ecs.zig` |
 | `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for `Sim`, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
-| `settings_file.zig` | the settings file: its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written (see *Settings*). It reads and writes the host's `Settings`, so it imports `res.zig` |
+| `settings_file.zig` | the settings file: its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written (see *Settings*). It reads and writes the host's `Settings`, so it imports `host.zig` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
 
@@ -1070,7 +1070,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `query.zig` | the catalog query parser |
 | `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `Band`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
 
-Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`res.zig`), `ui_client/` or SDL but three files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, and `formats/settings_file.zig` imports `res.zig`. `sim/root.zig` names none of the three, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
+Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`host.zig`), `ui_client/` or SDL but three files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, and `formats/settings_file.zig` imports `host.zig`. `sim/root.zig` names none of the three, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
 
 `dist`'s `.fixed` kind is exempt from the `scaleOf` 0.2 floor: a fixed draw is its number exactly, so a fixed zero deposits nothing rather than a phantom 0.2.
 

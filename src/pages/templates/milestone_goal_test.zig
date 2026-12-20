@@ -45,7 +45,7 @@ const ShelterFixture = struct {
 };
 
 /// The published control named `name`, or null.
-fn controlNamed(res: *const ha.res.Resources, name: []const u8) ?uic.SemanticNode {
+fn controlNamed(res: *const ha.host.Resources, name: []const u8) ?uic.SemanticNode {
     for (res.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
     return null;
 }

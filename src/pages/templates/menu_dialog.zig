@@ -19,7 +19,7 @@ const uic = ha.ui_client;
 const style = uic.style;
 const Style = style.Style;
 const El = uic.elements.El;
-const res_mod = ha.res;
+const res_mod = ha.host;
 const Screen = res_mod.MenuScreen;
 const Summary = ha.sim.formats.save_file.Summary;
 

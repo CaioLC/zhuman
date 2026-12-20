@@ -108,7 +108,7 @@ pub const Spec = struct {
     pixel_density: f32 = 1,
     /// The settings' UI scale the fixture renders at. The logical space shrinks by its factor,
     /// as `view.computeZoomed` does for the live setting.
-    ui_scale: ha.res.Settings.UiScale = .p100,
+    ui_scale: ha.host.Settings.UiScale = .p100,
     /// The game clock, in whole in-game days. Fixes the header's day counter deterministically
     /// (the production page derives the day from `sim.elapsed`).
     day: u32 = 1,
@@ -137,9 +137,9 @@ pub const Spec = struct {
     /// Open on the first frame with the session menu showing.
     menu_open: bool = false,
     /// The menu's screen when `menu_open` (save, load, settings, quit).
-    menu_screen: ha.res.MenuScreen = .menu,
+    menu_screen: ha.host.MenuScreen = .menu,
     /// The title screen's screen and the attract loop's pinned time (`state = .title`).
-    title_screen: ha.res.TitleScreen = .menu,
+    title_screen: ha.host.TitleScreen = .menu,
     attract_s: f32 = 6,
     /// The active catalog's search text and sort on the first frame (ACTIONS or BUILD).
     query: ?[]const u8 = null,
@@ -593,7 +593,7 @@ pub fn find(name: []const u8) ?Spec {
 /// Convert one pre-base fixture dimension to whole SDL client pixels. Specs stay in the
 /// prototype's logical space; the default UI base factor is applied only at the window boundary.
 fn physicalWindowDimension(logical: f32) f32 {
-    return @round(logical * ha.res.Settings.UiScale.base);
+    return @round(logical * ha.host.Settings.UiScale.base);
 }
 
 /// The deterministic view metrics a spec resolves to, computed the same way `build_ui`'s

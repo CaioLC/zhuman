@@ -43,7 +43,7 @@ const RecipeRig = struct {
     fonts: ha.font.Fonts,
     surface: ha.sdl.surface.Surface,
     renderer: ha.sdl.render.Renderer,
-    res: ha.res.Resources,
+    res: ha.host.Resources,
     arena: std.heap.ArenaAllocator,
     ui: uic.UiCtx,
     driver: uic.FrameDriver,

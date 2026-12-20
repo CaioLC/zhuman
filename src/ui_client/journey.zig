@@ -141,7 +141,7 @@ pub const Scene = struct {
 // stamped and registered by hand, keyboard scripted, focus/activation/dismissal read back.
 
 const testing = std.testing;
-const Resources = @import("../res.zig").Resources;
+const Resources = @import("../host.zig").Resources;
 const key_of = ui.key;
 
 const Rig = struct {

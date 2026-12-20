@@ -13,7 +13,7 @@
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
 //! That module is given only `ecs` and the roster files, so a sim file that imports
-//! `ui_client/`, the host `res.zig` or `sdl3` fails the step. The `test` block names every file,
+//! `ui_client/`, the host `host.zig` or `sdl3` fails the step. The `test` block names every file,
 //! because Zig analyses a file only when something references it, except the files it cannot
 //! compile: `kernel/font.zig` and `kernel/assets.zig` import `sdl3` and
 //! `formats/settings_file.zig` imports the host, so the library root (`src/root.zig`) names them.

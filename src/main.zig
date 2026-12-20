@@ -5,7 +5,7 @@ const ha = @import("ha");
 const ui_client = ha.ui_client;
 const sdl = ha.sdl;
 const pages = @import("./pages/root.zig");
-const Resources = ha.res.Resources;
+const Resources = ha.host.Resources;
 
 // CONFIGS
 const fps = 60;
@@ -489,7 +489,7 @@ fn hearSaves(res: *Resources) void {
     }
     var refused = store.readerAt(events.Refused, &res.saves.heard.refused);
     while (refused.next()) |f| switch (f.event) {
-        .save_run => res.menu.setFlash(if (f.reason == .write_failed) "Could not save." else ha.res.SaveSlots.cannot_save),
+        .save_run => res.menu.setFlash(if (f.reason == .write_failed) "Could not save." else ha.host.SaveSlots.cannot_save),
         .load_run => |i| res.menu.setFlash(std.mem.print(&buf, "Could not load slot {d}.", .{@as(u32, i) + 1}) catch "Could not load."),
         else => {},
     };
@@ -639,7 +639,7 @@ test "the host hears a save as the menu's note and the slot it filled, and a loa
     try testing.expectEqual(@as(usize, 0), res.game.events.len(events.BeginLabor));
     try testing.expectEqual(ha.sim.GameState.act_one, res.game.states.current);
     try testing.expectEqual(@as(f32, 6.5), world.get(0, ha.sim.comp.Vigor).?.v);
-    try testing.expectEqual(ha.res.Route.game, res.route);
+    try testing.expectEqual(ha.host.Route.game, res.route);
     try testing.expect(res.playback.paused);
     try testing.expect(!res.menu.open);
     try testing.expectEqual(@as(?u64, null), res.log_heard);
@@ -667,11 +667,11 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
     _ = res.game.events.writer(events.SaveRun).push(.{ .slot = 0 });
     tickAndHear(&world, &res);
     res.game.sim.difficulty = .temperate;
-    try testing.expectEqual(ha.res.Settings.Difficulty.temperate, res.settings.difficulty);
+    try testing.expectEqual(ha.host.Settings.Difficulty.temperate, res.settings.difficulty);
 
     _ = res.game.events.writer(events.LoadRun).push(.{ .slot = 0 });
     tickAndHear(&world, &res);
-    try testing.expectEqual(ha.res.Settings.Difficulty.harsh, res.settings.difficulty);
+    try testing.expectEqual(ha.host.Settings.Difficulty.harsh, res.settings.difficulty);
     store.flush(testing.io, testing.allocator, res.settings);
-    try testing.expectEqual(ha.res.Settings.Difficulty.harsh, ha.settings_file.read(testing.io, tmp.dir, testing.allocator).difficulty);
+    try testing.expectEqual(ha.host.Settings.Difficulty.harsh, ha.settings_file.read(testing.io, tmp.dir, testing.allocator).difficulty);
 }

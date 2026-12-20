@@ -8,8 +8,8 @@
 //! here knows those palettes exist.
 //!
 //! A **leaf module** on purpose — it imports only `sdl3`, never the engine or
-//! `ctx_binding`. That is what lets `res.zig` hold a `Theme` on `View` without an import
-//! cycle (`res.zig` → this → `sdl3`, and nothing points back).
+//! `ctx_binding`. That is what lets `host.zig` hold a `Theme` on `View` without an import
+//! cycle (`host.zig` → this → `sdl3`, and nothing points back).
 
 const std = @import("std");
 const sdl3 = @import("sdl3");

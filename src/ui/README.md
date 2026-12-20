@@ -54,12 +54,12 @@ Node(comptime RenderData: type)                                           // the
 Colors are host-side too: the engine has no `Color` type. A payload on `RenderData` is
 whatever the host puts there (here, SDL's `pixels.Color`), carried opaquely.
 
-The host supplies, *one layer up* (`src/ui_client/` + `src/res.zig`): the
+The host supplies, *one layer up* (`src/ui_client/` + `src/host.zig`): the
 concrete bindings `pub const UiCtx = ui.Ctx(UiState, Interaction, Resources)` and
 `pub const Node = ui.Node(RenderData)` (`ctx_binding.zig`), the `Interaction` type, the
 paint-feature registry + `attach` mixins (`features/`), the content elements and style
 fold (`elements.zig` / `style.zig`), the render walk (`draw.zig`), and `Resources` itself.
-`ui_client/` + `res.zig` are the template for how a host binds it. (The engine type is `Ctx`;
+`ui_client/` + `host.zig` are the template for how a host binds it. (The engine type is `Ctx`;
 the host names its binding `UiCtx`.)
 
 **This folder is a package.** `build.zig` exposes one module, `ui`, rooted at `root.zig`, and

@@ -120,7 +120,7 @@ pub fn control(ctx: *UiCtx, node: *Node, opts: Options) UiCtx.Interaction {
 
 const std = @import("std");
 const testing = std.testing;
-const Resources = @import("../res.zig").Resources;
+const Resources = @import("../host.zig").Resources;
 
 const Rig = struct {
     res: Resources,

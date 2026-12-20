@@ -1069,7 +1069,7 @@ size to pre-warm. The face is JetBrains Mono NL; its provenance and license are 
 `docs/fonts.md`.
 
 `theme.zig` is a **leaf**: it imports only `sdl3`, never the engine or `ctx_binding`. That
-is what lets `res.zig` hold a `Theme` on `View` with no import cycle — `res.zig` → this →
+is what lets `host.zig` hold a `Theme` on `View` with no import cycle — `host.zig` → this →
 `sdl3`, and nothing points back. It also carries the color math (`mix`, `rgb`) that a
 palette blend and a pulsing readout both need.
 

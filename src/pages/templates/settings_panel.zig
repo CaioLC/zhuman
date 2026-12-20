@@ -17,7 +17,7 @@ const uic = ha.ui_client;
 const style = uic.style;
 const Style = style.Style;
 const El = uic.elements.El;
-const Settings = ha.res.Settings;
+const Settings = ha.host.Settings;
 
 const slider_mod = @import("./slider.zig");
 

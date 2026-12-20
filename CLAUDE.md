@@ -75,7 +75,7 @@ the theme's values, or `Resources`' contents. `src/ui_client/` binds it to this 
 ```
 src/sim/                     the simulation: state.zig and schedule.zig (the run's states and the systems each runs, in order), market.zig (the shapes of trade: the passerby, the Coin Merchant and the Exchange), systems/ (the systems, the operations they carry out, and the run made into a save and back), queries/ (the reads systems and the UI share: each returns one answer, and none imports systems/), formats/ (the files the run reads and writes: roster.zig, the authored roster with its definitions and the spawn of what an agent owns; save_file.zig, the save file's shape and its read and write; settings_file.zig, the player's settings), kernel/ (barebones shared utilities that import only `std`, third-party packages such as `sdl3`, and each other: the math, the file watch, the log, the font backend, the embedded assets)
 src/sim/ecs.zig              the ECS instantiated over this game's components, tags, sim.Resources
-src/sim/res.zig              sim.Resources: what a system may reach, embedded in the host Resources as `game`
+src/sim/res.zig              sim.Resources: what a system may reach, embedded in the host Resources (`src/host.zig`) as `game`
 src/ecs/                     the ECS engine — imports nothing from the game
 ```
 

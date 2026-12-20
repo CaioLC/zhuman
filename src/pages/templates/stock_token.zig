@@ -556,7 +556,7 @@ test "the overlay eases out over its duration and lands on its ends" {
 
 const replay_test = struct {
     const Rig = struct {
-        res: ha.res.Resources,
+        res: ha.host.Resources,
         arena: std.heap.ArenaAllocator,
         ui: UiCtx,
         driver: uic.FrameDriver,

@@ -146,7 +146,7 @@ test "scroll thumb drag maps track travel to clamped content offset" {
 }
 
 test "scroll thumb captures through outside motion and applies release position" {
-    var resources: @import("../res.zig").Resources = undefined;
+    var resources: @import("../host.zig").Resources = undefined;
     resources.input = .{};
     resources.cursor = .{};
     var ctx = cb.UiCtx.init(&resources, std.testing.allocator, undefined);

@@ -7,7 +7,7 @@ const std = @import("std");
 const ha = @import("ha");
 const uic = ha.ui_client;
 const style = uic.style;
-const res_mod = ha.res;
+const res_mod = ha.host;
 const td = @import("./trade_dialog.zig");
 
 const testing = std.testing;
