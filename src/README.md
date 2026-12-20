@@ -382,8 +382,8 @@ The `handle` sets:
 | `reload.reload` | `RosterChanged` | re-reads `assets/roster/` and swaps the catalog in (`reload.swap`), or keeps it and logs why |
 | `holdings.holdings` | `Deposit` | lands each deposit on the holder's entity for its good or spawns it, rebuilds every `Holdings` |
 | `labor.labor` | `BeginLabor` | `actions.begin`: pays and starts the work, `WorkBegun` |
-| `build.build` | `BeginBuild` | `capital.begin`: pays and starts the build, `WorkBegun` |
-| `build.cancel` | `CancelBuild` | `capital.cancel_build`: the salvage of the price's item lines, `BuildCancelled` |
+| `builds.build` | `BeginBuild` | `capital.begin`: pays and starts the build, `WorkBegun` |
+| `builds.cancel` | `CancelBuild` | `capital.cancel_build`: the salvage of the price's item lines, `BuildCancelled` |
 | `generators.generators_toggle` | `ToggleGenerator` | the agent's generator's next mode, on → auto → off → on |
 | `generators.generators_attach` | `AttachRecipe` | the recipe the agent's generator runs: another swaps in and starts the cycle again |
 | `generators.generators_collect` | `CollectGenerator` | a ready cycle collected (`generators.quote`), `Collected` |
@@ -1011,7 +1011,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `tick.zig` | the tick systems, in tick order |
 | `labor.zig` | the `BeginLabor` handler |
-| `build.zig` | the `BeginBuild` and `CancelBuild` handlers |
+| `builds.zig` | the `BeginBuild` and `CancelBuild` handlers. Not `build.zig`: ZLS takes any file of that name for a build script and compiles it as the root of a module of its own |
 | `generators.zig` | the `ToggleGenerator`, `AttachRecipe` and `CollectGenerator` handlers, and the `generators` update system |
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `SetRation` handler |
