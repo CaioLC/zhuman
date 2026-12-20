@@ -23,7 +23,7 @@ const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const tags = @import("../tags.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;

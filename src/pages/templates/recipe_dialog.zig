@@ -15,7 +15,7 @@ const std = @import("std");
 const ha = @import("ha");
 
 const comp = ha.sim.comp;
-const roster = ha.sim.roster;
+const roster = ha.sim.formats.roster;
 const capital = ha.sim.queries.capital;
 const effects = ha.sim.queries.effects;
 const generators = ha.sim.queries.generators;

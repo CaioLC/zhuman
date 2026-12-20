@@ -5,7 +5,7 @@
 
 const market = @import("./market.zig");
 const capital = @import("./capital.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const market_mod = @import("../market.zig");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");

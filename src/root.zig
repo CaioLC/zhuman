@@ -14,7 +14,7 @@ pub const assets = @import("./sim/kernel/assets.zig");
 pub const palette = @import("./palette.zig");
 pub const tokens = @import("./tokens.zig");
 pub const res = @import("./res.zig");
-pub const settings_file = @import("./settings_file.zig");
+pub const settings_file = @import("./sim/formats/settings_file.zig");
 pub const sim = @import("./sim/root.zig");
 
 test {

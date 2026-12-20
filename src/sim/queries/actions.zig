@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const effects = @import("./effects.zig");
 const ledger = @import("./ledger.zig");
 const holdings = @import("./holdings.zig");

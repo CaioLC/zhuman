@@ -26,7 +26,7 @@ pub fn labor(
 
 const testing = std.testing;
 const comp = @import("../components.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const Id = @import("../kernel/text.zig").Id;
 
 fn rig() !Resources {

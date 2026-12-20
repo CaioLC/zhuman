@@ -11,7 +11,7 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const text = @import("../kernel/text.zig");
 const holdings = @import("./holdings.zig");
 

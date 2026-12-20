@@ -228,7 +228,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         }
     } else if (eq(name, "action_tile")) {
         if (player.get()) |a| {
-            const forage = ha.sim.roster.find_recipe(&ctx.res.game.catalog, "forage") orelse return null;
+            const forage = ha.sim.formats.roster.find_recipe(&ctx.res.game.catalog, "forage") orelse return null;
             // Sized as the ACTIONS grid sizes it.
             const lane = try stage.box("at", .{ .w = .{ .fixed = 300 }, .h = .fit_children }, .{});
             const pace: f32 = if (views.outlook(world, &ctx.res.game, a[0])) |o| o.pace else 1;
@@ -238,7 +238,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                     .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.action_tile_height },
                     .flow = .{ .dir = .column, .main = .center },
                 }, .{});
-                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .recipe = ha.sim.roster.id_of(forage) });
+                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .recipe = ha.sim.formats.roster.id_of(forage) });
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});
@@ -249,7 +249,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             // live and a ready tile collects, as in the pane.
             fixtureGoods(ctx, a[0], &.{.{ .WireSnares, 1 }});
             fixtureMode(ctx, world, a[0], .WireSnares, .on);
-            const def = ha.sim.roster.find_good(&ctx.res.game.catalog, tag.WireSnares) orelse return null;
+            const def = ha.sim.formats.roster.find_good(&ctx.res.game.catalog, tag.WireSnares) orelse return null;
             const lane = try stage.box("gt", .{ .w = .{ .fixed = 300 }, .h = .fit_children }, .{});
             // The snares land a frame after their poke.
             if (ha.sim.queries.holdings.find(world, a[0], .WireSnares)) |building| {
@@ -387,7 +387,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         _ = try t.eating_policy(demo, "ep", 50, true);
     } else if (eq(name, "capital_row")) {
         if (player.get()) |a| {
-            const snares = ha.sim.roster.find_recipe(&ctx.res.game.catalog, "make_wire_snares") orelse return null;
+            const snares = ha.sim.formats.roster.find_recipe(&ctx.res.game.catalog, "make_wire_snares") orelse return null;
             if (views.build(world, &ctx.res.game, a[0], snares)) |q| {
                 // Act I's lanes; the demo owns the row's tracks, as the BUILD list does, and is
                 // the framed table's width (the lane less the scroll gutter), which the row spans.
@@ -415,11 +415,11 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         // pins; what is held is a sample, floored as the live card floors it.
         const demo = try stage.box("milestone_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children, .flow = .{ .dir = .column }, .gap = 10 }, .{});
         const cat = &ctx.res.game.catalog;
-        const recipe = ha.sim.roster.raised_by(cat, "Shelter") orelse {
+        const recipe = ha.sim.formats.roster.raised_by(cat, "Shelter") orelse {
             try stage.label("na", "(the roster raises no shelter)", .{});
             return null;
         };
-        const def = ha.sim.roster.raises(cat, recipe) orelse return null;
+        const def = ha.sim.formats.roster.raises(cat, recipe) orelse return null;
         const price = ha.sim.queries.effects.price(recipe, ctx.res.game.sim.difficulty);
         const words = @import("./templates/act_one_surface.zig").build_shelf.milestone.?;
         const bl = @import("./templates/build_list.zig");
@@ -445,7 +445,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const paid = try a.alloc(t.MilestoneRequirement, gates.len + 1);
         const on_hand = try a.alloc(t.MilestoneRequirement, gates.len + 1);
         for (gates, 0..) |gid, i| {
-            const label = try std.ascii.allocUpperString(a, if (ha.sim.roster.find_recipe(cat, gid)) |r| r.name else gid);
+            const label = try std.ascii.allocUpperString(a, if (ha.sim.formats.roster.find_recipe(cat, gid)) |r| r.name else gid);
             locked[i] = .{ .label = label, .value = if (i == 0) "owned" else "needed", .met = i == 0 };
             paid[i] = .{ .label = label, .value = "owned", .met = true };
             on_hand[i] = paid[i];

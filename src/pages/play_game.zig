@@ -108,8 +108,8 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         // other.
         const recipes = trade_owner.state(uic.UiState.RecipeState);
         if (workspace.surface.pick_recipe) |bi| recipes.* = .{ .open = true, .bi = bi };
-        if (opts.open_recipes) |name| if (ha.sim.roster.find_good_named(&ctx.res.game.catalog, name)) |g| if (g.tag(tag.Building)) {
-            recipes.* = .{ .open = true, .bi = @intFromEnum(ha.sim.roster.tag_of(g)) };
+        if (opts.open_recipes) |name| if (ha.sim.formats.roster.find_good_named(&ctx.res.game.catalog, name)) |g| if (g.tag(tag.Building)) {
+            recipes.* = .{ .open = true, .bi = @intFromEnum(ha.sim.formats.roster.tag_of(g)) };
         };
         if (overlay == null) overlay = try t.recipe_overlay(ctx, world, e, recipes);
     }
@@ -180,8 +180,8 @@ fn buyCopy(ware: Ware) Copy {
 }
 
 /// A BUY lot's effect: a good's roster `copy`, a stockpile's own note.
-fn buyEffect(cat: *const ha.sim.roster.Catalog, ware: Ware) []const u8 {
-    if (barter.goodOf(ware)) |good| if (ha.sim.roster.find_good_named(cat, @tagName(good))) |g| if (g.copy) |c| if (c.len > 0) return c;
+fn buyEffect(cat: *const ha.sim.formats.roster.Catalog, ware: Ware) []const u8 {
+    if (barter.goodOf(ware)) |good| if (ha.sim.formats.roster.find_good_named(cat, @tagName(good))) |g| if (g.copy) |c| if (c.len > 0) return c;
     return buyCopy(ware).effect;
 }
 

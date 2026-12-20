@@ -10,7 +10,7 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const ecs = @import("../ecs.zig");
 const holdings = @import("../queries/holdings.zig");
 

@@ -19,7 +19,7 @@ const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const res_mod = @import("../res.zig");
 // The reads of `queries/generators.zig`, named one by one, since the module's own name is this
 // file's `generators` system.

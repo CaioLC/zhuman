@@ -21,7 +21,7 @@ const Style = style.Style;
 const El = uic.elements.El;
 const res_mod = ha.res;
 const Screen = res_mod.MenuScreen;
-const Summary = ha.sim.save_file.Summary;
+const Summary = ha.sim.formats.save_file.Summary;
 
 const modal_mod = @import("./modal.zig");
 const frame_mod = @import("./dialog_frame.zig");

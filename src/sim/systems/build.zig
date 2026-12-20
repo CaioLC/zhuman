@@ -4,12 +4,18 @@
 //! `capital`.
 
 const std = @import("std");
-const ecs = @import("../ecs.zig");
-const events = @import("../events.zig");
-const capital = @import("./capital.zig");
-const Resources = @import("../res.zig").Resources;
+const testing = std.testing;
 
+const comp = @import("../components.zig");
+const ecs = @import("../ecs.zig");
 const World = ecs.World;
+const events = @import("../events.zig");
+const Id = @import("../kernel/text.zig").Id;
+const holdings = @import("../queries/holdings.zig");
+const Resources = @import("../res.zig").Resources;
+const roster = @import("../formats/roster.zig");
+const capital = @import("./capital.zig");
+const stacks_sys = @import("./stacks.zig");
 
 pub fn build(
     w: *World,
@@ -38,13 +44,6 @@ pub fn cancel(
 }
 
 // ============================ Tests ==========================================
-
-const testing = std.testing;
-const comp = @import("../components.zig");
-const roster = @import("../roster.zig");
-const holdings = @import("../queries/holdings.zig");
-const stacks_sys = @import("./stacks.zig");
-const Id = @import("../kernel/text.zig").Id;
 
 fn rig() !Resources {
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };

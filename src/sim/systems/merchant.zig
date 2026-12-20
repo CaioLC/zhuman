@@ -28,7 +28,7 @@ const ledger_sys = @import("./ledger.zig");
 const capital = @import("./capital.zig");
 const res_mod = @import("../res.zig");
 const market_mod = @import("../market.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 // The reads of `queries/merchant.zig`, named one by one, since the module's own name is this
 // file's `merchant` system.
 const amount = @import("../queries/merchant.zig").amount;

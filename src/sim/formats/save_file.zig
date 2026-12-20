@@ -35,12 +35,12 @@
 //! world: `systems/save.zig` makes the run a `Save` (`capture`) and a `Save` the run (`apply`).
 
 const std = @import("std");
-const comp = @import("./components.zig");
-const tags = @import("./tags.zig");
-const res_mod = @import("./res.zig");
-const market_mod = @import("./market.zig");
-const logmod = @import("./kernel/log.zig");
-const GameState = @import("./state.zig").GameState;
+const comp = @import("../components.zig");
+const tags = @import("../tags.zig");
+const res_mod = @import("../res.zig");
+const market_mod = @import("../market.zig");
+const logmod = @import("../kernel/log.zig");
+const GameState = @import("../state.zig").GameState;
 
 const Allocator = std.mem.Allocator;
 const Sim = res_mod.Sim;
@@ -64,7 +64,7 @@ pub const v4_hand_axe: usize = 5;
 pub const max_bytes: usize = 4 * 1024 * 1024;
 
 /// Every tag, by its declaration name.
-const Tag = @import("./ecs.zig").Tag;
+const Tag = @import("../ecs.zig").Tag;
 
 /// The plain components: saved as they are, under these field names of `AgentSave`.
 pub const plain = .{

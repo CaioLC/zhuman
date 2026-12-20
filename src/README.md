@@ -660,7 +660,7 @@ and returns the `Refused.Reason`, a quote's `market.Refusal` mapped onto it by n
 (`barter.reasonOf`). The market's shapes and reads stay world-free; `barter` is the only place
 a `Quote` meets an entity.
 
-## The authored roster (`sim/roster.zig`, `assets/roster/`)
+## The authored roster (`sim/formats/roster.zig`, `assets/roster/`)
 
 The goods with the buildings among them, and the recipes, which are everything an agent does,
 are data: `assets/roster/goods.zon` and `assets/roster/recipes.zon`. `std.zon.parse` reads each
@@ -825,7 +825,7 @@ despawned, and work in progress on a recipe they lack stops, with a line in the 
 repeat are keyed by the recipe's id or the good's tag, so focus survives a reload that reorders
 a file.
 
-## Saves (`sim/save_file.zig`, `sim/systems/save.zig`)
+## Saves (`sim/formats/save_file.zig`, `sim/systems/save.zig`)
 
 A run is the world, `Sim` and the state, and a save holds those three as one ZON file, written
 by `std.zon.stringify` and read by `std.zon.parse`. The file's shape (`Save`), its write and its
@@ -891,7 +891,7 @@ the game with the menu and the curtain closed and the simulation paused, sets th
 setting to the save's, and forgets the log lines already announced (`log_heard`). With no saves
 folder every slot is disabled and the game runs without saving.
 
-## Settings (`settings_file.zig`)
+## Settings (`sim/formats/settings_file.zig`)
 
 `Resources.settings` — difficulty, UI scale, brightness, text and window — are kept between
 launches in `settings.zon`, in the same preference folder as the saves. The file is ZON, a
@@ -979,9 +979,8 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | File | Holds |
 |---|---|
 | `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its events after the tick (`hearSaves`) |
-| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `palette`, `tokens`, `res` (the host resources), `settings_file` and `sim` (the simulation root). It names the two files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` |
+| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `palette`, `tokens`, `res` (the host resources), `settings_file` (from `sim/formats/`) and `sim` (the simulation root). It names the three files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` or the host |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
-| `settings_file.zig` | the settings file: its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written (see *Settings*) |
 | `res.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
 | `palette.zig` | the game's palette — the ten `Theme` roles, the terminal ground, and the six resource hues |
 | `tokens.zig` | the non-color design tokens, in logical px |
@@ -991,7 +990,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.baselines`, `sim.roster`, `sim.save_file`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the three folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.baselines`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, the reach seen-set (`std.EnumSet` of the buildings' tags), the passerby encounter, the merchant visit, the Exchange, `population`, a stand-in (see `../docs/branch_roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
 | `market.zig` | the shapes of trade, held on `Sim` and read and written by the passerby, barter, merchant and Exchange systems and queries: a trader's memory (its level bounds `max_level` and `passerby_swing`, the chances of a reprice, `Flow`); the passerby's encounter (`Phase`, `Ware`, `Encounter`, `Schedule`) and what a visit's clock did (`Event`); the transfer grammar (`Item`, `Line`, `Bundle`, `Direction`, `Refusal`, `Quote`) and the board's food rates (`food_ask`, `food_bid`); the Coin Merchant (`merchant.Visit`, `merchant.Schedule`, and its stand-in lots: `merchant.Lot`, each term a `roster.ItemAmount`, `merchant.lots` and `merchant.group_of`, the lot each item's price level is kept at); and the Exchange (`exchange.State`, its price `exchange.cost`, a `roster.Cost`, and the population it waits on, `exchange.people_needed`). Imports `std` and the roster |
@@ -1000,8 +999,6 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame, which runs the run's save and load before the sets |
 | `baselines.zig` | the fresh-agent baseline, read from the component defaults |
-| `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `kernel/dist.zig`, `kernel/text.zig`, the components, the tags and `ecs.zig` |
-| `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for `Sim`, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
 | `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the events a page writes under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
 `sim/systems/` holds the systems the schedule runs, the operations they carry out (a verb or a build begun and finished, a payment, a deposit, the body's settling), and the run's save and load, which `tick` runs before the sets. An operation writes, and takes `*World` from the system that calls it; what it reads first, the gate it asks (`capital.quote`, `actions.quote`) and the ownership it checks (`capital.ownsMilestone`, `actions.holds`, …), is a query (`sim/queries/`, below).
@@ -1056,6 +1053,14 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `font.zig` | `Fonts`, a lazy size → `ttf.Font` cache. One font per point size. Imports `sdl3` |
 | `assets.zig` | the files the game draws with, compiled in (`font`, `icons`, `svg`), and `texture`, an embedded image decoded into a texture. Imports `sdl3` |
 
+`sim/formats/` holds the files the game reads and writes: the authored roster, the save file and the settings file.
+
+| File | Holds |
+|---|---|
+| `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `../kernel/dist.zig`, `../kernel/text.zig`, the components, the tags and `ecs.zig` |
+| `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for `Sim`, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
+| `settings_file.zig` | the settings file: its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written (see *Settings*). It reads and writes the host's `Settings`, so it imports `res.zig` |
+
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
 
 | File | Holds |
@@ -1065,7 +1070,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `query.zig` | the catalog query parser |
 | `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `Band`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
 
-Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`res.zig`), `ui_client/` or SDL but two files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`. `sim/root.zig` names neither, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
+Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`res.zig`), `ui_client/` or SDL but three files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, and `formats/settings_file.zig` imports `res.zig`. `sim/root.zig` names none of the three, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
 
 `dist`'s `.fixed` kind is exempt from the `scaleOf` 0.2 floor: a fixed draw is its number exactly, so a fixed zero deposits nothing rather than a phantom 0.2.
 

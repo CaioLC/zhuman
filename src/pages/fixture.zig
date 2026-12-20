@@ -679,7 +679,7 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, sp
     for (b.goods) |pair| {
         pokes.push(.{ .good = .{ .good = pair.good, .count = pair.n } });
         if (pair.recipe == null and pair.mode == null) continue;
-        const def = ha.sim.roster.find_good_named(cat, @tagName(pair.good)) orelse continue;
+        const def = ha.sim.formats.roster.find_good_named(cat, @tagName(pair.good)) orelse continue;
         const gen = def.component(comp.Generator) orelse continue;
         const held = ha.sim.queries.holdings.find(world, pokes.agent, pair.good) orelse continue;
         if (pair.recipe) |id| pokes.push(.{ .attach = .{ .building = held, .slot = slotOf(&gen, id) } });
@@ -688,8 +688,8 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, sp
 
     if (spec.building) |id| building(pokes, cat, id);
     // An action in progress, two thirds done (the running tile's underbar).
-    if (spec.working) |id| if (ha.sim.roster.find_recipe(cat, id)) |r| {
-        pokes.push(.{ .busy = .{ .doing = .{ .labor = ha.sim.roster.id_of(r) }, .left = 1.0 / 3.0 } });
+    if (spec.working) |id| if (ha.sim.formats.roster.find_recipe(cat, id)) |r| {
+        pokes.push(.{ .busy = .{ .doing = .{ .labor = ha.sim.formats.roster.id_of(r) }, .left = 1.0 / 3.0 } });
     };
 
     // A seeded state is set, not reached: the Act I buildings already listed and affordable are
@@ -700,15 +700,15 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, sp
 /// Stockpile `name` (a `roster.Cost` field) at `n`, as that much of its good in `stockpile_goods`:
 /// `n` over what one unit of it counts for, and none of any other good held that counts toward
 /// it (the run's start food). A stockpile the table has no good for seeds nothing.
-fn stockpile(pokes: Pokes, world: *const World, cat: *const ha.sim.roster.Catalog, name: []const u8, n: u32) void {
+fn stockpile(pokes: Pokes, world: *const World, cat: *const ha.sim.formats.roster.Catalog, name: []const u8, n: u32) void {
     inline for (stockpile_goods) |entry| if (std.mem.eql(u8, entry[0], name)) {
         const C = @field(comp, ha.sim.kernel.text.pascal(entry[0]));
         for (cat.goods) |*g| {
-            const good = ha.sim.roster.tag_of(g);
+            const good = ha.sim.formats.roster.tag_of(g);
             if (good == entry[1] or g.component(C) == null) continue;
             if (ha.sim.queries.holdings.amount(world, pokes.agent, good) > 0) pokes.push(.{ .good = .{ .good = good, .count = 0 } });
         }
-        const def = ha.sim.roster.find_good_named(cat, @tagName(entry[1])) orelse return;
+        const def = ha.sim.formats.roster.find_good_named(cat, @tagName(entry[1])) orelse return;
         const per = def.component(C) orelse return;
         if (per.v <= 0) return;
         const count: u32 = @intFromFloat(@round(@as(f32, @floatFromInt(n)) / per.v));
@@ -726,9 +726,9 @@ fn slotOf(gen: *const comp.Generator, id: []const u8) ?u8 {
 }
 
 /// A build with recipe `id` in progress, half done (Act I's BUILD row with its cancel corner).
-fn building(pokes: Pokes, cat: *const ha.sim.roster.Catalog, id: []const u8) void {
-    const r = ha.sim.roster.find_recipe(cat, id) orelse return;
-    pokes.push(.{ .busy = .{ .doing = .{ .build = ha.sim.roster.id_of(r) }, .left = 0.5 } });
+fn building(pokes: Pokes, cat: *const ha.sim.formats.roster.Catalog, id: []const u8) void {
+    const r = ha.sim.formats.roster.find_recipe(cat, id) orelse return;
+    pokes.push(.{ .busy = .{ .doing = .{ .build = ha.sim.formats.roster.id_of(r) }, .left = 0.5 } });
 }
 
 /// Build the fixture: write the frame's events (`write`), resize the real window to the spec's
@@ -811,7 +811,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
 
 /// The first frame's catalog state: `sort` with the ACTIONS pane's kind, hidden set and hidden
 /// view folded in. Null when the spec seeds none of them, so the view keeps its own.
-fn catalogOf(spec: Spec, cat: *const ha.sim.roster.Catalog) ?uic.UiState.CatalogState {
+fn catalogOf(spec: Spec, cat: *const ha.sim.formats.roster.Catalog) ?uic.UiState.CatalogState {
     if (spec.sort == null and spec.kind == .all and spec.hidden.len == 0 and !spec.show_hidden) return null;
     var cs = spec.sort orelse uic.UiState.CatalogState{};
     cs.kind = @intFromEnum(spec.kind);
@@ -832,8 +832,8 @@ const testing = std.testing;
 const Rig = struct { res: ha.sim.res.Resources, world: World, player: Entity };
 
 fn seedRig(spec: Spec) !Rig {
-    var diag: ha.sim.roster.Diagnostics = .{};
-    var res: ha.sim.res.Resources = .{ .catalog = try ha.sim.roster.load(testing.allocator, ha.sim.roster.shipped, &diag) };
+    var diag: ha.sim.formats.roster.Diagnostics = .{};
+    var res: ha.sim.res.Resources = .{ .catalog = try ha.sim.formats.roster.load(testing.allocator, ha.sim.formats.roster.shipped, &diag) };
     errdefer res.catalog.deinit();
     var world = try World.init(testing.allocator);
     errdefer world.deinit();
@@ -937,7 +937,7 @@ test "seed writes the exact balances a fixture names and leaves others at baseli
     const cat = &rig.res.catalog;
     const tally = holdings.tally(&rig.world, e).?;
     for ([_][]const u8{ "chop_wood", "go_fish", "hunt" }) |verb| {
-        try testing.expect(ha.sim.queries.effects.held(cat, &tally, ha.sim.roster.find_recipe(cat, verb).?));
+        try testing.expect(ha.sim.queries.effects.held(cat, &tally, ha.sim.formats.roster.find_recipe(cat, verb).?));
     }
 }
 

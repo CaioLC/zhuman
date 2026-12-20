@@ -1,11 +1,11 @@
 //! `roster` — this maps goods and recipes into game data. All files are on `assets/roster/*.zon`,
 //! and this is where they are found, read and loaded.
 const std = @import("std");
-const dist = @import("./kernel/dist.zig");
-const text = @import("./kernel/text.zig");
-const comp = @import("./components.zig");
-const tag = @import("./tags.zig");
-const ecs = @import("./ecs.zig");
+const dist = @import("../kernel/dist.zig");
+const text = @import("../kernel/text.zig");
+const comp = @import("../components.zig");
+const tag = @import("../tags.zig");
+const ecs = @import("../ecs.zig");
 
 const Allocator = std.mem.Allocator;
 const Act = comp.Milestone.Act;

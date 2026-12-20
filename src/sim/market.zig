@@ -44,7 +44,7 @@
 //! supersession.
 
 const std = @import("std");
-const roster = @import("./roster.zig");
+const roster = @import("./formats/roster.zig");
 
 // ============================ A trader's memory ================================
 //

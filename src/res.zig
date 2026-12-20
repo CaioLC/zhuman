@@ -1,7 +1,7 @@
 const std = @import("std");
 const sdl = @import("sdl3");
-const roster = @import("./sim/roster.zig");
-const savemod = @import("./sim/save_file.zig");
+const roster = @import("./sim/formats/roster.zig");
+const savemod = @import("./sim/formats/save_file.zig");
 const simres = @import("./sim/res.zig");
 const thememod = @import("./ui_client/theme.zig");
 const fontmod = @import("./sim/kernel/font.zig");
@@ -322,7 +322,7 @@ pub const Settings = struct {
 /// saving is unavailable), and the host's cursors on the save handlers' events. A slot click in the
 /// session menu or the title's Continue writes `SaveRun` or `LoadRun`, the tick carries it out
 /// (`sim/systems/save.zig`), and the host hears `Saved`, `Loaded` and their refusals after it
-/// (`main.zig`); the file format is `sim/save_file.zig`.
+/// (`main.zig`); the file format is `sim/formats/save_file.zig`.
 pub const SaveSlots = struct {
     pub const count = simres.saves.slot_count;
     /// One cursor per event the host hears, past the last one it heard.

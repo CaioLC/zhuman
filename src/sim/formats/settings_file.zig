@@ -17,7 +17,7 @@
 //! and nothing is written.
 
 const std = @import("std");
-const Settings = @import("./res.zig").Settings;
+const Settings = @import("../../res.zig").Settings;
 
 const Allocator = std.mem.Allocator;
 

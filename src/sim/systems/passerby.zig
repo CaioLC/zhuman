@@ -11,7 +11,7 @@ const tag = @import("../tags.zig");
 const events = @import("../events.zig");
 const capital = @import("../queries/capital.zig");
 const market = @import("../queries/market.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const res_mod = @import("../res.zig");
 const market_mod = @import("../market.zig");
 

@@ -10,7 +10,7 @@ const exchange = @import("../queries/exchange.zig");
 const ledger_sys = @import("./ledger.zig");
 const res_mod = @import("../res.zig");
 const market_mod = @import("../market.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 
 const World = ecs.World;
 const Reason = events.Refused.Reason;

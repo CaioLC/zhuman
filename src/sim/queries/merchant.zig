@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const market = @import("./market.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const tags = @import("../tags.zig");
 const market_mod = @import("../market.zig");
 

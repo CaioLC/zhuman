@@ -5,7 +5,7 @@
 
 const ecs = @import("../ecs.zig");
 const comp = @import("../components.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const effects = @import("./effects.zig");
 const res_mod = @import("../res.zig");
 

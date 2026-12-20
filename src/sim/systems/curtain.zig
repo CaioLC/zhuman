@@ -11,7 +11,7 @@ const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
 const res_mod = @import("../res.zig");
 const capital = @import("../queries/capital.zig");
-const roster = @import("../roster.zig");
+const roster = @import("../formats/roster.zig");
 const States = @import("../state.zig").States;
 
 const World = ecs.World;

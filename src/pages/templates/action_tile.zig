@@ -350,7 +350,7 @@ pub fn action_tile(
     parent: El,
     world: *const World,
     e: Entity,
-    recipe: *const ha.sim.roster.Recipe,
+    recipe: *const ha.sim.formats.roster.Recipe,
     q: ha.sim.queries.actions.Quote,
     pace: f32,
     hide: Hide,

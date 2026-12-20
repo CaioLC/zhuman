@@ -7,7 +7,7 @@
 const std = @import("std");
 const ha = @import("ha");
 
-const roster = ha.sim.roster;
+const roster = ha.sim.formats.roster;
 const uic = ha.ui_client;
 const el = uic.elements;
 const style = uic.style;

@@ -13,7 +13,7 @@ const El = uic.elements.El;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 const Tag = ha.sim.ecs.Tag;
-const roster = ha.sim.roster;
+const roster = ha.sim.formats.roster;
 const Catalog = roster.Catalog;
 const MarketState = uic.UiState.MarketState;
 

@@ -5,18 +5,18 @@
 //! `systems` (what the schedule runs, the operations it carries out, and the run's save and load,
 //! which `tick` runs before the schedule's sets), `queries`
 //! (the reads: each returns one answer from components, resources and the roster, and imports
-//! nothing under `systems/`) and
+//! nothing under `systems/`),
 //! `kernel` (the shared utilities, barebones: a kernel file imports `std`, third-party packages
-//! and other kernel files, nothing else of the simulation). `roster` is the authored roster: its
-//! files, its definitions, and the spawn of what an agent owns. `save_file` is the save file: its
-//! shape, its write and its read.
+//! and other kernel files, nothing else of the simulation) and `formats` (the files the run reads
+//! and writes: `roster`, the authored roster with its definitions and the spawn of what an agent
+//! owns, and `save_file`, the save file's shape, its write and its read).
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
 //! That module is given only `ecs` and the roster files, so a sim file that imports
 //! `ui_client/`, the host `res.zig` or `sdl3` fails the step. The `test` block names every file,
 //! because Zig analyses a file only when something references it, except the files it cannot
-//! compile: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, so the library root
-//! (`src/root.zig`) names them.
+//! compile: `kernel/font.zig` and `kernel/assets.zig` import `sdl3` and
+//! `formats/settings_file.zig` imports the host, so the library root (`src/root.zig`) names them.
 
 const std = @import("std");
 
@@ -33,8 +33,6 @@ pub const hours_to_secs = res.hours_to_secs;
 pub const ecs = @import("./ecs.zig");
 pub const events = @import("./events.zig");
 pub const baselines = @import("./baselines.zig");
-pub const roster = @import("./roster.zig");
-pub const save_file = @import("./save_file.zig");
 pub const state = @import("./state.zig");
 pub const GameState = state.GameState;
 pub const States = state.States;
@@ -84,6 +82,11 @@ pub const kernel = struct {
     pub const log = @import("./kernel/log.zig");
 };
 
+pub const formats = struct {
+    pub const roster = @import("./formats/roster.zig");
+    pub const save_file = @import("./formats/save_file.zig");
+};
+
 test {
     _ = comp;
     _ = tag;
@@ -91,12 +94,11 @@ test {
     _ = ecs;
     _ = events;
     _ = baselines;
-    _ = roster;
-    _ = save_file;
     _ = state;
     _ = schedule;
     std.testing.refAllDecls(systems);
     std.testing.refAllDecls(queries);
     std.testing.refAllDecls(kernel);
+    std.testing.refAllDecls(formats);
     _ = @import("./playthrough.zig");
 }
