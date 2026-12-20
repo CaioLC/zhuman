@@ -42,14 +42,14 @@ The implementation is not a browser port and must not grow a CSS or DOM interpre
 - Shelter and Exchange share one milestone component. Passerby, Merchant, and Exchange share one market-strip/trade-dialog skeleton with identity-specific wording.
 - Rail collapse is remembered separately for ACTIONS and BUILD. Entering a focus view (MARKET) forces collapse each time without overwriting those memories.
 - ACTIONS and BUILD retain the four-line event log and the merchant/activity strips. The focus views hide them.
-- **Parity rule.** Zig reproduces the prototypes visually and functionally; only content (goods, prices, names) may differ. A screen whose backend does not exist yet is built against a stub or fixture, never omitted.
+- **Parity rule.** Zig reproduces the prototypes visually and functionally; only content (goods, prices, names) may differ. The UI is built for Act I only: a later act's screen waits for its backend (section 1) and is not built ahead of it against a stub or fixture.
 
 ## 1. Delivery order
 
 1. **Simulation:** [`branch_roadmap.md`](branch_roadmap.md) in its order: what an agent holds, then Act II's catalog, ledgers, population, deciders and exchange.
 2. **Hardening:** lifecycle tests, keyboard-only journeys, performance and leak checks, provenance (`QA-*`; Act II's domain tests are the branch roadmap's QA-05).
 
-Live Act II UI requires typed ledgers and catalog snapshots (the branch roadmap's `ACT2-01..07`); a fixture-backed screen is not product completion. The gaps in section 2 block nothing in this order and are picked up where a consumer needs them.
+Live Act II UI requires typed ledgers and catalog snapshots (the branch roadmap's `ACT2-01..07`); a fixture-backed screen is not product completion. Until then Act II has no page: `act_two` and `act_three` show the play page, and the Act II page returns on that backend with the template forms only it used (the compact tile and stockline, the SETTLEMENT panel and its flows, the Merchant's and the Exchange's strip and dialog identities, the BUILD shelf's composed Exchange goal and the buildings an earlier act carries). The gaps in section 2 block nothing in this order and are picked up where a consumer needs them.
 
 ## 2. Engine and host gaps — `src/ui/`, `src/ui_client/`, the shell
 

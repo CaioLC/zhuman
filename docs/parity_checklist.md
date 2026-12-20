@@ -64,23 +64,13 @@ classes separately as listed below.
 | `act_one_w560`      | narrow layout, 560 width class | `act-i.html` ≤560 media query |
 | `act_one_w440`      | narrow layout, 440 width class | `act-i.html` ≤440 media query |
 | `act_one_hidpi`     | reference width at 2× DPI | `act-i.html` (crispness, not layout) |
-| `act_two_actions`   | Act II shell ACTIONS / catalog | `act-ii.html`, `legacy/act-ii-focus-actions.png` |
-| `act_two_build`     | Act II shell BUILD / recipe catalog | `legacy/act-ii-focus-build.png` |
-| `act_two_w560`      | Act II narrow, 560 width class | `act-ii.html` ≤560 media query |
-| `act_two_build_w560` | Act II BUILD stacked: the page scrolls, the table takes its height | `act-ii.html` ≤560 media query |
 | `act_one_actions_generators` | Act I ACTIONS with the GENERATORS kind toggle pressed: the owned generators alone | `act-i.html?kind=generator#actions` |
-| `act_two_actions_hidden` | Act II ACTIONS on the hidden view: Burn charcoal and the auto Garden bed hidden, dashed and dim | `act-ii.html?hidden=Burn%20charcoal,Garden%20bed&showhidden=1#actions` |
-| `act_two_collapsed` | Act II Status rail collapsed | `act-ii.html?holdings=collapsed` |
-| `act_two_exchange`  | the Exchange card opened, locked | `act-ii.html?exchangeopen=1#build` |
-| `act_two_exchange_ready` | the Exchange ready to build | `act-ii.html` (state of `refreshExchangeMilestone`) |
-| `act_two_exchange_standing` | Act III identity: `◆ EXCHANGE`, `Act III`, `ACT III OPEN` | `act-ii.html?exchange=standing` |
-| `act_two_market` / `act_one_market` | each act's MARKET, a focus view: an inventory of the goods held, a name and an amount per row, paged; the strips and log aside, the Status rail collapsed | none: no prototype shows it |
-| `act_one_trade` / `act_two_trade` | the trade dialog over each act | `act-i.html?modal=merchant`, `act-ii.html?modal=merchant` |
+| `act_one_market` | MARKET, a focus view: an inventory of the goods held, a name and an amount per row, paged; the strips and log aside, the Status rail collapsed | none: no prototype shows it |
+| `act_one_trade` | the trade dialog over the page | `act-i.html?modal=merchant` |
 | `act_one_menu` / `menu_save` / `menu_settings` / `menu_quit` | the session menu and its screens | `menu.html`, `menu.html?screen=…` |
 | `act_one_focus` | focus-visible: three Tabs in | any page, keyboard focus |
 | `act_one_oversized` | the terminal capped and centred in a 1400×1000 window | `act-i.html` in a large window |
 | `act_one_reduced_motion` | the terminal under reduced motion (the rail snaps) | `prefers-reduced-motion: reduce` |
-| `act_two_trade_w560` | the trade dialog at 560: one column, lot copy wrapping | `trade.html` ≤760 media query |
 | `menu_settings_w560` | the session menu at 560: `min(620, w-28)` wide | `menu.html` at 560 |
 | `title_w560` | the title at 560: 700px tall on the ground, the stockline wrapping clear of the run context | `title.html` at 560 |
 | `act_one_build_query` | BUILD searched `type:tool`, sorted by TIME ascending | `act-i.html` BUILD with a query and a sort |
@@ -89,10 +79,6 @@ classes separately as listed below.
 | `act_one_shelter_busy` | the Shelter's inputs on hand, the hands on a Spear: `hands busy` / `HANDS BUSY` | `act-i.html?shelter=busy&shelteropen=1` |
 | `act_one_shelter_building` / `_building_closed` | the Shelter half built, details open and closed: accent rail, `building · 3.0d left`, `50%`, `■ BUILDING` with its underbar, the order `240 paid` | `act-i.html?shelter=building&shelteropen=1`, `act-i.html?shelter=building` |
 | `act_one_trade_sell` | the passerby dialog on SELL | `trade.html` SELL |
-| `act_two_actions_filtered` | ACTIONS filtered `out:food` | `act-ii.html` ACTIONS with a query |
-| `act_two_build_none` | BUILD with a query nothing answers (the active build is not filtered out) | `act-ii.html` BUILD, empty result |
-| `act_two_trade_sell` / `_sold_out` / `_poor` | the merchant on SELL; with lots sold out; with every lot refused for coin | `trade.html` SELL, sold out, refusal |
-| `act_two_exchange_unfunded` | the Exchange's conditions met, its inputs short | `act-ii.html` Exchange card, unfunded |
 | `title` / `title_settings` / `title_credits` | the title screen and its screens | `title.html`, `title.html?screen=…` |
 
 `tools/capture_prototypes.ps1` captures the prototype side of the same names in headless Edge at
@@ -108,7 +94,7 @@ screenshot of each fixture is read against the matching prototype reference abov
 ### Global visual grammar
 Dark-only terminal, square corners, regular-weight monospace, tight density, one-pixel lines, the
 accent/warn/danger/good role usage, no unapproved rounded cards. Evidenced across every `act_one_*`
-and `act_two_*` fixture — the grammar is global, so any capture shows a violation. The role colors
+fixture — the grammar is global, so any capture shows a violation. The role colors
 come from one theme (`src/palette.zig` → `res.view.theme`); hairlines snap through `paint.hairline`.
 
 ### Focus and disabled states
@@ -122,7 +108,7 @@ focus-visible follows focus. The *visual* half (outline color/offset) is read fr
 ### Overflow
 Terminal/dialog clip correctly; scroll regions do not paint or hit outside; scrollbar gutter stable;
 long single-line cells ellipsize; multiline copy wraps; no hidden control becomes unreachable at
-narrow widths. Evidenced by the narrow captures (`act_one_w760/w560/w440`, `act_two_w560`) and the
+narrow widths. Evidenced by the narrow captures (`act_one_w760/w560/w440`) and the
 passerby trade dialog (`act_one_passerby`) for clip/wrap. Scroll clip/hit behavior is additionally
 covered by `drag.zig`'s scroll-thumb tests and the replay driver's topmost-hit / wheel-target tests.
 

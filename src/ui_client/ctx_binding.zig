@@ -392,9 +392,7 @@ pub const UiState = struct {
     /// A trade dialog's state, kept on a **stable** node (the market strip, built every frame)
     /// so it survives the frame-arena rebuild and view switches. `mode` is the active tab (0 =
     /// buy, 1 = sell); `selected` the chosen lot's id (0 = none), `lots` the slip's count, `page`
-    /// the ledger page. `visit` is the Act II merchant dialog's tally of the visit (the signed
-    /// movement by balance index), display state the page keeps from the trades it reads back.
-    /// All default to the closed, nothing-chosen state.
+    /// the ledger page. All default to the closed, nothing-chosen state.
     pub const TradeState = struct {
         mode: usize = 0,
         open: bool = false,
@@ -406,7 +404,6 @@ pub const UiState = struct {
         /// The page's cursor into the trade events: a settlement is read back from the event
         /// store, and `settled` set when it lands.
         heard: u64 = 0,
-        visit: [16]f32 = @splat(0),
     };
     /// The recipe dialog's state, on the page's always-built owner: whether it is open and the
     /// generator, by its building's tag number (`@intFromEnum` of its `ecs.Tag`), it chooses a
@@ -421,11 +418,9 @@ pub const UiState = struct {
         page: u32 = 0,
     };
     /// Which view a page showed last frame, so a focus view collapses the Status rail on entry
-    /// only and the player may open it again while there; and the page's cursor into the
-    /// milestone events (the Act II page opens the Exchange card once it is raised).
+    /// only and the player may open it again while there.
     pub const ViewMemory = struct {
         last: ?usize = null,
-        heard: u64 = 0,
     };
     /// The **range slider value math** — pure, stateless, no UI. The slider control
     /// owns *no domain math* ("no eating math"): it only produces a value in `[min, max]`
@@ -613,24 +608,6 @@ pub const UiState = struct {
             self.glyph_len = 0;
         }
     };
-};
-
-/// What a settlement produces and demands of one thing a day, as a page shows it (the Act II
-/// rail's SETTLEMENT lines; the table is `pages/act_two/fixtures.zig`'s).
-pub const FlowRecord = struct {
-    /// The line's stable key and its label.
-    key: []const u8,
-    label: []const u8,
-    /// The stockpile the flow fills and drains, by name (`"food"`, as `roster.Cost` names it,
-    /// or `"coin"`); null for energy, which is not held.
-    resource: ?[]const u8 = null,
-    produced: f32,
-    demanded: f32,
-
-    /// Production less demand: positive fills the stock, negative drains it.
-    pub fn net(f: FlowRecord) f32 {
-        return f.produced - f.demanded;
-    }
 };
 
 /// The `glyph_grid` feature's payload. The cells, the palette and the glyph textures are

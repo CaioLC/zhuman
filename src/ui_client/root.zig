@@ -178,7 +178,6 @@ pub const rgb = theme.rgb; // opaque RGB shorthand
 pub const UiState = ctx_binding.UiState;
 pub const Sprite = ctx_binding.Sprite;
 pub const Point = ctx_binding.Point; // a polyline vertex in a node's unit square (see features/geometry.zig)
-pub const FlowRecord = ctx_binding.FlowRecord; // a settlement's daily production and demand of one thing
 pub const Rect = @import("ui").Rect; // a stamped device-px rect (what a hit-test predicate receives)
 pub const SizeRule = @import("ui").SizeRule; // one axis's size rule, for helpers that take one
 pub const Track = @import("ui").Track; // one column of a shared track set (`tracks`)

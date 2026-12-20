@@ -37,8 +37,8 @@ a Bevy-style sparse-set ECS. Those two are the project — the scope rule is **U
 nothing else**.
 
 Today it plays Act I: a lone actor under scarcity, and a passing merchant for the first
-barter. No money. When the shelter stands it crosses into Act II live, where the population,
-coin, flows and energy are still stand-ins; the demo build (`-Ddemo`) ends there instead.
+barter. No money. When the shelter stands the run crosses into Act II, which has no page of its
+own yet: the play page carries on; the demo build (`-Ddemo`) ends there instead.
 
 ## Where the knowledge lives
 

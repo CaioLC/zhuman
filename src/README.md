@@ -305,9 +305,8 @@ rest of its frame and the next.
 `ration`, `passerby`, `barter`, `merchant`, `exchange`, `run`
 (`new_run`), `save` (`save_run`), `load` (`load_run`), `debug`, `reload`, `holdings`, `log`. The store keeps one cursor per event type per id, so a handler
 reading its event sees each one once. The UI reads events with a `u64` cursor it keeps
-itself, through `events.readerAt(T, &cursor)`: the trade dialogs read `Traded` on
-`TradeState.heard`, the Act II page
-`ExchangeRaised` on `ViewMemory.heard`, and `build_ui` `ActEnded` on `CurtainState.heard`; the
+itself, through `events.readerAt(T, &cursor)`: the trade dialog reads `Traded` on
+`TradeState.heard`, and `build_ui` `ActEnded` on `CurtainState.heard`; the
 host reads `Saved`, `Loaded` and `Refused` on `SaveSlots.heard` (*Saves*).
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads the events that say
@@ -422,9 +421,9 @@ load, `reload`, `holdings` and `new_run` run.
 `MenuState`. `build_ui` hears `ActEnded` on the curtain's own cursor and opens it, which pauses
 playback the way the menu does, so the world, already crossed into Act II,
 holds still while the player watches the curtain's scene (`pages/shelter.zig`). Its
-`CONTINUE →` closes the curtain and restores the pause state; the next frame routes to the Act II
-page over the live world. In the demo (`zig build -Ddemo`, read once into `Resources.demo`) it
-sets the `Route` to the thank-you instead, and Act II is never shown. Each of these changes
+`CONTINUE →` closes the curtain and restores the pause state; the next frame routes to the play
+page over the live world, now in Act II. In the demo (`zig build -Ddemo`, read once into
+`Resources.demo`) it sets the `Route` to the thank-you instead, and the run ends there. Each of these changes
 is made in the dark of a fade (`Resources.fade`, a `FadeState`): the page that asks for one
 calls `fade.to(transition)`, `build_ui` advances the fade on real time and makes the change on
 the frame the dark is whole, and the `fade` template draws the dark over whatever was routed.
@@ -432,8 +431,8 @@ the frame the dark is whole, and the `fade` template draws the dark over whateve
 state: the arrival scene while the host's `Route` says so (New game sets it, and the scene's
 Begin writes `NewRun`), the thank-you while the `Route` says so, the title while the `Route` or the state says so (Quit to menu leaves a live run
 paused behind the title), the curtain while it is open, the game-over screen in `game_over` or
-when no player remains (the frame between `despawn_dead` and the transition), the Act I page in
-`act_one`, the Act II page in `act_two` and `act_three`.
+when no player remains (the frame between `despawn_dead` and the transition), and the play page
+in `act_one`, `act_two` and `act_three` alike.
 
 Naming convention: `update_<component_snake_case>` drives one component.
 
@@ -1060,7 +1059,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig`, `act_one/`, `act_two/`, `templates/` | the screens (`build_ui`, which routes on the state over a `*const World`; `play_game`; `gameover`; `act_one_end`, the curtain over a world already in Act II, opened on `ActEnded`; the Act II shell in `act_two/`), the fixture harness (`fixture.zig`: named screen states it reaches through events, `NewRun` and the `DebugPoke`s of its seed, rendering a state once the run has settled into it and holding the run's time still, so the state renders as it was set), and the template shelf |
+| `root.zig`, `act_one/`, `templates/` | the screens (`build_ui`, which routes on the state over a `*const World`; `play_game`, the play page every act shows; `gameover`; `act_one_end`, the curtain over a world already in Act II, opened on `ActEnded`), the fixture harness (`fixture.zig`: named screen states it reaches through events, `NewRun` and the `DebugPoke`s of its seed, rendering a state once the run has settled into it and holding the run's time still, so the state renders as it was set), and the template shelf |
 | `eating.zig` | the Eating Policy math: slider value ↔ rate within the config's `Range`, and the word ladder |
 | `query.zig` | the catalog query parser |
 | `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `Band`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
