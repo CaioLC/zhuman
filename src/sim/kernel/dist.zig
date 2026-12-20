@@ -41,6 +41,13 @@ pub const Dist = union(Kind) {
             inline else => |s| s,
         };
     }
+
+    /// This draw with its scale multiplied by `by`, its kind kept.
+    pub fn scaledBy(self: Dist, by: f32) Dist {
+        return switch (self) {
+            inline else => |s, kind| @unionInit(Dist, @tagName(kind), s * by),
+        };
+    }
 };
 
 test "a scaled draw keeps its kind and multiplies its scale" {

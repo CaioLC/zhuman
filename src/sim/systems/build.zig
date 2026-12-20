@@ -18,7 +18,7 @@ pub fn build(
     refused: ecs.EventWriter(events.Refused),
 ) void {
     while (begin_builds.next()) |it| {
-        if (capital.begin(w, it.agent, res, it.bi)) |reason| {
+        if (capital.begin(w, it.agent, res, it.recipe.slice())) |reason| {
             _ = refused.push(.{ .agent = it.agent, .event = .begin_build, .reason = reason });
         }
     }
@@ -42,6 +42,9 @@ pub fn cancel(
 const testing = std.testing;
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
+const holdings = @import("../queries/holdings.zig");
+const stacks_sys = @import("./stacks.zig");
+const Id = @import("../kernel/text.zig").Id;
 
 fn rig() !Resources {
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
@@ -49,8 +52,11 @@ fn rig() !Resources {
     return res;
 }
 
-fn agent(w: *World, materials: f32) ecs.Entity {
-    return w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.InventoryFood{}, comp.InventoryBiomass{ .v = materials }, comp.Buildings{}, comp.Granted{} });
+/// An agent with `materials` of wood.
+fn agent(w: *World, res: *Resources, materials: f32) ecs.Entity {
+    const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
+    if (materials > 0) stacks_sys.put(w, &res.catalog, e, .Wood, materials);
+    return e;
 }
 
 /// The one live event of `T`, or null when there is none.

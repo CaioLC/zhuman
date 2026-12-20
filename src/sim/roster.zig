@@ -8,12 +8,13 @@ const tag = @import("./tags.zig");
 const ecs = @import("./ecs.zig");
 
 const Allocator = std.mem.Allocator;
+const Act = comp.Milestone.Act;
 const Entity = ecs.Entity;
 const World = ecs.World;
 
 /// Template for `goods.zon` objects, the goods and the buildings. The file writes `.attr` as
 /// `.{ .key = value, ... }`, and a load reads it into `attr` (`Attribute`).
-pub const Good = struct {
+pub const GoodDef = struct {
     /// Its tag, by name (`FishingRod`, `RootCellar`).
     name: []const u8,
     /// What an owned unit carries, attached on spawn: a component per value, a tag per flag.
@@ -24,14 +25,14 @@ pub const Good = struct {
     copy: ?[]const u8,
 
     /// The component `C` its `attr` sets, or null.
-    pub fn component(self: *const Good, comptime C: type) ?C {
+    pub fn component(self: *const GoodDef, comptime C: type) ?C {
         const key = comptime keyOf(C);
         for (self.attr) |a| if (a == key) return @field(a, @tagName(key));
         return null;
     }
 
     /// Whether its `attr` sets the tag `T`.
-    pub fn tag(self: *const Good, comptime T: type) bool {
+    pub fn tag(self: *const GoodDef, comptime T: type) bool {
         const key = comptime keyOf(T);
         for (self.attr) |a| if (a == key) return true;
         return false;
@@ -149,7 +150,7 @@ pub const ItemDraw = struct { name: []const u8, draw: dist.Dist };
 pub const max_goods = @typeInfo(tag).@"struct".decl_names.len;
 
 /// Each file as parsed.
-pub const GoodsDescriptor = []const Good;
+pub const GoodsDescriptor = []const GoodDef;
 pub const RecipeDescriptor = []const Recipe;
 
 pub const Error = error{ OutOfMemory, Invalid };
@@ -188,6 +189,10 @@ pub const Catalog = struct {
     arena: std.heap.ArenaAllocator,
     goods: GoodsDescriptor = &.{},
     recipes: RecipeDescriptor = &.{},
+    /// The act each good and each recipe opens in, by its place in `goods` and `recipes`, worked
+    /// out from the gates once every file is loaded (`derive`); empty until then.
+    good_acts: []const Act = &.{},
+    recipe_acts: []const Act = &.{},
 
     /// No definitions, over an arena that owns nothing: what a `Resources` holds before a load.
     pub const empty: Catalog = .{ .arena = std.heap.ArenaAllocator.init(std.heap.page_allocator) };
@@ -221,18 +226,27 @@ pub const Catalog = struct {
         if (r.tree.errors.len > 0) return r.syntaxError();
         var buf: [2]Reader.Node = undefined;
         const records = try r.list(r.tree.rootDecls()[0], &buf);
-        const goods = try r.arena.alloc(Good, records.len);
+        const goods = try r.arena.alloc(GoodDef, records.len);
         for (records, goods, 0..) |node, *good, i| {
             good.* = try r.good(node);
             for (goods[0..i]) |earlier| if (std.mem.eql(u8, earlier.name, good.name))
                 return r.fail(r.tree.firstToken(node), "'{s}' is defined twice", .{good.name});
         }
         self.goods = goods;
+        self.good_acts = &.{};
+        self.recipe_acts = &.{};
     }
 
     /// Every recipe's id fits `text.Id`, so an event or a component can carry it.
     pub fn load_recipes(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
-        self.recipes = try self.parse(RecipeDescriptor, source, diag);
+        const recipes = try self.parse(RecipeDescriptor, source, diag);
+        for (recipes) |r| if (r.id.len > text.Id.capacity) {
+            if (diag) |d| d.print("'{s}' is longer than an id may be: {d} characters", .{ r.id, text.Id.capacity });
+            return error.Invalid;
+        };
+        self.recipes = recipes;
+        self.good_acts = &.{};
+        self.recipe_acts = &.{};
     }
 
     /// What one file says of another, read once every file is loaded: a generator lists
@@ -246,6 +260,72 @@ pub const Catalog = struct {
                 return error.Invalid;
             }
         }
+    }
+
+    /// Work out the act each good and each recipe opens in, once every file is loaded
+    /// (`good_acts`, `recipe_acts`). A recipe opens where its gates do: `all` asks every entry, so
+    /// the latest of theirs, and `any` asks one, so the earliest; a recipe a generator runs opens
+    /// no earlier than its generator. A gate entry opens in its good's or its recipe's act, but a
+    /// building that ends an act (`Milestone`) opens the act after it. A good, a building among
+    /// them, opens with the earliest recipe that yields it, or in Act I when none does. A recipe
+    /// with no gate is Act I's. Acts only rise, within a bounded set, so the passes settle.
+    pub fn derive(self: *Catalog) Error!void {
+        const a = self.arena.allocator();
+        const good_acts = try a.alloc(Act, self.goods.len);
+        const recipe_acts = try a.alloc(Act, self.recipes.len);
+        @memset(good_acts, .act_one);
+        @memset(recipe_acts, .act_one);
+        self.good_acts = good_acts;
+        self.recipe_acts = recipe_acts;
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (self.recipes, recipe_acts) |*r, *act| {
+                var n: Act = if (r.gates) |g| self.gatesAct(g) else .act_one;
+                if (generator_of(self, r.id)) |gen| n = laterAct(n, act_of_good(self, gen));
+                if (n != act.*) {
+                    act.* = n;
+                    changed = true;
+                }
+            }
+            for (self.goods, good_acts) |g, *act| {
+                const n = self.madeAct(g.name);
+                if (n != act.*) {
+                    act.* = n;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    fn gatesAct(self: *const Catalog, g: Gates) Act {
+        var act: Act = .act_one;
+        for (g.all) |id| act = laterAct(act, self.entryAct(id));
+        var earliest: ?Act = null;
+        for (g.any) |id| {
+            const at = self.entryAct(id);
+            earliest = if (earliest) |e| earlierAct(e, at) else at;
+        }
+        if (earliest) |e| act = laterAct(act, e);
+        return act;
+    }
+
+    fn entryAct(self: *const Catalog, id: []const u8) Act {
+        if (find_good_named(self, id)) |g| {
+            if (g.component(comp.Milestone)) |m| return actAfter(m.v);
+            return act_of_good(self, g);
+        }
+        if (find_recipe(self, id)) |r| return act_of_recipe(self, r);
+        return .act_one;
+    }
+
+    /// The earliest act among the recipes that yield the good named `name`; Act I when none does.
+    fn madeAct(self: *const Catalog, name: []const u8) Act {
+        var act: ?Act = null;
+        for (self.recipes, self.recipe_acts) |r, at| for (r.output.items) |it| {
+            if (std.mem.eql(u8, it.name, name)) act = if (act) |a| earlierAct(a, at) else at;
+        };
+        return act orelse .act_one;
     }
 
     fn parse(self: *Catalog, comptime Descriptor: type, source: [:0]const u8, diag: ?*Diagnostics) Error!Descriptor {
@@ -283,7 +363,7 @@ const Reader = struct {
         return r.fail(r.tree.firstToken(node), "the file is a list of goods: .{{ .{{ ... }}, ... }}", .{});
     }
 
-    fn good(r: *const Reader, node: Node) Error!Good {
+    fn good(r: *const Reader, node: Node) Error!GoodDef {
         var buf: [2]Node = undefined;
         const init = r.tree.fullStructInit(&buf, node) orelse
             return r.fail(r.tree.firstToken(node), "a good is written .{{ .name = ..., .attr = ..., .effects = ..., .copy = ... }}", .{});
@@ -301,7 +381,7 @@ const Reader = struct {
         const name = try r.value([]const u8, name_node);
         if (!isTag(name)) return r.fail(r.tree.firstToken(name_node), "'{s}' is no tag of src/sim/tags.zig", .{name});
         for (keys[1..], found[1..]) |k, f| if (f == null) return r.fail(init.ast.lbrace, "'{s}' leaves out .{s}", .{ name, k });
-        const out = Good{
+        const out = GoodDef{
             .name = name,
             .attr = try r.attributes(name, found[1].?),
             .effects = try r.value(?Effects, found[2].?),
@@ -470,6 +550,7 @@ pub fn load(gpa: Allocator, src: Sources, diag: ?*Diagnostics) Error!Catalog {
     try cat.load_recipes(src.recipes, d);
     d.file = .goods;
     try cat.check(d);
+    try cat.derive();
     return cat;
 }
 
@@ -511,13 +592,96 @@ pub fn loadData(gpa: Allocator, io: std.Io, diag: ?*Diagnostics) Error!Catalog {
 // ============================ Finding ===================================================
 
 /// The definition `GoodTag` names, a good's or a building's, or null when `goods.zon` has none.
-pub fn find_good(cat: *const Catalog, comptime GoodTag: type) ?*const Good {
-    return find(Good, cat.goods, "name", comptime nameOf(GoodTag));
+pub fn find_good(cat: *const Catalog, comptime GoodTag: type) ?*const GoodDef {
+    return find(GoodDef, cat.goods, "name", comptime nameOf(GoodTag));
+}
+
+/// The definition named `name`, a good's or a building's, or null: how a gate or an item line,
+/// which names it in text, finds it.
+pub fn find_good_named(cat: *const Catalog, name: []const u8) ?*const GoodDef {
+    return find(GoodDef, cat.goods, "name", name);
 }
 
 /// The recipe with this id. It has no tag.
 pub fn find_recipe(cat: *const Catalog, id: []const u8) ?*const Recipe {
     return find(Recipe, cat.recipes, "id", id);
+}
+
+/// The tag `g` is named for. Every definition is named for a tag (`load_goods`).
+pub fn tag_of(g: *const GoodDef) ecs.Tag {
+    return std.meta.stringToEnum(ecs.Tag, g.name).?;
+}
+
+/// `r`'s id, as a component or an event carries it. Every id fits (`load_recipes`).
+pub fn id_of(r: *const Recipe) text.Id {
+    return text.Id.of(r.id).?;
+}
+
+/// The building that runs recipe `id`: the one whose `Generator` lists it, or null. A recipe a
+/// generator runs is never done by hand.
+pub fn generator_of(cat: *const Catalog, id: []const u8) ?*const GoodDef {
+    for (cat.goods) |*g| {
+        const gen = g.component(comp.Generator) orelse continue;
+        for (gen.v) |listed| if (std.mem.eql(u8, listed, id)) return g;
+    }
+    return null;
+}
+
+/// The building `r` raises: the first good its output names that is a building, or null.
+pub fn raises(cat: *const Catalog, r: *const Recipe) ?*const GoodDef {
+    for (r.output.items) |it| {
+        const g = find_good_named(cat, it.name) orelse continue;
+        if (g.tag(tag.Building)) return g;
+    }
+    return null;
+}
+
+/// The recipe that raises the building named `name`, the first whose output names it, or null:
+/// no recipe raises the Shack.
+pub fn raised_by(cat: *const Catalog, name: []const u8) ?*const Recipe {
+    for (cat.recipes) |*r| for (r.output.items) |it| {
+        if (std.mem.eql(u8, it.name, name)) return r;
+    };
+    return null;
+}
+
+/// The act `g` opens in (`Catalog.derive`); Act I before the catalog is derived.
+pub fn act_of_good(cat: *const Catalog, g: *const GoodDef) Act {
+    const i = indexIn(GoodDef, cat.goods, g) orelse return .act_one;
+    return if (i < cat.good_acts.len) cat.good_acts[i] else .act_one;
+}
+
+/// The act `r` opens in (`Catalog.derive`); Act I before the catalog is derived.
+pub fn act_of_recipe(cat: *const Catalog, r: *const Recipe) Act {
+    const i = indexIn(Recipe, cat.recipes, r) orelse return .act_one;
+    return if (i < cat.recipe_acts.len) cat.recipe_acts[i] else .act_one;
+}
+
+/// The act after the one a building's completion ends; the last act has none after it.
+fn actAfter(ended: Act) Act {
+    return switch (ended) {
+        .act_one => .act_two,
+        .act_two, .act_three => .act_three,
+    };
+}
+
+/// The later of two acts.
+fn laterAct(a: Act, b: Act) Act {
+    return if (@intFromEnum(a) >= @intFromEnum(b)) a else b;
+}
+
+/// The earlier of two acts.
+fn earlierAct(a: Act, b: Act) Act {
+    return if (@intFromEnum(a) <= @intFromEnum(b)) a else b;
+}
+
+/// The place of `item` in `list`, or null when it is not one of `list`'s.
+fn indexIn(comptime T: type, list: []const T, item: *const T) ?usize {
+    const base = @intFromPtr(list.ptr);
+    const at = @intFromPtr(item);
+    if (at < base) return null;
+    const i = (at - base) / @sizeOf(T);
+    return if (i < list.len) i else null;
 }
 
 /// The definition of `list` whose `key` attribute reads `value`.
@@ -529,8 +693,8 @@ fn find(comptime Definition: type, list: []const Definition, comptime key: []con
 }
 
 /// The name a tag goes by in the files: `tag.FishingRod` is "FishingRod".
-fn nameOf(comptime Tag: type) []const u8 {
-    const full = @typeName(Tag);
+fn nameOf(comptime T: type) []const u8 {
+    const full = @typeName(T);
     const dot = std.mem.lastIndexOfScalar(u8, full, '.') orelse return full;
     return full[dot + 1 ..];
 }

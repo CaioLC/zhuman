@@ -31,13 +31,13 @@
 
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
-const tags = @import("./tags.zig");
 const log = @import("./log.zig");
-const market = @import("./res.zig").market;
-const neighbours = @import("./res.zig").neighbours;
+const market = @import("./market.zig");
 const Band = @import("./res.zig").Band;
 const Sim = @import("./res.zig").Sim;
 const GameState = @import("./state.zig").GameState;
+const Id = @import("./kernel/text.zig").Id;
+const Tag = @import("./ecs.zig").Tag;
 
 const Entity = ecs.Entity;
 /// What a payment, a draw or a refund moved, one line per good, fixed-size so an event can carry
@@ -49,17 +49,16 @@ const Receipt = struct {
 
     /// One moved amount of one good.
     pub const Line = struct {
-        /// The good's index in the catalog's goods.
-        good: u16,
+        good: Tag,
         qty: f32,
     };
 
     /// Zeroed past `len`, so two receipts with the same lines compare equal (`std.meta.eql`).
-    lines: [capacity]Line = @splat(.{ .good = 0, .qty = 0 }),
+    lines: [capacity]Line = @splat(.{ .good = @enumFromInt(0), .qty = 0 }),
     len: u8 = 0,
 
     /// Append a line; a line past the capacity is dropped.
-    pub fn add(self: *Receipt, good: u16, qty: f32) void {
+    pub fn add(self: *Receipt, good: Tag, qty: f32) void {
         if (self.len == self.lines.len) return;
         self.lines[self.len] = .{ .good = good, .qty = qty };
         self.len += 1;
@@ -82,10 +81,7 @@ const Receipt = struct {
 /// `BeginBuild` and `CancelBuild`); `run` reads `NewRun`; `save` reads `SaveRun`; `load` reads
 /// `LoadRun`; `debug` reads `DebugPoke`; `reload` reads `RosterChanged`; `holdings` reads
 /// `Deposit`; `log` reads the events that say what happened.
-pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, neighbours, run, save, load, debug, reload, holdings, log };
-
-/// Every tag of `tags.zig`, by name: how an event names a good, the same across a roster reload.
-pub const Tag = std.meta.DeclEnum(tags);
+pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, run, save, load, debug, reload, holdings, log };
 
 /// Who comes and goes on the sim clock.
 pub const Who = enum { passerby, merchant };
@@ -125,11 +121,11 @@ pub const RosterChanged = struct {};
 
 // —— labor and building ———————————————————————————————————————————————————————————
 
-/// Begin labor verb `ai` (`actions.begin`).
-pub const BeginLabor = struct { agent: Entity, ai: u16 };
+/// Begin the labor of recipe `recipe` (`actions.begin`).
+pub const BeginLabor = struct { agent: Entity, recipe: Id };
 
-/// Begin raising building `bi` (`capital.begin`).
-pub const BeginBuild = struct { agent: Entity, bi: u16 };
+/// Begin raising a building with recipe `recipe`, the one that yields it (`capital.begin`).
+pub const BeginBuild = struct { agent: Entity, recipe: Id };
 
 /// Abandon the build in progress (`capital.cancel_build`).
 pub const CancelBuild = struct { agent: Entity };
@@ -152,17 +148,17 @@ pub const WorkDone = struct {
     doing: comp.Busy.Doing,
     receipt: Receipt = .{},
     owned: u32 = 0,
-    first_good: ?u16 = null,
+    first_good: ?Tag = null,
 };
 
 /// `agent`'s work finished as nothing: the verb was lost mid-task.
 pub const WorkLost = struct { agent: Entity, doing: comp.Busy.Doing };
 
-/// `agent` abandoned raising building `bi` and `refund` came back.
-pub const BuildCancelled = struct { agent: Entity, bi: u16, refund: Receipt = .{} };
+/// `agent` abandoned raising a building with recipe `recipe` and `refund` came back.
+pub const BuildCancelled = struct { agent: Entity, recipe: Id, refund: Receipt = .{} };
 
-/// Building `bi`'s prerequisite became satisfied for `agent`.
-pub const RecipeInReach = struct { agent: Entity, bi: u16 };
+/// The building recipe `recipe` raises came within `agent`'s reach.
+pub const RecipeInReach = struct { agent: Entity, recipe: Id };
 
 // —— generators ———————————————————————————————————————————————————————————————————
 
@@ -189,8 +185,8 @@ pub const Deposit = struct { holder: Entity, good: Tag, amount: f32 };
 /// The goods or buildings `agent` owns changed.
 pub const GoodsChanged = struct { agent: Entity };
 
-/// One unit of `agent`'s good `gi` broke.
-pub const GoodBroke = struct { agent: Entity, gi: u16 };
+/// One unit of `agent`'s good `good` broke.
+pub const GoodBroke = struct { agent: Entity, good: Tag };
 
 // —— the body —————————————————————————————————————————————————————————————————————
 
@@ -211,26 +207,8 @@ pub const Died = struct { agent: Entity };
 /// Take `lots` of the passerby's offer `quote` (`barter.resolve`), every line scaled by `lots`.
 pub const Barter = struct { agent: Entity, quote: market.Quote, lots: u16 };
 
-/// Offer `qty` of `item` in Act I's MARKET (`neighbours.Offers`); the handler caps it at the
-/// agent's spare. Never refused.
-pub const PostOffer = struct { agent: Entity, item: neighbours.Holding, qty: u16 };
-
-/// Set the player's post on `side` of item `item` (an index into `neighbours.items`) in Act II's
-/// MARKET to `qty` units at `price` coin each (`neighbours.Post`); the handler holds an offer's
-/// units to the agent's spare, a want's to `neighbours.post_max`, and the price within
-/// `[1, neighbours.post_max]`. Never refused.
-pub const SetPost = struct { agent: Entity, side: neighbours.Side, item: u8, qty: u16, price: u16 };
-
 /// Take `lots` of the Coin Merchant's lot `lot`, an index into `res.zig`'s `merchant.lots`.
 pub const MerchantDeal = struct { agent: Entity, lot: u32, lots: u32 };
-
-/// Settle a deal with stub neighbour `neighbour`: what the agent gives and takes, per item.
-pub const NeighbourDeal = struct {
-    agent: Entity,
-    neighbour: u8,
-    give: [neighbours.bundle_len]u16,
-    take: [neighbours.bundle_len]u16,
-};
 
 /// `agent` traded with `with` in `direction`, moving `biomass_moved` materials (for a sell to
 /// the passerby, what it paid). A merchant trade names the lot by index in the merchant's
@@ -241,14 +219,11 @@ pub const Traded = struct {
     with: Who,
     direction: market.Direction,
     biomass_moved: f32 = 0,
-    acquired: ?u16 = null,
+    acquired: ?Tag = null,
     paid: ?market.Line = null,
     lot: u32 = 0,
     lots: u32 = 0,
 };
-
-/// `agent` settled a deal with stub neighbour `neighbour`; both sides moved.
-pub const NeighbourSettled = struct { agent: Entity, neighbour: u8 };
 
 /// Raise the Exchange.
 pub const RaiseExchange = struct { agent: Entity };
@@ -283,7 +258,6 @@ pub const Refused = struct {
         barter,
         raise_exchange,
         merchant_deal,
-        neighbour_deal,
         save_run: u8,
         load_run: u8,
     };
@@ -324,8 +298,6 @@ pub const Refused = struct {
         locked,
         /// The milestone already stands.
         already_standing,
-        /// The counterparty does not accept the deal in its own valuation.
-        not_wanted,
         /// The run cannot be saved now: it is in no act or a transition is pending
         /// (`queries/save.zig`'s `canSave`), or there is nowhere to save it (no saves folder, no
         /// such slot).
@@ -346,29 +318,47 @@ pub const Refused = struct {
 /// Never refused. A variant sets one thing of `agent`, or, where its doc says *the run*, the run as
 /// a whole (`Sim`, the state), and reads `agent` for nothing.
 pub const DebugPoke = struct {
+    /// Where `passerby` puts the passerby: away (a fresh encounter), or here on a visit with a
+    /// full satchel.
+    pub const Encounter = enum { absent, present };
+
+    /// One line `log_line` appends to the run's log: `text[0..len]` in `tone`, stamped at in-game
+    /// `day` (from 1) and `hour` of that day.
+    pub const LogLine = struct {
+        day: u32 = 1,
+        hour: f32 = 0,
+        tone: log.Tone = .normal,
+        len: u16 = 0,
+        text: [log.max_len]u8 = @splat(0),
+
+        /// The line `text` says, at `day` and `hour` in `tone`. A text longer than a line holds
+        /// is a compile error.
+        pub fn of(day: u32, hour: f32, tone: log.Tone, comptime text: []const u8) LogLine {
+            if (text.len > log.max_len) @compileError("a log line holds at most " ++ std.fmt.comptimePrint("{d}", .{log.max_len}) ++ " bytes");
+            var line = LogLine{ .day = day, .hour = hour, .tone = tone, .len = text.len };
+            @memcpy(line.text[0..text.len], text);
+            return line;
+        }
+
+        /// What the line says.
+        pub fn slice(self: *const LogLine) []const u8 {
+            return self.text[0..@min(self.len, self.text.len)];
+        }
+    };
+
     pub const What = union(enum) {
-        /// The agent's larder.
-        food: f32,
         /// The agent's vigor and its ceiling.
         vigor: struct { v: f32, max: f32 },
         /// The agent's metabolism rate, clamped into the configured band.
         rate: f32,
-        /// The agent's stockpiled materials.
-        biomass: f32,
-        /// The agent's count of good `gi`, by its index in the catalog's goods.
-        good: struct { gi: u16, count: u32 },
-        /// The agent's count of building `bi`, by its index in the catalog's buildings.
-        building: struct { bi: u16, count: u32 },
-        /// What the agent's goods and buildings do, settled on their counts (`capital.settle`).
-        settle,
+        /// The agent's amount of the good or the building tagged `good`, spawned from its
+        /// definition the first time.
+        good: struct { good: Tag, count: u32 },
         /// The mode of the agent's generator `building`, as the toggle's cycle would leave it.
         generator_mode: struct { building: Entity, mode: comp.GeneratorRun.Mode },
-        /// The agent's balance of one resource, `item` its place in `roster.Resource`.
-        stock: struct { item: u8, n: f32 },
-        /// The recipe attached to the agent's generator building `bi`: action `ai`, or none.
-        attach: struct { bi: u16, ai: ?u16 },
-        /// The mode of the agent's generator recipe `ai`, by action index.
-        recipe_mode: struct { ai: u16, mode: comp.GeneratorRun.Mode },
+        /// The recipe attached to the agent's generator `building`: the one at `slot` of its
+        /// `Generator.v`, or none.
+        attach: struct { building: Entity, slot: ?u8 },
         /// The agent's body at work on `doing` at quality 1, the fraction `left` of it to do.
         busy: struct { doing: comp.Busy.Doing, left: f32 },
         /// The buildings the agent has listed and can afford, marked seen in `Sim.reach_seen`, so
@@ -380,18 +370,15 @@ pub const DebugPoke = struct {
         /// The run: its log replaced by an empty one, the count of lines pushed with it, the
         /// clock it stamps kept.
         clear_log,
-        /// The run: one line appended to its log, `text[0..len]` in `tone`, stamped at in-game
-        /// `day` (from 1) and `hour` of that day.
-        log_line: struct { day: u32, hour: f32, tone: log.Tone, len: u16, text: [log.max_len]u8 },
-        /// The run: the passerby away (a fresh encounter), or here on a visit with a full satchel.
-        passerby: enum { absent, present },
+        /// The run: one line appended to its log.
+        log_line: LogLine,
+        /// The run: the passerby away or here.
+        passerby: Encounter,
         /// The run: the Coin Merchant here or away, `days` left of that, and the lots taken
         /// this visit.
-        merchant: struct { present: bool, days: f32, taken: @FieldType(market.MerchantVisit, "taken") },
-        /// The run: the stub neighbour book seeded as the curtain seeds it, if it is not.
-        neighbours,
+        merchant: struct { present: bool, days: f32, taken: @FieldType(market.merchant.Visit, "taken") },
         /// The run: the Exchange.
-        exchange: Sim.Exchange,
+        exchange: market.exchange.State,
         /// The run: the settlement's population stand-in.
         population: f32,
         /// The run: state `state` requested, as a transition the next tick applies with its

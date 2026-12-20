@@ -13,15 +13,16 @@ const capital = @import("../queries/capital.zig");
 const market = @import("../queries/market.zig");
 const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
+const market_mod = @import("../market.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
-const Encounter = res_mod.market.Encounter;
-const Schedule = res_mod.market.Schedule;
-const Event = res_mod.market.Event;
-const Ware = res_mod.market.Ware;
-const Flow = res_mod.market.Flow;
-const passerby_swing = res_mod.market.passerby_swing;
+const Encounter = market_mod.Encounter;
+const Schedule = market_mod.Schedule;
+const Event = market_mod.Event;
+const Ware = market_mod.Ware;
+const Flow = market_mod.Flow;
+const passerby_swing = market_mod.passerby_swing;
 
 pub fn passerby(
     w: *const World,
@@ -29,7 +30,7 @@ pub fn passerby(
     time: *const res_mod.Time,
     cfg: *const res_mod.Config,
     cat: *const roster.Catalog,
-    player: ecs.MaybeSingle(.{ Entity, comp.Granted, ecs.With(tag.Player) }),
+    player: ecs.MaybeSingle(.{ Entity, comp.Holdings, ecs.With(tag.Player) }),
     arrived: ecs.EventWriter(events.Arrived),
     departed: ecs.EventWriter(events.Departed),
 ) void {

@@ -133,9 +133,9 @@ pub fn resolve_busy(
         w.remove(e, comp.Busy);
         switch (b.doing) {
             // labor: draw at the locked quality, deposit, receipt
-            .labor => |ai| actions.finish(w, e, res, ai, b.quality),
+            .labor => |id| actions.finish(w, e, res, id, b.quality),
             // capital: own the building, settle what it does, receipt
-            .build => |bi| capital_sys.finish(w, e, res, bi),
+            .build => |id| capital_sys.finish(w, e, res, id),
         }
     }
 }
@@ -201,19 +201,22 @@ pub fn track_reach(
     var it = q.iter();
     while (it.next()) |entry| {
         const e: Entity = entry[0];
-        for (0..cat.buildings.len) |bi| {
+        for (cat.goods) |*g| {
+            if (!g.tag(tag.Building)) continue;
+            const r = roster.raised_by(cat, g.name) orelse continue; // stands without a build
+            const t = roster.tag_of(g);
             // A later act's building is announced by that act's own edge detector.
-            if (!capital.listed(w, e, cat, @intCast(bi), 1)) {
+            if (!capital.listed(w, e, cat, r, .act_one)) {
                 // Absent: its gate failed (a tool sold or broke). Re-arm, so it is announced
                 // again when it returns.
-                res.sim.reach_seen[bi] = false;
+                res.sim.reach_seen.remove(t);
                 continue;
             }
-            if (res.sim.reach_seen[bi]) continue;
-            const price = effects.price(cat, bi, res.sim.difficulty);
+            if (res.sim.reach_seen.contains(t)) continue;
+            const price = effects.price(r, res.sim.difficulty);
             if (!ledger.affords(w, e, cat, &price, 1)) continue;
-            res.sim.reach_seen[bi] = true;
-            _ = res.events.writer(events.RecipeInReach).push(.{ .agent = e, .bi = @intCast(bi) });
+            res.sim.reach_seen.insert(t);
+            _ = res.events.writer(events.RecipeInReach).push(.{ .agent = e, .recipe = roster.id_of(r) });
         }
     }
 }

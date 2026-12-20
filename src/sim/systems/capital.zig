@@ -16,19 +16,19 @@ const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
 const effects = @import("../queries/effects.zig");
-const effects_sys = @import("./effects.zig");
 const ledger = @import("../queries/ledger.zig");
 const ledger_sys = @import("./ledger.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
-const world = @import("../ecs.zig");
 const events = @import("../events.zig");
-const stacks = @import("../queries/stacks.zig");
+const holdings = @import("../queries/holdings.zig");
 const stacks_sys = @import("./stacks.zig");
 const capital = @import("../queries/capital.zig");
+const Id = @import("../kernel/text.zig").Id;
 
-const World = world.World;
-const Entity = world.Entity;
+const World = ecs.World;
+const Entity = ecs.Entity;
+const Tag = ecs.Tag;
 const Resources = res_mod.Resources;
 const Band = res_mod.Band;
 const Catalog = roster.Catalog;
@@ -37,97 +37,94 @@ const Receipt = @FieldType(events.WorkDone, "receipt");
 
 // --- build / acquire / release ------------------------------------------------------------
 
-/// Begin building `bi`: pay the energy, the resources and the goods upfront and start the work
-/// — the building, and whatever it does, arrives only when `finish` resolves,
-/// `input.consumes.hours` later. Emits `WorkBegun` and returns null; when the quote is not ready
-/// it changes nothing and returns why. Dying mid-build loses the work.
-pub fn begin(w: *World, e: Entity, res: *Resources, bi: u16) ?Reason {
+/// Begin raising a building with recipe `id`, the one whose output yields it: pay the energy, the
+/// stockpiles and the goods upfront and start the work — the building, and whatever it does,
+/// arrives only when `finish` resolves, the recipe's hours later. Emits `WorkBegun` with the
+/// goods paid and returns null; when the quote is not ready it changes nothing and returns why.
+/// Dying mid-build loses the work.
+pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
     const cat = &res.catalog;
-    if (bi >= cat.buildings.len) return .unavailable;
-    const q = capital.quote(w, e, cat, res.sim.difficulty, bi) orelse return .unavailable;
+    const r = roster.find_recipe(cat, id) orelse return .unavailable;
+    const q = capital.quote(w, e, cat, res.sim.difficulty, r) orelse return .unavailable;
     if (!q.ready()) return switch (q.standing) {
         .ready => unreachable,
         inline else => |t| @field(Reason, @tagName(t)),
     };
-    const price = &q.price;
     const vigor = w.get(e, comp.Vigor).?;
     const was = res.config.condition(vigor.v / vigor.max);
-    vigor.v -= price.energy;
+    vigor.v -= q.price.energy;
     // The band the toll moves is the build's, not the metabolism's (`Band`).
     const crossing = Band.crossing(was, res.config.condition(vigor.v / vigor.max));
-    ledger_sys.pay(w, e, cat, price, 1);
+    const paid = ledger_sys.pay(w, e, cat, &q.price, 1);
+    if (ledger.hasGood(&paid)) goodsMoved(w, e, res);
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
-        .doing = .{ .build = bi },
+        .doing = .{ .build = roster.id_of(r) },
         .weary = Band.wearied(crossing),
-        .energy = price.energy,
-        .paid = ledger.receiptOf(cat, price, 1),
+        .energy = q.price.energy,
+        .paid = paid,
     });
-    const total = res_mod.hours_to_secs(price.hours, res.config.secs_per_day);
+    const total = res_mod.hours_to_secs(q.price.hours, res.config.secs_per_day);
     // quality is a labor concept — a build either completes or it doesn't, so lock 1.
-    w.add(e, comp.Busy{ .doing = .{ .build = bi }, .total = total, .remaining = total, .quality = 1 });
+    w.add(e, comp.Busy{ .doing = .{ .build = roster.id_of(r) }, .total = total, .remaining = total, .quality = 1 });
     return null;
 }
 
-fn ensureBuildings(w: *World, e: Entity) *comp.Buildings {
-    if (w.get(e, comp.Buildings)) |b| return b;
-    w.add(e, comp.Buildings{});
-    return w.get(e, comp.Buildings).?;
-}
-
-/// Completion of a build: own one more unit, settle its effect if this is the first (a repeat
-/// build is stock, not a second effect), and emit `WorkDone` with the unit as its receipt and
-/// the count now owned, then `GoodsChanged`. Called by `systems.resolve_busy`.
-pub fn finish(w: *World, e: Entity, res: *Resources, bi: u16) void {
+/// Completion of a build with recipe `id`: one more unit of the building it raises, its effect
+/// settled if this is the first (a repeat build is stock, not a second effect), and `WorkDone`
+/// with the unit as its receipt and the count now owned, then `GoodsChanged`. A recipe lost
+/// mid-build (a roster reload dropped it, or it no longer raises a building) finishes as
+/// nothing, `WorkLost`. Called by `systems.resolve_busy`.
+pub fn finish(w: *World, e: Entity, res: *Resources, id: Id) void {
     const cat = &res.catalog;
-    const b = ensureBuildings(w, e);
-    const was = b.count[bi];
-    b.count[bi] += 1;
-    const owned = b.count[bi];
-    if (was == 0) settle(w, e, cat);
+    const r = roster.find_recipe(cat, id.slice());
+    const building = (if (r) |rec| roster.raises(cat, rec) else null) orelse {
+        _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .build = id } });
+        return;
+    };
+    const t = roster.tag_of(building);
+    stacks_sys.put(w, cat, e, t, 1);
     var receipt = Receipt{};
-    receipt.add(bi, 1);
+    receipt.add(t, 1);
     _ = res.events.writer(events.WorkDone).push(.{
         .agent = e,
-        .doing = .{ .build = bi },
+        .doing = .{ .build = id },
         .receipt = receipt,
-        .owned = owned,
+        .owned = capital.buildingCount(w, e, t),
     });
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
-/// Own `units` more of a good that arrived without a verb (a trade). The effect lands once, on
-/// the way in from absent. Emits `GoodsChanged`; the trade states its own outcome.
-pub fn acquire(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) void {
-    if (!w.has(e, comp.Granted)) return;
-    const was = stacks.amount(w, e, gi);
-    stacks_sys.put(w, &res.catalog, e, gi, @floatFromInt(units));
-    if (was == 0 and units > 0) settle(w, e, &res.catalog);
+/// Own `units` more of the good tagged `good`, arrived without a verb (a trade). Emits
+/// `GoodsChanged`; the trade states its own outcome. An entity that is no agent (no
+/// `comp.Holdings`) takes nothing.
+pub fn acquire(w: *World, e: Entity, res: *Resources, good: Tag, units: u32) void {
+    if (!w.has(e, comp.Holdings)) return;
+    stacks_sys.put(w, &res.catalog, e, good, @floatFromInt(units));
     if (units > 0) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
 /// After a verb's yield or a payment moved goods: emit `GoodsChanged`.
 pub fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
-    settle(w, e, &res.catalog);
+    _ = w;
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
-/// Lose up to `units` of a good, spares first; the effect leaves with the last unit.
-/// Emits `GoodsChanged` when any left. Returns how many actually left.
-pub fn release(w: *World, e: Entity, res: *Resources, gi: u16, units: u32) u32 {
-    const had = stacks.amount(w, e, gi);
+/// Lose up to `units` of the good tagged `good`. Emits `GoodsChanged` when any left. Returns how
+/// many actually left.
+pub fn release(w: *World, e: Entity, res: *Resources, good: Tag, units: u32) u32 {
+    const had = holdings.amount(w, e, good);
     const taken: u32 = @min(@as(u32, @intFromFloat(@floor(had))), units);
-    stacks_sys.put(w, &res.catalog, e, gi, -@as(f32, @floatFromInt(taken)));
-    if (had > 0 and stacks.amount(w, e, gi) == 0) settle(w, e, &res.catalog);
+    stacks_sys.put(w, &res.catalog, e, good, -@as(f32, @floatFromInt(taken)));
     if (taken > 0) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
     return taken;
 }
 
 /// Break one unit: `release` plus `GoodBroke`. Nothing calls it (nothing reads a good's
 /// `decay`); it is the one path for losing a good to breakage.
-pub fn break_one(w: *World, e: Entity, res: *Resources, gi: u16) void {
-    if (release(w, e, res, gi, 1) == 0) return;
-    _ = res.events.writer(events.GoodBroke).push(.{ .agent = e, .gi = gi });
+pub fn break_one(w: *World, e: Entity, res: *Resources, good: Tag) void {
+    if (release(w, e, res, good, 1) == 0) return;
+    _ = res.events.writer(events.GoodBroke).push(.{ .agent = e, .good = good });
 }
 
 /// Abandon a build in progress: salvage `config.cancel_refund` of the item lines of the raising
@@ -141,23 +138,19 @@ pub fn break_one(w: *World, e: Entity, res: *Resources, gi: u16) void {
 /// null.
 pub fn cancel_build(w: *World, e: Entity, res: *Resources) ?Reason {
     const busy = w.get(e, comp.Busy) orelse return .nothing_to_cancel;
-    const bi = switch (busy.doing) {
-        .build => |b| b,
+    const id = switch (busy.doing) {
+        .build => |r| r,
         .labor => return .nothing_to_cancel,
     };
     const cat = &res.catalog;
-    const price = effects.price(cat, bi, res.sim.difficulty);
-    const refund = ledger_sys.refund(w, e, cat, &price, res.config.cancel_refund);
+    const refund = if (roster.find_recipe(cat, id.slice())) |r| blk: {
+        const price = effects.price(r, res.sim.difficulty);
+        break :blk ledger_sys.refund(w, e, cat, &price, res.config.cancel_refund);
+    } else Receipt{};
     w.remove(e, comp.Busy);
     if (ledger.hasGood(&refund)) goodsMoved(w, e, res);
-    _ = res.events.writer(events.BuildCancelled).push(.{ .agent = e, .bi = bi, .refund = refund });
+    _ = res.events.writer(events.BuildCancelled).push(.{ .agent = e, .recipe = id, .refund = refund });
     return null;
-}
-
-/// Every change of ownership ends here: the body and larder take the goods' contribution.
-/// Public for the debug poke and the roster reload, which set counts by hand and settle after.
-pub fn settle(w: *World, e: Entity, cat: *const Catalog) void {
-    effects_sys.apply(w, e, cat);
 }
 
 // ============================ Tests ==========================================
@@ -176,18 +169,28 @@ fn test_res_over(src: roster.Sources) !Resources {
     };
 }
 
-/// Word the events emitted so far, as the frame's log system does.
-fn logged(w: *World, res: *Resources) void {
-    world.run(w, res, @import("./log.zig").log);
+/// An agent with `vigor` and `materials` of wood.
+fn spawn_test_agent(w: *World, res: *Resources, vigor: f32, materials: f32) Entity {
+    const e = w.spawn(.{ comp.Vigor{ .v = vigor, .max = vigor }, comp.Holdings{} });
+    if (materials > 0) stacks_sys.put(w, &res.catalog, e, .Wood, materials);
+    return e;
+}
+
+fn recipe(cat: *const Catalog, id: []const u8) *const roster.Recipe {
+    return roster.find_recipe(cat, id).?;
 }
 
 fn heldVerb(w: *World, e: Entity, cat: *const Catalog, id: []const u8) bool {
     return effects.held(cat, &holdings.tally(w, e).?, recipe(cat, id));
 }
 
-fn count(w: *World, e: Entity, cat: *const Catalog, id: []const u8) u32 {
-    if (cat.goodIndex(id)) |gi| return @intFromFloat(stacks.amount(w, e, gi));
-    return w.get(e, comp.Buildings).?.count[cat.buildingIndex(id).?];
+/// The one live event of `T`, or null when there is none.
+fn only(res: *Resources, comptime T: type) ?T {
+    var cursor: u64 = 0;
+    const r = res.events.readerAt(T, &cursor);
+    const first = r.next() orelse return null;
+    std.debug.assert(r.next() == null);
+    return first;
 }
 
 /// The last live event of `T`, or null when there is none.

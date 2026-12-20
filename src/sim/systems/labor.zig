@@ -16,7 +16,7 @@ pub fn labor(
     refused: ecs.EventWriter(events.Refused),
 ) void {
     while (begin_labors.next()) |it| {
-        if (actions.begin(w, it.agent, res, it.ai)) |reason| {
+        if (actions.begin(w, it.agent, res, it.recipe.slice())) |reason| {
             _ = refused.push(.{ .agent = it.agent, .event = .begin_labor, .reason = reason });
         }
     }

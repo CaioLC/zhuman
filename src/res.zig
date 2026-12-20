@@ -325,19 +325,14 @@ pub const Settings = struct {
 /// (`main.zig`); the file format is `sim/save_file.zig`.
 pub const SaveSlots = struct {
     pub const count = simres.saves.slot_count;
-    pub const Slot = struct {
-        filled: bool = false,
-        act: u8 = 1,
-        day: u32 = 1,
-        people: u32 = 1,
-    };
     /// One cursor per event the host hears, past the last one it heard.
     pub const Heard = struct { saved: u64 = 0, loaded: u64 = 0, refused: u64 = 0 };
 
     /// The note a save the run cannot take leaves on the menu.
     pub const cannot_save = "Cannot save now.";
 
-    slots: [count]Slot = @splat(.{}),
+    /// What each slot's file holds, null for an empty slot.
+    slots: [count]?savemod.Summary = @splat(null),
     /// The host's cursors on `Saved`, `Loaded` and `Refused`.
     heard: Heard = .{},
 
@@ -351,25 +346,28 @@ pub const SaveSlots = struct {
         const gpa = game.gpa orelse return;
         for (&self.slots, 0..) |*slot, i| {
             const name = simres.saves.slotFile(i);
-            slot.* = .{};
+            slot.* = null;
             dir.access(io, name, .{}) catch |err| {
                 if (err != error.FileNotFound) std.log.warn("save {s}: {s}", .{ name, @errorName(err) });
                 continue;
             };
-            const s = savemod.peek(io, dir, name, gpa, &game.config) orelse {
+            slot.* = savemod.peek(io, dir, name, gpa, &game.config) orelse {
                 std.log.warn("save {s} could not be read, or is of another version; the slot shows empty", .{name});
                 continue;
             };
-            slot.* = .{ .filled = true, .act = s.act, .day = s.day, .people = s.people };
         }
     }
 
     /// The filled slot with the latest day, if any.
     pub fn latest(self: *const SaveSlots) ?usize {
         var best: ?usize = null;
-        for (self.slots, 0..) |s, i| {
-            if (!s.filled) continue;
-            if (best == null or s.day > self.slots[best.?].day) best = i;
+        var best_day: u32 = 0;
+        for (self.slots, 0..) |slot, i| {
+            const s = slot orelse continue;
+            if (best == null or s.day > best_day) {
+                best = i;
+                best_day = s.day;
+            }
         }
         return best;
     }

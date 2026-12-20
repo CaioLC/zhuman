@@ -6,6 +6,7 @@
 const ecs = @import("../ecs.zig");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
+const effects = @import("./effects.zig");
 const res_mod = @import("../res.zig");
 
 const World = ecs.World;
@@ -33,6 +34,16 @@ pub const Quote = struct {
     }
 };
 
+/// The agent that holds generator `building`, or null when it is no generator or no agent holds
+/// it: its `Owner`'s holder, when that is an agent (`comp.Holdings`) and the amount is above zero
+/// (`stacks.Tally.has`'s rule), since a building spent to zero stays its holder's entity.
+pub fn holderOf(w: *const World, building: Entity) ?Entity {
+    if (building >= ecs.MAX_ENTITIES or !w.has(building, comp.Generator)) return null;
+    const owner = w.get(building, comp.Owner) orelse return null;
+    if (owner.amount <= 0 or !w.has(owner.holder, comp.Holdings)) return null;
+    return owner.holder;
+}
+
 /// The recipe a generator runs, by its place in `gen.v`: the one attached, or its only one.
 /// Null for a generator that lists several and has none attached: it stands empty.
 pub fn running(gen: *const comp.Generator, run: comp.GeneratorRun) ?u8 {
@@ -45,21 +56,21 @@ pub fn running(gen: *const comp.Generator, run: comp.GeneratorRun) ?u8 {
 /// energy are the recipe's terms at difficulty `d` (`effects.terms`). A generator without a
 /// `GeneratorRun` reads as a fresh one: `off`, nothing attached, no progress.
 pub fn quote(w: *const World, cat: *const roster.Catalog, cfg: *const res_mod.Config, d: res_mod.Difficulty, building: Entity) ?Quote {
-    if (building >= ecs.MAX_ENTITIES) return null;
-    const gen = w.get(building, comp.Generator) orelse return null;
-    const owner = w.get(building, comp.Owner) orelse return null;
-    const vigor = w.get(owner.holder, comp.Vigor) orelse return null;
+    const holder = holderOf(w, building) orelse return null;
+    const gen = w.get(building, comp.Generator).?;
+    const vigor = w.get(holder, comp.Vigor) orelse return null;
     const run: comp.GeneratorRun = if (w.get(building, comp.GeneratorRun)) |r| r.* else .{};
     const slot = running(gen, run) orelse return null;
     const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;
-    const total = res_mod.hours_to_secs(recipe.cost.hours, cfg.secs_per_day);
+    const terms = effects.terms(recipe, d);
+    const total = res_mod.hours_to_secs(terms.cost.hours, cfg.secs_per_day);
     var q = Quote{
         .slot = slot,
         .recipe = recipe,
         .standing = .ready,
         .progress = @min(run.progress, total),
         .total = total,
-        .energy = d.costOf(recipe.cost.energy, .tenth),
+        .energy = terms.cost.energy,
     };
     if (run.mode == .off) {
         q.standing = .off;

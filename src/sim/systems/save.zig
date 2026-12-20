@@ -32,12 +32,7 @@ const res_mod = @import("../res.zig");
 const logmod = @import("../log.zig");
 const save_file = @import("../save_file.zig");
 const save = @import("../queries/save.zig");
-const market = @import("../queries/market.zig");
-const neighbours = @import("../queries/neighbours.zig");
-const neighbours_sys = @import("./neighbours.zig");
-const effects = @import("./effects.zig");
-const stacks = @import("../queries/stacks.zig");
-const stacks_sys = @import("./stacks.zig");
+const holdings = @import("../queries/holdings.zig");
 const GameState = @import("../state.zig").GameState;
 
 const Allocator = std.mem.Allocator;
@@ -50,14 +45,13 @@ const Save = save_file.Save;
 const AgentSave = save_file.AgentSave;
 const SimSave = save_file.SimSave;
 const GoodSave = save_file.GoodSave;
-const OfferSave = save_file.OfferSave;
+const RunSave = save_file.RunSave;
 const LineSave = save_file.LineSave;
 const Report = save_file.Report;
-const Tag = save_file.Tag;
+const Tag = ecs.Tag;
 const plain = save_file.plain;
 const version = save_file.version;
 const v4_hand_axe = save_file.v4_hand_axe;
-const actOf = save_file.actOf;
 
 /// Read `SaveRun` and write the run to each slot asked for, answering each with `Saved`, or with
 /// `Refused` when the run cannot be saved now or there is nowhere to save it (`cannot_save`), and
@@ -146,19 +140,58 @@ fn alive(w: *const World, e: Entity) bool {
     return false;
 }
 
+/// The definition the holding `e` was spawned from: the one of `cat` whose tag it carries, or
+/// null.
+fn definitionOf(w: *const World, cat: *const roster.Catalog, e: Entity) ?*const roster.GoodDef {
+    for (cat.goods) |*g| {
+        const carries = switch (roster.tag_of(g)) {
+            inline else => |t| w.has(e, ecs.TagType(t)),
+        };
+        if (carries) return g;
+    }
+    return null;
+}
+
+/// The slot of recipe `id` in a generator's list, or null when it lists no such recipe.
+fn slotOf(gen: *const comp.Generator, id: []const u8) ?u8 {
+    for (gen.v, 0..) |listed, i| {
+        if (std.mem.eql(u8, listed, id)) return std.math.cast(u8, i);
+    }
+    return null;
+}
+
 /// The run as a `Save`, every string and slice allocated in `arena`.
 fn capture(arena: Allocator, res: *const Resources, w: *const World) !Save {
     var agents: std.ArrayList(AgentSave) = .empty;
+    var held: std.ArrayList(std.ArrayList(GoodSave)) = .empty;
+    // Each entity's record, by its id, so a holding finds its holder's.
+    const record = try arena.alloc(?usize, w.next_id);
+    @memset(record, null);
     var e: Entity = 0;
     while (e < w.next_id) : (e += 1) {
-        // A stack is saved under its holder.
-        if (!alive(w, e) or w.has(e, comp.Stack)) continue;
-        try agents.append(arena, try captureAgent(arena, &res.catalog, w, e));
+        // A holding is saved under its holder.
+        if (!alive(w, e) or w.has(e, comp.Owner)) continue;
+        record[e] = agents.items.len;
+        try agents.append(arena, try captureAgent(arena, w, e));
+        try held.append(arena, .empty);
+    }
+    e = 0;
+    while (e < w.next_id) : (e += 1) {
+        const owner = w.get(e, comp.Owner) orelse continue;
+        if (owner.holder >= w.next_id) continue;
+        const i = record[owner.holder] orelse continue;
+        if (agents.items[i].goods == null) continue; // held by no agent
+        const def = definitionOf(w, &res.catalog, e) orelse continue;
+        try held.items[i].append(arena, .{ .id = @tagName(roster.tag_of(def)), .count = owner.amount, .run = try captureRun(arena, w, e) });
+    }
+    for (agents.items, held.items) |*a, list| {
+        if (a.goods != null) a.goods = list.items;
     }
     return .{ .version = version, .state = res.states.current, .sim = try captureSim(arena, res), .agents = agents.items };
 }
 
-fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e: Entity) !AgentSave {
+/// One record, its holdings left to `capture`: an agent's `goods` is set empty here.
+fn captureAgent(arena: Allocator, w: *const World, e: Entity) !AgentSave {
     var a: AgentSave = .{};
     var tag_list: std.ArrayList(Tag) = .empty;
     inline for (@typeInfo(Tag).@"enum".field_names) |name| {
@@ -168,26 +201,12 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
     inline for (plain) |p| {
         if (w.get(e, p[1])) |v| @field(a, p[0]) = v.*;
     }
-    if (w.has(e, comp.Granted)) {
-        const h = stacks.of(w, e);
-        var list: std.ArrayList(GoodSave) = .empty;
-        for (cat.goods, 0..) |rec, gi| {
-            if (h.has(gi)) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .count = h.amount[gi] });
-        }
-        a.goods = list.items;
-    }
-    if (w.get(e, comp.Buildings)) |b| {
-        var list: std.ArrayList(GoodSave) = .empty;
-        for (cat.buildings, 0..) |rec, bi| {
-            if (b.count[bi] > 0) try list.append(arena, .{ .id = try arena.dupe(u8, rec.id), .count = @floatFromInt(b.count[bi]) });
-        }
-        a.buildings = list.items;
-    }
+    if (w.has(e, comp.Holdings)) a.goods = &.{};
     if (w.get(e, comp.Busy)) |b| {
         a.busy = .{
             .doing = switch (b.doing) {
-                .labor => |ai| .{ .labor = try arena.dupe(u8, cat.actions[ai].id) },
-                .build => |bi| .{ .build = try arena.dupe(u8, cat.buildings[bi].id) },
+                .labor => |*id| .{ .labor = try arena.dupe(u8, id.slice()) },
+                .build => |*id| .{ .build = try arena.dupe(u8, id.slice()) },
             },
             .total = b.total,
             .remaining = b.remaining,
@@ -197,12 +216,21 @@ fn captureAgent(arena: Allocator, cat: *const roster.Catalog, w: *const World, e
     return a;
 }
 
+/// The run of generator `e`, its attached recipe by id; null when it has none.
+fn captureRun(arena: Allocator, w: *const World, e: Entity) !?RunSave {
+    const run = w.get(e, comp.GeneratorRun) orelse return null;
+    var out = RunSave{ .mode = run.mode, .progress = run.progress };
+    if (run.attached) |slot| if (w.get(e, comp.Generator)) |gen| {
+        if (slot < gen.v.len) out.attached = try arena.dupe(u8, gen.v[slot]);
+    };
+    return out;
+}
+
 fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
     const s = &res.sim;
     var reach: std.ArrayList([]const u8) = .empty;
-    for (res.catalog.buildings, 0..) |b, bi| {
-        if (s.reach_seen[bi]) try reach.append(arena, try arena.dupe(u8, b.id));
-    }
+    var seen = s.reach_seen.iterator();
+    while (seen.next()) |t| try reach.append(arena, @tagName(t));
     const lines = try arena.alloc(LineSave, s.log.count);
     for (lines, 0..) |*l, k| {
         const entry = s.log.get(s.log.count - 1 - k);
@@ -226,59 +254,29 @@ fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
         .merchant = s.merchant,
         .exchange = s.exchange,
         .population = s.population,
-        .neighbours = .{
-            .agents = try arena.dupe(res_mod.neighbours.Agent, neighbours.peopleOf(&s.neighbours)),
-            .sell_posts = s.neighbours.sell_posts,
-            .buy_posts = s.neighbours.buy_posts,
-            .act_one = try captureOffers(arena, &res.catalog, &s.neighbours.act_one),
-            .history = try arena.dupe(res_mod.neighbours.Evidence, s.neighbours.history[0..s.neighbours.history_len]),
-            .seeded = s.neighbours.seeded,
-        },
         .log = .{ .pushed = s.log.pushed, .now = s.log.now, .lines = lines },
         .difficulty = s.difficulty,
     };
 }
 
-/// The Act I offers standing, each keyed by its holding's id.
-fn captureOffers(arena: Allocator, cat: *const roster.Catalog, offers: *const res_mod.neighbours.Offers) ![]const OfferSave {
-    var list: std.ArrayList(OfferSave) = .empty;
-    for (offers.qty[0..@min(offers.qty.len, 2 + cat.goods.len)], 0..) |q, k| {
-        if (q == 0) continue;
-        const id = switch (res_mod.neighbours.Holding.ofKey(@intCast(k))) {
-            .food => "food",
-            .biomass => "biomass",
-            .good => |gi| cat.goods[gi].id,
-        };
-        try list.append(arena, .{ .id = try arena.dupe(u8, id), .qty = q });
-    }
-    return list.items;
-}
-
-/// The holding an offer record names, or null when the roster has no such good.
-fn holdingOf(cat: *const roster.Catalog, id: []const u8) ?res_mod.neighbours.Holding {
-    if (std.mem.eql(u8, id, "food")) return .food;
-    if (std.mem.eql(u8, id, "biomass")) return .biomass;
-    return .{ .good = cat.goodIndex(id) orelse return null };
-}
-
-/// Replace the run with `s`: empty the world and spawn each agent afresh, resolving every id
-/// against the roster in `res.catalog`; rebuild `Sim`, its difficulty also the one requested and
-/// its neighbour book seeded past the curtain; set the state. The state is written
+/// Replace the run with `s`: empty the world and spawn each record afresh, resolving every name
+/// and id against the roster in `res.catalog`; rebuild `Sim`, its difficulty also the one
+/// requested, an older file's neighbour book passed over; set the state. The state is written
 /// directly, never requested through `States.set`: a transition would run its `on_enter`, and
 /// entering Act I begins a new run.
 fn apply(res: *Resources, w: *World, s: *const Save) Report {
     var report: Report = .{};
     const cat = &res.catalog;
     w.clear();
-    for (s.agents[0..@min(s.agents.len, ecs.MAX_ENTITIES)]) |*a| applyAgent(w, cat, a, &report);
+    for (s.agents) |*a| {
+        if (w.next_id >= ecs.MAX_ENTITIES) break;
+        applyAgent(w, cat, a, &report);
+    }
     applySim(&res.sim, cat, &s.sim, s.version, &report);
     // The run's difficulty is also the one asked for, so no day boundary moves it before the
     // host's setting follows the load.
     res.requested.difficulty = s.sim.difficulty;
     res.states = .{ .current = s.state, .next = null };
-    // Past the curtain the book has its neighbours, as the curtain leaves it: a file whose book
-    // was never seeded, written before the MARKET was first shown, loads seeded.
-    if (actOf(s.state) >= 2 and !res.sim.neighbours.seeded) neighbours_sys.seed(&res.sim.neighbours, res_mod.neighbours.people);
     return report;
 }
 
@@ -286,7 +284,7 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
     const e = w.spawn(.{});
     for (a.tags) |t| switch (t) {
         inline else => |k| {
-            const T = @field(tags, @tagName(k));
+            const T = ecs.TagType(k);
             if (!w.has(e, T)) w.add(e, T{});
         },
     };
@@ -295,33 +293,59 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
     }
     // An agent: what it holds, an older file's buildings among it.
     if (a.goods != null or a.buildings != null) {
-        var buildings = comp.Buildings{};
-        for ([_]?[]const GoodSave{ a.goods, a.buildings }) |maybe| for (maybe orelse &.{}) |r| {
-            if (cat.goodIndex(r.id)) |gi| {
-                stacks_sys.set(w, cat, e, gi, r.count);
-            } else if (cat.buildingIndex(r.id)) |bi| {
-                buildings.count[bi] = @intFromFloat(@round(r.count));
-            } else report.dropped += 1;
+        w.add(e, comp.Holdings{});
+        for ([_]?[]const GoodSave{ a.goods, a.buildings }) |maybe| for (maybe orelse &.{}) |*r| {
+            applyHolding(w, cat, e, r, report);
         };
-        w.add(e, buildings);
     }
     if (a.busy) |b| {
-        const doing: ?comp.Busy.Doing = switch (b.doing) {
-            .labor => |id| if (cat.actionIndex(id)) |ai| .{ .labor = ai } else null,
-            .build => |id| if (cat.buildingIndex(id)) |bi| .{ .build = bi } else null,
+        const id = switch (b.doing) {
+            .labor, .build => |named| named,
         };
-        if (doing) |d| {
+        if (roster.find_recipe(cat, id)) |r| {
             w.add(e, comp.Busy{
-                .doing = d,
+                .doing = switch (b.doing) {
+                    .labor => .{ .labor = roster.id_of(r) },
+                    .build => .{ .build = roster.id_of(r) },
+                },
                 .total = b.total,
                 .remaining = b.remaining,
                 .quality = b.quality,
             });
         } else report.dropped += 1;
     }
-    // The body and the larder against the goods as this roster reads them: delta-based against
-    // the saved `Granted`, so an unchanged roster changes nothing.
-    effects.apply(w, e, cat);
+}
+
+/// Spawn `holder`'s holding `r` from its definition, with its amount and a generator's run; a
+/// name listed twice adds to the first.
+fn applyHolding(w: *World, cat: *const roster.Catalog, holder: Entity, r: *const GoodSave, report: *Report) void {
+    const def = roster.find_good_named(cat, r.id) orelse {
+        report.dropped += 1;
+        return;
+    };
+    const t = roster.tag_of(def);
+    if (holdings.find(w, holder, t)) |g| {
+        w.get(g, comp.Owner).?.amount += r.count;
+        return;
+    }
+    if (w.next_id >= ecs.MAX_ENTITIES) {
+        report.dropped += 1;
+        return;
+    }
+    const g = switch (t) {
+        inline else => |k| roster.spawn_good(w, cat, ecs.TagType(k), holder, r.count),
+    } orelse return;
+    const run = r.run orelse return;
+    const gen = w.get(g, comp.Generator) orelse return;
+    // The recipe attached, by id; one the building no longer lists is dropped, and the cycle
+    // toward it with it.
+    var attached: ?u8 = null;
+    if (run.attached) |id| {
+        attached = slotOf(gen, id);
+        if (attached == null) report.dropped += 1;
+    }
+    const kept = run.attached == null or attached != null;
+    w.add(g, comp.GeneratorRun{ .attached = attached, .mode = run.mode, .progress = if (kept) run.progress else 0 });
 }
 
 /// A saved per-ware list into `dst`, in `market.Ware` order, passing over the place `skip`
@@ -341,9 +365,11 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, file_versi
     sim.elapsed = s.elapsed;
     sim.tutorial_done = s.tutorial_done;
     sim.prng.s = s.prng;
-    // The reach set is the buildings'; a good an older file names there no longer has one.
-    for (s.reach_seen) |id| {
-        if (cat.buildingIndex(id)) |bi| sim.reach_seen[bi] = true else if (cat.goodIndex(id) == null) report.dropped += 1;
+    // The reach set is the buildings'; a good an older file names there has no place in it.
+    for (s.reach_seen) |name| {
+        if (roster.find_good_named(cat, name)) |g| {
+            if (g.tag(tags.Building)) sim.reach_seen.insert(roster.tag_of(g));
+        } else report.dropped += 1;
     }
     sim.encounter = .{ .phase = s.encounter.phase, .id = s.encounter.id, .remaining = s.encounter.remaining };
     const skip: ?usize = if (file_version < 5) v4_hand_axe else null;
@@ -356,21 +382,6 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, file_versi
     sim.exchange = s.exchange;
     sim.population = s.population;
     sim.difficulty = s.difficulty;
-
-    const n = @min(s.neighbours.agents.len, res_mod.neighbours.max_agents);
-    @memcpy(sim.neighbours.agents[0..n], s.neighbours.agents[0..n]);
-    sim.neighbours.n = @intCast(n);
-    sim.neighbours.sell_posts = s.neighbours.sell_posts;
-    sim.neighbours.buy_posts = s.neighbours.buy_posts;
-    for (s.neighbours.act_one) |o| {
-        if (holdingOf(cat, o.id)) |h| {
-            sim.neighbours.act_one.qty[h.key()] = o.qty;
-        } else report.dropped += 1;
-    }
-    const h = @min(s.neighbours.history.len, sim.neighbours.history.len);
-    @memcpy(sim.neighbours.history[0..h], s.neighbours.history[0..h]);
-    sim.neighbours.history_len = @intCast(h);
-    sim.neighbours.seeded = s.neighbours.seeded;
 
     // Each line pushed back in order, at its own time, then flagged as it was.
     for (s.log.lines) |l| {
@@ -386,6 +397,9 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, file_versi
 
 const testing = std.testing;
 const ration = @import("./ration.zig");
+const stacks_sys = @import("./stacks.zig");
+const market = @import("../queries/market.zig");
+const Id = @import("../kernel/text.zig").Id;
 const encode = save_file.encode;
 const decode = save_file.decode;
 

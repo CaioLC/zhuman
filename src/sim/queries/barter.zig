@@ -6,35 +6,35 @@
 const market = @import("./market.zig");
 const capital = @import("./capital.zig");
 const roster = @import("../roster.zig");
-const res_mod = @import("../res.zig");
+const market_mod = @import("../market.zig");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
-const Ware = res_mod.market.Ware;
+const Tag = ecs.Tag;
+const Ware = market_mod.Ware;
 const Reason = events.Refused.Reason;
 
 /// A quote's refusal as the handler's reason, by name; null when the quote is takeable.
-pub fn reasonOf(r: res_mod.market.Refusal) ?Reason {
+pub fn reasonOf(r: market_mod.Refusal) ?Reason {
     return switch (r) {
         .none => null,
         inline else => |tag| @field(Reason, @tagName(tag)),
     };
 }
 
-/// The roster id a tradeable tool `Ware` maps to, or null for the bulk resources (food /
-/// materials, which move on inventory rather than as a good). The passerby's good slots carry
-/// the manufactured Act I unlockers, the fishing rod and hatchet, the fishing net, and the work
-/// gloves and cookpot.
-pub fn goodOf(w: Ware) ?[]const u8 {
+/// The tag of the good a tradeable tool `Ware` stands for, or null for food and materials, which
+/// are stockpiles rather than one good. The passerby's good slots carry the manufactured Act I
+/// unlockers, the fishing rod and hatchet, the fishing net, and the work gloves and cookpot.
+pub fn goodOf(w: Ware) ?Tag {
     return switch (w) {
         .food, .biomass => null,
-        .fish_hook => "fish_rod",
-        .whetstone => "hatchet",
-        .fish_net => "fish_net",
-        .work_gloves => "work_gloves",
-        .cookpot => "cookpot",
+        .fish_hook => .FishingRod,
+        .whetstone => .Hatchet,
+        .fish_net => .FishingNet,
+        .work_gloves => .WorkGloves,
+        .cookpot => .Cookpot,
     };
 }
 

@@ -10,6 +10,7 @@ const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
 const effects = @import("./effects.zig");
 const ledger = @import("./ledger.zig");
+const holdings = @import("./holdings.zig");
 const res_mod = @import("../res.zig");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
@@ -17,6 +18,8 @@ const events = @import("../events.zig");
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Catalog = roster.Catalog;
+const Recipe = roster.Recipe;
+const Tag = ecs.Tag;
 const Difficulty = res_mod.Difficulty;
 const Receipt = @FieldType(events.WorkDone, "receipt");
 
@@ -42,9 +45,6 @@ pub const Standing = enum { ready, busy, energy, short };
 pub const Quote = struct {
     verb: effects.Verb,
     standing: Standing,
-    /// The first unpayable resource when `standing == .short`; null when what falls short is a
-    /// good.
-    short: ?roster.Resource = null,
     /// The yield multiplier a begin right now would lock.
     quality: f32,
 
@@ -53,37 +53,32 @@ pub const Quote = struct {
     }
 };
 
-/// Verb `ai`'s effective terms for agent `e`, or null when the agent does not hold it: every
-/// gate passing on its goods, buildings and verbs, which a verb with no gate always
-/// does (`effects.held`). Its goods and buildings modify it the same way in every case, and the run's difficulty `d` scales it
-/// (`effects.terms`). An entity that is no agent (no `comp.Granted`) holds none.
-pub fn verbOf(w: *const World, e: Entity, cat: *const Catalog, ai: u16, d: Difficulty) ?effects.Verb {
-    const h = effects.holdingsOf(w, e) orelse return null;
-    return effects.verb(cat, h, ai, d);
+/// Verb `r`'s terms for agent `e`, or null when the agent does not hold it: every gate passing
+/// on what it holds, which a verb with no gate always does (`effects.held`), at the run's
+/// difficulty `d` (`effects.terms`). An entity that is no agent (no `comp.Holdings`) holds none.
+pub fn verbOf(w: *const World, e: Entity, cat: *const Catalog, r: *const Recipe, d: Difficulty) ?effects.Verb {
+    const h = holdings.tally(w, e) orelse return null;
+    return effects.verb(cat, &h, r, d);
 }
 
-/// Whether agent `e` holds verb `ai` (see `verbOf`).
-pub fn holds(w: *const World, e: Entity, cat: *const Catalog, ai: u16) bool {
-    const h = effects.holdingsOf(w, e) orelse return false;
-    return effects.held(cat, h, ai);
+/// Whether agent `e` holds verb `r` (see `verbOf`).
+pub fn holds(w: *const World, e: Entity, cat: *const Catalog, r: *const Recipe) bool {
+    const h = holdings.tally(w, e) orelse return false;
+    return effects.held(cat, &h, r);
 }
 
-/// The quote for verb `ai`, or null when the agent does not hold it, has no body (no `Vigor`),
-/// or the verb is a generator's, which is collected rather than begun
-/// (`systems/generators.zig`).
-pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, ai: u16) ?Quote {
-    if (cat.runBy(ai) != null) return null;
-    const v = verbOf(w, e, cat, ai, d) orelse return null;
+/// The quote for verb `r`, or null when the agent does not hold it or has no body (no `Vigor`).
+/// A recipe a generator runs, collected rather than begun (`systems/generators.zig`), and one
+/// that raises a building are never held.
+pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, r: *const Recipe) ?Quote {
+    const v = verbOf(w, e, cat, r, d) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
     var q = Quote{ .verb = v, .standing = .ready, .quality = yield_factor(cfg.condition(vigor.v / vigor.max), cfg) };
     if (w.has(e, comp.Busy)) {
         q.standing = .busy; // one body, one act
-    } else if (v.consumes.energy >= vigor.v) {
+    } else if (v.cost.energy >= vigor.v) {
         q.standing = .energy; // strict: spending vigor to exactly 0 is death
-    } else if (ledger.short(w, e, &v.consumes, 1)) |r| {
-        q.standing = .short;
-        q.short = r;
-    } else if (ledger.shortGood(w, e, cat, &v.consumes, 1) != null) {
+    } else if (!ledger.affords(w, e, cat, &v.cost, 1)) {
         q.standing = .short;
     }
     return q;
@@ -92,10 +87,11 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Confi
 /// What the activity strip says the body is doing: the name of the recipe it works on, or "work"
 /// when the catalog no longer has it.
 pub fn doing_label(cat: *const Catalog, d: comp.Busy.Doing) []const u8 {
-    return switch (d) {
-        .labor => |ai| cat.actions[ai].name,
-        .build => |bi| cat.buildings[bi].name,
+    const id = switch (d) {
+        inline else => |r| r,
     };
+    const r = roster.find_recipe(cat, id.slice()) orelse return "work";
+    return r.name;
 }
 
 /// Whether a `Busy` is a building going up (vs a labor verb) — the activity strip picks the
@@ -106,22 +102,21 @@ pub fn is_build(d: comp.Busy.Doing) bool {
 
 // --- the labor line ---------------------------------------------------------------------
 
-/// A good's name in a sentence, by its index in the catalog's goods: what a receipt's line
-/// names. "goods" for an index the catalog does not have.
-pub fn goodName(cat: *const Catalog, good: u16) []const u8 {
-    return if (good < cat.goods.len) cat.goods[good].name else "goods";
+/// A good's name in a sentence: what a receipt's line names, its tag as written (`Wood`).
+pub fn goodName(good: Tag) []const u8 {
+    return @tagName(good);
 }
 
 /// The line labor writes as it begins: what it paid. "You spent 1.7e 1 Wood." The energy reads
 /// to a tenth and each good paid as a whole count (a fraction to a tenth, `0.5 Wood`).
-pub fn spentText(buf: []u8, cat: *const Catalog, energy: f32, paid: Receipt) []const u8 {
+pub fn spentText(buf: []u8, energy: f32, paid: Receipt) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
     wr.print("You spent {d:.1}e", .{energy}) catch {};
     for (paid.slice()) |l| {
         if (l.qty == @round(l.qty))
-            wr.print(" {d:.0} {s}", .{ l.qty, goodName(cat, l.good) }) catch {}
+            wr.print(" {d:.0} {s}", .{ l.qty, goodName(l.good) }) catch {}
         else
-            wr.print(" {d:.1} {s}", .{ l.qty, goodName(cat, l.good) }) catch {};
+            wr.print(" {d:.1} {s}", .{ l.qty, goodName(l.good) }) catch {};
     }
     wr.writeAll(".") catch {};
     return wr.buffered();
@@ -130,7 +125,7 @@ pub fn spentText(buf: []u8, cat: *const Catalog, energy: f32, paid: Receipt) []c
 /// The line labor writes when it finishes: what landed. "You gathered 3 Berries and 2 Fish."
 /// Each amount is rounded the way the HUD displays it, and a rounded-to-zero draw reads as the
 /// miss it felt like ("You gathered nothing.").
-pub fn gatheredText(buf: []u8, cat: *const Catalog, r: Receipt) []const u8 {
+pub fn gatheredText(buf: []u8, r: Receipt) []const u8 {
     var wr = std.Io.Writer.fixed(buf);
     wr.writeAll("You gathered ") catch {};
 
@@ -141,7 +136,7 @@ pub fn gatheredText(buf: []u8, cat: *const Catalog, r: Receipt) []const u8 {
         const amt = @round(d.qty);
         if (amt <= 0) continue;
         if (i > 0) wr.writeAll(if (i + 1 == n) " and " else ", ") catch {};
-        wr.print("{d:.0} {s}", .{ amt, goodName(cat, d.good) }) catch {};
+        wr.print("{d:.0} {s}", .{ amt, goodName(d.good) }) catch {};
         i += 1;
     }
     wr.writeAll(".") catch {};

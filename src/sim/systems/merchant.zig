@@ -20,11 +20,15 @@
 const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
+const tags = @import("../tags.zig");
 const market = @import("../queries/market.zig");
 const ledger = @import("../queries/ledger.zig");
+const holdings = @import("../queries/holdings.zig");
 const ledger_sys = @import("./ledger.zig");
 const capital = @import("./capital.zig");
 const res_mod = @import("../res.zig");
+const market_mod = @import("../market.zig");
+const roster = @import("../roster.zig");
 // The reads of `queries/merchant.zig`, named one by one, since the module's own name is this
 // file's `merchant` system.
 const amount = @import("../queries/merchant.zig").amount;
@@ -32,21 +36,21 @@ const stockLeft = @import("../queries/merchant.zig").stockLeft;
 
 const World = ecs.World;
 const Entity = ecs.Entity;
+const Tag = ecs.Tag;
 const Resources = res_mod.Resources;
 const Reason = events.Refused.Reason;
-const MerchantVisit = res_mod.market.MerchantVisit;
-const MerchantSchedule = res_mod.market.MerchantSchedule;
-const Event = res_mod.market.Event;
-const MerchantTerm = res_mod.merchant.MerchantTerm;
-const lots = res_mod.merchant.lots;
-const group_of = res_mod.merchant.group_of;
+const Visit = market_mod.merchant.Visit;
+const Schedule = market_mod.merchant.Schedule;
+const Event = market_mod.Event;
+const lots = market_mod.merchant.lots;
+const group_of = market_mod.merchant.group_of;
 
 /// The visit is over: roll each item's price level against the lots dealt of it. What agents
 /// took of its BUY lots is the flow out, what they brought to its SELL lots the flow in.
-pub fn remember(visit: *MerchantVisit, rng: std.Random) void {
+pub fn remember(visit: *Visit, rng: std.Random) void {
     for (0..lots.len) |g| {
         if (group_of[g] != g) continue;
-        var flow = res_mod.market.Flow{ .sells = false, .buys = false };
+        var flow = market_mod.Flow{ .sells = false, .buys = false };
         for (lots, 0..) |lot, i| {
             if (group_of[i] != g) continue;
             if (lot.sell) {
@@ -64,7 +68,7 @@ pub fn remember(visit: *MerchantVisit, rng: std.Random) void {
 // —— The visits ————————————————————————————————————————————————————————————————————————
 
 /// Advance the merchant by `dt` seconds; a departure and a return are its `Event`s.
-fn tickMerchant(v: *MerchantVisit, dt: f32, sched: MerchantSchedule, spd: f32) Event {
+fn tickMerchant(v: *Visit, dt: f32, sched: Schedule, spd: f32) Event {
     if (v.remaining < 0) v.remaining = sched.stay_days * spd;
     v.remaining -= dt;
     if (v.remaining > 0) return .none;
@@ -135,33 +139,97 @@ fn deal(w: *World, res: *Resources, it: events.MerchantDeal) ?Reason {
     if (it.lots == 0) return .sold_out;
     const rec = &lots[it.lot];
     if (stockLeft(&res.sim.merchant, it.lot)) |left| if (left < it.lots) return .sold_out;
+    const cat = &res.catalog;
     const scale: f32 = @floatFromInt(it.lots);
-    for (rec.price) |term| {
-        const item = ledger.item(&res.catalog, term.item) orelse continue;
-        if (ledger.heldItem(w, it.agent, item) < amount(&res.sim.merchant, it.lot, term) * scale) {
-            return if (item == .good) .not_owned else .unaffordable;
-        }
-    }
-    moveSide(w, it.agent, res, it.lot, rec.price, scale, -1);
-    moveSide(w, it.agent, res, it.lot, rec.receive, scale, 1);
+    var lines: [max_terms]roster.ItemAmount = undefined;
+    const price = costOf(cat, &res.sim.merchant, it.lot, rec.price, &lines);
+    if (ledger.shortGood(w, it.agent, cat, &price, scale) != null) return .not_owned;
+    if (ledger.short(w, it.agent, cat, &price, scale)) return .unaffordable;
+    for (rec.price) |term| switch (kindOf(cat, term.name) orelse continue) {
+        .building => |t| if (holdings.amount(w, it.agent, t) < term.n * scale) return .unaffordable,
+        // The trade's coin side is unbuilt (ACT2-02: the market rework).
+        .coin => if (ledger.balance(w, it.agent, term.name) < amount(&res.sim.merchant, it.lot, term) * scale) return .unaffordable,
+        .stockpile, .good => {},
+    };
+
+    const paid = ledger_sys.pay(w, it.agent, cat, &price, scale);
+    if (ledger.hasGood(&paid)) capital.goodsMoved(w, it.agent, res);
+    for (rec.price) |term| switch (kindOf(cat, term.name) orelse continue) {
+        // The trade's coin side is unbuilt (ACT2-02: the market rework).
+        .coin => _ = ledger_sys.move(w, it.agent, term.name, -amount(&res.sim.merchant, it.lot, term) * scale),
+        .stockpile, .good, .building => {},
+    };
+    receive(w, it.agent, res, it.lot, rec.receive, scale);
     res.sim.merchant.taken[it.lot] +|= @intCast(@min(it.lots, std.math.maxInt(u16)));
     return null;
 }
 
-/// Move one side of a deal of lot `li` at `scale` lots: `sign` −1 pays out, +1 receives.
-/// Resources move on the ledger; goods through `capital`, so an effect lands or leaves once.
-fn moveSide(w: *World, e: Entity, res: *Resources, li: usize, terms: []const MerchantTerm, scale: f32, sign: f32) void {
+/// Hand agent `e` the receive side of lot `li` at `scale` lots: a good it owns from then on
+/// (`capital.acquire`); a building moves nothing.
+fn receive(w: *World, e: Entity, res: *Resources, li: usize, terms: []const roster.ItemAmount, scale: f32) void {
     for (terms) |term| {
-        const item = ledger.item(&res.catalog, term.item) orelse continue;
         const n = amount(&res.sim.merchant, li, term) * scale;
-        switch (item) {
-            .resource => |r| _ = ledger_sys.move(w, e, r, sign * n),
-            .good => |gi| {
-                const units: u32 = @intFromFloat(@round(n));
-                if (sign > 0) capital.acquire(w, e, res, gi, units) else _ = capital.release(w, e, res, gi, units);
-            },
-            // A building is raised, never traded.
+        switch (kindOf(&res.catalog, term.name) orelse continue) {
+            .good => |t| capital.acquire(w, e, res, t, @intFromFloat(@round(n))),
             .building => {},
+            // The trade's stockpile side is unbuilt (ACT2-02: the market rework).
+            .stockpile, .coin => _ = ledger_sys.move(w, e, term.name, n),
         }
     }
+}
+
+/// What a lot's term names: a stockpile (a field of `roster.Cost`), a good or a building by its
+/// tag, or coin, which is no good.
+const Kind = union(enum) { stockpile, good: Tag, building: Tag, coin };
+
+/// What the term named `name` is, or null when it names nothing the catalog or `roster.Cost` has.
+fn kindOf(cat: *const roster.Catalog, name: []const u8) ?Kind {
+    if (std.mem.eql(u8, name, "coin")) return .coin;
+    if (roster.find_good_named(cat, name)) |g| {
+        const t = roster.tag_of(g);
+        return if (g.tag(tags.Building)) .{ .building = t } else .{ .good = t };
+    }
+    inline for (stockpiles) |field| if (std.mem.eql(u8, field, name)) return .stockpile;
+    return null;
+}
+
+/// The stockpiles a term may name: the fields of `roster.Cost` that are an amount, less the body's
+/// energy and the clock's hours.
+const stockpiles = blk: {
+    const all = @typeInfo(roster.Cost).@"struct".field_names;
+    var out: [all.len][]const u8 = undefined;
+    var n: usize = 0;
+    for (all) |field| {
+        if (@FieldType(roster.Cost, field) != f32 or std.mem.eql(u8, field, "energy") or std.mem.eql(u8, field, "hours")) continue;
+        out[n] = field;
+        n += 1;
+    }
+    const fixed = out[0..n].*;
+    break :blk fixed;
+};
+
+/// The most terms one side of a lot names.
+const max_terms = blk: {
+    var m: usize = 0;
+    for (lots) |lot| m = @max(m, lot.price.len, lot.receive.len);
+    break :blk m;
+};
+
+/// What a payment takes of `terms`, lot `li`'s price side at one lot: each stockpile, and each good
+/// as an item line in `lines`. Coin and a building are no part of it.
+fn costOf(cat: *const roster.Catalog, visit: *const Visit, li: usize, terms: []const roster.ItemAmount, lines: *[max_terms]roster.ItemAmount) roster.Cost {
+    var c = roster.Cost{};
+    var n: usize = 0;
+    for (terms) |term| switch (kindOf(cat, term.name) orelse continue) {
+        .stockpile => inline for (stockpiles) |field| {
+            if (std.mem.eql(u8, field, term.name)) @field(c, field) += amount(visit, li, term);
+        },
+        .good => {
+            lines[n] = .{ .name = term.name, .n = amount(visit, li, term) };
+            n += 1;
+        },
+        .building, .coin => {},
+    };
+    c.items = lines[0..n];
+    return c;
 }

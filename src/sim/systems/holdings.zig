@@ -48,7 +48,7 @@ fn land(w: *World, cat: *const roster.Catalog, d: events.Deposit) void {
     if (d.amount <= 0) return;
     switch (d.good) {
         inline else => |t| {
-            const T = @field(tags, @tagName(t));
+            const T = ecs.TagType(t);
             if (heldOf(w, d.holder, T)) |owner| {
                 owner.amount += d.amount;
             } else {

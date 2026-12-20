@@ -25,6 +25,7 @@ const res_mod = @import("../res.zig");
 // file's `generators` system.
 const Standing = @import("../queries/generators.zig").Standing;
 const Quote = @import("../queries/generators.zig").Quote;
+const holderOf = @import("../queries/generators.zig").holderOf;
 const running = @import("../queries/generators.zig").running;
 const quote = @import("../queries/generators.zig").quote;
 
@@ -128,7 +129,7 @@ pub fn generators(
     var it = q.iter();
     while (it.next()) |entry| {
         const building: Entity, const gen: *comp.Generator, const run: *comp.GeneratorRun = entry;
-        if (run.mode == .off) continue;
+        if (run.mode == .off or holderOf(w, building) == null) continue;
         const slot = running(gen, run.*) orelse continue;
         const recipe = roster.find_recipe(cat, gen.v[slot]) orelse continue;
         const total = res_mod.hours_to_secs(recipe.cost.hours, cfg.secs_per_day);
@@ -140,7 +141,7 @@ pub fn generators(
     }
     for (due[0..n]) |building| {
         const gq = quote(w, cat, cfg, sim.difficulty, building) orelse continue;
-        if (gq.ready()) collect(w, w.get(building, comp.Owner).?.holder, building, gq, collected);
+        if (gq.ready()) collect(w, holderOf(w, building).?, building, gq, collected);
     }
 }
 
@@ -155,9 +156,8 @@ fn collect(w: *World, holder: Entity, building: Entity, q: Quote, collected: ecs
 
 /// `building`'s `Generator` when it is one and `agent` holds it (`holderOf`), else null.
 fn generatorOf(w: *const World, agent: Entity, building: Entity) ?*const comp.Generator {
-    if (building >= ecs.MAX_ENTITIES) return null;
-    const owner = w.get(building, comp.Owner) orelse return null;
-    if (owner.holder != agent) return null;
+    const holder = holderOf(w, building) orelse return null;
+    if (holder != agent) return null;
     return w.get(building, comp.Generator);
 }
 
@@ -173,15 +173,7 @@ fn ensure(w: *World, building: Entity) *comp.GeneratorRun {
 const testing = std.testing;
 const tags = @import("../tags.zig");
 
-/// The catalog the tests run against: a forage verb, a garden bed's one recipe and a shack's two.
-const rig_recipes =
-    \\.{
-    \\    .{ .id = "tend_garden", .name = "Tend garden", .cost = .{ .energy = 2.0, .hours = 24.0 }, .gates = null, .output = .{} },
-    \\    .{ .id = "make_sandals", .name = "Make sandals", .cost = .{ .energy = 1.0, .hours = 12.0 }, .gates = null, .output = .{} },
-    \\    .{ .id = "make_rope_bag", .name = "Make rope bag", .cost = .{ .energy = 1.0, .hours = 6.0 }, .gates = null, .output = .{} },
-    \\}
-;
-
+/// The shipped catalog, two agents and three buildings spawned from it.
 const Rig = struct {
     w: World,
     res: res_mod.Resources,

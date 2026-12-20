@@ -37,6 +37,34 @@ pub fn snake(comptime written: []const u8) []const u8 {
     return &out;
 }
 
+/// An id held inline, at most `capacity` bytes, so a component or an event can carry it with
+/// nothing to point into: a recipe's (`roster.Recipe.id`), the same across a roster reload.
+/// Zeroed past `len`, so two ids with the same text compare equal (`std.meta.eql`).
+pub const Id = struct {
+    pub const capacity = 31;
+
+    bytes: [capacity]u8 = @splat(0),
+    len: u8 = 0,
+
+    /// `written` as an id, or null when it is longer than `capacity`.
+    pub fn of(written: []const u8) ?Id {
+        if (written.len > capacity) return null;
+        var id = Id{};
+        @memcpy(id.bytes[0..written.len], written);
+        id.len = @intCast(written.len);
+        return id;
+    }
+
+    pub fn slice(self: *const Id) []const u8 {
+        return self.bytes[0..self.len];
+    }
+
+    /// Whether this id reads `written`.
+    pub fn is(self: *const Id, written: []const u8) bool {
+        return std.mem.eql(u8, self.slice(), written);
+    }
+};
+
 /// A record name in sentence position — "Your fishing rod broke." — by lowering the first
 /// letter; names are authored in sentence case.
 pub fn lowerName(name: []const u8, buf: *[48]u8) []const u8 {

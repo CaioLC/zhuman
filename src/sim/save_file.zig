@@ -38,6 +38,7 @@ const std = @import("std");
 const comp = @import("./components.zig");
 const tags = @import("./tags.zig");
 const res_mod = @import("./res.zig");
+const market_mod = @import("./market.zig");
 const logmod = @import("./log.zig");
 const GameState = @import("./state.zig").GameState;
 
@@ -63,41 +64,36 @@ pub const v4_hand_axe: usize = 5;
 pub const max_bytes: usize = 4 * 1024 * 1024;
 
 /// Every tag, by its declaration name.
-pub const Tag = std.meta.DeclEnum(tags);
+const Tag = @import("./ecs.zig").Tag;
 
 /// The plain components: saved as they are, under these field names of `AgentSave`.
 pub const plain = .{
     .{ "vigor", comp.Vigor },
-    .{ "food", comp.InventoryFood },
-    .{ "biomass", comp.InventoryBiomass },
-    .{ "fiber", comp.InventoryFiber },
-    .{ "fuel", comp.InventoryFuel },
-    .{ "metal", comp.InventoryMetal },
-    .{ "minerals", comp.InventoryMinerals },
-    .{ "coin", comp.InventoryCoin },
-    .{ "granted", comp.Granted },
     .{ "metabolism", comp.Metabolism },
 };
-/// Kept by catalog index, saved as records keyed by id.
-const keyed = .{ comp.Buildings, comp.Busy };
-/// A good's stack and what its blueprint gives it: saved under its holder, as the holder's
-/// `goods`, and spawned again from the roster on load.
-const held = .{ comp.Stack, comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay, comp.Wear };
+/// Naming a recipe, saved by its id.
+const keyed = .{comp.Busy};
+/// A holding's own: saved under its holder (`GoodSave`), `Owner` as the amount and a generator's
+/// `GeneratorRun` as its run.
+const holding = .{ comp.Owner, comp.GeneratorRun };
+/// What a definition's `.attr` sets on a holding: not saved, and spawned again from the roster on
+/// load.
+const defined = .{ comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay, comp.Wear, comp.Milestone, comp.WaterC, comp.Generator };
 /// Not saved: `Holdings` is rebuilt from the owned goods every tick (`systems/holdings.zig`).
-const excluded = .{ comp.Label, comp.Holdings };
+const excluded = .{comp.Holdings};
 
 /// The fields of `Sim` the save holds; `log` among them, as lines.
-const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "merchant", "neighbours", "exchange", "population", "difficulty" };
+const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "merchant", "exchange", "population", "difficulty" };
 
 fn named(comptime T: type) bool {
     inline for (plain) |p| if (p[1] == T) return true;
-    inline for (keyed ++ held ++ excluded) |K| if (K == T) return true;
+    inline for (keyed ++ holding ++ defined ++ excluded) |K| if (K == T) return true;
     return false;
 }
 
 comptime {
     for (@typeInfo(comp).@"struct".decl_names) |name| {
-        if (!named(@field(comp, name))) @compileError("save_file.zig does not name the component " ++ name ++ ": add it to plain, keyed, held or excluded");
+        if (!named(@field(comp, name))) @compileError("save_file.zig does not name the component " ++ name ++ ": add it to plain, keyed, holding, defined or excluded");
     }
     for (plain) |p| {
         if (@FieldType(AgentSave, p[0]) != ?p[1]) @compileError("AgentSave." ++ p[0] ++ " is not ?" ++ @typeName(p[1]));
@@ -112,14 +108,23 @@ comptime {
     }
 }
 
-/// One good held or one building raised, by id: a good's amount, or a building's count.
-pub const GoodSave = struct { id: []const u8, count: f32 };
+/// One good or building an agent holds: `id` is its tag's name (`FishingRod`), `count` its
+/// amount, kept at zero once spent, and `run` a generator's run, when it has one.
+pub const GoodSave = struct { id: []const u8, count: f32, run: ?RunSave = null };
+/// A generator's run (`comp.GeneratorRun`), the recipe attached named by its id rather than its
+/// slot in the building's `Generator.v`.
+pub const RunSave = struct { attached: ?[]const u8 = null, mode: comp.GeneratorRun.Mode = .off, progress: f32 = 0 };
 /// An older file's record of a generator recipe's progress and mode, by the recipe's id (by its
 /// good's, in a version-2 file); `off` is an older word for the mode.
 pub const GeneratorSave = struct { id: []const u8, progress: f32 = 0, mode: comp.GeneratorRun.Mode = .on, off: bool = false };
 /// An older file's record of the recipe attached to a generator, by the generator's id and the
 /// recipe's.
 pub const AttachSave = struct { building: []const u8, recipe: []const u8 };
+/// An older file's balance of one stockpile, the larder's with its quality and its spoilage.
+pub const BalanceSave = struct { v: f32 = 0, quality: u8 = 0, spoils: f32 = 0 };
+/// An older file's record of what an agent's goods and buildings gave its body and its larder.
+pub const GrantedSave = struct { vigor_ceiling: f32 = 0, food_quality: u8 = 0, spoil_scale: f32 = 1 };
+/// The work in progress, its recipe by id: a labor's, or the recipe raising a building.
 pub const BusySave = struct {
     pub const Doing = union(enum) { labor: []const u8, build: []const u8 };
     doing: Doing,
@@ -132,29 +137,30 @@ pub const BusySave = struct {
 pub const AgentSave = struct {
     tags: []const Tag = &.{},
     vigor: ?comp.Vigor = null,
-    food: ?comp.InventoryFood = null,
-    biomass: ?comp.InventoryBiomass = null,
-    fiber: ?comp.InventoryFiber = null,
-    fuel: ?comp.InventoryFuel = null,
-    metal: ?comp.InventoryMetal = null,
-    minerals: ?comp.InventoryMinerals = null,
-    coin: ?comp.InventoryCoin = null,
-    granted: ?comp.Granted = null,
     metabolism: ?comp.Metabolism = null,
+    /// Everything an agent (an entity carrying `Holdings`) holds, goods and buildings, in entity
+    /// order, the ones spent to zero among them; null for an entity that is no agent.
+    goods: ?[]const GoodSave = null,
+    busy: ?BusySave = null,
+    /// An older file's balances: a load passes over them, and a capture never writes them.
+    food: ?BalanceSave = null,
+    biomass: ?BalanceSave = null,
+    fiber: ?BalanceSave = null,
+    fuel: ?BalanceSave = null,
+    metal: ?BalanceSave = null,
+    minerals: ?BalanceSave = null,
+    coin: ?BalanceSave = null,
+    granted: ?GrantedSave = null,
     /// An older file's list of the verbs the agent held of its own, which agents no longer
     /// have: a load passes over it, and a capture never writes it.
     verbs: ?[]const []const u8 = null,
-    /// Only the goods held (a count above zero). A file written before the buildings had a
-    /// file of their own lists them here, and a load places each id that names a building
-    /// among the buildings.
-    goods: ?[]const GoodSave = null,
-    /// Only the buildings raised (a count above zero).
+    /// An older file's buildings, kept apart from its goods: a load places them as goods, and a
+    /// capture never writes them.
     buildings: ?[]const GoodSave = null,
     /// An older file's generator records, kept per agent and by recipe: a load passes over
     /// them, and a capture never writes them.
     generators: ?[]const GeneratorSave = null,
     attached: ?[]const AttachSave = null,
-    busy: ?BusySave = null,
 };
 
 pub const LineSave = struct { text: []const u8, tone: logmod.Tone = .normal, at: f32 = 0, refused: bool = false };
@@ -166,25 +172,35 @@ pub const LogSave = struct {
     lines: []const LineSave = &.{},
 };
 
-/// One of the lone actor's Act I offers: its holding's id (`food`, `biomass` or a good's id) and
-/// the quantity offered.
-pub const OfferSave = struct { id: []const u8, qty: u16 };
-
+/// An older file's neighbour book, in the shape it was written in, its per-item arrays read as
+/// lists: a load passes over it, and a capture never writes it.
 pub const NeighboursSave = struct {
-    /// The first `Market.n` neighbours.
-    agents: []const res_mod.neighbours.Agent = &.{},
-    sell_posts: [res_mod.neighbours.item_count]res_mod.neighbours.Post = @splat(.{}),
-    buy_posts: [res_mod.neighbours.item_count]res_mod.neighbours.Post = @splat(.{}),
-    /// The Act I offers standing (`Market.act_one`); a file without them loads with none.
-    act_one: []const OfferSave = &.{},
-    /// `Market.history[0..history_len]`.
-    history: []const res_mod.neighbours.Evidence = &.{},
+    pub const Agent = struct {
+        first: u8 = 0,
+        last: u8 = 0,
+        trade: enum { forager, fisher, weaver, woodcutter, miner, smith } = .forager,
+        sells: []const u16 = &.{},
+        buys: []const u16 = &.{},
+        ask: []const u16 = &.{},
+        bid: []const u16 = &.{},
+        coin: u16 = 0,
+    };
+    pub const Post = struct { qty: u16 = 0, price: u16 = 0 };
+    /// One of the lone actor's Act I offers, by the id of what was offered.
+    pub const Offer = struct { id: []const u8, qty: u16 };
+    pub const Evidence = struct { item: u8, coin: u16 };
+
+    agents: []const Agent = &.{},
+    sell_posts: []const Post = &.{},
+    buy_posts: []const Post = &.{},
+    act_one: []const Offer = &.{},
+    history: []const Evidence = &.{},
     seeded: bool = false,
 };
 
 /// The passerby's encounter, its per-ware arrays as lists in `market.Ware` order.
 pub const EncounterSave = struct {
-    phase: res_mod.market.Phase = .absent,
+    phase: market_mod.Phase = .absent,
     id: u32 = 0,
     remaining: f32 = 0,
     stock: []const f32 = &.{},
@@ -202,10 +218,12 @@ pub const SimSave = struct {
     /// The buildings in `Sim.reach_seen`, by their tags' names.
     reach_seen: []const []const u8,
     encounter: EncounterSave,
-    merchant: res_mod.market.MerchantVisit,
-    exchange: Sim.Exchange,
+    merchant: market_mod.merchant.Visit,
+    exchange: market_mod.exchange.State,
     population: f32,
-    neighbours: NeighboursSave,
+    /// An older file's neighbour book (`NeighboursSave`): a load passes over it, and a capture
+    /// never writes it.
+    neighbours: ?NeighboursSave = null,
     log: LogSave,
     /// The run's active difficulty; a file written before it loads as temperate, the terms
     /// every run had then.

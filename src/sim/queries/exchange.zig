@@ -4,13 +4,17 @@
 //! (`shortKinds`). The Act II card reads the lifecycle, and the `RaiseExchange` handler asks both
 //! again at apply time.
 
+const std = @import("std");
+const comp = @import("../components.zig");
 const ecs = @import("../ecs.zig");
-const ledger = @import("./ledger.zig");
-const res_mod = @import("../res.zig");
+const roster = @import("../roster.zig");
+const text = @import("../kernel/text.zig");
+const holdings = @import("./holdings.zig");
+const market_mod = @import("../market.zig");
 
 const World = ecs.World;
-const cost = res_mod.exchange.cost;
-const people_needed = res_mod.exchange.people_needed;
+const cost = market_mod.exchange.cost;
+const people_needed = market_mod.exchange.people_needed;
 
 /// Where the Exchange stands: locked until its conditions are met, unfunded while an input is
 /// short, ready to raise, then done.
@@ -28,6 +32,10 @@ pub fn lifecycle(standing: bool, people: f32, short_kinds: u32) Lifecycle {
 /// that count toward it (`holdings.total`).
 pub fn shortKinds(w: *const World, e: ecs.Entity) u32 {
     var n: u32 = 0;
-    for (cost) |c| n += @intFromBool(ledger.balance(w, e, c[0]) < c[1]);
+    inline for (@typeInfo(roster.Cost).@"struct".field_names) |field| {
+        if (comptime (@FieldType(roster.Cost, field) != f32 or std.mem.eql(u8, field, "energy") or std.mem.eql(u8, field, "hours"))) continue;
+        const need = @field(cost, field);
+        if (need > 0 and holdings.total(w, e, @field(comp, text.pascal(field))) < need) n += 1;
+    }
     return n;
 }

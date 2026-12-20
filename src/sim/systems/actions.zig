@@ -6,20 +6,21 @@ const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
 const actions = @import("../queries/actions.zig");
-const effects_sys = @import("./effects.zig");
 const ledger = @import("../queries/ledger.zig");
 const ledger_sys = @import("./ledger.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const events = @import("../events.zig");
-const stacks = @import("../queries/stacks.zig");
+const holdings = @import("../queries/holdings.zig");
 const stacks_sys = @import("./stacks.zig");
+const Id = @import("../kernel/text.zig").Id;
 
 const Resources = res_mod.Resources;
 const Band = res_mod.Band;
 const World = world.World;
 const Entity = world.Entity;
 const Reason = events.Refused.Reason;
+const Tag = world.Tag;
 const Receipt = @FieldType(events.WorkDone, "receipt");
 
 /// The **begin** half: gate → pay → start the work. The yield resolves only at completion.
@@ -27,10 +28,10 @@ const Receipt = @FieldType(events.WorkDone, "receipt");
 /// will use, even if the metabolism drains the body while working. Emits `WorkBegun`, which
 /// carries what it paid for the line the log writes as the work begins, and returns null; when
 /// the quote is not ready it changes nothing and returns why.
-pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
+pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
     const cat = &res.catalog;
-    if (ai >= cat.actions.len) return .unavailable;
-    const q = actions.quote(w, e, cat, res.config, res.sim.difficulty, ai) orelse return .unavailable;
+    const r = roster.find_recipe(cat, id) orelse return .unavailable;
+    const q = actions.quote(w, e, cat, res.config, res.sim.difficulty, r) orelse return .unavailable;
     if (!q.ready()) return refusal(q.standing);
     const vigor = w.get(e, comp.Vigor).?;
 
@@ -38,21 +39,21 @@ pub fn begin(w: *World, e: Entity, res: *Resources, ai: u16) ?Reason {
     // kill — running the body to death takes starving it of the refill. The band the toll
     // moves is labor's, carried on `WorkBegun.weary`, not the metabolism's (`Band`).
     const was = res.config.condition(vigor.v / vigor.max);
-    vigor.v -= q.verb.consumes.energy;
+    vigor.v -= q.verb.cost.energy;
     const crossing = Band.crossing(was, res.config.condition(vigor.v / vigor.max));
-    ledger_sys.pay(w, e, cat, &q.verb.consumes, 1);
-    if (q.verb.consumes.items.len > 0) goodsMoved(w, e, res);
+    const paid = ledger_sys.pay(w, e, cat, &q.verb.cost, 1);
+    if (ledger.hasGood(&paid)) goodsMoved(w, e, res);
 
     _ = res.events.writer(events.WorkBegun).push(.{
         .agent = e,
-        .doing = .{ .labor = ai },
+        .doing = .{ .labor = roster.id_of(r) },
         .weary = Band.wearied(crossing),
-        .energy = q.verb.consumes.energy,
-        .paid = ledger.receiptOf(cat, &q.verb.consumes, 1),
+        .energy = q.verb.cost.energy,
+        .paid = paid,
     });
 
-    const total = res_mod.hours_to_secs(q.verb.consumes.hours, res.config.secs_per_day);
-    w.add(e, comp.Busy{ .doing = .{ .labor = ai }, .total = total, .remaining = total, .quality = q.quality });
+    const total = res_mod.hours_to_secs(q.verb.cost.hours, res.config.secs_per_day);
+    w.add(e, comp.Busy{ .doing = .{ .labor = roster.id_of(r) }, .total = total, .remaining = total, .quality = q.quality });
 
     res.sim.tutorial_done = true; // remember that this run has successfully begun an action
     return null;
@@ -68,41 +69,40 @@ fn refusal(s: actions.Standing) Reason {
 
 /// After a verb paid or yielded goods: emit `GoodsChanged`.
 fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
-    effects_sys.apply(w, e, &res.catalog);
+    _ = w;
     _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
 }
 
 /// The **finish** half: draw each yield at the quality locked at begin (the spread *is* the
-/// risk — no separate success roll), deposit, restore the verb's `vigor` up to the ceiling,
-/// and emit `WorkDone` with the receipt. A good that lands settles what it does (`goodsMoved`).
-/// A verb lost mid-task (the tool was sold while fishing) finishes as nothing, `WorkLost`,
-/// rather than a crash.
-pub fn finish(w: *World, e: Entity, res: *Resources, ai: u16, quality: f32) void {
+/// risk — no separate success roll), deposit, and emit `WorkDone` with the receipt; a good that
+/// lands is a `GoodsChanged` (`goodsMoved`). A verb lost mid-task (the tool was sold while
+/// fishing, or a roster reload dropped the recipe) finishes as nothing, `WorkLost`, rather than
+/// a crash.
+pub fn finish(w: *World, e: Entity, res: *Resources, id: Id, quality: f32) void {
     const cat = &res.catalog;
-    const v = actions.verbOf(w, e, cat, ai, res.sim.difficulty) orelse {
-        _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .labor = ai } });
+    const r = roster.find_recipe(cat, id.slice());
+    const v = (if (r) |rec| actions.verbOf(w, e, cat, rec, res.sim.difficulty) else null) orelse {
+        _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .labor = id } });
         return;
     };
     // Which of the goods the verb yields the agent held none of, so the first to land is news.
-    var none: [Receipt.capacity]?u16 = @splat(null);
+    var none: [Receipt.capacity]?Tag = @splat(null);
     for (v.output.items, 0..) |it, k| {
         if (k == none.len) break;
-        const gi = cat.goodIndex(it.id) orelse continue;
-        if (stacks.amount(w, e, gi) == 0) none[k] = gi;
+        const g = roster.find_good_named(cat, it.name) orelse continue;
+        const t = roster.tag_of(g);
+        if (holdings.amount(w, e, t) == 0) none[k] = t;
     }
-    const receipt = ledger_sys.draw(w, e, cat, &v.output, v.items, res.random(), quality, 1);
+    const receipt = ledger_sys.draw(w, e, cat, &v.output, v.yield, res.random(), quality, 1);
     if (ledger.hasGood(&receipt)) goodsMoved(w, e, res);
-    var first_good: ?u16 = null;
-    for (none) |maybe| if (maybe) |gi| if (stacks.amount(w, e, gi) > 0) {
-        first_good = gi;
+    var first_good: ?Tag = null;
+    for (none) |maybe| if (maybe) |t| if (holdings.amount(w, e, t) > 0) {
+        first_good = t;
         break;
-    };
-    if (v.output.vigor > 0) if (w.get(e, comp.Vigor)) |vigor| {
-        vigor.v = @max(vigor.v, @min(vigor.v + v.output.vigor, vigor.max));
     };
     _ = res.events.writer(events.WorkDone).push(.{
         .agent = e,
-        .doing = .{ .labor = ai },
+        .doing = .{ .labor = id },
         .receipt = receipt,
         .first_good = first_good,
     });

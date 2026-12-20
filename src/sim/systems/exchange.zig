@@ -9,14 +9,17 @@ const events = @import("../events.zig");
 const exchange = @import("../queries/exchange.zig");
 const ledger_sys = @import("./ledger.zig");
 const res_mod = @import("../res.zig");
+const market_mod = @import("../market.zig");
+const roster = @import("../roster.zig");
 
 const World = ecs.World;
 const Reason = events.Refused.Reason;
-const cost = res_mod.exchange.cost;
+const cost = market_mod.exchange.cost;
 
 pub fn raise_exchange(
     w: *World,
     sim: *res_mod.Sim,
+    cat: *const roster.Catalog,
     raise_exchanges: ecs.EventReader(events.RaiseExchange, .exchange),
     raised: ecs.EventWriter(events.ExchangeRaised),
     refused: ecs.EventWriter(events.Refused),
@@ -32,7 +35,7 @@ pub fn raise_exchange(
             _ = refused.push(.{ .agent = it.agent, .event = .raise_exchange, .reason = r });
             continue;
         }
-        for (cost) |c| _ = ledger_sys.move(w, it.agent, c[0], -c[1]);
+        _ = ledger_sys.pay(w, it.agent, cat, &cost, 1);
         sim.exchange.standing = true;
         _ = raised.push(.{ .agent = it.agent });
     }

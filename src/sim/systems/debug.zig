@@ -26,18 +26,19 @@ const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
+const tags = @import("../tags.zig");
+const roster = @import("../roster.zig");
 const res_mod = @import("../res.zig");
+const market_mod = @import("../market.zig");
 const capital = @import("../queries/capital.zig");
-const capital_sys = @import("./capital.zig");
 const effects = @import("../queries/effects.zig");
 const ledger = @import("../queries/ledger.zig");
-const ledger_sys = @import("./ledger.zig");
-const neighbours = @import("./neighbours.zig");
-const Catalog = @import("../roster.zig").Catalog;
-const Resource = @import("../roster.zig").Resource;
+const stacks_sys = @import("./stacks.zig");
 const States = @import("../state.zig").States;
 
 const World = ecs.World;
+const Entity = ecs.Entity;
+const Catalog = roster.Catalog;
 
 pub fn poke(
     w: *World,
@@ -49,9 +50,6 @@ pub fn poke(
     debug_pokes: ecs.EventReader(events.DebugPoke, .debug),
 ) void {
     while (debug_pokes.next()) |it| switch (it.what) {
-        .food => |v| if (w.get(it.agent, comp.InventoryFood)) |food| {
-            food.v = v;
-        },
         .vigor => |v| if (w.get(it.agent, comp.Vigor)) |vigor| {
             vigor.v = v.v;
             vigor.max = v.max;
@@ -59,45 +57,30 @@ pub fn poke(
         .rate => |r| if (w.get(it.agent, comp.Metabolism)) |met| {
             met.rate = cfg.clampMetabolism(r);
         },
-        .biomass => |v| if (w.get(it.agent, comp.InventoryBiomass)) |stock| {
-            stock.v = v;
+        .good => |g| if (w.has(it.agent, comp.Holdings)) {
+            stacks_sys.set(w, cat, it.agent, g.good, @floatFromInt(g.count));
         },
-        .good => |g| if (w.has(it.agent, comp.Granted) and g.gi < cat.goods.len) {
-            @import("./stacks.zig").set(w, cat, it.agent, g.gi, @floatFromInt(g.count));
+        .generator_mode => |g| if (generatorOf(w, it.agent, g.building) != null) {
+            runOf(w, g.building).mode = g.mode;
         },
-        .building => |b| {
-            if (!w.has(it.agent, comp.Buildings)) w.add(it.agent, comp.Buildings{});
-            const blds = w.get(it.agent, comp.Buildings).?;
-            if (b.bi < blds.count.len) blds.count[b.bi] = b.count;
-        },
-        .settle => if (w.has(it.agent, comp.Granted)) capital_sys.settle(w, it.agent, cat),
-        .generator_mode => |g| if (g.building < ecs.MAX_ENTITIES and w.has(g.building, comp.Generator)) {
-            const owner = w.get(g.building, comp.Owner) orelse continue;
-            if (owner.holder != it.agent) continue;
-            if (!w.has(g.building, comp.GeneratorRun)) w.add(g.building, comp.GeneratorRun{});
-            w.get(g.building, comp.GeneratorRun).?.mode = g.mode;
-        },
-        .stock => |s| if (std.enums.fromInt(Resource, s.item)) |r| {
-            _ = ledger_sys.move(w, it.agent, r, s.n - ledger.balance(w, it.agent, r));
-        },
-        .attach => |a| if (w.get(it.agent, comp.Generators)) |gens| {
-            if (a.bi < gens.attached.len) gens.attached[a.bi] = a.ai;
-        },
-        .recipe_mode => |r| if (w.get(it.agent, comp.Generators)) |gens| {
-            if (r.ai < gens.mode.len) gens.mode[r.ai] = r.mode;
+        .attach => |a| if (generatorOf(w, it.agent, a.building)) |gen| {
+            if (a.slot) |slot| if (slot >= gen.v.len) continue;
+            runOf(w, a.building).attached = a.slot;
         },
         .busy => |b| if (w.has(it.agent, comp.Vigor)) {
-            const hours = switch (b.doing) {
-                .labor => |ai| if (ai < cat.actions.len) cat.actions[ai].input.consumes.hours else continue,
-                .build => |bi| if (bi < cat.buildings.len) cat.buildings[bi].input.consumes.hours else continue,
+            const id = switch (b.doing) {
+                .labor, .build => |named| named,
             };
-            const total = res_mod.hours_to_secs(hours, cfg.secs_per_day);
+            const r = roster.find_recipe(cat, id.slice()) orelse continue;
+            const total = res_mod.hours_to_secs(r.cost.hours, cfg.secs_per_day);
             if (w.has(it.agent, comp.Busy)) w.remove(it.agent, comp.Busy);
             w.add(it.agent, comp.Busy{ .doing = b.doing, .total = total, .remaining = total * b.left, .quality = 1 });
         },
-        .reach_seen => for (0..cat.buildings.len) |bi| {
-            const price = effects.price(cat, bi, sim.difficulty);
-            if (capital.listed(w, it.agent, cat, @intCast(bi), 1) and ledger.affords(w, it.agent, cat, &price, 1)) sim.reach_seen[bi] = true;
+        .reach_seen => for (cat.goods) |*g| {
+            if (!g.tag(tags.Building)) continue;
+            const r = roster.raised_by(cat, g.name) orelse continue;
+            const price = effects.price(r, sim.difficulty);
+            if (capital.listed(w, it.agent, cat, r, .act_one) and ledger.affords(w, it.agent, cat, &price, 1)) sim.reach_seen.insert(roster.tag_of(g));
         },
         .day => |d| {
             sim.elapsed = dayStart(cfg, d);
@@ -110,13 +93,13 @@ pub fn poke(
         .log_line => |l| {
             const now = sim.log.now;
             sim.log.now = dayStart(cfg, l.day) + res_mod.hours_to_secs(l.hour, cfg.secs_per_day);
-            sim.log.push(l.tone, l.text[0..@min(l.len, l.text.len)]);
+            sim.log.push(l.tone, l.slice());
             sim.log.now = now;
         },
         .passerby => |p| sim.encounter = switch (p) {
             .absent => .{},
             .present => present: {
-                const sched = res_mod.market.Schedule{};
+                const sched = market_mod.Schedule{};
                 break :present .{ .phase = .present, .id = 1, .remaining = sched.linger_days * cfg.secs_per_day, .stock = sched.satchel };
             },
         },
@@ -125,12 +108,25 @@ pub fn poke(
             sim.merchant.remaining = m.days * cfg.secs_per_day;
             sim.merchant.taken = m.taken;
         },
-        .neighbours => if (!sim.neighbours.seeded) neighbours.seed(&sim.neighbours, res_mod.neighbours.people),
         .exchange => |x| sim.exchange = x,
         .population => |p| sim.population = p,
         .state => |s| states.set(s),
         .hold => time.dt = 0,
     };
+}
+
+/// The recipes `building` runs, when it is a generator the agent holds; else null.
+fn generatorOf(w: *const World, agent: Entity, building: Entity) ?*const comp.Generator {
+    if (building >= ecs.MAX_ENTITIES) return null;
+    const owner = w.get(building, comp.Owner) orelse return null;
+    if (owner.holder != agent) return null;
+    return w.get(building, comp.Generator);
+}
+
+/// The run of generator `building`, added off when it has none.
+fn runOf(w: *World, building: Entity) *comp.GeneratorRun {
+    if (!w.has(building, comp.GeneratorRun)) w.add(building, comp.GeneratorRun{});
+    return w.get(building, comp.GeneratorRun).?;
 }
 
 /// Game-seconds at the start of in-game day `day`, counted from 1.

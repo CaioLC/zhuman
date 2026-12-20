@@ -12,244 +12,95 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
+const tags = @import("../tags.zig");
 const roster = @import("../roster.zig");
-const stacks = @import("./stacks.zig");
-const ledger = @import("./ledger.zig");
+const holdings = @import("./holdings.zig");
 const Difficulty = @import("../res.zig").Difficulty;
 
 const World = @import("../ecs.zig").World;
 const Entity = @import("../ecs.zig").Entity;
 const Catalog = roster.Catalog;
-const Effect = roster.Effect;
-const Resource = roster.Resource;
+const Recipe = roster.Recipe;
+const Tally = holdings.Tally;
 
 /// A verb's terms for one agent: its recipe's cost and output at the run's difficulty. The gates
 /// are the recipe's own.
 pub const Verb = struct {
-    consumes: roster.Consumes,
+    cost: roster.Cost,
     output: roster.Output,
-    /// What the goods' modifiers make of every good the verb yields: `output.items` stays the
-    /// authored draws, and `draw` (`systems/ledger.zig`) moves each by this.
-    items: ledger.ItemScale = .{},
+    /// The multiplier on the scale of every draw in `output`: the difficulty's yield.
+    yield: f32 = 1,
 };
 
-/// What a gate reads of an agent: the goods it holds and the buildings it has raised (none when
-/// null).
-pub const Holdings = struct {
-    goods: stacks.Held = .{},
-    buildings: ?*const comp.Buildings = null,
-
-    /// Whether building `bi` stands for the agent: raised, or costing nothing.
-    pub fn hasBuilding(self: Holdings, cat: *const Catalog, bi: usize) bool {
-        if (cat.buildings[bi].stands()) return true;
-        const b = self.buildings orelse return false;
-        return b.count[bi] > 0;
-    }
-};
-
-/// Agent `e`'s holdings — its stacks folded into `goods` (`stacks.of`) — or null when it is no
-/// agent: no `comp.Granted`, so nothing it could own settles on it.
-pub fn holdingsOf(w: *const World, e: Entity) ?Holdings {
-    if (!w.has(e, comp.Granted)) return null;
-    return .{
-        .goods = stacks.of(w, e),
-        .buildings = w.get(e, comp.Buildings),
-    };
-}
-
-/// Whether one gate entry passes: a good held or a building standing (one unit is all that
-/// counts), or a verb held. An id the catalog lacks never passes.
-pub fn gatePasses(cat: *const Catalog, h: Holdings, id: []const u8) bool {
-    if (cat.goodIndex(id)) |gi| return h.goods.has(gi);
-    if (cat.buildingIndex(id)) |bi| return h.hasBuilding(cat, bi);
-    if (cat.actionIndex(id)) |ai| return held(cat, h, ai);
+/// Whether one gate entry passes: a good or a building the agent has (`Tally.holds`), or a recipe
+/// it holds. A name the catalog lacks never passes.
+pub fn gatePasses(cat: *const Catalog, h: *const Tally, id: []const u8) bool {
+    if (roster.find_good_named(cat, id)) |g| return h.holds(cat, g);
+    if (roster.find_recipe(cat, id)) |r| return held(cat, h, r);
     return false;
 }
 
-fn anyPasses(cat: *const Catalog, h: Holdings, ids: []const []const u8) bool {
+fn anyPasses(cat: *const Catalog, h: *const Tally, ids: []const []const u8) bool {
     for (ids) |id| if (gatePasses(cat, h, id)) return true;
     return false;
 }
 
-/// The first gate entry of `req` that stands in the way, or null when every gate passes:
+/// The first gate entry of `gates` that stands in the way, or null when every gate passes:
 /// `any`'s first entry when none of it passes, else the first of `all` that does not.
-pub fn firstUnmet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) ?[]const u8 {
-    if (req.any.len > 0 and !anyPasses(cat, h, req.any)) return req.any[0];
-    for (req.all) |id| if (!gatePasses(cat, h, id)) return id;
+pub fn firstUnmet(cat: *const Catalog, h: *const Tally, gates: *const roster.Gates) ?[]const u8 {
+    if (gates.any.len > 0 and !anyPasses(cat, h, gates.any)) return gates.any[0];
+    for (gates.all) |id| if (!gatePasses(cat, h, id)) return id;
     return null;
 }
 
-/// Whether every gate of `req` passes.
-pub fn gatesMet(cat: *const Catalog, h: Holdings, req: *const roster.Requires) bool {
-    return firstUnmet(cat, h, req) == null;
+/// Whether every gate of `gates` passes.
+pub fn gatesMet(cat: *const Catalog, h: *const Tally, gates: *const roster.Gates) bool {
+    return firstUnmet(cat, h, gates) == null;
 }
 
-/// Whether the agent holds verb `ai`: every gate passing, so a verb with no gate is
-/// everyone's. A recipe a generator runs is never held: it is no labor, and runs only on its
-/// generator (`systems/generators.zig`). The validator refuses a gate that leads back to
-/// its own verb, so the recursion through verb gates ends.
-pub fn held(cat: *const Catalog, h: Holdings, ai: usize) bool {
-    if (cat.runBy(ai) != null) return false;
-    return gatesMet(cat, h, &cat.actions[ai].input.requires);
+/// Whether the agent holds verb `r`: every gate passing, so a verb with no gate is everyone's. A
+/// recipe a generator runs, and one that raises a building, is no labor and is never held: the
+/// first runs on its generator (`systems/generators.zig`), the second is built (`capital`). The
+/// recursion through recipe gates ends because no recipe's gates lead back to it, which the load
+/// does not check.
+pub fn held(cat: *const Catalog, h: *const Tally, r: *const Recipe) bool {
+    if (roster.generator_of(cat, r.id) != null or roster.raises(cat, r) != null) return false;
+    const gates = r.gates orelse return true;
+    return gatesMet(cat, h, &gates);
 }
 
-/// The effective terms of verb `ai` for an agent with holdings `h` at difficulty `d`, or null
-/// if not held.
-pub fn verb(cat: *const Catalog, h: Holdings, ai: usize, d: Difficulty) ?Verb {
-    if (!held(cat, h, ai)) return null;
-    return terms(cat, &h.goods, h.buildings, ai, d);
+/// The terms of verb `r` for an agent with holdings `h` at difficulty `d`, or null if not held.
+pub fn verb(cat: *const Catalog, h: *const Tally, r: *const Recipe, d: Difficulty) ?Verb {
+    if (!held(cat, h, r)) return null;
+    return terms(r, d);
 }
 
-/// Verb `ai`'s terms with every held good's effect, then every standing building's, folded
-/// in, then scaled by difficulty `d` (`harden`), without asking whether the agent holds it.
-pub fn terms(cat: *const Catalog, goods: *const stacks.Held, buildings: ?*const comp.Buildings, ai: usize, d: Difficulty) Verb {
-    const rec = cat.actions[ai];
-    var v = Verb{ .consumes = rec.input.consumes, .output = rec.output };
-    for (cat.goods, 0..) |g, gi| {
-        if (!goods.has(gi)) continue;
-        if (g.effects) |fx| foldGood(&v, rec.id, fx);
-    }
-    for (cat.buildings, 0..) |b, bi| {
-        if (!standing(cat, buildings, bi)) continue;
-        foldInto(&v, rec.id, b.effects);
-    }
-    harden(&v.consumes, d, .tenth);
-    if (d != .temperate) {
-        for (std.enums.values(Resource)) |r| if (v.output.ptr(r).*) |*draw| {
-            const s = draw.scalePtr();
-            s.* = d.yieldOf(s.*);
-        };
-        v.output.vigor = d.yieldOf(v.output.vigor);
-    }
+/// `r`'s terms at difficulty `d`, without asking whether the agent holds it: its cost with the
+/// energy and the resources scaled to the tenth (`harden`), and its output with the yield.
+pub fn terms(r: *const Recipe, d: Difficulty) Verb {
+    var v = Verb{ .cost = r.cost, .output = r.output, .yield = d.yield() };
+    harden(&v.cost, d, .tenth);
     return v;
 }
 
-/// A good's effect folded into `v` when it targets verb `id`: each modifier moves its stat —
-/// the energy, the hours, or everything the verb yields: its resources, its vigor and its goods
-/// (`Verb.items`). A yield the verb does not have stays absent.
-fn foldGood(v: *Verb, id: []const u8, fx: roster.GoodEffect) void {
-    switch (fx.target) {
-        .verb => |target| if (!std.mem.eql(u8, target, id)) return,
-        else => return,
-    }
-    for (fx.mod) |m| switch (m.stat.?) {
-        .energy => v.consumes.energy = fold(v.consumes.energy, m.value, m.@"type"),
-        .hours => v.consumes.hours = fold(v.consumes.hours, m.value, m.@"type"),
-        .output => {
-            for (std.enums.values(Resource)) |r| if (v.output.ptr(r).*) |*d| {
-                const sc = d.scalePtr();
-                sc.* = fold(sc.*, m.value, m.@"type");
-            };
-            if (v.output.vigor > 0) v.output.vigor = fold(v.output.vigor, m.value, m.@"type");
-            v.items = v.items.fold(m.value, m.@"type");
-        },
-    };
-}
-
-/// The scale and add effects of a building's `effects` that target verb `id`, folded into `v`.
-fn foldInto(v: *Verb, id: []const u8, effects: []const Effect) void {
-    for (effects) |e| switch (e) {
-        .scale => |t| if (std.mem.eql(u8, t.target, id)) tweak(v, t, .scale),
-        .add => |t| if (std.mem.eql(u8, t.target, id)) tweak(v, t, .add),
-        else => {},
-    };
-}
-
-/// Whether building `bi` stands among `buildings` (none when null), or costs nothing.
-pub fn standing(cat: *const Catalog, buildings: ?*const comp.Buildings, bi: usize) bool {
-    if (cat.buildings[bi].stands()) return true;
-    const b = buildings orelse return false;
-    return b.count[bi] > 0;
-}
-
-/// Building `bi`'s cost at difficulty `d`: what it consumes, with the energy and every
-/// resource scaled to whole units (`harden`) and the hours as authored. Every reader of a
-/// build's price reads it here: the quote, the begin, a cancel's refund, the BUILD rows.
-pub fn price(cat: *const Catalog, bi: usize, d: Difficulty) roster.Consumes {
-    var c = cat.buildings[bi].input.consumes;
+/// The cost of raising a building with recipe `r` at difficulty `d`: its energy and every
+/// resource scaled to whole units (`harden`), the hours as authored. Every reader of a build's
+/// price reads it here: the quote, the begin, a cancel's refund, the BUILD rows.
+pub fn price(r: *const Recipe, d: Difficulty) roster.Cost {
+    var c = r.cost;
     harden(&c, d, .whole);
     return c;
 }
 
-/// Scale what `c` spends by difficulty `d`'s cost, rounded to `step` (`Difficulty.costOf`):
-/// the energy and every resource. The hours are time, not something spent. Temperate changes
-/// nothing.
-fn harden(c: *roster.Consumes, d: Difficulty, step: Difficulty.Step) void {
+/// Scale what `c` spends by difficulty `d`'s cost, rounded to `step` (`Difficulty.costOf`): the
+/// energy and every stockpile (`food`, `biomass` …). The hours are time, not something spent, and
+/// an item is spent whole. Temperate changes nothing.
+fn harden(c: *roster.Cost, d: Difficulty, step: Difficulty.Step) void {
     if (d == .temperate) return;
-    c.energy = d.costOf(c.energy, step);
-    for (std.enums.values(Resource)) |r| {
-        const n = c.ptr(r);
-        n.* = d.costOf(n.*, step);
+    inline for (@typeInfo(roster.Cost).@"struct".field_names) |field| {
+        if (comptime (@FieldType(roster.Cost, field) != f32 or std.mem.eql(u8, field, "hours"))) continue;
+        @field(c, field) = d.costOf(@field(c, field), step);
     }
-}
-
-const Op = roster.Op;
-
-/// Apply one tweak. A scale on an output moves its draw's scale, preserving the distribution's
-/// shape; a scale on an absent output is nothing to scale. An `add` on an absent output inserts
-/// it as an exact amount, and an `add` on an input adds to its resource's amount, which is how
-/// a tool can put a fuel cost on a verb that had none.
-fn tweak(v: *Verb, t: Effect.Tweak, op: Op) void {
-    switch (t.stat) {
-        .energy => v.consumes.energy = fold(v.consumes.energy, t.by, op),
-        .hours => v.consumes.hours = fold(v.consumes.hours, t.by, op),
-        .input => |r| {
-            const n = v.consumes.ptr(r);
-            n.* = fold(n.*, t.by, op);
-        },
-        .output => |r| {
-            const slot = v.output.ptr(r);
-            if (slot.*) |*d| {
-                const s = d.scalePtr();
-                s.* = fold(s.*, t.by, op);
-            } else if (op == .add) slot.* = .{ .fixed = t.by };
-        },
-    }
-}
-
-fn fold(x: f32, by: f32, op: Op) f32 {
-    return switch (op) {
-        .scale => x * by,
-        .add => x + by,
-    };
-}
-
-/// What the held goods and standing buildings contribute to the body and the larder.
-pub const Contribution = struct {
-    vigor_ceiling: f32 = 0,
-    food_quality: u8 = 0,
-    spoil_scale: f32 = 1,
-};
-
-/// What the held goods and the standing buildings contribute to the body and the larder.
-pub fn contribution(cat: *const Catalog, goods: *const stacks.Held, buildings: ?*const comp.Buildings) Contribution {
-    var c = Contribution{};
-    for (cat.goods, 0..) |g, gi| {
-        if (goods.has(gi)) if (g.effects) |fx| addGood(&c, fx);
-    }
-    for (cat.buildings, 0..) |b, bi| {
-        if (standing(cat, buildings, bi)) addBody(&c, b.effects);
-    }
-    return c;
-}
-
-/// A good's effect on the holder's own quantities: the decay of its food, which is the
-/// larder's spoilage, and its vigor ceiling.
-fn addGood(c: *Contribution, fx: roster.GoodEffect) void {
-    for (fx.mod) |m| switch (fx.target) {
-        .verb => {},
-        .decays => c.spoil_scale = fold(c.spoil_scale, m.value, m.@"type"),
-        .vigor_ceiling => c.vigor_ceiling = fold(c.vigor_ceiling, m.value, m.@"type"),
-    };
-}
-
-fn addBody(c: *Contribution, effects: []const Effect) void {
-    for (effects) |e| switch (e) {
-        .vigor_ceiling => |a| c.vigor_ceiling += a,
-        .food_quality => |q| c.food_quality += q,
-        .spoil_scale => |s| c.spoil_scale *= s,
-        else => {},
-    };
 }
 
 // ============================ Tests =====================================================

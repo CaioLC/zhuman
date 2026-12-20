@@ -13,10 +13,10 @@ const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const actions = @import("../queries/actions.zig");
-const lowerName = @import("../kernel/text.zig").lowerName;
 const res_mod = @import("../res.zig");
 const roster = @import("../roster.zig");
-const merchant = res_mod.merchant;
+const merchant = @import("../market.zig").merchant;
+const Id = @import("../kernel/text.zig").Id;
 
 /// Run last in the frame, after every writer of an event it reads. The world is read for the
 /// recipe a collected generator ran.
@@ -39,7 +39,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         // gathered is said when it finishes. A build begins silently.
         .labor => {
             var buf: [192]u8 = undefined;
-            sim.log.push(.normal, actions.spentText(&buf, cat, f.energy, f.paid));
+            sim.log.push(.normal, actions.spentText(&buf, f.energy, f.paid));
             if (f.weary) sim.log.push(.warn, "You feel weak. Work will yield less.");
         },
         .build => {},
@@ -47,13 +47,17 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
 
     var cancelled = ev.reader(events.BuildCancelled, .log);
     while (cancelled.next()) |f| {
-        var nbuf: [48]u8 = undefined;
-        var buf: [96]u8 = undefined;
+        // A recipe the roster no longer has salvaged nothing (`capital.cancel_build`).
+        const building = raised(cat, f.recipe) orelse {
+            sim.log.push(.warn, "You gave up on the build.");
+            continue;
+        };
+        var buf: [128]u8 = undefined;
         const lines = f.refund.slice();
         sim.log.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
-            lowerName(cat.buildings[f.bi].name, &nbuf),
+            actions.goodName(roster.tag_of(building)),
             f.refund.total(),
-            if (lines.len > 0) actions.goodName(cat, lines[0].good) else "units",
+            if (lines.len > 0) actions.goodName(lines[0].good) else "units",
         }) catch "You gave up on the build.");
     }
 
@@ -70,8 +74,9 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         switch (f.with) {
             .passerby => sim.log.push(.good, switch (f.direction) {
                 // A tool bought is an acquisition: its own line, the good's `copy`.
-                .buy => if (f.acquired) |gi| (if (gi < cat.goods.len and cat.goods[gi].copy.len > 0) cat.goods[gi].copy else "You trade with the passerby.") else "You trade with the passerby.",
-                .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, (if (p.item == .food) roster.Resource.food else roster.Resource.biomass).word() }) catch "You sell." else "You sell to the passerby.",
+                .buy => (if (f.acquired) |t| copyOf(cat, t) else null) orelse "You trade with the passerby.",
+                // The passerby pays in food or in materials, the word the player reads for biomass.
+                .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, if (p.item == .food) "food" else "materials" }) catch "You sell." else "You sell to the passerby.",
             }),
             .merchant => {
                 // `You trade for Fiber ×6.`, `You sell Food ×8, 3 lots.`
@@ -88,9 +93,6 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
     var exchange = ev.reader(events.ExchangeRaised, .log);
     while (exchange.next()) |_| sim.log.push(.good, "The Exchange stands. Passing merchants become a permanent market; Act III opens.");
 
-    var neighbour = ev.reader(events.NeighbourSettled, .log);
-    while (neighbour.next()) |_| sim.log.push(.good, "A neighbour takes your deal. Both sides settle.");
-
     var ran_out = ev.reader(events.FoodRanOut, .log);
     while (ran_out.next()) |_| sim.log.push(.warn, "Your food has run out.");
 
@@ -105,25 +107,28 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
     while (done.next()) |f| switch (f.doing) {
         .labor => {
             var buf: [192]u8 = undefined;
-            sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.gatheredText(&buf, cat, f.receipt));
+            sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.gatheredText(&buf, f.receipt));
             // The first unit of a good says what it is for, in the good's own words.
-            if (f.first_good) |gi| if (cat.goods[gi].copy.len > 0) sim.log.push(.good, cat.goods[gi].copy);
+            if (f.first_good) |t| if (copyOf(cat, t)) |copy| sim.log.push(.good, copy);
         },
-        .build => |bi| {
-            const rec = &cat.buildings[bi];
+        .build => |id| {
+            const building = raised(cat, id) orelse {
+                sim.log.push(.good, "You built it.");
+                continue;
+            };
+            const name = actions.goodName(roster.tag_of(building));
             const units: u32 = if (f.receipt.len > 0) @intFromFloat(f.receipt.slice()[0].qty) else 0;
             if (f.owned > units) {
                 // A repeat build is stock, not a second effect: count it and say so.
-                var nbuf: [48]u8 = undefined;
                 var buf: [80]u8 = undefined;
-                sim.log.push(.good, std.mem.print(&buf, "Another {s}. You have {d}.", .{ lowerName(rec.name, &nbuf), f.owned }) catch "You made another.");
+                sim.log.push(.good, std.mem.print(&buf, "Another {s}. You have {d}.", .{ name, f.owned }) catch "You made another.");
             } else {
                 // The building by name, then what it does.
                 var buf: [@import("../log.zig").max_len]u8 = undefined;
-                sim.log.push(.good, if (rec.copy.len > 0)
-                    std.mem.print(&buf, "{s} built. {s}", .{ rec.name, rec.copy }) catch rec.copy
+                sim.log.push(.good, if (said(building)) |copy|
+                    std.mem.print(&buf, "{s} built. {s}", .{ name, copy }) catch copy
                 else
-                    std.mem.print(&buf, "{s} built.", .{rec.name}) catch "You built it.");
+                    std.mem.print(&buf, "{s} built.", .{name}) catch "You built it.");
             }
         },
     };
@@ -133,16 +138,18 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
 
     var broke = ev.reader(events.GoodBroke, .log);
     while (broke.next()) |f| {
-        var nbuf: [48]u8 = undefined;
         var buf: [64]u8 = undefined;
-        sim.log.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{lowerName(cat.goods[f.gi].name, &nbuf)}) catch "Something of yours broke.");
+        sim.log.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{actions.goodName(f.good)}) catch "Something of yours broke.");
     }
 
     var reach = ev.reader(events.RecipeInReach, .log);
     while (reach.next()) |f| {
-        var nbuf: [48]u8 = undefined;
+        const building = raised(cat, f.recipe) orelse {
+            sim.log.push(.good, "A new building is within reach.");
+            continue;
+        };
         var buf: [96]u8 = undefined;
-        sim.log.push(.good, std.mem.print(&buf, "A new building is within reach: {s}.", .{lowerName(cat.buildings[f.bi].name, &nbuf)}) catch "A new building is within reach.");
+        sim.log.push(.good, std.mem.print(&buf, "A new building is within reach: {s}.", .{actions.goodName(roster.tag_of(building))}) catch "A new building is within reach.");
     }
 
     var arrived = ev.reader(events.Arrived, .log);
@@ -179,6 +186,25 @@ fn recipeName(w: *const ecs.World, cat: *const roster.Catalog, building: ecs.Ent
     if (slot >= gen.v.len) return null;
     const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;
     return recipe.name;
+}
+
+/// The building recipe `id` raises, or null when the roster no longer has the recipe or it raises
+/// none.
+fn raised(cat: *const roster.Catalog, id: Id) ?*const roster.GoodDef {
+    const r = roster.find_recipe(cat, id.slice()) orelse return null;
+    return roster.raises(cat, r);
+}
+
+/// What the good or the building tagged `t` does, in the player's words, or null when its
+/// definition says nothing or the roster no longer has it.
+fn copyOf(cat: *const roster.Catalog, t: ecs.Tag) ?[]const u8 {
+    return said(roster.find_good_named(cat, @tagName(t)) orelse return null);
+}
+
+/// What `g` does, in the player's words, or null when its `copy` says nothing.
+fn said(g: *const roster.GoodDef) ?[]const u8 {
+    const copy = g.copy orelse return null;
+    return if (copy.len > 0) copy else null;
 }
 
 // ============================ Tests ==========================================

@@ -17,37 +17,39 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
+const tags = @import("../tags.zig");
 const roster = @import("../roster.zig");
+const text = @import("../kernel/text.zig");
 const effects = @import("./effects.zig");
 const ledger = @import("./ledger.zig");
-const stacks = @import("./stacks.zig");
-const res_mod = @import("../res.zig");
+const holdings = @import("./holdings.zig");
 const ecs = @import("../ecs.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
-const Resources = res_mod.Resources;
-const Difficulty = res_mod.Difficulty;
+const Tag = ecs.Tag;
+const Difficulty = @import("../res.zig").Difficulty;
 const Catalog = roster.Catalog;
+const Recipe = roster.Recipe;
+const Act = comp.Milestone.Act;
 
 /// Why a build cannot begin right now, or `ready`: the standing a building's BUILD row shows.
-/// The order is the precedence: an `any`/`all` gate that does not pass says "needs",
-/// standing conditions before the body.
-pub const Standing = enum { ready, needs, unlock, busy, energy, short };
+/// The order is the precedence: an `any`/`all` gate that does not pass says "needs" before the
+/// body.
+pub const Standing = enum { ready, needs, busy, energy, short };
 
 pub const Quote = struct {
-    bi: u16,
-    rec: *const roster.Building,
+    /// The recipe that raises the building, which holds its cost and its gates.
+    recipe: *const Recipe,
+    /// The building it raises.
+    building: *const roster.GoodDef,
     /// The build cost at the run's difficulty (`effects.price`): what `begin` charges.
-    price: roster.Consumes,
+    price: roster.Cost,
     /// Units already raised. Owning some is no reason not to build more.
     count: u32,
     standing: Standing,
-    /// The first unpayable resource of the build cost when `standing == .short`; null when what
-    /// falls short is a good.
-    short: ?roster.Resource = null,
-    /// How close the build cost is to affordable: the smallest held/needed over its
-    /// resources, 1 when it names none.
+    /// How close the build cost is to affordable: the smallest held/needed over its stockpiles
+    /// and its goods, 1 when it names none.
     reach: f32,
 
     pub fn ready(self: Quote) bool {
@@ -55,126 +57,122 @@ pub const Quote = struct {
     }
 };
 
-/// The count of building `bi` the agent has raised.
-pub fn buildingCount(w: *const World, e: Entity, bi: u16) u32 {
-    const b = w.get(e, comp.Buildings) orelse return 0;
-    return b.count[bi];
+/// The units of the building tagged `building` the agent holds: one stands per unit.
+pub fn buildingCount(w: *const World, e: Entity, building: Tag) u32 {
+    return @intFromFloat(@floor(holdings.amount(w, e, building)));
 }
 
-/// The quote for building `bi` at difficulty `d`, or null when it stands without a build (it
-/// costs nothing) or the agent has no holdings.
-pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, bi: u16) ?Quote {
-    const rec = &cat.buildings[bi];
-    if (rec.stands()) return null;
-    const h = effects.holdingsOf(w, e) orelse return null;
+/// The quote for raising a building with recipe `r` at difficulty `d`, or null when `r` raises
+/// no building, or `e` is no agent (no `comp.Holdings`) or has no body (no `Vigor`).
+pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, r: *const Recipe) ?Quote {
+    const building = roster.raises(cat, r) orelse return null;
+    const h = holdings.tally(w, e) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    var q = Quote{ .bi = bi, .rec = rec, .price = effects.price(cat, bi, d), .count = buildingCount(w, e, bi), .standing = .ready, .reach = 1 };
-    const req = &q.price;
-    q.reach = reachOf(w, e, req);
-    if (effects.firstUnmet(cat, h, &rec.input.requires) != null) {
+    var q = Quote{
+        .recipe = r,
+        .building = building,
+        .price = effects.price(r, d),
+        .count = buildingCount(w, e, roster.tag_of(building)),
+        .standing = .ready,
+        .reach = 1,
+    };
+    q.reach = reachOf(w, e, cat, &q.price);
+    if (r.gates) |*g| if (effects.firstUnmet(cat, &h, g) != null) {
         q.standing = .needs;
-    } else if (!unlockMet(w, e, cat, bi)) {
-        q.standing = .unlock;
-    } else if (w.has(e, comp.Busy)) {
+        return q;
+    };
+    if (w.has(e, comp.Busy)) {
         q.standing = .busy;
-    } else if (req.energy >= vigor.v) {
+    } else if (q.price.energy >= vigor.v) {
         q.standing = .energy;
-    } else if (ledger.short(w, e, req, 1)) |r| {
-        q.standing = .short;
-        q.short = r;
-    } else if (ledger.shortGood(w, e, cat, req, 1) != null) {
+    } else if (!ledger.affords(w, e, cat, &q.price, 1)) {
         q.standing = .short;
     }
     return q;
 }
 
-fn reachOf(w: *const World, e: Entity, req: *const roster.Consumes) f32 {
+/// The smallest held/needed over `cost`'s stockpiles (each the total of the goods that count
+/// toward it, `holdings.total`) and its item lines; 1 when it names none, and never above 1. The
+/// energy is the body's and the hours the clock's.
+fn reachOf(w: *const World, e: Entity, cat: *const Catalog, cost: *const roster.Cost) f32 {
     var r: f32 = 1;
-    for (std.enums.values(roster.Resource)) |res| {
-        const n = req.get(res);
-        if (n <= 0) continue;
-        r = @min(r, ledger.balance(w, e, res) / n);
+    inline for (@typeInfo(roster.Cost).@"struct".field_names) |field| {
+        if (comptime (@FieldType(roster.Cost, field) != f32 or std.mem.eql(u8, field, "energy") or std.mem.eql(u8, field, "hours"))) continue;
+        const n = @field(cost, field);
+        if (n > 0) r = @min(r, holdings.total(w, e, @field(comp, text.pascal(field))) / n);
+    }
+    for (cost.items) |it| {
+        const g = roster.find_good_named(cat, it.name) orelse continue;
+        if (it.n > 0) r = @min(r, holdings.amount(w, e, roster.tag_of(g)) / it.n);
     }
     return r;
 }
 
-/// Whether building `bi` is one of act `act`'s listed for this agent: built rather than
-/// standing, of the act, not its milestone, and every gate passing (`effects.gatesMet`). A
-/// building whose gate fails is absent from Act I's BUILD shelf, and `track_reach` announces a
-/// building only once it is listed.
-pub fn listed(w: *const World, e: Entity, cat: *const Catalog, bi: u16, act: u8) bool {
-    const rec = &cat.buildings[bi];
-    if (rec.stands() or rec.milestone != null or cat.buildingAct(bi) != act) return false;
-    const h = effects.holdingsOf(w, e) orelse return false;
-    return effects.gatesMet(cat, h, &rec.input.requires);
+/// Whether the building recipe `r` raises is one of act `act`'s listed for this agent: raised
+/// rather than standing, of the act (`roster.act_of_recipe`), not a milestone, and every gate
+/// passing (`effects.gatesMet`). A building whose gate fails is absent from Act I's BUILD shelf,
+/// and `track_reach` announces a building only once it is listed.
+pub fn listed(w: *const World, e: Entity, cat: *const Catalog, r: *const Recipe, act: Act) bool {
+    const building = roster.raises(cat, r) orelse return false;
+    if (building.component(comp.Milestone) != null or roster.act_of_recipe(cat, r) != act) return false;
+    return gatesMet(w, e, cat, r);
 }
 
-/// Whether a building's `any` and `all` gates pass for this agent: a good held, a building
-/// standing, a verb held.
-pub fn gatesMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool {
-    return firstUnmetGate(w, e, cat, bi) == null;
+/// Whether recipe `r`'s `any` and `all` gates pass for this agent: a good held, a building
+/// standing, a recipe held. No gate passes for an entity that is no agent, unless `r` has none.
+pub fn gatesMet(w: *const World, e: Entity, cat: *const Catalog, r: *const Recipe) bool {
+    return firstUnmetGate(w, e, cat, r) == null;
 }
 
-/// The id of the first `any`/`all` gate entry that stands in the way of building `bi`, or null
-/// when they pass (`effects.firstUnmet`).
-pub fn firstUnmetGate(w: *const World, e: Entity, cat: *const Catalog, bi: u16) ?[]const u8 {
-    const req = &cat.buildings[bi].input.requires;
-    const h = effects.holdingsOf(w, e) orelse return if (req.any.len > 0) req.any[0] else if (req.all.len > 0) req.all[0] else null;
-    return effects.firstUnmet(cat, h, req);
-}
-
-/// Whether the builder meets the building's standing conditions. No `unlock` means none.
-pub fn unlockMet(w: *const World, e: Entity, cat: *const Catalog, bi: u16) bool {
-    const u = cat.buildings[bi].unlock orelse return true;
-    const vigor = w.get(e, comp.Vigor) orelse return false;
-    if (vigor.v < u.vigor_abs) return false; // absolute current vigor, not a fraction
-    if (ledger.balance(w, e, .food) < u.food) return false;
-    return buildingsOwned(w, e, cat) >= u.buildings;
+/// The name of the first `any`/`all` gate entry that stands in the way of recipe `r`, or null
+/// when they pass (`effects.firstUnmet`). For an entity that is no agent, the first entry.
+pub fn firstUnmetGate(w: *const World, e: Entity, cat: *const Catalog, r: *const Recipe) ?[]const u8 {
+    const g = r.gates orelse return null;
+    const h = holdings.tally(w, e) orelse return if (g.any.len > 0) g.any[0] else if (g.all.len > 0) g.all[0] else null;
+    return effects.firstUnmet(cat, &h, &g);
 }
 
 /// How many building **kinds** the agent has raised: two root cellars are one. A building no
 /// recipe raises stands without a build and is not one raised.
 pub fn buildingsOwned(w: *const World, e: Entity, cat: *const Catalog) u32 {
-    const b = w.get(e, comp.Buildings) orelse return 0;
     var n: u32 = 0;
-    for (cat.buildings, 0..) |rec, bi| {
-        if (!rec.stands() and b.count[bi] > 0) n += 1;
+    for (cat.goods) |*g| {
+        if (!g.tag(tags.Building) or roster.raised_by(cat, g.name) == null) continue;
+        if (buildingCount(w, e, roster.tag_of(g)) > 0) n += 1;
     }
     return n;
 }
 
-/// Whether the agent owns `id`: a good held, or a building standing.
-pub fn owns(w: *const World, e: Entity, cat: *const Catalog, id: []const u8) bool {
-    if (cat.goodIndex(id)) |gi| return stacks.amount(w, e, gi) > 0;
-    const bi = cat.buildingIndex(id) orelse return false;
-    return effects.standing(cat, w.get(e, comp.Buildings), bi);
+/// Whether agent `e` owns the good or the building tagged `good`: a good held, or a building
+/// standing, which one no recipe raises always does (`holdings.Tally.holds`). An entity that is no
+/// agent owns nothing.
+pub fn owns(w: *const World, e: Entity, cat: *const Catalog, good: Tag) bool {
+    if (!w.has(e, comp.Holdings)) return false;
+    if (roster.find_good_named(cat, @tagName(good))) |g| {
+        if (g.tag(tags.Building) and roster.raised_by(cat, g.name) == null) return true;
+    }
+    return holdings.amount(w, e, good) > 0;
 }
 
-/// Whether the agent owns the building that ends `m` — what the curtain routes on.
-pub fn ownsMilestone(w: *const World, e: Entity, cat: *const Catalog, m: comp.Milestone.Act) bool {
-    const b = w.get(e, comp.Buildings) orelse return false;
-    for (cat.buildings, 0..) |rec, bi| {
-        if (rec.milestone == m and b.count[bi] > 0) return true;
+/// Whether the agent owns a building that ends act `act` (`comp.Milestone`): what the curtain
+/// routes on.
+pub fn ownsMilestone(w: *const World, e: Entity, cat: *const Catalog, act: Act) bool {
+    for (cat.goods) |*g| {
+        const m = g.component(comp.Milestone) orelse continue;
+        if (m.v == act and buildingCount(w, e, roster.tag_of(g)) > 0) return true;
     }
     return false;
 }
 
-/// How many humans the agent's buildings house.
-pub fn capacity(w: *const World, e: Entity, cat: *const Catalog) u32 {
-    const b = w.get(e, comp.Buildings) orelse return 0;
-    var n: u32 = 0;
-    for (cat.buildings, 0..) |rec, bi| {
-        if (b.count[bi] > 0) n += rec.capacity;
-    }
-    return n;
-}
-
-/// The first verb whose gate names `id`, a good or a building, if one does: the verb owning it
-/// opens.
-pub fn opens(cat: *const Catalog, id: []const u8) ?u16 {
-    for (cat.actions, 0..) |a, i| {
-        for ([_][]const []const u8{ a.input.requires.any, a.input.requires.all }) |list| for (list) |gate| {
-            if (std.mem.eql(u8, gate, id)) return @intCast(i);
+/// The first verb whose gate names the good or the building tagged `good`, if one does: the verb
+/// owning it opens. A recipe that raises a building, or one a generator runs, is no verb.
+pub fn opens(cat: *const Catalog, good: Tag) ?*const Recipe {
+    const name = @tagName(good);
+    for (cat.recipes) |*r| {
+        if (roster.raises(cat, r) != null or roster.generator_of(cat, r.id) != null) continue;
+        const g = r.gates orelse continue;
+        for ([_][]const []const u8{ g.any, g.all }) |list| for (list) |gate| {
+            if (std.mem.eql(u8, gate, name)) return r;
         };
     }
     return null;

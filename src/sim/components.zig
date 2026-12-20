@@ -6,6 +6,7 @@
 //! decl (functions, consts, imports of types you don't want registered)
 //! will fail compilation.
 const Entity = @import("ecs").Entity;
+const Id = @import("./kernel/text.zig").Id;
 
 /// Vigor: life as a resource. Goes to zero and you're dead.
 pub const Vigor = struct {
@@ -94,8 +95,9 @@ pub const Wear = struct {
 pub const Milestone = struct {
     v: Act,
 
-    /// An act a building's completion ends.
-    pub const Act = enum { act_one };
+    /// An act of the game, in order: what a building's completion ends, and what a definition or a
+    /// recipe opens in (`roster.Catalog.derive`).
+    pub const Act = enum { act_one, act_two, act_three };
 };
 
 pub const WaterC = struct { v: i32 };
@@ -148,8 +150,8 @@ pub const Busy = struct {
     /// The act that occupies the body: a labor verb or a building going up, by its recipe's id,
     /// held inline so it outlasts a roster reload. `systems.resolve_busy` dispatches on the tag.
     pub const Doing = union(enum) {
-        labor: u16,
-        build: u16,
+        labor: Id,
+        build: Id,
     };
     doing: Doing,
     /// Total work and what's left of it, in game-seconds at the normal ration's pace (see
@@ -159,16 +161,18 @@ pub const Busy = struct {
     /// Labor quality locked at begin (see `actions.yield_factor`).
     quality: f32,
 
-    pub fn isLabor(self: Busy, ai: u16) bool {
+    /// Whether the body is at labor on recipe `id`.
+    pub fn isLabor(self: Busy, id: []const u8) bool {
         return switch (self.doing) {
-            .labor => |i| i == ai,
+            .labor => |r| r.is(id),
             .build => false,
         };
     }
 
-    pub fn isBuild(self: Busy, gi: u16) bool {
+    /// Whether the body is raising a building with recipe `id`.
+    pub fn isBuild(self: Busy, id: []const u8) bool {
         return switch (self.doing) {
-            .build => |i| i == gi,
+            .build => |r| r.is(id),
             .labor => false,
         };
     }

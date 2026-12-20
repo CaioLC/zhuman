@@ -26,16 +26,8 @@ fn spawn_agent(world: *World) Entity {
     return world.spawn(.{
         comp.Vigor{}, // rested at the ceiling (10/10)
         comp.InventoryFood{}, // a thin, perishable larder (4 units, quality 1, a tenth rots a day)
-        comp.InventoryBiomass{ .v = 0 }, // nothing stockpiled yet
-        comp.InventoryFiber{}, // and every other stock, empty; Act I shows none of them
-        comp.InventoryFuel{},
-        comp.InventoryMetal{},
-        comp.InventoryMinerals{},
-        comp.InventoryCoin{},
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
-        comp.Buildings{}, // has raised nothing yet and holds no goods; what else it can do is derived from these and the roster
-        comp.Granted{}, // and the goods and buildings contribute nothing to the body or larder yet
-        comp.Holdings{}, // the goods it holds, none yet (`systems/holdings.zig`)
+        comp.Holdings{}, // the goods it holds, the buildings among them: none yet (`systems/holdings.zig`)
     });
 }
 

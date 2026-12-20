@@ -24,7 +24,9 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const market = @import("../queries/market.zig");
-const capital = @import("../queries/capital.zig");
+const ledger = @import("../queries/ledger.zig");
+const holdings = @import("../queries/holdings.zig");
+const ledger_sys = @import("./ledger.zig");
 const capital_sys = @import("./capital.zig");
 // The reads of `queries/barter.zig`, named one by one, since the module's own name is this file's
 // `barter` system.
@@ -32,17 +34,19 @@ const reasonOf = @import("../queries/barter.zig").reasonOf;
 const goodOf = @import("../queries/barter.zig").goodOf;
 const offered = @import("../queries/barter.zig").offered;
 const res_mod = @import("../res.zig");
+const market_mod = @import("../market.zig");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const roster = @import("../roster.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
+const Tag = ecs.Tag;
 const Resources = res_mod.Resources;
-const Ware = res_mod.market.Ware;
-const Quote = res_mod.market.Quote;
-const Bundle = res_mod.market.Bundle;
-const Encounter = res_mod.market.Encounter;
+const Ware = market_mod.Ware;
+const Quote = market_mod.Quote;
+const Bundle = market_mod.Bundle;
+const Encounter = market_mod.Encounter;
 const Reason = events.Refused.Reason;
 
 pub fn barter(
@@ -58,15 +62,21 @@ pub fn barter(
     }
 }
 
-/// Whether the player can satisfy the give side's **ownership** requirement — every tool line on
-/// the give side must be a good the player currently owns. Resource lines are covered by the
-/// affordability check in `market.refusal`.
-fn owns_give(w: *World, e: Entity, res: *Resources, q: *const Quote) bool {
-    for (q.give.slice()) |line| {
-        const id = goodOf(line.item) orelse continue;
-        if (!capital.owns(w, e, &res.catalog, id)) return false;
-    }
-    return true;
+/// What the give side of `q` costs the agent: its food and materials as stockpiles, and each tool
+/// as an item line in `lines`, by its good's tag name.
+fn giveCost(q: *const Quote, lines: *[market_mod.bundle_cap]roster.ItemAmount) roster.Cost {
+    var c = roster.Cost{};
+    var n: usize = 0;
+    for (q.give.slice()) |line| switch (line.item) {
+        .food => c.food += line.qty,
+        .biomass => c.biomass += line.qty,
+        .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot => {
+            lines[n] = .{ .name = @tagName(goodOf(line.item).?), .n = line.qty };
+            n += 1;
+        },
+    };
+    c.items = lines[0..n];
+    return c;
 }
 
 /// Take `n` of `w` from the satchel (what the passerby hands over). Saturates at 0 — the
@@ -90,61 +100,52 @@ fn give(enc: *Encounter, w: Ware, n: f32) void {
 pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: u16) ?Reason {
     const enc = &res.sim.encounter;
     const cat = &res.catalog;
-    const food = w.get(e, comp.InventoryFood).?;
-    const stock = w.get(e, comp.InventoryBiomass).?;
     if (lots == 0) return .sold_out;
     const scaled = base.times(lots);
     const q = &scaled;
+    var lines: [market_mod.bundle_cap]roster.ItemAmount = undefined;
+    const cost = giveCost(q, &lines);
 
     // --- revalidate (all-or-nothing gate) ---------------------------------------------------
-    if (reasonOf(market.refusal(q, enc, food.v, stock.v))) |r| return r;
+    if (reasonOf(market.refusal(q, enc, holdings.total(w, e, comp.Food), holdings.total(w, e, comp.Biomass)))) |r| return r;
     if (base.stock < lots) return .sold_out;
     // The passerby takes only so many lots of a ware in one visit.
     if (q.direction == .sell and q.give.len > 0 and market.wantsLeft(enc, q.give.lines[0].item) < lots) return .sold_out;
-    if (!owns_give(w, e, res, q)) return .not_owned; // player lacks the good to give
+    if (ledger.shortGood(w, e, cat, &cost, 1) != null) return .not_owned; // the agent lacks the good to give
     // A lot with a prerequisite is the holder's of that tool only.
     for (q.receive.slice()) |line| if (!offered(w, e, cat, line.item)) return .not_owned;
     // `market.refusal` has confirmed the satchel holds everything the passerby hands over.
 
     // --- apply (both bundles move, or neither — we are past every gate now) ------------------
     var biomass_moved: f32 = 0;
-    var acquired: ?u16 = null;
+    var acquired: ?Tag = null;
     for (q.give.slice()) |line| enc.visit[@backingInt(line.item)] -= line.qty;
     for (q.receive.slice()) |line| enc.visit[@backingInt(line.item)] += line.qty;
 
-    // Give side leaves the player.
+    // Give side leaves the agent: its food and materials across the goods that count toward
+    // them, its tools by tag.
+    const paid = ledger_sys.pay(w, e, cat, &cost, 1);
+    if (ledger.hasGood(&paid)) capital_sys.goodsMoved(w, e, res);
     for (q.give.slice()) |line| {
-        switch (line.item) {
-            .food => food.v -= line.qty,
-            .biomass => {
-                stock.v -= line.qty;
-                biomass_moved += line.qty;
-            },
-            .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot => {
-                // Selling a good: its effect leaves with the last unit, spares first.
-                const gi = cat.goodIndex(goodOf(line.item).?).?;
-                const units: u32 = @intFromFloat(@ceil(line.qty));
-                _ = capital_sys.release(w, e, res, gi, units);
-            },
-        }
+        if (line.item == .biomass) biomass_moved += line.qty;
         give(enc, line.item, line.qty); // the passerby now carries it
     }
 
     // Receive side arrives to the agent.
     for (q.receive.slice()) |line| {
         switch (line.item) {
-            .food => food.v += line.qty,
+            // The trade's stockpile side is unbuilt (ACT2-02: the market rework).
+            .food => w.get(e, comp.InventoryFood).?.v += line.qty,
             .biomass => {
-                stock.v += line.qty;
+                // The trade's stockpile side is unbuilt (ACT2-02: the market rework).
+                w.get(e, comp.InventoryBiomass).?.v += line.qty;
                 biomass_moved += line.qty;
             },
             .fish_hook, .whetstone, .fish_net, .work_gloves, .cookpot => {
-                // Buying a good: own it and its effect lands once (a repeat is stock, not a second
-                // effect — the same rule a build follows).
-                const gi = cat.goodIndex(goodOf(line.item).?).?;
-                const units: u32 = @intFromFloat(@ceil(line.qty));
-                capital_sys.acquire(w, e, res, gi, units);
-                acquired = gi;
+                // Buying a good: own it (a repeat is stock, the same rule a build follows).
+                const t = goodOf(line.item).?;
+                capital_sys.acquire(w, e, res, t, @intFromFloat(@ceil(line.qty)));
+                acquired = t;
             },
         }
         take(enc, line.item, line.qty); // out of the finite satchel
@@ -173,7 +174,9 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
 // ============================ Tests ==========================================
 
 const testing = std.testing;
-
+const capital = @import("../queries/capital.zig");
+const effects = @import("../queries/effects.zig");
+const stacks_sys = @import("./stacks.zig");
 
 fn rig() !Resources {
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };

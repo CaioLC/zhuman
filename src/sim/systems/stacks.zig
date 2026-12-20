@@ -12,38 +12,33 @@ const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../roster.zig");
 const ecs = @import("../ecs.zig");
-const stacks = @import("../queries/stacks.zig");
+const holdings = @import("../queries/holdings.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Catalog = roster.Catalog;
-const Resource = roster.Resource;
+const Tag = ecs.Tag;
 
-/// A stack of `n` of good `gi` for `holder`, spawned from the good's record.
-fn spawn(w: *World, cat: *const Catalog, holder: Entity, gi: u16, n: f32) void {
-    const g = &cat.goods[gi];
-    const e = w.spawn(.{comp.Owner{ .good = gi, .holder = holder, .amount = n }});
-    inline for (comptime std.enums.values(Resource)) |r| {
-        const per = g.get(r);
-        if (per > 0) w.add(e, stacks.ComponentOf(r){ .v = per });
+/// A stack of `n` of the good tagged `good` for `holder`, spawned from its definition; nothing
+/// when `goods.zon` has none.
+fn spawn(w: *World, cat: *const Catalog, holder: Entity, good: Tag, n: f32) void {
+    switch (good) {
+        inline else => |t| _ = roster.spawn_good(w, cat, ecs.TagType(t), holder, n),
     }
-    if (g.decay) |rate| w.add(e, comp.Decay{ .v = rate });
-    if (g.wear) |per_use| w.add(e, comp.Wear{ .v = per_use });
 }
 
-/// Move `delta` of good `gi` to `holder` (negative to take, never below zero): the stack grows,
-/// is spawned from the record, or despawns at zero.
-pub fn put(w: *World, cat: *const Catalog, holder: Entity, gi: u16, delta: f32) void {
-    if (stacks.find(w, holder, gi)) |e| {
+/// Move `delta` of the good tagged `good` to `holder` (negative to take, never below zero): the
+/// stack grows or shrinks, to zero at least, or is spawned from the definition.
+pub fn put(w: *World, cat: *const Catalog, holder: Entity, good: Tag, delta: f32) void {
+    if (holdings.find(w, holder, good)) |e| {
         const s = w.get(e, comp.Owner).?;
         s.amount = @max(0, s.amount + delta);
-        if (s.amount <= 0) w.despawn(e);
-    } else if (delta > 0) spawn(w, cat, holder, gi, delta);
+    } else if (delta > 0) spawn(w, cat, holder, good, delta);
 }
 
-/// Set `holder`'s amount of good `gi`.
-pub fn set(w: *World, cat: *const Catalog, holder: Entity, gi: u16, n: f32) void {
-    put(w, cat, holder, gi, n - stacks.amount(w, holder, gi));
+/// Set `holder`'s amount of the good tagged `good`.
+pub fn set(w: *World, cat: *const Catalog, holder: Entity, good: Tag, n: f32) void {
+    put(w, cat, holder, good, n - holdings.amount(w, holder, good));
 }
 
 /// Despawn every stack `holder` holds.

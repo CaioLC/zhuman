@@ -10,90 +10,94 @@
 const std = @import("std");
 const comp = @import("../components.zig");
 const dist = @import("../kernel/dist.zig");
+const text = @import("../kernel/text.zig");
 const roster = @import("../roster.zig");
-const stacks = @import("./stacks.zig");
+const stacks_sys = @import("./stacks.zig");
+const holdings = @import("../queries/holdings.zig");
 const ledger = @import("../queries/ledger.zig");
+const ecs = @import("../ecs.zig");
 
-const World = @import("../ecs.zig").World;
-const Entity = @import("../ecs.zig").Entity;
+const World = ecs.World;
+const Entity = ecs.Entity;
 const Catalog = roster.Catalog;
-const Resource = roster.Resource;
+const Tag = ecs.Tag;
 const Receipt = @FieldType(@import("../events.zig").WorkDone, "receipt");
 
-/// Move `amount` of `r` into the agent's balance (negative to take). Returns false, and
-/// moves nothing, when the agent holds no stock of `r`.
-pub fn move(w: *World, e: Entity, r: Resource, amount: f32) bool {
-    switch (r) {
-        inline else => |rr| {
-            if (comptime ledger.Stock(rr)) |T| {
-                const s = w.get(e, T) orelse return false;
-                s.v += amount;
-                return true;
-            }
-            return false;
-        },
+/// Pay `cost` at `scale` from what agent `e` holds, in place, and return the goods it took: each
+/// item line first, so a stockpile cannot spend a good a line names, then each stockpile
+/// (`spend`). The energy is the body's, paid by the caller, and the hours the clock's. The caller
+/// has checked `ledger.affords`. A line naming no good of the catalog is passed over.
+pub fn pay(w: *World, e: Entity, cat: *const Catalog, cost: *const roster.Cost, scale: f32) Receipt {
+    var r = Receipt{};
+    for (cost.items) |it| {
+        const g = roster.find_good_named(cat, it.name) orelse continue;
+        const t = roster.tag_of(g);
+        const ge = holdings.find(w, e, t) orelse continue;
+        const owner = w.get(ge, comp.Owner).?;
+        const take = @min(owner.amount, it.n * scale);
+        owner.amount -= take;
+        r.add(t, take);
     }
-}
-
-/// Move `n` of good `gi` (negative to take), never below zero.
-fn moveGood(w: *World, cat: *const Catalog, e: Entity, gi: u16, n: f32) void {
-    stacks.put(w, cat, e, gi, n);
-}
-
-/// Pay every resource amount and every good of `req` at `scale`. The caller has checked
-/// `ledger.affords`.
-pub fn pay(w: *World, e: Entity, cat: *const Catalog, req: *const roster.Consumes, scale: f32) void {
-    for (std.enums.values(Resource)) |r| {
-        const n = req.get(r);
-        if (n > 0) _ = move(w, e, r, -(n * scale));
+    inline for (@typeInfo(roster.Cost).@"struct".field_names) |field| {
+        if (comptime (@FieldType(roster.Cost, field) != f32 or std.mem.eql(u8, field, "energy") or std.mem.eql(u8, field, "hours"))) continue;
+        const n = @field(cost, field);
+        if (n > 0) spend(w, e, cat, @field(comp, text.pascal(field)), n * scale, &r);
     }
-    for (req.items) |it| {
-        const gi = cat.goodIndex(it.id) orelse continue;
-        moveGood(w, cat, e, gi, -(it.n * scale));
-    }
-}
-
-/// Deposit `amount` of `id` (negative to take). A good never goes below zero. Returns false,
-/// moving nothing, for an item the agent cannot hold — a building is raised, never given.
-pub fn give(w: *World, e: Entity, cat: *const Catalog, id: []const u8, amount: f32) bool {
-    switch (ledger.item(cat, id) orelse return false) {
-        .resource => |r| return move(w, e, r, amount),
-        .good => |gi| {
-            moveGood(w, cat, e, gi, amount);
-            return true;
-        },
-        .building => return false,
-    }
-}
-
-/// Give back `req`'s resource amounts and goods at `scale` — a cancelled build's salvage — and
-/// return what came back.
-pub fn refund(w: *World, e: Entity, cat: *const Catalog, req: *const roster.Consumes, scale: f32) Receipt {
-    const r = ledger.receiptOf(cat, req, scale);
-    for (r.slice()) |d| switch (d.item) {
-        .resource => |res| _ = move(w, e, res, d.qty),
-        .good => |gi| moveGood(w, cat, e, gi, d.qty),
-        .building => {},
-    };
     return r;
 }
 
-/// Draw every yield of `out` at `quality` and `scale` and deposit what comes up: the
-/// resources, then the goods. Returns what landed, in that order, so the caller can write the
-/// receipt. `out.vigor` is the caller's.
-pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output, items: ledger.ItemScale, rng: std.Random, quality: f32, scale: f32) Receipt {
-    var r = Receipt{};
-    for (std.enums.values(Resource)) |res| {
-        const d = out.get(res) orelse continue;
-        const amount = quality * dist.sample(d.asDist(), rng) * scale;
-        _ = move(w, e, res, amount);
-        r.add(.{ .resource = res }, amount);
+/// Spend `amount` of the stockpile `C` counts (`comp.Food` for food) across the goods `e` holds
+/// that carry it, in place: soonest-spoiling first (the highest `Decay`, one that does not decay
+/// last), then the most per unit. Each good it takes is a line of `r`. It stops when nothing that
+/// counts is left.
+fn spend(w: *World, e: Entity, cat: *const Catalog, comptime C: type, amount: f32, r: *Receipt) void {
+    var left = amount;
+    while (left > 0) {
+        var best: ?struct { owner: *comp.Owner, per: f32, decay: f32, good: Tag } = null;
+        for (cat.goods) |*g| {
+            if (g.component(C) == null) continue;
+            const t = roster.tag_of(g);
+            const ge = holdings.find(w, e, t) orelse continue;
+            const owner = w.get(ge, comp.Owner).?;
+            const per = (w.get(ge, C) orelse continue).v;
+            if (owner.amount <= 0 or per <= 0) continue;
+            const decay = if (w.get(ge, comp.Decay)) |d| d.v else 0;
+            if (best) |b| if (decay < b.decay or (decay == b.decay and per <= b.per)) continue;
+            best = .{ .owner = owner, .per = per, .decay = decay, .good = t };
+        }
+        const b = best orelse return;
+        if (b.owner.amount * b.per >= left) {
+            const units = left / b.per;
+            b.owner.amount -= units;
+            r.add(b.good, units);
+            return;
+        }
+        r.add(b.good, b.owner.amount);
+        left -= b.owner.amount * b.per;
+        b.owner.amount = 0;
     }
+}
+
+/// Give back the goods of `cost`'s item lines at `scale` — a cancelled build's salvage — and
+/// return them. Its stockpiles are not given back: the goods that paid them were the payment's
+/// choice, and nothing keeps which.
+pub fn refund(w: *World, e: Entity, cat: *const Catalog, cost: *const roster.Cost, scale: f32) Receipt {
+    const r = ledger.receiptOf(cat, cost, scale);
+    for (r.slice()) |d| stacks_sys.put(w, cat, e, d.good, d.qty);
+    return r;
+}
+
+/// Draw every good of `out`, each draw's scale moved by `yield`, at `quality` and `scale`, and
+/// deposit what comes up. Returns what landed, in line order, so the caller can write the
+/// receipt. A line naming no good of the catalog is passed over.
+pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output, yield: f32, rng: std.Random, quality: f32, scale: f32) Receipt {
+    var r = Receipt{};
     for (out.items) |it| {
-        const gi = cat.goodIndex(it.id) orelse continue;
-        const n = quality * dist.sample(items.of(it.draw).asDist(), rng) * scale;
-        moveGood(w, cat, e, gi, n);
-        r.add(.{ .good = gi }, n);
+        const g = roster.find_good_named(cat, it.name) orelse continue;
+        const t = roster.tag_of(g);
+        const n = quality * dist.sample(it.draw.scaledBy(yield), rng) * scale;
+        stacks_sys.put(w, cat, e, t, n);
+        r.add(t, n);
     }
     return r;
 }
@@ -119,19 +123,8 @@ fn foods() !Catalog {
     return cat;
 }
 
-test "a resource reads and moves the inventory component; a missing stock holds nothing" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    const e = w.spawn(.{ comp.InventoryFood{ .v = 3, .quality = 1, .spoils = 0 }, comp.InventoryBiomass{ .v = 2 } });
-    try testing.expectEqual(@as(f32, 3), ledger.balance(&w, e, .food));
-    try testing.expectEqual(@as(f32, 2), ledger.balance(&w, e, .biomass));
-    try testing.expectEqual(@as(f32, 0), ledger.balance(&w, e, .fiber)); // no component
-    try testing.expect(move(&w, e, .food, 1.5));
-    try testing.expectEqual(@as(f32, 4.5), ledger.balance(&w, e, .food));
-    try testing.expect(!move(&w, e, .fiber, 1)); // nowhere to put it
-    const bare = w.spawn(.{comp.Vigor{}});
-    try testing.expectEqual(@as(f32, 0), ledger.balance(&w, bare, .food));
-    try testing.expect(!move(&w, bare, .food, 1));
+fn give(w: *World, cat: *const Catalog, e: Entity, good: Tag, n: f32) void {
+    stacks_sys.put(w, cat, e, good, n);
 }
 
 test "a stockpile is paid across its goods, soonest-spoiling first, then the most per unit, and the receipt names them" {

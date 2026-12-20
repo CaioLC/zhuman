@@ -7,7 +7,7 @@
 //! goods.
 
 const std = @import("std");
-const market = @import("../res.zig").market;
+const market = @import("../market.zig");
 
 const Ware = market.Ware;
 const Encounter = market.Encounter;
@@ -15,7 +15,6 @@ const Flow = market.Flow;
 const Bundle = market.Bundle;
 const Quote = market.Quote;
 const Refusal = market.Refusal;
-const MerchantVisit = market.MerchantVisit;
 const max_level = market.max_level;
 const passerby_swing = market.passerby_swing;
 const notice_per_lot = market.notice_per_lot;
@@ -223,7 +222,7 @@ pub fn sell_quote(enc: *const Encounter, ware: Ware) Quote {
 // ============================ The Act II merchant's visits =========================
 
 /// Whether the Coin Merchant's cart is here to deal with.
-pub fn merchantDealable(v: *const MerchantVisit) bool {
+pub fn merchantDealable(v: *const market.merchant.Visit) bool {
     return v.present;
 }
 

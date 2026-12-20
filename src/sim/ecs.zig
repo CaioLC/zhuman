@@ -18,6 +18,10 @@ pub const Entity = engine.Entity;
 pub const MAX_ENTITIES = engine.MAX_ENTITIES;
 pub const SparseSet = engine.SparseSet;
 pub const World = engine.World(@import("./components.zig"), @import("./tags.zig"));
+/// Every tag of `tags.zig` by name: how data names a good or a building, the same across a roster
+/// reload. `TagType` turns one back into its type.
+pub const Tag = World.Tag;
+pub const TagType = World.TagType;
 
 pub const With = engine.With;
 pub const Without = engine.Without;

@@ -11,7 +11,6 @@ const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
 const res_mod = @import("../res.zig");
 const capital = @import("../queries/capital.zig");
-const neighbours = @import("./neighbours.zig");
 const roster = @import("../roster.zig");
 const States = @import("../state.zig").States;
 
@@ -25,20 +24,13 @@ pub fn detect_shelter(
     cat: *const roster.Catalog,
     states: *States,
     ended: ecs.EventWriter(events.ActEnded),
-    player: ecs.MaybeSingle(.{ Entity, comp.Granted, ecs.With(tag.Player) }),
+    player: ecs.MaybeSingle(.{ Entity, comp.Holdings, ecs.With(tag.Player) }),
 ) void {
     if (!states.in(.act_one) or states.next != null) return;
     const p = player.get() orelse return;
     if (!capital.ownsMilestone(w, p[0], cat, .act_one)) return;
     states.set(.act_two);
     _ = ended.push(.{ .act = .act_one });
-}
-
-/// Leave the lone actor's Act I offers behind as the curtain is crossed: the book is emptied
-/// here and seeded, so the Act II market opens with its neighbours.
-pub fn cross_curtain(sim: *res_mod.Sim) void {
-    sim.neighbours = .{};
-    neighbours.seed(&sim.neighbours, res_mod.neighbours.people);
 }
 
 /// Request Act III once the Exchange stands, from Act II with no transition pending.

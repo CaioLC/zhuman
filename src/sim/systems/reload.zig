@@ -19,18 +19,18 @@
 
 const std = @import("std");
 const comp = @import("../components.zig");
+const tags = @import("../tags.zig");
 const roster = @import("../roster.zig");
-const capital = @import("./capital.zig");
+const text = @import("../kernel/text.zig");
 const ecs = @import("../ecs.zig");
-const world = @import("../ecs.zig");
 const events = @import("../events.zig");
 const res_mod = @import("../res.zig");
 
-const World = world.World;
-const Entity = world.Entity;
+const World = ecs.World;
+const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
 const Catalog = roster.Catalog;
-const Holding = res_mod.neighbours.Holding;
+const GoodDef = roster.GoodDef;
 
 /// Once a `RosterChanged` arrived, however many did: re-read `assets/roster/` (the shipped
 /// files where it has none) and swap the result in, or keep the catalog and log why. Nothing
@@ -74,48 +74,32 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
 
     // Every holding against its new definition; one whose good is gone goes with it.
     {
-        var gone: [world.MAX_ENTITIES]Entity = undefined;
+        var held: [ecs.MAX_ENTITIES]Entity = undefined;
         var n: usize = 0;
-        var q: ecs.Query(.{ Entity, comp.Stack }) = .{ .world = w };
+        var q: ecs.Query(.{ Entity, comp.Owner }) = .{ .world = w };
         var it = q.iter();
         while (it.next()) |entry| {
-            const e: Entity, const s: *comp.Stack = entry;
-            if (cat.goodIndex(old.goods[s.good].id)) |ni| s.good = ni else {
-                gone[n] = e;
-                n += 1;
-            }
+            held[n] = entry[0];
+            n += 1;
         }
-        for (gone[0..n]) |e| w.despawn(e);
-    }
-
-    // Buildings: each count follows its id.
-    {
-        var q: ecs.Query(.{comp.Buildings}) = .{ .world = w };
-        var it = q.iter();
-        while (it.next()) |entry| {
-            const buildings: *comp.Buildings = entry;
-            const was = buildings.*;
-            buildings.* = .{};
-            for (old.buildings, 0..) |b, bi| {
-                if (was.count[bi] == 0) continue;
-                if (cat.buildingIndex(b.id)) |ni| buildings.count[ni] = was.count[bi];
-            }
+        for (held[0..n]) |e| {
+            const was = definitionOf(w, &old, e) orelse continue;
+            if (roster.find_good_named(cat, was.name)) |now| putBack(w, e, was, now) else w.despawn(e);
         }
     }
 
     // Work in progress on a recipe the new files lack stops.
     {
-        var gone: [world.MAX_ENTITIES]Entity = undefined;
+        var gone: [ecs.MAX_ENTITIES]Entity = undefined;
         var n: usize = 0;
         var q: ecs.Query(.{ Entity, comp.Busy }) = .{ .world = w };
         var it = q.iter();
         while (it.next()) |entry| {
             const e: Entity, const busy: *comp.Busy = entry;
-            const moved: ?comp.Busy.Doing = switch (busy.doing) {
-                .labor => |ai| if (cat.actionIndex(old.actions[ai].id)) |ni| .{ .labor = ni } else null,
-                .build => |bi| if (cat.buildingIndex(old.buildings[bi].id)) |ni| .{ .build = ni } else null,
+            const id = switch (busy.doing) {
+                .labor, .build => |*named| named,
             };
-            if (moved) |d| busy.doing = d else {
+            if (roster.find_recipe(cat, id.slice()) == null) {
                 gone[n] = e;
                 n += 1;
             }
@@ -126,38 +110,87 @@ pub fn swap(res: *Resources, w: *World, next: Catalog) void {
         }
     }
 
-    // The reach seen-set follows its ids.
-    {
-        var seen: [roster.max_buildings]bool = @splat(false);
-        for (old.buildings, 0..) |b, bi| {
-            if (!res.sim.reach_seen[bi]) continue;
-            if (cat.buildingIndex(b.id)) |ni| seen[ni] = true;
-        }
-        res.sim.reach_seen = seen;
-    }
-
-    // The Act I offers follow their good's id; an offer of a good the files drop is gone.
-    {
-        const offers = &res.sim.neighbours.act_one;
-        var moved: @TypeOf(offers.qty) = @splat(0);
-        moved[0] = offers.qty[0];
-        moved[1] = offers.qty[1];
-        for (old.goods, 0..) |g, gi| {
-            const q = offers.qty[(@as(Holding, .{ .good = @intCast(gi) })).key()];
-            if (q == 0) continue;
-            if (cat.goodIndex(g.id)) |ni| moved[(@as(Holding, .{ .good = ni })).key()] = q;
-        }
-        offers.qty = moved;
-    }
-
-    // Every agent's body and larder against the new records.
-    {
-        var q: ecs.Query(.{ Entity, comp.Granted }) = .{ .world = w };
-        var it = q.iter();
-        while (it.next()) |entry| capital.settle(w, entry[0], cat);
-    }
-
     old.deinit();
+}
+
+/// The definition of `cat` the holding `e` was spawned from: the one whose tag it carries, or
+/// null.
+fn definitionOf(w: *const World, cat: *const Catalog, e: Entity) ?*const GoodDef {
+    for (cat.goods) |*g| {
+        const carries = switch (roster.tag_of(g)) {
+            inline else => |t| w.has(e, ecs.TagType(t)),
+        };
+        if (carries) return g;
+    }
+    return null;
+}
+
+/// The component or the tag the attribute `key` names.
+fn Target(comptime key: roster.Key) type {
+    @setEvalBranchQuota(10_000);
+    const Payload = @FieldType(roster.Attribute, @tagName(key));
+    return if (Payload == void) @field(tags, text.pascal(@tagName(key))) else Payload;
+}
+
+/// The tag the attribute `key` names, or null when it names a component.
+fn tagNamed(comptime key: roster.Key) ?ecs.Tag {
+    @setEvalBranchQuota(10_000);
+    if (@FieldType(roster.Attribute, @tagName(key)) != void) return null;
+    return @field(ecs.Tag, text.pascal(@tagName(key)));
+}
+
+/// Whether `def`'s `.attr` sets what `a` sets, whatever the value.
+fn sets(def: *const GoodDef, a: roster.Attribute) bool {
+    for (def.attr) |b| {
+        if (std.meta.activeTag(b) == std.meta.activeTag(a)) return true;
+    }
+    return false;
+}
+
+/// The slot of recipe `id` in a generator's list, or null when it lists no such recipe.
+fn slotOf(gen: *const comp.Generator, id: []const u8) ?u8 {
+    for (gen.v, 0..) |listed, i| {
+        if (std.mem.eql(u8, listed, id)) return std.math.cast(u8, i);
+    }
+    return null;
+}
+
+/// Put `now`'s `.attr` on holding `e` in place of `was`'s: what `was` sets and `now` does not
+/// comes off, but for the holding's own tag; what `now` sets goes on, a value over the old one. A
+/// generator's attached recipe keeps its id, and a building that runs nothing now keeps no run.
+fn putBack(w: *World, e: Entity, was: *const GoodDef, now: *const GoodDef) void {
+    // The attached recipe's id, read from the old list before it is replaced.
+    var attached: ?[]const u8 = null;
+    if (w.get(e, comp.GeneratorRun)) |run| if (run.attached) |slot| if (w.get(e, comp.Generator)) |gen| {
+        if (slot < gen.v.len) attached = gen.v[slot];
+    };
+
+    const own = roster.tag_of(now);
+    for (was.attr) |a| {
+        if (sets(now, a)) continue;
+        switch (a) {
+            inline else => |_, key| {
+                if (comptime tagNamed(key)) |k| if (k == own) continue;
+                w.remove(e, Target(key));
+            },
+        }
+    }
+    for (now.attr) |a| switch (a) {
+        inline else => |value, key| {
+            const T = Target(key);
+            if (@TypeOf(value) == void) {
+                if (!w.has(e, T)) w.add(e, T{});
+            } else if (w.get(e, T)) |c| {
+                c.* = value;
+            } else w.add(e, value);
+        },
+    };
+
+    const run = w.get(e, comp.GeneratorRun) orelse return;
+    const gen = w.get(e, comp.Generator) orelse return w.remove(e, comp.GeneratorRun);
+    if (run.attached == null) return;
+    run.attached = if (attached) |id| slotOf(gen, id) else null;
+    if (run.attached == null) run.progress = 0;
 }
 
 // ============================ Tests =====================================================
@@ -174,10 +207,6 @@ const recipes_a =
     \\    .{ .id = "make_rod", .name = "Make rod", .cost = .{ .hours = 2.0 }, .gates = null, .output = .{} },
     \\    .{ .id = "make_net", .name = "Make net", .cost = .{ .hours = 2.0 }, .gates = null, .output = .{} },
     \\}
-;
-/// The verbs of `actions_a` without Forage.
-const actions_fish =
-    \\.{ .{ .id = "fish", .name = "Fish", .input = .{ .consumes = .{ .energy = 1.0, .hours = 1.0 } } } }
 ;
 const goods_a =
     \\.{
@@ -207,6 +236,7 @@ const goods_b =
     \\    .{ .name = "Berries", .attr = .{ .good = true, .food = 0.5, .decay = 0.1 }, .effects = null, .copy = null },
     \\}
 ;
+
 fn rig(src: roster.Sources) !Resources {
     return .{ .catalog = try roster.load(testing.allocator, src, null) };
 }

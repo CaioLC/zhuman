@@ -53,7 +53,6 @@ const ration = @import("./systems/ration.zig");
 const barter = @import("./systems/barter.zig");
 const merchant = @import("./systems/merchant.zig");
 const exchange = @import("./systems/exchange.zig");
-const neighbours = @import("./systems/neighbours.zig");
 const reload = @import("./systems/reload.zig");
 const save = @import("./systems/save.zig");
 const run = @import("./systems/run.zig");
@@ -61,18 +60,17 @@ const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
 const debug = @import("./systems/debug.zig");
 
-const act_two_handle = .{ reload.reload, holdings.holdings, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, exchange.raise_exchange, neighbours.neighbour_deal, neighbours.set_post, run.new_run, debug.poke, log.log };
+const act_two_handle = .{ reload.reload, holdings.holdings, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, exchange.raise_exchange, run.new_run, debug.poke, log.log };
 
 /// The systems per state, in the order they run.
 pub const schedule = engine.Schedule(GameState, .{
     .title = .{ .handle = .{ reload.reload, holdings.holdings, run.new_run } },
     .act_one = .{
         .on_enter = .{run.begin_run},
-        .handle = .{ reload.reload, holdings.holdings, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, neighbours.post_offer, run.new_run, debug.poke, log.log },
+        .handle = .{ reload.reload, holdings.holdings, labor.labor, build.build, build.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, run.new_run, debug.poke, log.log },
         .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, tick_sys.track_reach, passerby.passerby, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
     },
     .act_two = .{
-        .on_enter = .{curtain.cross_curtain},
         .handle = act_two_handle,
         .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, merchant.merchant, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_exchange, log.log },
     },
