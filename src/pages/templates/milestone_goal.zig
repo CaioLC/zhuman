@@ -1,4 +1,4 @@
-//! `milestone_goal` — the shared collapsible end-of-act card used by Shelter and Exchange.
+//! `milestone_goal` — the collapsible end-of-act card the Shelter uses.
 //!
 //! Two distinct rows, not a generic panel with a sentence and a button:
 //! a 38px bar (`title · readiness · compact summary · details/close` + fixed 132×28 CTA),
@@ -148,7 +148,7 @@ const detail_left: f32 = 14; // 2px state rail + 12px detail padding
 const detail_right: f32 = 10;
 const detail_wrap_w: f32 = 560;
 
-/// Build one Shelter/Exchange milestone. The disclosure row and CTA are separate hit targets;
+/// Build one milestone card. The disclosure row and CTA are separate hit targets;
 /// only a `.ready` CTA reports `clicked`. A `.building` CTA speaks its progress as its value.
 pub fn milestone_goal(parent: El, id: []const u8, goal: Goal) !Result {
     const ctx = parent.ctx;

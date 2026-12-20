@@ -1,6 +1,6 @@
 //! `act_one_surface` — Act I's content on the shared `act_surface`: the ACTIONS / BUILD views
-//! under the passerby and activity strips, and MARKET, a focus view as Act II's is (the strips
-//! step aside there). The surface owns the tabs, strips and per-view state; this file only says
+//! under the passerby and activity strips, and MARKET, a focus view (the strips step aside
+//! there). The surface owns the tabs, strips and per-view state; this file only says
 //! what Act I's three views are.
 //!
 //! MARKET is `market_view`: an inventory of the goods the lone actor holds.
@@ -53,7 +53,6 @@ pub const build_shelf = build_section_mod.Shelf{
 pub const Activity = surface_mod.Activity;
 
 pub const Options = struct {
-    market: market_strip_mod.MarketKind = .passerby,
     market_available: bool = true,
     activity: Activity,
     /// Open on this view (a `View`'s index) instead of the remembered one — a fixture's first
@@ -86,7 +85,6 @@ pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u
         .labels = &surface_mod.view_labels,
         .nav_name = "Act I surfaces",
         .focus_views = &surface_mod.focus_views,
-        .market = opts.market,
         .market_available = opts.market_available,
         .activity = opts.activity,
         .initial_view = opts.initial_view,
@@ -100,7 +98,7 @@ pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u
     switch (@as(View, @enumFromInt(s.active))) {
         .actions => {
             const scroll = try scroll_view_mod.scroll_view(s.view, "scroll", .{ .height = 0, .framed = false, .name = "Available actions" }, s.scroll);
-            pick = (try actions_section_mod.actions_section(scroll.content, world, e, "actions_section", actions_shelf, s.catalog, s.owner, null)).pick;
+            pick = (try actions_section_mod.actions_section(scroll.content, world, e, "actions_section", actions_shelf, s.catalog, s.owner)).pick;
         },
         .build => {
             var shelf = build_shelf;

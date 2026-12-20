@@ -47,7 +47,7 @@ const TradeFixture = struct {
     region: u64 = 0,
 
     pub fn build(self: *TradeFixture, ctx: *uic.UiCtx) anyerror!uic.Trees {
-        const r = try td.trade_dialog(ctx, "trade", .passerby, "1.8 DAYS LEFT", book, &.{}, &self.st);
+        const r = try td.trade_dialog(ctx, "trade", "1.8 DAYS LEFT", book, &.{}, &self.st);
         // Track the slip and its region so their rects stamp for the next frame.
         var it = r.root.iterate();
         while (it.next()) |n| {

@@ -8,7 +8,7 @@ const ha = @import("ha");
 const uic = ha.ui_client;
 const vd = uic.style.verdict;
 
-const t =@import("./templates/root.zig");
+const t = @import("./templates/root.zig");
 const Line = t.StatusLine;
 const views = @import("./views.zig");
 

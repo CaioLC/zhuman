@@ -30,6 +30,5 @@ test "Act I has no settlement: the column is PLAYER alone" {
     // The outlook reads the larder (`views.Outlook.of`).
     const e = w.spawn(.{ comp.InventoryFood{}, comp.Vigor{}, comp.Metabolism{}, comp.Holdings{} });
     const c = try content(&ctx, &w, e);
-    try std.testing.expect(c.settlement == null);
     try std.testing.expectEqual(@as(usize, 3), c.player.lines.len);
 }

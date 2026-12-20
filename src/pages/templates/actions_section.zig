@@ -2,9 +2,8 @@
 //! act's kind counts as two toggles, one search field, a toolbar with the hidden-tile summary
 //! and the sort chips, and the held verbs then the held generators in two growing columns (one
 //! at the compact breakpoint). A verb is an `action_tile`, a generator a `generator_tile`, and
-//! both stand at the density's tile height (`action_tile.height`). Only
-//! the content differs per act (`Shelf`: which verbs and generators, the subtitle, the density);
-//! the behavior is one. A verb is a recipe the agent does by hand (`effects.held`: never one a
+//! both stand at the tile height (`action_tile.height`). Only the content differs per act
+//! (`Shelf`: which verbs and generators, the subtitle); the behavior is one. A verb is a recipe the agent does by hand (`effects.held`: never one a
 //! generator runs or one that raises a building); a generator is a building the agent holds whose
 //! `Generator` lists recipes.
 //!
@@ -65,7 +64,6 @@ const CatalogState = uic.UiState.CatalogState;
 
 const action_tile_mod = @import("./action_tile.zig");
 const generator_tile = @import("./generator_tile.zig");
-const scroll_view_mod = @import("./scroll_view.zig");
 const cc = @import("./catalog_controls.zig");
 const browser = @import("./browser.zig");
 const copy = @import("./copy.zig");
@@ -73,15 +71,11 @@ const pascal = ha.sim.kernel.text.pascal;
 
 const section_gap: f32 = 12;
 const grid_gap: f32 = 10;
-/// The compact catalog packs its tiles tighter (the prototype's `.act-two .action-grid`).
-const compact_grid_gap: f32 = 6;
 
 /// One act's ACTIONS content.
 pub const Shelf = struct {
     act: Act,
     subtitle: []const u8,
-    /// The tiles' type scale: Act II's long catalog lists its tiles compact.
-    density: action_tile_mod.Density = .regular,
 
     /// Whether recipe `r` is one of this shelf's verbs by hand: no generator runs it, it raises
     /// no building, and it opens in this act (`roster.act_of_recipe`).
@@ -90,7 +84,7 @@ pub const Shelf = struct {
     }
 
     /// Whether the building `g` defines is one of this shelf's generators: one whose `Generator`
-    /// lists recipes, of this act or an earlier one (the settlement keeps what the household
+    /// lists recipes, of this act or an earlier one (a later act keeps what an earlier one
     /// built).
     pub fn holdsGenerator(self: Shelf, cat: *const roster.Catalog, g: *const roster.GoodDef) bool {
         return g.component(comp.Generator) != null and @intFromEnum(roster.act_of_good(cat, g)) <= @intFromEnum(self.act);
@@ -498,18 +492,15 @@ pub const Pane = struct { el: El, pick: ?u16 = null };
 /// generator tile collects and cycles its mode itself (`generator_tile`), and its pick is the
 /// pane's `pick`. `catalog_state` and
 /// `search_owner` keep the query and the kind on an always-built owner when given; without them
-/// the pane's own node keeps the catalog state.
-///
-/// With `scroll` the pane fills its parent's height, which must be definite: the heading,
-/// search and toolbar stay put and only the tiles scroll (Act II's long catalog). Without it
-/// the pane is content-high and the caller scrolls it whole (Act I's short roster).
-pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u8, shelf: Shelf, catalog_state: ?*CatalogState, search_owner: ?El, scroll: ?*uic.UiState.ScrollState) !Pane {
+/// the pane's own node keeps the catalog state. The pane is content-high, and the caller
+/// scrolls it whole.
+pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u8, shelf: Shelf, catalog_state: ?*CatalogState, search_owner: ?El) !Pane {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
 
     const section = try parent.box(id, .{
         .w = .{ .pct_of_parent = 1.0 },
-        .h = if (scroll != null) @import("./terminal.zig").fill_h(ctx) else .fit_children,
+        .h = .fit_children,
         .flow = .{ .dir = .column, .cross = .start }, .gap = section_gap,
     }, .{});
     const st = catalog_state orelse section.state(CatalogState);
@@ -548,14 +539,7 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
     const hide: action_tile_mod.Hide = if (st.show_hidden) .hidden else .shown;
 
     const compact = ctx.res.view.metrics.width_class.atMost(.w440);
-    // The tiles' host: the pane itself, or a scroll viewport filling the height left under
-    // the toolbar.
-    const host = if (scroll) |sc| blk: {
-        const area = try section.box("results", .{ .w = .{ .pct_of_parent = 1.0 }, .h = @import("./terminal.zig").grow_h(ctx) }, .{});
-        const sv = try scroll_view_mod.scroll_view(area, "scroll", .{ .height = 0, .framed = false, .name = "Available actions; scroll for more" }, sc);
-        break :blk sv.content;
-    } else section;
-    const grid = try browser.tile_lanes(host, "grid", compact, if (shelf.density == .compact) compact_grid_gap else grid_gap);
+    const grid = try browser.tile_lanes(section, "grid", compact, grid_gap);
     if (shown.len == 0) {
         const msg = if (total == 0)
             "No action is open yet. Build one."
@@ -571,18 +555,18 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
     for (shown, 0..) |*ent, pos| {
         const lane = grid.lanes[pos % 2];
         const tile: ?action_tile_mod.Tile = switch (ent.of) {
-            .generator => |g| if (try generator_tile.generatorTile(lane, world, e, g.def, g.building, g.quote, shelf.density, hide)) |gt| blk: {
+            .generator => |g| if (try generator_tile.generatorTile(lane, world, e, g.def, g.building, g.quote, hide)) |gt| blk: {
                 if (gt.pick) pick = @intFromEnum(roster.tag_of(g.def));
                 break :blk gt.tile;
             } else null,
             .verb => |v| blk: {
-                const tl = try action_tile_mod.action_tile(lane, world, e, v.recipe, v.quote, pace, shelf.density, hide);
+                const tl = try action_tile_mod.action_tile(lane, world, e, v.recipe, v.quote, pace, hide);
                 if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = e, .recipe = roster.id_of(v.recipe) });
                 break :blk tl;
             },
         };
         if (tile) |tl| {
-            action_tile_mod.place(tl, shelf.density);
+            action_tile_mod.place(tl);
             if (tl.hide_clicked) toggleHidden(st, ent);
         }
     }
@@ -858,14 +842,11 @@ test "in: and out: find a good by its name and by the stockpile it counts toward
     try testing.expectEqualStrings("food Corn", line[0..joinRequires(&cat, &line, &flour.cost)]);
 }
 
-test "actions tiles keep their height and top inset by density" {
-    // Act I mirrors `.act-one .action-tile { min-height: 76px; padding-top: 9px; }`;
-    // native geometry reserves one logical pixel for the outline/bottom inset. Act II stays at
-    // its established compact 52px outer size and 6px CSS top padding.
-    try testing.expectEqual(@as(f32, 75), action_tile_mod.height(.regular));
-    try testing.expectEqual(@as(f32, 10), action_tile_mod.nameTop(.regular));
-    try testing.expectEqual(@as(f32, 51), action_tile_mod.height(.compact));
-    try testing.expectEqual(@as(f32, 7), action_tile_mod.nameTop(.compact));
+test "actions tiles keep their height and top inset" {
+    // The tile mirrors `.act-one .action-tile { min-height: 76px; padding-top: 9px; }`;
+    // native geometry reserves one logical pixel for the outline/bottom inset.
+    try testing.expectEqual(@as(f32, 75), action_tile_mod.height);
+    try testing.expectEqual(@as(f32, 10), action_tile_mod.name_top);
 }
 
 /// A recipe no catalog holds, for the entries the sort tests make up.

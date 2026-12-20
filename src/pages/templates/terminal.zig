@@ -17,7 +17,7 @@
 //! **`shell`** extends this into the one region skeleton every screen composes into:
 //! a screen passes a `ShellOptions` descriptor (act identity, responsive padding, and which
 //! optional regions it wants) and gets a `Regions` struct of `El` handles — always `header`
-//! and `body`, plus optional `rail`/`market`/`activity`/`footer` — laid out in the
+//! and `body`, plus optional `market`/`activity`/`footer` — laid out in the
 //! one arrangement, so no screen hand-builds that graph. Overlay roots stay the
 //! screen's own top-layer roots, outside the clipped terminal box.
 
@@ -145,17 +145,17 @@ pub fn terminal_with(ctx: *UiCtx, id: []const u8, opts: TerminalOptions) !Shell 
 //
 // `shell` extends `terminal` (the outer chrome) into the **region skeleton every screen
 // composes into**, so a screen supplies *descriptors* — which regions it wants and its
-// responsive padding — instead of hand-building the header/page-grid/rail/main/footer graph.
-// One shell serves Act I and Act II: the always-present regions (`header`, `body`) plus the
-// optional ones (`rail`, `market`, `activity`, `footer`) are created only when the
-// descriptor asks, laid out in this arrangement:
+// responsive padding — instead of hand-building the header/page-grid/main/footer graph.
+// One shell serves every screen: the always-present regions (`header`, `body`) plus the
+// optional ones (`market`, `activity`, `footer`) are created only when the descriptor asks,
+// laid out in this arrangement:
 //
 //     ┌ content box (page padding, column, section gap) ──────────────┐
 //     │ header            (thin top strip: stocks · run context)      │
 //     │ market            (optional: MarketStrip)                     │
 //     │ activity          (optional: ActivityStrip)                   │
 //     │ ┌ page grid (row, grows) ─────────────────────────────────┐  │
-//     │ │ rail (optional)  │  body (main surface, grows)           │  │
+//     │ │ body (main surface, grows)                               │  │
 //     │ └──────────────────────────────────────────────────────────┘ │
 //     │ footer            (optional: EventLog, bottom-anchored)       │
 //     └───────────────────────────────────────────────────────────────┘
@@ -175,13 +175,10 @@ pub fn terminal_with(ctx: *UiCtx, id: []const u8, opts: TerminalOptions) !Shell 
 /// so the shell does not re-derive the width class.
 pub const ShellOptions = struct {
     id: []const u8,
-    /// The act this shell is for; it documents intent and is available to region content. Act I
-    /// is the survival HUD; Act II (the settlement) reuses the same skeleton with more regions
-    /// turned on.
+    /// The act this shell is for; it documents intent and is available to region content.
     act: ha.sim.comp.Milestone.Act = .act_one,
     page_pad: f32,
     section_gap: f32,
-    rail: bool = false,
     market: bool = false,
     activity: bool = false,
     footer: bool = false,
@@ -192,7 +189,7 @@ pub const ShellOptions = struct {
 
 /// The built region handles. `root` goes to the render walk; the screen fills the non-null
 /// region boxes. Optional regions are null when the descriptor did not request them, so a
-/// screen `if (regions.rail) |rail| …`s only the regions it asked for.
+/// screen `if (regions.market) |market| …`s only the regions it asked for.
 pub const Regions = struct {
     root: El,
     /// The content column the rows live in; `footer_band` appends the log footer to it.
@@ -201,8 +198,6 @@ pub const Regions = struct {
     header: El,
     /// The main view surface — the screen's primary content, grows to fill. Always present.
     body: El,
-    /// The side rail (the Status column), present iff `opts.rail`.
-    rail: ?El = null,
     /// The optional market strip, present iff `opts.market`.
     market: ?El = null,
     /// The optional activity strip, present iff `opts.activity`.
@@ -274,19 +269,11 @@ pub fn shell_content(root: El, content: El, opts: ShellOptions) !Regions {
         .flow = .{ .dir = .row, .cross = .start },
     }, .{style.pad_sym(opts.page_pad, 0)});
     const grid = try grid_row.div("shell_grid");
-    // Stacked, the grid is one column: the rail above the surface (`.page-grid: 1fr`).
+    // Stacked, the grid is one column (`.page-grid: 1fr`).
     grid.set(.{
         .w = .grow, .h = if (stack) .fit_children else .{ .pct_of_parent = 1.0 },
         .flow = .{ .dir = if (stack) .column else .row, .cross = .start }, .gap = opts.section_gap,
     }, .{});
-
-    const rail = if (opts.rail) blk: {
-        const r = try grid.box("shell_rail", .{
-            .w = if (stack) .{ .pct_of_parent = 1.0 } else .fit_children,
-            .h = if (stack) .fit_children else .{ .pct_of_parent = 1.0 },
-        }, .{});
-        break :blk r;
-    } else null;
 
     const body = try grid.box("shell_body", .{
         .w = if (stack) .{ .pct_of_parent = 1.0 } else .grow,
@@ -304,7 +291,6 @@ pub fn shell_content(root: El, content: El, opts: ShellOptions) !Regions {
         .content = content,
         .header = header,
         .body = body,
-        .rail = rail,
         .market = market,
         .activity = activity,
         .footer = footer,

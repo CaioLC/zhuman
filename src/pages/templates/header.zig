@@ -14,8 +14,6 @@ const speed_mod = @import("./speed_controls.zig");
 
 pub const Options = struct {
     stocks: []const stock_mod.Stock,
-    /// The long-line stockline form: Act II's eight stocks rest at the compact size.
-    compact_stocks: bool = false,
     /// Speed is normal game chrome; audits can suppress it when isolating stock layout.
     show_speed: bool = true,
     run: run_mod.Run,
@@ -37,7 +35,7 @@ pub fn header(parent: El, id: []const u8, options: Options) !Header {
         .flow = .{ .dir = .row, .main = .space_between, .cross = .center },
     }, .{});
 
-    const line = try stock_mod.stocklineCovering(root, "stocks", options.stocks, options.compact_stocks);
+    const line = try stock_mod.stocklineCovering(root, "stocks", options.stocks);
     const stocks = line.bar;
     // The stockline takes what the run context leaves, 12px clear of it, and wraps when it
     // runs long (`.stockline { flex-wrap: wrap }`): a long line never runs under the run

@@ -12,9 +12,7 @@
 //! a generator with one recipe names it and offers no choice. Readiness and progress are the
 //! generator's answer (`views.generator`, `generators.Quote`), cost and output the running
 //! recipe's terms at the run's difficulty (`effects.terms`). The tile stands at verb height
-//! (`action_tile.height`). At the compact density a state word (accumulating, off, ready —
-//! collect, needs vigor; choose a recipe for an empty one) rides the name row after the slot; a
-//! regular tile has no room for it, so its underbar, its mode corner and its lit body say it. In
+//! (`action_tile.height`); its underbar, its mode corner and its lit body say its state. In
 //! a catalog that hides entries the tile carries the hide corner at its top right
 //! (`action_tile.Hide`), and a hidden tile dims its mode corner with the rest.
 
@@ -37,15 +35,6 @@ const El = uic.elements.El;
 const action_tile = @import("./action_tile.zig");
 const info = @import("./action_info.zig");
 const views = @import("../views.zig");
-
-fn stateWord(q: generators.Quote) []const u8 {
-    return switch (q.standing) {
-        .charging => "accumulating",
-        .off => "off",
-        .ready => "ready \u{2014} collect",
-        .energy => "needs vigor",
-    };
-}
 
 /// A generator tile and whether it asked for the recipe dialog this frame: its slot, or the
 /// body of an empty one, was clicked.
@@ -71,7 +60,7 @@ fn reachLine(cat: *const roster.Catalog, gen: comp.Generator, buf: []u8) []const
 /// runs no recipe, which the caller works out once for every tile it builds; `hide` picks the
 /// hide corner and the look. Returns the tile (whose own `clicked` is false: the tile collects on
 /// its own) and whether it asked for the recipe dialog. Null when `def` is no generator.
-pub fn generatorTile(parent: El, world: *const World, e: Entity, def: *const roster.GoodDef, building: Entity, q: ?generators.Quote, density: action_tile.Density, hide: action_tile.Hide) !?Generated {
+pub fn generatorTile(parent: El, world: *const World, e: Entity, def: *const roster.GoodDef, building: Entity, q: ?generators.Quote, hide: action_tile.Hide) !?Generated {
     const ctx = parent.ctx;
     const cat = &ctx.res.game.catalog;
     const gen = def.component(comp.Generator) orelse return null;
@@ -80,8 +69,8 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, def: *const ros
     // An empty generator, one that runs no recipe, asks for a recipe instead.
     const r = q orelse {
         var note_buf: [160]u8 = undefined;
-        const tile = try action_tile.tile(parent, def.name, def.name, .{ .label = "EMPTY", .empty = true }, "choose a recipe", reachLine(cat, gen, &note_buf), "", null, "", true, null, density, hide);
-        action_tile.place(tile, density);
+        const tile = try action_tile.tile(parent, def.name, def.name, .{ .label = "EMPTY", .empty = true }, reachLine(cat, gen, &note_buf), "", null, "", true, null, hide);
+        action_tile.place(tile);
         return .{ .tile = .{ .el = tile.el, .inner = tile.inner, .clicked = false, .hide_clicked = tile.hide_clicked }, .pick = tile.clicked };
     };
 
@@ -101,29 +90,26 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, def: *const ros
             .name = ctx.arena.print("{s} runs {s} \u{00B7} choose a recipe", .{ def.name, r.recipe.name }) catch r.recipe.name,
             .fixed = !choosable,
         },
-        stateWord(r),
         info.costText(&cost_buf, &terms.cost),
         duration,
         yield.kind,
         yield.text,
         r.ready(),
         progress,
-        density,
         hide,
     );
-    action_tile.place(tile, density);
+    action_tile.place(tile);
 
     // Nested control, anchored out of flow in the lower-right corner so it never grows the tile.
-    // Right/bottom padding mirror the tile's inner padding (12 x 6 regular, 8 x 5 compact, with
-    // the box's 1px bottom inset), aligning the label with the content edge. Pointer hit testing
+    // Right/bottom padding mirror the tile's inner padding (12 x 6, with the box's 1px bottom
+    // inset), aligning the label with the content edge. Pointer hit testing
     // targets this topmost child, but its click (and Enter/Space on its focus) still bubbles to
     // the tile, which ran its lifecycle first; `toggleAndCollect` resolves the two in order.
     const toggle = try tile.el.box("toggle", .{
         .anchor = .bottom_right, .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row },
-    }, .{if (density == .compact) style.pad_each(8, 8, 4, 5) else style.pad_each(12, 12, 5, 6)});
+    }, .{style.pad_each(12, 12, 5, 6)});
     const mode = toggleAndCollect(tile.el, toggle, world, e, building, def.name);
-    const size: Style = if (density == .compact) .{ .font = 10 } else style.small;
-    try toggle.label("label", mode_labels.get(mode), .{ size, if (hide == .hidden) hidden_mode_ink else mode_inks.get(mode) });
+    try toggle.label("label", mode_labels.get(mode), .{ style.small, if (hide == .hidden) hidden_mode_ink else mode_inks.get(mode) });
     return .{ .tile = .{ .el = tile.el, .inner = tile.inner, .clicked = false, .hide_clicked = tile.hide_clicked }, .pick = tile.slot_clicked };
 }
 

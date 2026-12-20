@@ -28,9 +28,6 @@ const info = @import("./action_info.zig");
 
 /// Curve icon edge, in px — sized to ride beside body text.
 const icon_px: f32 = 14;
-/// The room a compact tile keeps right of its name-row state word, the width a top-right corner
-/// control takes.
-const compact_state_clear: f32 = 28;
 
 /// The tile, its padded content column (`place` sizes it), the click on its body, the click on
 /// its hide corner and the click on its recipe slot (each corner takes its own click, so the body
@@ -66,29 +63,14 @@ const bottom_inset: f32 = 1;
 /// a `hide` corner on the tile's own look, `hidden` an `unhide` corner on the hidden look.
 pub const Hide = enum { none, shown, hidden };
 
-/// The tile's type scale. `regular` is Act I's grid (h3 name, body metrics, 76px); `compact`
-/// is Act II's long catalog (body name, 10px metrics, 52px), so twenty verbs fit without
-/// scrolling past the fold. Anatomy, chrome and states are shared.
-pub const Density = enum { regular, compact };
+/// A tile's outer height (border included), a verb's and a generator's; `place` sizes the box
+/// to it. Native boxes reserve the final logical pixel for the bottom inset, hence 75 here for
+/// the prototype's 76px minimum.
+pub const height: f32 = 75;
 
-/// A tile's outer height (border included) per density, a verb's and a generator's; `place`
-/// sizes the box to it. Native boxes reserve the final logical pixel for the bottom inset,
-/// hence 75 here for the prototype's 76px Act I minimum and 51 for its 52px Act II minimum.
-pub fn height(density: Density) f32 {
-    return switch (density) {
-        .regular => 75,
-        .compact => 51,
-    };
-}
-
-/// The content's top padding per density: where the name line starts below the tile's top edge,
-/// the same for a verb and a generator. The native inset includes the outline pixel.
-pub fn nameTop(density: Density) f32 {
-    return switch (density) {
-        .regular => 10,
-        .compact => 7,
-    };
-}
+/// The content's top padding: where the name line starts below the tile's top edge, the same for
+/// a verb and a generator. The native inset includes the outline pixel.
+pub const name_top: f32 = 10;
 
 /// What a tile is showing: an action you can take now, one you cannot afford, or the one the
 /// body is performing. Running wins over affordability: a running tile paints the same whether
@@ -101,9 +83,9 @@ pub fn tileState(can: bool, running: bool) TileState {
     return if (can) .ready else .unaffordable;
 }
 
-/// The inks of one tile state: the box outline, the name, the optional state word, the metrics
-/// (`−2e · 4h`), the curve icon's tint and the payoff.
-pub const TileLook = struct { outline: Style, name: Style, state: Style, metric: Style, icon: Style, yield: Style };
+/// The inks of one tile state: the box outline, the name, the metrics (`−2e · 4h`), the curve
+/// icon's tint and the payoff.
+pub const TileLook = struct { outline: Style, name: Style, metric: Style, icon: Style, yield: Style };
 
 /// Every tile state's inks. A ready tile's resting outline uses dim, matching the palette role
 /// behind the prototype's `--dim`, and lifts to accent while hot; an unaffordable tile pushes its
@@ -114,7 +96,6 @@ pub const tile_looks = std.EnumArray(TileState, TileLook).init(.{
     .ready = .{
         .outline = .{ .outline_ink = .dim, .on = &.{.{ .when = .hot, .outline_ink = .acc }} },
         .name = .{ .ink = .fg, .on = &.{.{ .when = .hot, .ink = .acc }} },
-        .state = .{ .ink = .dim },
         .metric = .{ .ink = .dim },
         .icon = .{ .tint_ink = .dim },
         .yield = .{ .ink = .fg },
@@ -122,7 +103,6 @@ pub const tile_looks = std.EnumArray(TileState, TileLook).init(.{
     .unaffordable = .{
         .outline = .{ .outline_ink = .line2 },
         .name = .{ .ink = .dim },
-        .state = .{ .ink = .dim },
         .metric = .{ .ink = .dim },
         .icon = .{ .tint_ink = .dim },
         .yield = .{ .ink = .dim },
@@ -130,7 +110,6 @@ pub const tile_looks = std.EnumArray(TileState, TileLook).init(.{
     .running = .{
         .outline = .{ .outline_ink = .dim },
         .name = .{ .ink = .fg },
-        .state = .{ .ink = .acc },
         .metric = .{ .ink = .dim },
         .icon = .{ .tint_ink = .dim },
         .yield = .{ .ink = .fg },
@@ -143,7 +122,6 @@ pub fn hiddenLook(look: TileLook) TileLook {
     return .{
         .outline = .{ .outline_ink = .line2, .outline_style = .dashed },
         .name = .{ .ink = .dim, .on = look.name.on },
-        .state = .{ .ink = .dim },
         .metric = .{ .ink = .dim },
         .icon = .{ .tint_ink = .dim },
         .yield = .{ .ink = .dim },
@@ -162,14 +140,11 @@ fn focusRegistrationEnabled(enabled: bool, running: bool, focused: bool) bool {
     return enabled or (running and focused);
 }
 
-/// The bare tile — box, name, optional **state word**, `price · risk icon · payoff` row —
-/// from pre-formatted strings. Reports the (affordability-gated) click; the caller
-/// acts on it. A non-null `progress` marks the tile as *running*: fg chrome, inert, and a
-/// bottom underbar filling left-to-right (0..1) — a discrete task completing once. `state` is
-/// an optional short status word ("accumulating") that a compact tile writes beside the name
-/// when nonempty; a regular tile writes none (its look, underbar and corners say it), so every
-/// tile of a density stands at `height` with two lines;
-/// `cost_txt` is the price segment (`−{energy}e {optional input costs}`) and `duration_txt`
+/// The bare tile — box, name, `price · risk icon · payoff` row — from pre-formatted strings.
+/// Reports the (affordability-gated) click; the caller acts on it. A non-null `progress` marks
+/// the tile as *running*: fg chrome, inert, and a bottom underbar filling left-to-right (0..1) —
+/// a discrete task completing once. Every tile stands at `height` with two lines, its state said
+/// by its look, its underbar and its corners; `cost_txt` is the price segment (`−{energy}e {optional input costs}`) and `duration_txt`
 /// the trailing duration, joined by a middot. `kind` selects the curve glyph and its shared
 /// accessible label; a null `kind` makes the row `cost_txt` alone, a dim note that ellipsizes at
 /// the tile's width (an empty generator's recipes). `slot` puts a generator's recipe beside the
@@ -180,21 +155,18 @@ pub fn tile(
     id: []const u8,
     name: []const u8,
     slot: ?Slot,
-    state: []const u8,
     cost_txt: []const u8,
     duration_txt: []const u8,
     kind: ?ha.sim.kernel.dist.Kind,
     yield_txt: []const u8,
     can: bool,
     progress: ?f32,
-    density: Density,
     hide: Hide,
 ) !Tile {
     const ctx = parent.ctx;
     const running = progress != null;
-    const compact = density == .compact;
-    const name_role: Style = if (compact) style.body else style.h3;
-    const metric_role: Style = if (compact) Style{ .font = 10 } else style.body;
+    const name_role: Style = style.h3;
+    const metric_role: Style = style.body;
 
     const box = try parent.div(id);
     // Affordability/running is authoritative here; the lifecycle publishes it. The tile's
@@ -230,26 +202,16 @@ pub fn tile(
 
     const inner = try box.box("inner", .{
         .flow = .{ .dir = .column, .cross = .start }, .gap = 2,
-    }, .{if (compact) style.pad_each(nameTop(.compact), 8, 5, 8) else style.pad_each(nameTop(.regular), 12, 4, 12)});
+    }, .{style.pad_each(name_top, 12, 4, 12)});
 
-    // An optional state word (e.g. "accumulating"), on a compact tile only and only when
-    // nonempty: dim at the metrics' 10px on the name row, 8px right of the name, so it qualifies
-    // the tile without competing with the name and the tile keeps its height. A regular tile has
-    // no room for it beside a recipe slot and no line to spare under the name.
-    // A recipe slot rides the name row, 7px right of the name (6px compact).
-    const show_state = compact and state.len > 0;
+    // A recipe slot rides the name row, 7px right of the name.
     var slot_clicked = false;
     if (slot) |sl| {
         // The row spans the content column, so the slot can give way when the row is short.
         inner.set(.{ .w = .{ .pct_of_parent = 1.0 } }, .{});
-        const head = try inner.box("head", .{ .w = .{ .pct_of_parent = 1.0 }, .flow = .{ .dir = .row }, .gap = if (compact) 6 else 7 }, .{});
+        const head = try inner.box("head", .{ .w = .{ .pct_of_parent = 1.0 }, .flow = .{ .dir = .row }, .gap = 7 }, .{});
         try head.label("name", name, .{ name_role, look.name });
         slot_clicked = try slotBox(head, sl, hide, tileState(can, running), metric_role);
-        if (show_state) _ = (try head.text("state", state)).with_style(.{ metric_role, look.state }).with_margin(2, compact_state_clear);
-    } else if (show_state) {
-        const head = try inner.box("head", .{ .flow = .{ .dir = .row }, .gap = 8 }, .{});
-        try head.label("name", name, .{ name_role, look.name });
-        _ = (try head.text("state", state)).with_style(.{ metric_role, look.state }).with_margin(0, compact_state_clear);
     } else {
         try inner.label("name", name, .{ name_role, look.name });
     }
@@ -267,7 +229,7 @@ pub fn tile(
 
         // Recolor the icon raster's ink through the style fold's `tint` field rather
         // than poking `render_data.svg` — same last-fragment-wins path as every other look.
-        (try row.svg("kind", info.kind_icon(k), if (compact) icon_px - 2 else icon_px)).set(.{}, .{look.icon});
+        (try row.svg("kind", info.kind_icon(k), icon_px)).set(.{}, .{look.icon});
 
         try row.label("yield", yield_txt, .{ metric_role, look.yield });
     } else {
@@ -285,7 +247,7 @@ pub fn tile(
         }, .{Style{ .fill_ink = .acc }});
     }
 
-    const hide_clicked = if (hide == .none) false else try hideCorner(box, name, hide, density);
+    const hide_clicked = if (hide == .none) false else try hideCorner(box, name, hide);
     // A corner's click bubbled to the tile's lifecycle, which ran first; read the tile's click
     // again now that the corners have taken their own (a disabled tile consumed it in its
     // lifecycle).
@@ -310,9 +272,8 @@ pub fn slotInks(sl: Slot, look_state: TileState, hide: Hide) struct { bracket: S
 }
 
 /// The slot on the name row `head`: `[`, the recipe and `]` in a box set on the name's baseline.
-/// The box takes the row's room up to its text's own width, so on a short row (a compact tile
-/// whose state word rides the name row) only the recipe gives way, ellipsized inside brackets
-/// that stay. A slot the player chooses from is a button that consumes its click, so the tile
+/// The box takes the row's room up to its text's own width, so on a short row only the recipe
+/// gives way, ellipsized inside brackets that stay. A slot the player chooses from is a button that consumes its click, so the tile
 /// re-queried after it sees only a click on its body. Returns its click.
 fn slotBox(head: El, sl: Slot, hide: Hide, look_state: TileState, role: Style) !bool {
     const ctx = head.ctx;
@@ -336,12 +297,12 @@ fn slotBox(head: El, sl: Slot, hide: Hide, look_state: TileState, role: Style) !
     return clicked;
 }
 
-/// Size a built tile into a grid cell: the box fills the parent's width and stands its
-/// density's `height`, a verb's and a generator's alike, and its content starts at the top
-/// padding (`nameTop`), the height the content leaves falling below it. The underbar, the hide
-/// corner and a generator's mode corner are anchored to the box, so they ride its real edges.
-pub fn place(t: Tile, density: Density) void {
-    const h = height(density);
+/// Size a built tile into a grid cell: the box fills the parent's width and stands `height`, a
+/// verb's and a generator's alike, and its content starts at the top padding (`name_top`), the
+/// height the content leaves falling below it. The underbar, the hide corner and a generator's
+/// mode corner are anchored to the box, so they ride its real edges.
+pub fn place(t: Tile) void {
+    const h = height;
     t.el.set(.{
         .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = h },
         .flow = .{ .dir = .column },
@@ -354,13 +315,12 @@ pub fn place(t: Tile, density: Density) void {
 
 /// The hide corner, a button anchored out of flow at the tile's top right, so it never grows
 /// the tile: `hide`, or `unhide` on a hidden tile, named `Hide <name>` / `Unhide <name>`, 10px.
-/// Its padding sets it on the prototype's corner (7px down and 10px in on a regular tile, 5px
-/// and 8px on a compact one) and widens its hit area. It consumes its click, so the tile body
-/// never acts on it; returns the click.
-fn hideCorner(box: El, name: []const u8, hide: Hide, density: Density) !bool {
+/// Its padding sets it on the prototype's corner (7px down and 10px in) and widens its hit area.
+/// It consumes its click, so the tile body never acts on it; returns the click.
+fn hideCorner(box: El, name: []const u8, hide: Hide) !bool {
     const corner = try box.box("hide", .{
         .anchor = .top_right, .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row },
-    }, .{if (density == .compact) style.pad_each(5, 8, 3, 6) else style.pad_each(7, 10, 3, 6)});
+    }, .{style.pad_each(7, 10, 3, 6)});
     const clicked = hideControl(corner, name, hide);
     try corner.label("t", if (hide == .hidden) "unhide" else "hide", .{ Style{ .font = 10 }, hideInk(hide) });
     return clicked;
@@ -393,7 +353,6 @@ pub fn action_tile(
     recipe: *const ha.sim.roster.Recipe,
     q: ha.sim.queries.actions.Quote,
     pace: f32,
-    density: Density,
     hide: Hide,
 ) !Tile {
     // One body, one act: any work in progress disables every tile; the one being
@@ -417,15 +376,13 @@ pub fn action_tile(
     // ActivityStrip and the progress underbar, affordability in the disabled chrome; a
     // transient status row is not inserted because it would change the tile height when an
     // action starts.
-    const state_txt: []const u8 = "";
-
     // Band scaled by the same two-level factor `begin` locks in (weak below the WEARY
     // threshold) — the promise is exactly what a click right now would pay. It names the good
     // the verb yields most (`+1–2 Berries`).
     var ybuf: [48]u8 = undefined;
     const yield = info.yieldOf(&ybuf, &q.verb, q.quality);
 
-    return try tile(parent, recipe.id, recipe.name, null, state_txt, cost_txt, duration_txt, yield.kind, yield.text, can, progress, density, hide);
+    return try tile(parent, recipe.id, recipe.name, null, cost_txt, duration_txt, yield.kind, yield.text, can, progress, hide);
 }
 
 test "running action retains existing focus without becoming a new tab stop" {
@@ -452,21 +409,20 @@ test "tile_looks pins every state's inks" {
     try std.testing.expectEqual(R.line2, tile_looks.get(.unaffordable).outline.outline_ink.?);
     try std.testing.expectEqual(R.dim, tile_looks.get(.running).outline.outline_ink.?);
 
-    const Row = struct { TileState, R, R, R, R, R, R };
-    // resting outline, name, state word, metrics, icon, yield
+    const Row = struct { TileState, R, R, R, R, R };
+    // resting outline, name, metrics, icon, yield
     const want = [_]Row{
-        .{ .ready, .dim, .fg, .dim, .dim, .dim, .fg },
-        .{ .unaffordable, .line2, .dim, .dim, .dim, .dim, .dim },
-        .{ .running, .dim, .fg, .acc, .dim, .dim, .fg },
+        .{ .ready, .dim, .fg, .dim, .dim, .fg },
+        .{ .unaffordable, .line2, .dim, .dim, .dim, .dim },
+        .{ .running, .dim, .fg, .dim, .dim, .fg },
     };
     for (want) |w| {
         const l = tile_looks.get(w[0]);
         try std.testing.expectEqual(w[1], l.outline.outline_ink.?);
         try std.testing.expectEqual(w[2], l.name.ink.?);
-        try std.testing.expectEqual(w[3], l.state.ink.?);
-        try std.testing.expectEqual(w[4], l.metric.ink.?);
-        try std.testing.expectEqual(w[5], l.icon.tint_ink.?);
-        try std.testing.expectEqual(w[6], l.yield.ink.?);
+        try std.testing.expectEqual(w[3], l.metric.ink.?);
+        try std.testing.expectEqual(w[4], l.icon.tint_ink.?);
+        try std.testing.expectEqual(w[5], l.yield.ink.?);
         // Only the ready name and outline carry rules: hot lifts both to accent.
         const name_rules = l.name.on;
         const outline_rules = l.outline.on;
@@ -481,7 +437,7 @@ test "tile_looks pins every state's inks" {
             try std.testing.expectEqual(@as(usize, 0), name_rules.len);
             try std.testing.expectEqual(@as(usize, 0), outline_rules.len);
         }
-        inline for (.{ "state", "metric", "icon", "yield" }) |f| {
+        inline for (.{ "metric", "icon", "yield" }) |f| {
             try std.testing.expectEqual(@as(usize, 0), @field(l, f).on.len);
         }
         // Hidden, every state wears the dashed line2 outline and dim inks; the name keeps its
@@ -489,7 +445,7 @@ test "tile_looks pins every state's inks" {
         const h = hiddenLook(l);
         try std.testing.expectEqual(R.line2, h.outline.outline_ink.?);
         try std.testing.expectEqual(style.dashed.outline_style.?, h.outline.outline_style.?);
-        inline for (.{ "name", "state", "metric", "yield" }) |f| try std.testing.expectEqual(R.dim, @field(h, f).ink.?);
+        inline for (.{ "name", "metric", "yield" }) |f| try std.testing.expectEqual(R.dim, @field(h, f).ink.?);
         try std.testing.expectEqual(R.dim, h.icon.tint_ink.?);
         try std.testing.expectEqual(name_rules.len, h.name.on.len);
     }

@@ -14,7 +14,6 @@ const Entity = ha.sim.ecs.Entity;
 
 // Pages
 const p_act_one = @import("./play_game.zig").ui_playgame;
-const p_act_two = @import("./act_two/page.zig").ui_act_two;
 const p_gameover = @import("./gameover.zig").ui_gameover;
 const act_one_end = @import("./act_one_end.zig");
 const p_act_one_end = act_one_end.ui_act_one_end;
@@ -107,7 +106,7 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     // Route on the state: the arrival scene between New game and the run, the thank-you the
     // demo ends on, the title before a run (or when Quit to menu left one behind it),
     // the curtain while it is open, the game-over screen once no player remains (the state
-    // follows a tick after `despawn_dead`), then the act's page.
+    // follows a tick after `despawn_dead`), then the play page, which every act shows.
     const states = &ui_ctx.res.game.states;
     if (ui_ctx.res.route == .arrival) return try p_arrival(ui_ctx);
     if (ui_ctx.res.route == .thanks) return try p_thanks(ui_ctx);
@@ -121,8 +120,7 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     const player = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
     if (states.in(.game_over) or player.get() == null) return try withMenu(ui_ctx, try p_gameover(ui_ctx, world));
     return try withMenu(ui_ctx, switch (states.current) {
-        .act_one => try p_act_one(ui_ctx, world, .{}),
-        .act_two, .act_three => try p_act_two(ui_ctx, world, .{}),
+        .act_one, .act_two, .act_three => try p_act_one(ui_ctx, world, .{}),
         .title, .game_over => unreachable, // routed above
     });
 }
@@ -199,7 +197,6 @@ test {
     _ = @import("./gameover.zig");
     _ = @import("./act_one_end.zig");
     _ = @import("./fixture.zig");
-    _ = @import("./act_two/page.zig");
     _ = @import("./act_one/status.zig");
     _ = @import("./player.zig");
     _ = @import("./title.zig");

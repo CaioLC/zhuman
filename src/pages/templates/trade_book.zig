@@ -8,7 +8,7 @@
 const std = @import("std");
 
 /// One line of a bundle: `n` of the thing named `key` (the player's word for it: `food`,
-/// `materials`, `coin`, `fishing rod`). `stock` marks a resource balance rather than a good,
+/// `materials`, `fishing rod`). `stock` marks a resource balance rather than a good,
 /// which changes the notation (`2fo` / `Food +6` against `Fishing rod ×1`).
 pub const Term = struct {
     key: []const u8,
@@ -42,7 +42,7 @@ pub const Balance = struct { key: []const u8, held: f32 };
 /// One signed movement in the visit ledger.
 pub const Delta = struct { key: []const u8, n: f32 };
 
-/// The venue's notation: Act I abbreviates its two stocks (`2fo 8ma`); Act II writes them out.
+/// The venue's notation: the stocks it abbreviates (`2fo 8ma`); a key with no letter is written out.
 pub const Notation = struct {
     abbrev: []const Abbrev = &.{},
     pub const Abbrev = struct { key: []const u8, letter: []const u8 };
@@ -162,15 +162,13 @@ pub const Book = struct {
         return if (lot.mode == .buy) lot.price else lot.receive;
     }
 
-    /// Short notation (`2fo 8ma`, `5 coin`, `Fishing rod ×1`).
+    /// Short notation (`2fo 8ma`, `Fishing rod ×1`).
     pub fn fmtShort(self: Book, arena: std.mem.Allocator, terms: []const Term) ![]const u8 {
         var out: std.ArrayList(u8) = .empty;
         for (terms, 0..) |t, i| {
             if (i > 0) try out.append(arena, ' ');
             const n = try fmtNum(arena, t.n);
-            if (std.mem.eql(u8, t.key, "coin")) {
-                try out.appendSlice(arena, try arena.print("{s} coin", .{n}));
-            } else if (self.notation.letter(t.key)) |l| {
+            if (self.notation.letter(t.key)) |l| {
                 try out.appendSlice(arena, try arena.print("{s}{s}", .{ n, l }));
             } else {
                 try out.appendSlice(arena, try arena.print("{s} \u{00d7}{s}", .{ try title(arena, t.key), n }));
@@ -188,8 +186,6 @@ pub const Book = struct {
             const n = try fmtNum(arena, t.n * k);
             if (!t.stock) {
                 try out.appendSlice(arena, try arena.print("{s} \u{00d7}{s}", .{ try title(arena, t.key), n }));
-            } else if (std.mem.eql(u8, t.key, "coin")) {
-                try out.appendSlice(arena, try arena.print("{s} coin", .{n}));
             } else if (receiving) {
                 try out.appendSlice(arena, try arena.print("{s} +{s}", .{ try title(arena, t.key), n }));
             } else {

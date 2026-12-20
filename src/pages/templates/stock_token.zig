@@ -11,11 +11,9 @@
 //! in `fg`, and the held amount floored to a tenth and always printed with one decimal, so it never
 //! shows more than is held (`FOOD: 11.6`, `MATERIALS: 31.0`, `VIGOR: 14.2/15`; a ceiling after the
 //! slash prints whole unless fractional)
-//! — is drawn as an **overlay** out of the flow, at the read size (`readType`:
-//! 17px, 15px stacked, 13px on a compact line at ≤560). Its box is opaque `bg`, its text's width
-//! plus 4px on each side, and runs from the token's top to its bottom, reaching 4px higher over
-//! a compact line so it backs the taller read glyphs without touching a wrapped line above. Its
-//! text sits on the token's resting baseline and starts at the token's left edge; when that
+//! — is drawn as an **overlay** out of the flow, at the line's size (`lineType`: 17px, 15px
+//! stacked). Its box is opaque `bg`, its text's width plus 4px on each side, and runs from the
+//! token's top to its bottom. Its text sits on the token's resting baseline and starts at the token's left edge; when that
 //! would carry the box past the stockline's right edge, the overlay ends at the token's right
 //! edge instead (`readLeft`). The overlay is painted after every token of its line and takes no
 //! pointer, so the resting tokens are the only hit targets: sweeping along the line hands the
@@ -29,14 +27,12 @@
 //! `tokens.dur_stock_token_s` (120ms) eased out: its alpha and a left-to-right reveal of its
 //! width, with the covered parts fading out over the same time; reduced motion snaps it.
 //!
-//! A **compact** stockline — Act II's eight stocks — rests every token at 10px with 4px gaps, so
-//! the long line fits beside the runline (the prototype's `.stockline.compact`). A full line — Act I's three — rests at the line size, so its overlay
-//! differs from rest only by the longer label and the detailed value.
+//! A token rests at the line size, so its overlay differs from rest only by the longer label and
+//! the detailed value.
 //!
 //! The **stockline** is a row of tokens separated by dim `|` dividers; its **order and
-//! membership come from the act descriptor** the caller passes (`&.[_]Stock{...}`), so Act I
-//! (Vigor/Food/Materials) and Act II (its sectors) list their own tokens without the template
-//! hard-coding either.
+//! membership come from the act descriptor** the caller passes (`&.[_]Stock{...}`), so a page
+//! lists its own tokens (Vigor/Food/Materials) without the template hard-coding them.
 //!
 //! Placing the overlay and finding what it covers reads the line's prior-frame geometry (the
 //! line, its tokens and its separators are stamped): a token's resting box is the same every
@@ -53,10 +49,7 @@ const UiCtx = uic.UiCtx;
 const El = el.El;
 const Rect = uic.Rect;
 
-/// A compact line's resting type size and token gap, logical px.
-const compact_font: f32 = 10;
-const compact_gap: f32 = 4;
-/// The full line's gap (`.stockline { gap: 9px }`).
+/// The line's gap (`.stockline { gap: 9px }`).
 const line_gap: f32 = 9;
 /// The read overlay's fill reaches this far past its text on each side, logical px; a token or
 /// separator closer than this to the fill is covered.
@@ -69,13 +62,6 @@ pub fn lineType(ctx: *UiCtx) Style {
     return .{ .font = if (@import("./terminal.zig").stacked(ctx)) 15 else 17, .tracking = -0.025 };
 }
 
-/// The size a token is read at: the line's, and 13px on a compact line at ≤560, where the 15px
-/// read form of its longest label is wider than the stacked line.
-fn readType(ctx: *UiCtx, compact: bool) Style {
-    if (compact and ctx.res.view.metrics.width_class.atMost(.w560)) return .{ .font = 13, .tracking = -0.025 };
-    return lineType(ctx);
-}
-
 /// One stock token's domain data. `abbrev` is the two-letter short form, `full` the read
 /// label, `value` the raw amount, and `max` an optional ceiling shown as `/max` (Vigor). The
 /// template owns compact truncation and one-decimal read formatting; callers own domain
@@ -85,8 +71,7 @@ pub const Stock = struct {
     full: []const u8,
     value: f32,
     max: ?f32 = null,
-    /// The value's role; the resting label is dim in every state. `acc` is the medium of
-    /// exchange (`.stock-value.accent` on Coin).
+    /// The value's role; the resting label is dim in every state.
     tone: style.ThemeRole = .fg,
     /// What the value means (`low` for a stock at zero); when set it paints the value instead
     /// of `tone`.
@@ -96,7 +81,7 @@ pub const Stock = struct {
 /// Build one stock token into `parent`: a stockline of one, so it rests and reads as a token
 /// of a line does. The token is a focusable readout rather than a control.
 pub fn stock_token(parent: El, id: []const u8, s: Stock) !void {
-    _ = try stockline(parent, id, &.{s}, false);
+    _ = try stockline(parent, id, &.{s});
 }
 
 /// Absorbs float drift before truncating a resting amount (an accumulated `2.9999998` reads
@@ -282,9 +267,9 @@ pub const Line = struct {
 /// token as a readout and returns whether it is read; `resting(tok, i)` fills its resting form
 /// and sets its baseline; `separator(slot, i)` fills the divider before token `i`; `read(row,
 /// i)` fills the read form into the overlay's text row and returns its extent.
-fn line(parent: El, id: []const u8, count: usize, compact: bool, fill: anytype) !Line {
+fn line(parent: El, id: []const u8, count: usize, fill: anytype) !Line {
     const n = @min(count, max_tokens);
-    const bar = try parent.box(id, .{ .flow = .{ .dir = .row, .cross = .center }, .gap = if (compact) compact_gap else line_gap }, .{});
+    const bar = try parent.box(id, .{ .flow = .{ .dir = .row, .cross = .center }, .gap = line_gap }, .{});
     bar.probe();
 
     var toks: [max_tokens]El = undefined;
@@ -310,11 +295,10 @@ fn line(parent: El, id: []const u8, count: usize, compact: bool, fill: anytype) 
     for (0..n) |i| out.open[i] = readProgress(toks[i], reveal[i]);
     // The overlays, after every token so they paint above the line: the closing ones first,
     // so the one opening paints over a neighbour's that is still fading. Each is an opaque box
-    // `pad` wider than its text on each side, as tall as the token (and `pad` taller above a
-    // compact line, over the taller read glyphs), with its text on the token's baseline.
+    // `pad` wider than its text on each side, as tall as the token, with its text on the token's
+    // baseline.
     const line_geo = bar.prior_geometry();
     const pad = uic.view.dp(read_pad, bar.ctx.res.view.scale);
-    const bleed: f32 = if (compact) pad else 0;
     for ([2]bool{ false, true }) |opening| {
         for (0..n) |i| {
             const open = out.open[i];
@@ -331,9 +315,9 @@ fn line(parent: El, id: []const u8, count: usize, compact: bool, fill: anytype) 
             const width = pad + ext.w + pad;
             const box = Rect{
                 .x = readLeft(tg.rect, width, pad, lg.rect.x, lg.rect.x + lg.rect.w),
-                .y = tg.rect.y - bleed,
+                .y = tg.rect.y,
                 .w = width,
-                .h = tg.rect.h + bleed,
+                .h = tg.rect.h,
             };
             const text_y = readTop(tg.rect, toks[i].get().size.baseline, ext.h, ext.descent);
             // The clip spans the box and the text, whichever reaches further.
@@ -367,7 +351,6 @@ fn priorRect(part: El) ?Rect {
 /// the read form.
 const Texts = struct {
     stocks: []const Stock,
-    compact: bool,
 
     fn control(self: Texts, box: El, i: usize) bool {
         const s = self.stocks[i];
@@ -377,24 +360,20 @@ const Texts = struct {
         return box.control(.{ .name = s.full, .role = .text, .value = formatStock(&buf, s, true), .cursor = .default, .ring = false }).hover_focus();
     }
 
-    fn restingSize(self: Texts) Style {
-        return if (self.compact) .{ .font = compact_font } else .{};
-    }
-
     fn resting(self: Texts, box: El, i: usize) !void {
         const s = self.stocks[i];
         box.set(.{ .flow = .{ .dir = .row, .cross = .center }, .gap = ha.tokens.gap.inline_, .w = .fit_children, .h = .fit_children }, .{});
         var lbuf: [64]u8 = undefined;
         const label = std.mem.print(&lbuf, "{s}:", .{s.abbrev}) catch s.abbrev;
         var vbuf: [64]u8 = undefined;
-        try box.label("l", label, .{ lineType(box.ctx), self.restingSize(), style.muted });
+        try box.label("l", label, .{ lineType(box.ctx), style.muted });
         const val = (try box.text("v", formatStock(&vbuf, s, false)))
-            .with_style(.{ lineType(box.ctx), self.restingSize(), style.ink(s.tone), Style{ .verdict = s.verdict } });
+            .with_style(.{ lineType(box.ctx), style.ink(s.tone), Style{ .verdict = s.verdict } });
         box.get().size.baseline = val.get().size.baseline; // baseline-align the wrapper like its label
     }
 
-    fn separator(self: Texts, slot: El, _: usize) !void {
-        try slot.label("t", "|", .{ lineType(slot.ctx), self.restingSize(), style.faint });
+    fn separator(_: Texts, slot: El, _: usize) !void {
+        try slot.label("t", "|", .{ lineType(slot.ctx), style.faint });
     }
 
     fn read(self: Texts, row: El, i: usize) !ReadExtent {
@@ -405,7 +384,7 @@ const Texts = struct {
         var lbuf: [64]u8 = undefined;
         const label = std.mem.print(&lbuf, "{s}:", .{full}) catch full;
         var vbuf: [64]u8 = undefined;
-        const face = readType(row.ctx, self.compact);
+        const face = lineType(row.ctx);
         const lbl = (try row.text("l", label)).with_style(.{ face, Style{ .ink = .fg } });
         const val = (try row.text("v", formatStock(&vbuf, s, true)))
             .with_style(.{ face, style.ink(s.tone), Style{ .verdict = s.verdict } });
@@ -416,16 +395,15 @@ const Texts = struct {
 };
 
 /// The stockline: a row of tokens in the act descriptor's order, `|`-separated. Returns the
-/// row `El` (shelf convention). Membership/order is entirely the caller's `stocks` slice;
-/// `compact` is the long-line form (see the module doc).
-pub fn stockline(parent: El, id: []const u8, stocks: []const Stock, compact: bool) !El {
-    return (try stocklineCovering(parent, id, stocks, compact)).bar;
+/// row `El` (shelf convention). Membership/order is entirely the caller's `stocks` slice.
+pub fn stockline(parent: El, id: []const u8, stocks: []const Stock) !El {
+    return (try stocklineCovering(parent, id, stocks)).bar;
 }
 
 /// `stockline`, returning its open overlays too, so a caller with parts beside the line (the
 /// header's run context) can hide what they cover (`Line.cover`, `Line.coverChildren`).
-pub fn stocklineCovering(parent: El, id: []const u8, stocks: []const Stock, compact: bool) !Line {
-    return line(parent, id, stocks.len, compact, Texts{ .stocks = stocks, .compact = compact });
+pub fn stocklineCovering(parent: El, id: []const u8, stocks: []const Stock) !Line {
+    return line(parent, id, stocks.len, Texts{ .stocks = stocks });
 }
 
 test "stock amounts truncate compactly and, read, to a tenth always printed" {
@@ -626,7 +604,7 @@ const replay_test = struct {
         pub fn build(self: *Fixture, ctx: *UiCtx) anyerror!uic.Trees {
             const root = try el.root(ctx, "root");
             const head = try root.box("head", .{ .anchor = .top_left, .offset = .{ .y = 40 }, .w = .{ .fixed = self.width }, .h = .fit_children, .flow = .{ .dir = .row } }, .{});
-            const bar = (try line(head, "stocks", 3, false, Boxes{})).bar;
+            const bar = (try line(head, "stocks", 3, Boxes{})).bar;
             bar.get().layout.flow.wrap = true;
             bar.set(.{ .w = .grow, .h = .fit_children }, .{});
             self.read_alpha = @splat(null);

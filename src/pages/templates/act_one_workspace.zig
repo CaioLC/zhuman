@@ -1,8 +1,8 @@
 //! `act_one_workspace` — the complete Act I page-grid composition: the collapsible Status
 //! rail (PLAYER, with the eating policy in it) beside the tabbed ACTIONS/BUILD/MARKET surface.
 //! Each view keys its own rail, so each remembers its collapse, and MARKET, a focus view,
-//! collapses its rail on each entry without touching the others' memory, as Act II's focus views
-//! do; the player may open it again while there. The rail owns its width tween, and this outer
+//! collapses its rail on each entry without touching the others' memory; the player may open it
+//! again while there. The rail owns its width tween, and this outer
 //! composition synchronizes the inter-column gap with the same 120ms policy (22px expanded, 12px
 //! collapsed) and keeps one surface alive across both.
 

@@ -21,7 +21,7 @@
 //!     down as a state pointer, so the view restores exactly where it was
 //!     (`src/ui_client/README.md`, "Who owns a template's state").
 //!   - **A tab strip is never a shell region.** It renders into the nav row heading the surface
-//!     it switches (`act_one_surface`, the Act II page).
+//!     it switches (`act_one_surface`).
 
 const std = @import("std");
 const ha = @import("ha");

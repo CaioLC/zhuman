@@ -80,8 +80,8 @@ fn place(cell_el: El, lane: Lane, span: u16) void {
 /// One act's lane widths in logical px. Every act fills the canonical 594px expanded content
 /// lane (`lane_width`) less the BUILD view's always-reserved scroll gutter: the six cells, five
 /// 8px gaps and 12px of row padding (`laneTotal`). The defaults are Act I's — a slim COST for its
-/// one-material orders and a wide WHAT CHANGES; an act with longer orders (Act II's three
-/// materials) trades WHAT CHANGES width for COST.
+/// one-material orders and a wide WHAT CHANGES; an act with longer orders trades WHAT CHANGES
+/// width for COST.
 pub const Widths = struct {
     recipe: f32 = 118,
     cost: f32 = 74,
@@ -171,8 +171,8 @@ fn trackSpec(lw: Widths, shown: [columns.len]bool) [columns.len]uic.Track {
 /// The table's border-box width bounds, logical px: the section clamps its parent's width to
 /// them (the scroll gutter on top), and everything inside takes its width from the section.
 /// `max` is every shown lane at its width, the gaps between them and the row padding: what the
-/// tracks need before any free space. No track is `fr`, so on a wider surface (stacked at 760,
-/// or Act II's 600px framed view) the slack stays outside the table, and the hairlines and the
+/// tracks need before any free space. No track is `fr`, so on a wider surface (stacked at 760)
+/// the slack stays outside the table, and the hairlines and the
 /// hover fill stop where the lanes do. `min` is the same with the lanes that give way at their
 /// floors: on a surface narrower than that the table overflows instead of pressing a lane
 /// past its floor. Between the two the engine shrinks the tracks against the row's own width.
@@ -342,7 +342,7 @@ pub fn orderChars(r: *const roster.Recipe) usize {
 }
 
 /// The COST cell: the order then its energy on one line (`12ma 4e`, the prototype's
-/// `.recipe-cost`), elided at the lane width when a long Act II order outruns it.
+/// `.recipe-cost`), elided at the lane width when a long order outruns it.
 fn cost_cell(parent: El, id: []const u8, price: *const roster.Cost, ink: Style) !El {
     var obuf: [48]u8 = undefined;
     var ebuf: [12]u8 = undefined;

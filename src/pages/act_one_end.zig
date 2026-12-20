@@ -6,9 +6,9 @@
 //! The curtain is a scene (`shelter.zig`): inside the shelter at the fire, the others walking
 //! up out of the snow and their faces coming into the light, then `The shelter stands.` and
 //! `You are no longer alone.` `CONTINUE \u{2192}` fades out; in the dark the curtain closes,
-//! restoring the prior pause state, and the Act II page comes up over the live, migrated
-//! world. In the demo (`Resources.demo`) the thank-you comes up instead, and Act II is never
-//! shown.
+//! restoring the prior pause state, and the play page comes up again over the live world, now in
+//! Act II. In the demo (`Resources.demo`) the thank-you comes up instead, and the run ends
+//! there.
 //! `REPLAY` starts the scene over, and a click on the scene skips to its end.
 
 const ha = @import("ha");
@@ -31,7 +31,7 @@ pub fn ui_act_one_end(ctx: *uic.UiCtx) !uic.Trees {
     });
     if (s.skip) clock.* = @max(clock.*, shelter.played_s);
     if (s.replay) clock.* = 0;
-    // The demo ends here, on the thank-you; the game goes on into Act II.
+    // The demo ends here, on the thank-you; the game goes on, in Act II, on the play page.
     if (s.go) ctx.res.fade.to(if (ctx.res.demo) .thanks else .act_two);
     return try uic.oneRoot(ctx.arena, s.root);
 }

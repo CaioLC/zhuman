@@ -18,7 +18,6 @@ const Style = style.Style;
 const El = uic.elements.El;
 const UiCtx = uic.UiCtx;
 const TradeState = uic.UiState.TradeState;
-const market = @import("./market_strip.zig");
 const modal_mod = @import("./modal.zig");
 const frame_mod = @import("./dialog_frame.zig");
 const button_mod = @import("./button.zig");
@@ -108,42 +107,17 @@ pub const VenueIdentity = struct {
     sell_cta: []const u8,
 };
 
-pub fn venueIdentity(kind: market.MarketKind) VenueIdentity {
-    return switch (kind) {
-        // Act I barters: one CTA, `YOU GIVE` both ways. The merchant prices in coin: the give
-        // label and the CTA change with direction.
-        .passerby => .{
-            .kicker = "PASSERBY",
-            .title = "Goods on offer, and what they cost.",
-            .buy_head = .{ .lot = "THEY OFFER", .price = "YOU GIVE", .corner = "STOCK" },
-            .sell_head = .{ .lot = "YOU OFFER", .price = "THEY GIVE", .corner = "YOU HOLD" },
-            .buy_give = "YOU GIVE",
-            .sell_give = "YOU GIVE",
-            .buy_cta = "TRADE \u{2192}",
-            .sell_cta = "TRADE \u{2192}",
-        },
-        .merchant => .{
-            .kicker = "MERCHANT",
-            .title = "Goods on offer, and what they cost.",
-            .buy_head = .{ .lot = "THEY OFFER", .price = "PRICE", .corner = "STOCK" },
-            .sell_head = .{ .lot = "YOU OFFER", .price = "THEY PAY", .corner = "YOU HOLD" },
-            .buy_give = "YOU PAY",
-            .sell_give = "YOU GIVE",
-            .buy_cta = "BUY \u{2192}",
-            .sell_cta = "SELL \u{2192}",
-        },
-        .exchange => .{
-            .kicker = "EXCHANGE",
-            .title = "Goods on offer, and what they cost.",
-            .buy_head = .{ .lot = "OFFERED", .price = "BID", .corner = "DEPTH" },
-            .sell_head = .{ .lot = "YOU OFFER", .price = "ASK", .corner = "YOU HOLD" },
-            .buy_give = "YOU PAY",
-            .sell_give = "YOU GIVE",
-            .buy_cta = "BUY \u{2192}",
-            .sell_cta = "SELL \u{2192}",
-        },
-    };
-}
+/// The passerby's chrome. It barters: one CTA, `YOU GIVE` both ways.
+pub const venue = VenueIdentity{
+    .kicker = "PASSERBY",
+    .title = "Goods on offer, and what they cost.",
+    .buy_head = .{ .lot = "THEY OFFER", .price = "YOU GIVE", .corner = "STOCK" },
+    .sell_head = .{ .lot = "YOU OFFER", .price = "THEY GIVE", .corner = "YOU HOLD" },
+    .buy_give = "YOU GIVE",
+    .sell_give = "YOU GIVE",
+    .buy_cta = "TRADE \u{2192}",
+    .sell_cta = "TRADE \u{2192}",
+};
 
 pub const Settle = struct { id: u32, lots: u32 };
 
@@ -231,7 +205,7 @@ fn ledgerRow(parent: El, book: Book, lot: *const Lot, chosen: bool, ln: Lanes, s
     return .{ .clicked = q.clicked, .key = row.get().key };
 }
 
-/// `THIS VISIT −5 coin · +6 fiber`, or `THIS VISIT nothing traded yet`.
+/// `THIS VISIT −2 food · +1 Hatchet`, or `THIS VISIT nothing traded yet`.
 fn visitLedger(parent: El, visit: []const Delta) !void {
     const ctx = parent.ctx;
     const row = try parent.box("visit", .{ .flow = .{ .dir = .row, .cross = .center }, .gap = 9 }, .{});
@@ -258,10 +232,10 @@ fn visitLedger(parent: El, visit: []const Delta) !void {
     }
 }
 
-pub fn trade_dialog(ctx: *UiCtx, id: []const u8, kind: market.MarketKind, meta: []const u8, book: Book, visit: []const Delta, st: *TradeState) !Result {
+pub fn trade_dialog(ctx: *UiCtx, id: []const u8, meta: []const u8, book: Book, visit: []const Delta, st: *TradeState) !Result {
     const th = ctx.res.view.theme;
     const a = ctx.arena;
-    const identity = venueIdentity(kind);
+    const identity = venue;
     const ln = Lanes.of(ctx);
     const frame = try frame_mod.dialog_frame(ctx, .{
         .id = id,
@@ -380,10 +354,10 @@ pub fn trade_dialog(ctx: *UiCtx, id: []const u8, kind: market.MarketKind, meta: 
     };
 }
 
-test "venue identity map matches the authored trade chrome" {
-    try std.testing.expectEqualStrings("PASSERBY", venueIdentity(.passerby).kicker);
-    try std.testing.expectEqualStrings("TRADE \u{2192}", venueIdentity(.passerby).sell_cta);
-    try std.testing.expectEqualStrings("YOU GIVE", venueIdentity(.passerby).buy_head.price);
+test "the venue's chrome is the authored trade chrome" {
+    try std.testing.expectEqualStrings("PASSERBY", venue.kicker);
+    try std.testing.expectEqualStrings("TRADE \u{2192}", venue.sell_cta);
+    try std.testing.expectEqualStrings("YOU GIVE", venue.buy_head.price);
 }
 
 test "the ledger's tracks fill its width, wide and narrow" {

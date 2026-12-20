@@ -1,7 +1,7 @@
 //! `act_surface` — the right-hand work surface every act shares: the view tabs heading it, the
 //! market and activity strips under them, and the active view filling what remains. Only the
-//! content differs per act (`Options`: the tab labels, which views are focus views, the market
-//! venue, the activity); the caller builds the active view into the returned `view`.
+//! content differs per act (`Options`: the tab labels, which views are focus views, the
+//! activity); the caller builds the active view into the returned `view`.
 //!
 //! **Per-view state.** Each view gets an always-built zero-size owner holding its
 //! `CatalogState`, search editor (`TextInputState`) and `ScrollState`, so switching away prunes
@@ -26,6 +26,8 @@ const market_strip_mod = @import("./market_strip.zig");
 const terminal_mod = @import("./terminal.zig");
 
 const nav_height: f32 = 29;
+/// The gap under the tabs, logical px.
+const nav_gap: f32 = 12;
 const market_to_activity: f32 = 6;
 const activity_to_section: f32 = 14;
 /// The most views a surface carries.
@@ -73,11 +75,8 @@ pub const Options = struct {
     /// The focus views (MARKET): each owns the whole surface, so the
     /// strips are suppressed there, and the page drops its log (`Result.focus`).
     focus_views: []const usize = &.{},
-    market: market_strip_mod.MarketKind,
     market_available: bool = true,
     activity: Activity,
-    /// Gap under the tabs, logical px (Act II's surface nav sits 8px above the strips).
-    nav_gap: f32 = 12,
     /// Open on this view this frame instead of the remembered one (a fixture's first frame).
     initial_view: ?usize = null,
     /// Seed the active view's search text and catalog state (its sort, and on ACTIONS its kind
@@ -128,7 +127,7 @@ pub fn act_surface(parent: El, id: []const u8, opts: Options) !Result {
     if (selected >= opts.labels.len) selected = 0;
 
     const nav = try surface.box("nav", .{
-        .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = nav_height }, .margin = .{ .after = opts.nav_gap },
+        .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = nav_height }, .margin = .{ .after = nav_gap },
     }, .{});
     const tabs = try tabs_mod.tabs_named(nav, "tabs", opts.nav_name, opts.labels, &selected);
     tabs.el.set(.{ .anchor = .bottom_left }, .{});
@@ -137,7 +136,7 @@ pub fn act_surface(parent: El, id: []const u8, opts: Options) !Result {
     const focus = std.mem.findScalar(usize, opts.focus_views, tabs.active) != null;
     var market_action: ?El = null;
     if (!focus) {
-        market_action = try market_strip_mod.market_strip(surface, "market", opts.market, opts.market_available);
+        market_action = try market_strip_mod.market_strip(surface, "market", opts.market_available);
         try surface.leaf("market_gap", .{ .w = .{ .fixed = 1 }, .h = .{ .fixed = market_to_activity } }, .{});
         const a = opts.activity;
         _ = try market_strip_mod.activity_strip(surface, "activity", a.state, a.subject, a.metadata, a.last);

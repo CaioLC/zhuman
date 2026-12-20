@@ -45,16 +45,14 @@ const Entity = ha.sim.ecs.Entity;
 const DebugPoke = ha.sim.events.DebugPoke;
 
 const p_playgame = @import("./play_game.zig").ui_playgame;
-const p_act_two = @import("./act_two/page.zig").ui_act_two;
-const A2View = @import("./act_two/page.zig").View;
 const p_gameover = @import("./gameover.zig").ui_gameover;
 const p_act_one_end = @import("./act_one_end.zig").ui_act_one_end;
 const p_title = @import("./title.zig").ui_title;
 const t = @import("./templates/root.zig");
 
-/// The screen a fixture seeds the shell onto. Act I is the live survival page; `act_two` renders
-/// the Act II shared-shell catalogs; `title` is the title screen with its attract loop pinned.
-pub const Screen = enum { act_one, act_two, gameover, act_one_end, title };
+/// The screen a fixture seeds the shell onto. Act I is the live survival page; `title` is the
+/// title screen with its attract loop pinned.
+pub const Screen = enum { act_one, gameover, act_one_end, title };
 
 /// One owned good or building for a fixture: its tag (`.FishingRod`), how many, and for a
 /// generator the recipe attached, by id (null keeps the run's: its only one, or none), and the
@@ -96,8 +94,8 @@ pub const Spec = struct {
     /// A one-line description for the dev index / an unknown-name listing.
     about: []const u8,
     screen: Screen = .act_one,
-    /// The view the fixture opens on, as an index into the act's tabs. Act I: 0 ACTIONS,
-    /// 1 BUILD, 2 MARKET; Act II names its `View` (`@intFromEnum(A2View.market)`).
+    /// The view the fixture opens on, as an index into the page's tabs: 0 ACTIONS, 1 BUILD,
+    /// 2 MARKET.
     view: usize = 0,
     /// The deterministic pre-base logical window size. Feeds `view.compute` after conversion to
     /// physical SDL client pixels, so it fixes the responsive width class
@@ -118,8 +116,6 @@ pub const Spec = struct {
     encounter: DebugPoke.Encounter = .absent,
     /// The actor's exact holdings/vigor/larder for this fixture.
     balances: Balances = .{},
-    /// The Act II settlement the actor is seeded into, if the fixture is past the curtain.
-    settlement: ?Settlement = null,
     /// Event-log history, oldest first, each line stamped at its in-game day (from 1) and hour.
     /// Empty keeps the run's own log.
     log: []const DebugPoke.LogLine = &.{},
@@ -144,12 +140,6 @@ pub const Spec = struct {
     /// The title screen's screen and the attract loop's pinned time (`screen = .title`).
     title_screen: ha.res.TitleScreen = .menu,
     attract_s: f32 = 6,
-    /// The Exchange on the first frame (standing or not), the settlement's population
-    /// (`Sim.population`; null keeps the stand-in), and whether the Exchange card opens with
-    /// the details showing (`screen = .act_two`, `view = 1`).
-    exchange: ha.sim.market.exchange.State = .{},
-    population: ?f32 = null,
-    exchange_open: bool = false,
     /// The active catalog's search text and sort on the first frame (ACTIONS or BUILD).
     query: ?[]const u8 = null,
     sort: ?uic.UiState.CatalogState = null,
@@ -164,62 +154,17 @@ pub const Spec = struct {
     /// The trade dialog's tab, applied on the frame after the first: a fresh open starts on BUY,
     /// so the tab is set once the dialog has opened. 0 BUY, 1 SELL.
     trade_mode: ?usize = null,
-    /// The Act II merchant's lots already sold this visit, by lot index (a sold-out lot is its
-    /// stock), seeded with the merchant's visit (`Sim.merchant.taken`).
-    trade_taken: ?[]const u16 = null,
-    /// A build in progress, half done (either act), by its raising recipe's id.
+    /// A build in progress, half done, by its raising recipe's id.
     building: ?[]const u8 = null,
     /// A verb in progress, by its recipe's id, two thirds done: the running tile and its underbar.
     working: ?[]const u8 = null,
-    /// The Act II merchant away downriver on the first frame.
-    merchant_away: bool = false,
 };
 
-/// One stockpile amount for a fixture's stocks: the stockpile by its `roster.Cost` field name
-/// (`"fuel"`), seeded as the goods that count toward it (`stockpile_goods`).
-pub const Amount = struct { stockpile: []const u8, n: u32 };
-
 /// The good a fixture seeds each stockpile as, by its `roster.Cost` field name: one whose unit
-/// counts one toward it, and for fuel, which no such good counts toward, Charcoal at five. A
-/// stockpile amount is a whole number of its good.
+/// counts one toward it. A stockpile amount is a whole number of its good.
 const stockpile_goods = [_]struct { []const u8, ecs.Tag }{
     .{ "food", .Corn },
     .{ "biomass", .Wood },
-    .{ "fiber", .Flax },
-    .{ "fuel", .Charcoal },
-    .{ "metal", .IronOre },
-    .{ "minerals", .Stone },
-};
-
-/// An Act II settlement: the exact stocks it holds, and the build going up, by its raising
-/// recipe's id, if any. Owned goods and the body come from `Balances` as in Act I. Coin is no
-/// good, so a settlement holds none.
-pub const Settlement = struct {
-    stocks: []const Amount = &.{},
-    building: ?[]const u8 = null,
-};
-
-/// The settlement the Act II fixtures show: thin stocks, and a granary going up.
-const settlement = Settlement{
-    .stocks = &.{
-        .{ .stockpile = "fiber", .n = 9 },
-        .{ .stockpile = "fuel", .n = 15 },
-        .{ .stockpile = "metal", .n = 7 },
-        .{ .stockpile = "minerals", .n = 3 },
-        .{ .stockpile = "biomass", .n = 31 },
-    },
-    .building = "make_granary",
-};
-
-/// The settlement on the Exchange's threshold: stocks that cover the Exchange's price.
-const exchange_settlement = Settlement{
-    .stocks = &.{
-        .{ .stockpile = "fiber", .n = 9 },
-        .{ .stockpile = "fuel", .n = 15 },
-        .{ .stockpile = "metal", .n = 30 },
-        .{ .stockpile = "minerals", .n = 44 },
-        .{ .stockpile = "biomass", .n = 96 },
-    },
 };
 
 /// Act I goods and buildings with the Shelter's gates among them: the firepit, the rope bag and
@@ -253,30 +198,6 @@ const act_one_generators = [_]Owned{
     .{ .good = .Shack, .n = 1 },
     .{ .good = .WireSnares, .n = 1, .mode = .on },
     .{ .good = .FarmBed, .n = 1, .mode = .auto },
-};
-
-/// The settlement's body and buildings: the firepit and the forge, each opening a recipe.
-const settlement_balances = Balances{
-    .vigor = .{ .v = 6, .max = 15 },
-    .food = 22,
-    .goods = &.{
-        .{ .good = .Firepit, .n = 1 },
-        .{ .good = .Forge, .n = 1 },
-    },
-};
-
-/// The settlement with generators from both acts: the household's snares and farm bed carried
-/// across the curtain, and the settlement's own coop, off.
-const settlement_generator_balances = Balances{
-    .vigor = .{ .v = 6, .max = 15 },
-    .food = 22,
-    .goods = &.{
-        .{ .good = .Firepit, .n = 1 },
-        .{ .good = .Forge, .n = 1 },
-        .{ .good = .WireSnares, .n = 1, .mode = .on },
-        .{ .good = .FarmBed, .n = 1, .mode = .auto },
-        .{ .good = .Coop, .n = 1, .mode = .off },
-    },
 };
 
 /// The fixture catalog, in a stable order. The first entry is the fallback for an unknown
@@ -410,53 +331,6 @@ pub const catalog = [_]Spec{
         .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
-        .name = "act_two_scale125",
-        .about = "Act II ACTIONS at the reference window, UI scale 125%.",
-        .screen = .act_two,
-        .ui_scale = .p125,
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_actions",
-        .about = "Act II shared shell on ACTIONS: VI..CO stockline, 20 verbs then both acts' generators, merchant strip.",
-        .screen = .act_two,
-        .day = 112,
-        .balances = settlement_generator_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_build",
-        .about = "Act II shared shell on BUILD: the shared BUILD pane over the 50 Act II recipes.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.build),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_w560",
-        .about = "Act II at the 560 width class: compact padding, two action columns.",
-        .screen = .act_two,
-        .window_w = 560,
-        .window_h = 900,
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_build_w560",
-        .about = "Act II BUILD at the 560 width class: the page scrolls, the table takes its height.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.build),
-        .window_w = 560,
-        .window_h = 900,
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
         .name = "act_one_actions_generators",
         .about = "Act I ACTIONS with the GENERATORS kind toggle pressed: the held generators alone, the empty shack, their mode corners and underbars.",
         .day = 19,
@@ -559,12 +433,10 @@ pub const catalog = [_]Spec{
     .{
         .name = "menu_quit",
         .about = "The session menu's quit confirmation.",
-        .screen = .act_two,
         .day = 43,
         .menu_open = true,
         .menu_screen = .quit,
-        .balances = settlement_balances,
-        .settlement = settlement,
+        .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
         .name = "act_one_focus",
@@ -605,69 +477,6 @@ pub const catalog = [_]Spec{
         .menu_open = true,
         .menu_screen = .settings,
         .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
-    },
-    .{
-        .name = "act_two_trade_w560",
-        .about = "The merchant dialog at the 560 width class: long lot copy wraps inside the narrow dialog.",
-        .screen = .act_two,
-        .window_w = 560,
-        .window_h = 900,
-        .day = 43,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .trade_open = true,
-    },
-    .{
-        .name = "act_two_exchange",
-        .about = "Act II BUILD: the Exchange card opened, locked on population.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.build),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
-        .exchange_open = true,
-    },
-    .{
-        .name = "act_two_exchange_ready",
-        .about = "Act II BUILD: the Exchange ready to build (population 520, inputs held).",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.build),
-        .day = 140,
-        .balances = settlement_balances,
-        .settlement = exchange_settlement,
-        .population = 520,
-        .exchange_open = true,
-    },
-    .{
-        .name = "act_two_exchange_standing",
-        .about = "Act III identity: the Exchange standing, the market strip an EXCHANGE.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.build),
-        .day = 160,
-        .balances = settlement_balances,
-        .settlement = exchange_settlement,
-        .exchange = .{ .standing = true },
-        .population = 520,
-        .exchange_open = true,
-    },
-    .{
-        .name = "act_two_actions_hidden",
-        .about = "Act II ACTIONS on the hidden view: Burn charcoal and the auto farm bed hidden, dashed and dim.",
-        .screen = .act_two,
-        .day = 112,
-        .hidden = &.{ "burn_charcoal", "FarmBed" },
-        .show_hidden = true,
-        .balances = settlement_generator_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_market",
-        .about = "Act II MARKET: the focus view, an inventory of the goods the settlement holds.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.market),
-        .day = 112,
-        .balances = settlement_balances,
-        .settlement = settlement,
     },
     .{
         .name = "act_one_market",
@@ -769,93 +578,6 @@ pub const catalog = [_]Spec{
         .working = "forage",
         .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
-    // --- Act II: filtered, empty, trade, Exchange and collapsed states ------------------
-    .{
-        .name = "act_two_actions_filtered",
-        .about = "Act II ACTIONS filtered to the verbs that yield food.",
-        .screen = .act_two,
-        .day = 112,
-        .query = "out:food",
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_build_none",
-        .about = "Act II BUILD with a query nothing answers: the empty table.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.build),
-        .day = 112,
-        .query = "zeppelin",
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_trade_sell",
-        .about = "Act II merchant dialog open on SELL.",
-        .screen = .act_two,
-        .day = 112,
-        .trade_open = true,
-        .trade_mode = 1,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_trade_sold_out",
-        .about = "Act II merchant dialog with the fiber and fuel lots sold out.",
-        .screen = .act_two,
-        .day = 112,
-        .trade_open = true,
-        .trade_taken = &.{ 3, 0, 2 },
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_trade_poor",
-        .about = "Act II merchant dialog with no coin, which is no good: every lot refused for coin.",
-        .screen = .act_two,
-        .day = 112,
-        .trade_open = true,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_merchant_away",
-        .about = "Act II with the merchant away downriver: the strip dim, TRADE disabled.",
-        .screen = .act_two,
-        .day = 112,
-        .merchant_away = true,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_exchange_unfunded",
-        .about = "Act II BUILD: the Exchange's conditions met, its inputs short.",
-        .screen = .act_two,
-        .view = @intFromEnum(A2View.build),
-        .day = 140,
-        .balances = settlement_balances,
-        .settlement = .{ .stocks = settlement.stocks },
-        .population = 520,
-        .exchange_open = true,
-    },
-    .{
-        .name = "act_two_collapsed",
-        .about = "Act II ACTIONS with the Status rail collapsed.",
-        .screen = .act_two,
-        .day = 112,
-        .rail_collapsed = true,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
-    .{
-        .name = "act_two_trade",
-        .about = "Act II with the merchant's trade dialog open.",
-        .screen = .act_two,
-        .day = 112,
-        .trade_open = true,
-        .balances = settlement_balances,
-        .settlement = settlement,
-    },
 };
 
 /// Find a spec by name, or null when the catalog has no such fixture.
@@ -919,16 +641,13 @@ fn write(game: *ha.sim.res.Resources, world: *const World, spec: Spec) void {
     seed(pokes, game, world, spec);
 }
 
-/// Push a spec's seed for the player, in the order it applies: the tick's time held still, the
-/// clock, the passerby, the log, the body, the stockpiles, the goods and the buildings with what
-/// each generator runs, the settlement's stocks and build, the merchant, the Exchange and the
-/// population, the work in progress, and last what is in reach after all that. What a fixture
-/// pins is pushed every frame; what a handler may change and the fixture leaves to it (the
-/// merchant's visit, the Exchange, the population) only until the run holds it. A generator's mode
-/// and recipe name its building's entity, so they are pushed from the frame after its count lands.
+/// Push a spec's seed for the player, every frame, in the order it applies: the tick's time held
+/// still, the clock, the passerby, the log, the body, the stockpiles, the goods and the buildings
+/// with what each generator runs, the work in progress, and last what is in reach after all that.
+/// A generator's mode and recipe name its building's entity, so they are pushed from the frame
+/// after its count lands.
 fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, spec: Spec) void {
     const cat = &game.catalog;
-    const sim = &game.sim;
 
     // Time: none passes, so every seeded value renders as it was set.
     pokes.push(.hold);
@@ -965,27 +684,6 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, sp
         if (pair.recipe) |id| pokes.push(.{ .attach = .{ .building = held, .slot = slotOf(&gen, id) } });
         if (pair.mode) |mode| pokes.push(.{ .generator_mode = .{ .building = held, .mode = mode } });
     }
-
-    // A settlement: its stocks, and a build in progress half done.
-    if (spec.settlement) |st| {
-        for (st.stocks) |a| stockpile(pokes, cat, a.stockpile, a.n);
-        if (st.building) |id| building(pokes, cat, id);
-    }
-    // The merchant two fifths into its three-day stay, as the prototype reads (`2.4 DAYS`), or away
-    // downriver for a day, with the lots the spec has sold; once, before its clock has started, so
-    // the lots a deal takes stand.
-    if (sim.merchant.remaining < 0) {
-        var taken: @FieldType(ha.sim.market.merchant.Visit, "taken") = @splat(0);
-        if (spec.trade_taken) |sold| for (sold, 0..) |n, i| {
-            if (i < taken.len) taken[i] = n;
-        };
-        const days: f32 = if (spec.merchant_away) 1 else 2.4;
-        pokes.push(.{ .merchant = .{ .present = !spec.merchant_away, .days = days, .taken = taken } });
-    }
-    // The Exchange standing and the population, until the run holds them: nothing in the run
-    // takes either back.
-    if (spec.exchange.standing and !sim.exchange.standing) pokes.push(.{ .exchange = spec.exchange });
-    if (spec.population) |people| if (sim.population != people) pokes.push(.{ .population = people });
 
     if (spec.building) |id| building(pokes, cat, id);
     // An action in progress, two thirds done (the running tile's underbar).
@@ -1089,15 +787,6 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
             .milestone_open = first and spec.milestone_open,
             .trade_mode = if (second) spec.trade_mode else null,
         }),
-        .act_two => try p_act_two(ctx, world, .{
-            .initial_view = opening,
-            .initial_collapsed = collapsed,
-            .open_trade = open_trade,
-            .exchange_open = first and spec.exchange_open,
-            .initial_query = if (first) spec.query else null,
-            .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
-            .trade_mode = if (second) spec.trade_mode else null,
-        }),
         .gameover => try p_gameover(ctx, world),
         .act_one_end => try p_act_one_end(ctx),
         .title => blk: {
@@ -1122,12 +811,10 @@ fn catalogOf(spec: Spec, cat: *const ha.sim.roster.Catalog) ?uic.UiState.Catalog
     return cs;
 }
 
-/// The state a spec's screen shows: Act II with the Exchange standing is Act III, and the
-/// curtain stands over a world already in Act II.
+/// The state a spec's screen shows: the curtain stands over a world already in Act II.
 pub fn stateOf(spec: Spec) ha.sim.GameState {
     return switch (spec.screen) {
         .act_one => .act_one,
-        .act_two => if (spec.exchange.standing) .act_three else .act_two,
         .act_one_end => .act_two,
         .gameover => .game_over,
         .title => .title,
@@ -1344,13 +1031,7 @@ test "every fixture settles by its first frame in the state its screen shows, it
             std.debug.print("fixture {s} is in {s}\n", .{ spec.name, @tagName(rig.res.states.current) });
             return err;
         };
-        // Each stockpile it names reads that amount, the goods that count toward it; a settlement
-        // names only stockpiles the table seeds.
-        if (spec.settlement) |st| for (st.stocks) |a| {
-            try testing.expect(for (stockpile_goods) |entry| {
-                if (std.mem.eql(u8, entry[0], a.stockpile)) break true;
-            } else false);
-        };
+        // Each stockpile it names reads that amount, the goods that count toward it.
         inline for (stockpile_goods) |entry| if (named(spec, entry[0])) |n| {
             const have = ha.sim.queries.holdings.total(&rig.world, rig.player, @field(comp, ha.sim.kernel.text.pascal(entry[0])));
             testing.expectEqual(@as(f32, @floatFromInt(n)), have) catch |err| {
@@ -1364,11 +1045,8 @@ test "every fixture settles by its first frame in the state its screen shows, it
     }
 }
 
-/// The amount `spec` seeds stockpile `name` at, its settlement's over its balances', or null.
+/// The amount `spec` seeds stockpile `name` at, or null.
 fn named(spec: Spec, name: []const u8) ?u32 {
-    if (spec.settlement) |st| for (st.stocks) |a| {
-        if (std.mem.eql(u8, a.stockpile, name)) return a.n;
-    };
     if (std.mem.eql(u8, name, "food")) return spec.balances.food;
     if (std.mem.eql(u8, name, "biomass")) return spec.balances.biomass;
     return null;
@@ -1431,39 +1109,4 @@ test "a fixture holds its run's time still: frames that pass time leave every se
     try testing.expectEqual(@as(f32, 16), ha.sim.queries.holdings.total(&rig.world, rig.player, comp.Food));
     const b = rig.world.get(rig.player, comp.Busy).?;
     try testing.expectEqual(b.total * 0.5, b.remaining);
-}
-
-test "an Act II fixture is past the curtain, the merchant two fifths into its stay" {
-    var rig = try seedRig(find("act_two_actions").?);
-    defer freeRig(&rig);
-    const spd = rig.res.config.secs_per_day;
-    try testing.expect(rig.res.states.in(.act_two));
-    try testing.expect(rig.res.sim.merchant.present);
-    try testing.expectApproxEqAbs(2.4 * spd, rig.res.sim.merchant.remaining, 1e-3);
-    // The granary going up, half done.
-    const b = rig.world.get(rig.player, comp.Busy).?;
-    try testing.expect(b.doing == .build);
-    try testing.expectEqual(b.total * 0.5, b.remaining);
-}
-
-test "Act II fixtures seed the merchant away, its lots sold, and the Exchange standing in Act III" {
-    {
-        var rig = try seedRig(find("act_two_merchant_away").?);
-        defer freeRig(&rig);
-        try testing.expect(!rig.res.sim.merchant.present);
-        try testing.expectEqual(rig.res.config.secs_per_day, rig.res.sim.merchant.remaining);
-    }
-    {
-        var rig = try seedRig(find("act_two_trade_sold_out").?);
-        defer freeRig(&rig);
-        const sold = find("act_two_trade_sold_out").?.trade_taken.?;
-        for (sold, 0..) |n, i| try testing.expectEqual(n, rig.res.sim.merchant.taken[i]);
-    }
-    {
-        var rig = try seedRig(find("act_two_exchange_standing").?);
-        defer freeRig(&rig);
-        try testing.expect(rig.res.states.in(.act_three));
-        try testing.expect(rig.res.sim.exchange.standing);
-        try testing.expectEqual(@as(f32, 520), rig.res.sim.population);
-    }
 }

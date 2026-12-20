@@ -18,8 +18,8 @@ const El = el.El;
 /// (`MA`).
 pub const Stockpile = struct { letter: []const u8, word: []const u8, label: []const u8, abbrev: []const u8 };
 
-/// Every stockpile's words, keyed by its `roster.Cost` field name, and coin's, which no cost
-/// spends, by its own. The player reads `biomass` as materials everywhere.
+/// Every stockpile's words, keyed by its `roster.Cost` field name. The player reads `biomass` as
+/// materials everywhere.
 pub const stockpiles = [_]struct { []const u8, Stockpile }{
     .{ "food", .{ .letter = "fo", .word = "food", .label = "Food", .abbrev = "FO" } },
     .{ "biomass", .{ .letter = "ma", .word = "materials", .label = "Materials", .abbrev = "MA" } },
@@ -27,10 +27,9 @@ pub const stockpiles = [_]struct { []const u8, Stockpile }{
     .{ "fuel", .{ .letter = "fu", .word = "fuel", .label = "Fuel", .abbrev = "FU" } },
     .{ "metal", .{ .letter = "me", .word = "metal", .label = "Metal", .abbrev = "ME" } },
     .{ "minerals", .{ .letter = "mi", .word = "minerals", .label = "Minerals", .abbrev = "MI" } },
-    .{ "coin", .{ .letter = "co", .word = "coin", .label = "Coin", .abbrev = "CO" } },
 };
 
-/// The words of the stockpile named `name` (a `roster.Cost` field, or `coin`), or null.
+/// The words of the stockpile named `name` (a `roster.Cost` field), or null.
 pub fn stockpileNamed(name: []const u8) ?Stockpile {
     for (stockpiles) |s| if (std.mem.eql(u8, s[0], name)) return s[1];
     return null;
@@ -84,7 +83,6 @@ test "biomass reads as materials, and every stockpile a cost spends has words an
     try testing.expectEqualStrings("materials", stockpile("biomass").word);
     try testing.expectEqualStrings("Materials", stockpile("biomass").label);
     try testing.expectEqualStrings("MA", stockpile("biomass").abbrev);
-    try testing.expectEqualStrings("co", stockpileNamed("coin").?.letter);
     try testing.expect(stockpileNamed("energy") == null and stockpileNamed("materials") == null);
     try testing.expectEqual(@as(usize, 6), cost_stockpiles.len);
     inline for (cost_stockpiles) |field| try testing.expectEqual(@as(usize, 2), stockpile(field).letter.len);

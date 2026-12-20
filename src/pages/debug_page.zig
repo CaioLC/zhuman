@@ -31,8 +31,6 @@ const UiCtx = uic.UiCtx;
 const t = @import("./templates/root.zig");
 const views = @import("./views.zig");
 const act_one_status = @import("./act_one/status.zig");
-const act_two_status = @import("./act_two/status.zig");
-const coin_merchant = @import("./act_two/coin_merchant.zig").coin_merchant;
 
 /// The auditable templates, in a stable order. The index lists these; the selected one renders in
 /// the stage. Keep the names short — they are the index labels and the `render_one` switch keys.
@@ -54,8 +52,6 @@ const entries = [_][]const u8{
     "actions_section",
     "build_section",
     "act_one_surface",
-    "act_two_status",
-    "act_two_actions",
     "act_one_workspace",
     "act_one_page",
     "eating_policy",
@@ -65,14 +61,12 @@ const entries = [_][]const u8{
     "market_strip",
     "activity_strip",
     "trade_dialog",
-    "coin_merchant",
     "menu_dialog",
     "curtain",
     "speed_stepper",
     "scroll_view",
     "sort_header",
     "tooltip",
-    "empty_state",
     "readout",
     "table",
     "browser_heading",
@@ -108,7 +102,7 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
             if (requestedEntry(ctx.res)) |i| {
                 sel.active = i;
                 const name = entries[i];
-                root.state(uic.UiState.TradeState).open = eq(name, "trade_dialog") or eq(name, "coin_merchant");
+                root.state(uic.UiState.TradeState).open = eq(name, "trade_dialog");
                 if (eq(name, "menu_dialog")) ctx.res.menu.show(&ctx.res.playback);
             }
         }
@@ -141,7 +135,7 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
         // `selected` is current on the click frame.
         if (item.query().clicked) {
             sel.active = i;
-            audit_trade.open = eq(name, "trade_dialog") or eq(name, "coin_merchant");
+            audit_trade.open = eq(name, "trade_dialog");
             // The session menu is a host overlay (`withMenu`); opening it is the audit.
             if (eq(name, "menu_dialog")) ctx.res.menu.show(&ctx.res.playback);
         }
@@ -180,7 +174,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             .{ .abbrev = t.stockpile("food").abbrev, .full = t.stockpile("food").label, .value = 3.6, .tone = .danger },
             .{ .abbrev = t.stockpile("biomass").abbrev, .full = t.stockpile("biomass").label, .value = 24 },
         };
-        _ = try t.stockline(stage, "sl", &stocks, false);
+        _ = try t.stockline(stage, "sl", &stocks);
     } else if (eq(name, "runline")) {
         // Both acts' run context: the act label and the day.
         const col = try stage.box("runs", .{ .flow = .{ .dir = .column, .cross = .start }, .gap = 10 }, .{});
@@ -235,48 +229,32 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     } else if (eq(name, "action_tile")) {
         if (player.get()) |a| {
             const forage = ha.sim.roster.find_recipe(&ctx.res.game.catalog, "forage") orelse return null;
-            // Both densities, sized as their sections size them: Act I's regular grid tile
-            // above Act II's compact catalog tile.
-            const col = try stage.box("densities", .{
-                .w = .{ .fixed = 300 }, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start },
-                .gap = 10,
-            }, .{});
+            // Sized as the ACTIONS grid sizes it.
+            const lane = try stage.box("at", .{ .w = .{ .fixed = 300 }, .h = .fit_children }, .{});
             const pace: f32 = if (views.outlook(world, &ctx.res.game, a[0])) |o| o.pace else 1;
-            // The tile is keyed by its recipe's id, so each density gets a lane of its own.
             if (views.labor(world, &ctx.res.game, a[0], forage)) |q| {
-                inline for (.{ .{ "at", t.ActionDensity.regular }, .{ "atc", t.ActionDensity.compact } }) |d| {
-                    const lane = try col.box(d[0], .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children }, .{});
-                    const tl = try t.action_tile(lane, world, a[0], forage, q, pace, d[1], .none);
-                    tl.el.set(.{
-                        .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.actionTileHeight(d[1]) },
-                        .flow = .{ .dir = .column, .main = .center },
-                    }, .{});
-                    if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .recipe = ha.sim.roster.id_of(forage) });
-                }
+                const tl = try t.action_tile(lane, world, a[0], forage, q, pace, .none);
+                tl.el.set(.{
+                    .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.action_tile_height },
+                    .flow = .{ .dir = .column, .main = .center },
+                }, .{});
+                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .recipe = ha.sim.roster.id_of(forage) });
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});
         }
     } else if (eq(name, "generator_tile")) {
         if (player.get()) |a| {
-            // Both densities of one held generator, sized as the ACTIONS pane sizes them: Act
-            // I's regular tile above Act II's compact one. The corner cycles the mode live and a
-            // ready tile collects, as in the pane.
+            // One held generator, sized as the ACTIONS pane sizes it. The corner cycles the mode
+            // live and a ready tile collects, as in the pane.
             fixtureGoods(ctx, a[0], &.{.{ .WireSnares, 1 }});
             fixtureMode(ctx, world, a[0], .WireSnares, .on);
             const def = ha.sim.roster.find_good(&ctx.res.game.catalog, tag.WireSnares) orelse return null;
-            const col = try stage.box("densities", .{
-                .w = .{ .fixed = 300 }, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start },
-                .gap = 10,
-            }, .{});
-            // The tile is keyed by the building's tag, so each density gets a lane of its own. The
-            // snares land a frame after their poke.
+            const lane = try stage.box("gt", .{ .w = .{ .fixed = 300 }, .h = .fit_children }, .{});
+            // The snares land a frame after their poke.
             if (ha.sim.queries.holdings.find(world, a[0], .WireSnares)) |building| {
                 const q = views.generator(world, &ctx.res.game, building);
-                inline for (.{ .{ "gt", t.ActionDensity.regular }, .{ "gtc", t.ActionDensity.compact } }) |d| {
-                    const lane = try col.box(d[0], .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children }, .{});
-                    _ = try t.generatorTile(lane, world, a[0], def, building, q, d[1], .none);
-                }
+                _ = try t.generatorTile(lane, world, a[0], def, building, q, .none);
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});
@@ -290,7 +268,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             fixtureGoods(ctx, a[0], &.{ .{ .Hatchet, 1 }, .{ .FishingRod, 1 }, .{ .WireSnares, 1 }, .{ .FarmBed, 1 } });
             fixtureMode(ctx, world, a[0], .FarmBed, .auto);
             const demo = try stage.box("actions_demo", .{ .w = .{ .fixed = 620 }, .h = .fit_children }, .{});
-            _ = try t.actions_section(demo, world, a[0], "actions", @import("./templates/act_one_surface.zig").actions_shelf, null, null, null);
+            _ = try t.actions_section(demo, world, a[0], "actions", @import("./templates/act_one_surface.zig").actions_shelf, null, null);
         } else {
             try stage.label("na", "(needs a live player)", .{});
         }
@@ -517,17 +495,12 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         });
     } else if (eq(name, "market_strip")) {
         const demo = try stage.box("market_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children }, .{});
-        _ = try t.market_strip(demo, "ms", .passerby, true);
+        _ = try t.market_strip(demo, "ms", true);
     } else if (eq(name, "activity_strip")) {
         const demo = try stage.box("activity_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children }, .{});
         _ = try t.activity_strip(demo, "as", .idle, "no work in progress", "ready", .idle);
     } else if (eq(name, "trade_dialog")) {
         return auditTradeOverlay(ctx, audit_trade);
-    } else if (eq(name, "coin_merchant")) {
-        // The merchant over the debug actor: it has not crossed the curtain, so its Act II
-        // stocks read empty and most buys are short of coin.
-        const a = player.get() orelse return null;
-        return try coin_merchant(ctx, world, a[0], "merchant", audit_trade);
     } else if (eq(name, "menu_dialog")) {
         try stage.label("note", "The session menu opens over this page; reselect the entry to reopen it.", .{});
     } else if (eq(name, "curtain")) {
@@ -560,30 +533,6 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                 st.dir = next.dir;
             }
         }
-    } else if (eq(name, "act_two_status")) {
-        if (player.get()) |a| {
-            const demo = try stage.box("a2h_demo", .{ .w = .{ .fixed = ha.tokens.rail.expanded }, .h = .{ .fixed = 400 } }, .{});
-            // As the Act II rail composes it: the Status column with the eating policy.
-            _ = try t.status(demo, world, a[0], "content", try act_two_status.content(ctx, world, a[0]));
-        } else {
-            try stage.label("na", "(needs a live player)", .{});
-        }
-    } else if (eq(name, "act_two_actions")) {
-        // The shared ACTIONS pane with Act II's shelf, compact: the settlement's verbs, then
-        // both acts' generators as slim tiles with their mode corners (the farm bed on auto,
-        // the coop off), under the kind toggles and the toolbar.
-        if (player.get()) |a| {
-            fixtureGoods(ctx, a[0], &.{
-                .{ .Firepit, 1 },    .{ .Forge, 1 },
-                .{ .WireSnares, 1 }, .{ .FarmBed, 1 }, .{ .Coop, 1 },
-            });
-            fixtureMode(ctx, world, a[0], .FarmBed, .auto);
-            fixtureMode(ctx, world, a[0], .Coop, .off);
-            const demo = try stage.box("a2a_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children }, .{});
-            _ = try t.actions_section(demo, world, a[0], "a2_actions", .{ .act = .act_two, .subtitle = "Work available to you.", .density = .compact }, null, null, null);
-        } else {
-            try stage.label("na", "(needs a live player)", .{});
-        }
     } else if (eq(name, "tooltip")) {
         // An overlay root: the tooltip is its own tree, returned as the frame's second root so
         // it floats above the stage and the index. Placed just under its anchor label, in device
@@ -596,16 +545,12 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
         const at = uic.clampToTerminal(ctx, uic.view.dp(40, s), uic.view.dp(44, s), if (prior) |g| g.rect.w else 0, if (prior) |g| g.rect.h else 0);
         _ = tip.with_offset_px(at.x, at.y);
         return tip.get();
-    } else if (eq(name, "empty_state")) {
-        _ = try t.empty_state(stage, "es", "Nothing here yet.", "Try widening the filter.");
     } else if (eq(name, "readout")) {
-        // The readout panel with every primitive inside it, as SETTLEMENT and PLAYER compose them.
+        // The readout panel with every primitive inside it.
         const p = try t.readout_panel(stage, "rp", 220, .{ .up = 9, .right = 10, .down = 9, .left = 10 });
-        (try t.readout_heading(p, "heading", "SETTLEMENT", "DAY 41")).set(.{ .margin = .{ .after = 8 } }, .{});
-        try t.kv_line(p, "population", "Population", "48/640", th.fg);
-        try t.kv_line(p, "energy", "Energy", "+7 / \u{2212}5", th.good);
-        try t.kv_line(p, "food", "Food", "+14 / \u{2212}8", th.good);
-        try t.kv_stock_line(p, "fiber", "Fiber", "+9 / \u{2212}12", th.danger, "9", th.fg);
+        (try t.readout_heading(p, "heading", "PLAYER", "DAY 41")).set(.{ .margin = .{ .after = 8 } }, .{});
+        try t.kv_line(p, "vigor", "Vigor", "14/15", th.fg);
+        try t.kv_line(p, "recovery", "Full vigor in", "1.2d", th.good);
         try t.divider(p, "divider", 9, 7);
         try t.kv_line(p, "coverage", "Food lasts", "3.2d", th.fg);
     } else if (eq(name, "table")) {
@@ -668,7 +613,7 @@ fn auditTradeOverlay(ctx: *UiCtx, audit_trade: *uic.UiState.TradeState) !?*Node 
     };
     const book = t.TradeBook{ .lots = &lots, .balances = &balances, .notation = .{ .abbrev = &.{ .{ .key = "food", .letter = "fo" }, .{ .key = "materials", .letter = "ma" } } } };
 
-    const result = try t.trade_dialog(ctx, "trade", .passerby, "1.8 DAYS LEFT", book, &.{}, audit_trade);
+    const result = try t.trade_dialog(ctx, "trade", "1.8 DAYS LEFT", book, &.{}, audit_trade);
     if (result.dismissed) {
         audit_trade.open = false;
         return null;

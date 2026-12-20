@@ -11,8 +11,8 @@
 //! **What the list shows.** With no query the list shows the act's complete shelf, including
 //! owned and unaffordable rows, which stay visible and disabled instead of disappearing. A shelf
 //! with `gates_hide` (Act I's) lists a recipe only while every gate of its `gates` passes
-//! (`capital.listed`), so a recipe whose gate fails is absent; without it (Act II's), gated rows
-//! are listed disabled. Search only narrows that shelf. A **build in progress is
+//! (`capital.listed`), so a recipe whose gate fails is absent; without it, gated rows are listed
+//! disabled. Search only narrows that shelf. A **build in progress is
 //! always visible and pinned to the top** (you need the way out). The summary reports the
 //! shelf's authored total; the milestone remains outside it because it is the act goal rather
 //! than an ordinary recipe.
@@ -93,17 +93,8 @@ pub const Shelf = struct {
     gates_hide: bool = false,
     subtitle: []const u8,
     milestone: ?MilestoneCopy = null,
-    /// A milestone the act composes itself rather than from a building's record (Act II's
-    /// Exchange, whose condition is the population). Its CTA sets `raised`.
-    goal: ?milestone_mod.Goal = null,
-    raised: ?*bool = null,
     /// How the act splits the table's lane (`capital_row.Widths`); the default is Act I's.
     widths: row_mod.Widths = .{},
-    /// Whether buildings the agent already owns from an earlier act stay on the shelf. Anything
-    /// can be built again (a second unit is stock to sell, its effect does not compound), so Act
-    /// II keeps the Act I buildings the settlement carried — unless the act authors its own
-    /// recipe for the same building, which then stands for it.
-    carry_owned: bool = false,
 
     /// Whether recipe `r` is one of this shelf's rows: it raises a building (`roster.raises`)
     /// that ends no act (the milestone is the goal, not a row), and it opens in this act
@@ -121,22 +112,11 @@ pub fn authoredTotal(cat: *const roster.Catalog, shelf: Shelf) usize {
     return n;
 }
 
-/// Whether the act authors a recipe that raises the building named `name` (an earlier act's
-/// recipe for it is then shadowed rather than listed twice).
-fn authorsName(cat: *const roster.Catalog, shelf: Shelf, name: []const u8) bool {
-    for (cat.recipes) |*r| if (shelf.holds(cat, r) and std.mem.eql(u8, roster.raises(cat, r).?.name, name)) return true;
-    return false;
-}
-
 /// Whether recipe `r` is on agent `e`'s shelf: one of the act's (with `gates_hide`, one whose
-/// gates pass), or — with `carry_owned` — an earlier act's whose building the agent owns and the
-/// act does not shadow.
+/// gates pass).
 pub fn onShelf(world: *const World, e: Entity, cat: *const roster.Catalog, shelf: Shelf, r: *const Recipe) bool {
-    if (shelf.holds(cat, r)) return !shelf.gates_hide or capital.listed(world, e, cat, r, shelf.act);
-    const building = roster.raises(cat, r) orelse return false;
-    if (!shelf.carry_owned or building.component(comp.Milestone) != null) return false;
-    if (@intFromEnum(roster.act_of_recipe(cat, r)) >= @intFromEnum(shelf.act)) return false;
-    return capital.buildingCount(world, e, roster.tag_of(building)) > 0 and !authorsName(cat, shelf, building.name);
+    if (!shelf.holds(cat, r)) return false;
+    return !shelf.gates_hide or capital.listed(world, e, cat, r, shelf.act);
 }
 
 /// The shelf's total for agent `e`: the authored recipes plus the carried ones whose building it
@@ -441,12 +421,6 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
 
     // --- the milestone, pinned below and outside the filter ------------------------------
     if (shelf.milestone) |m| try milestone_goal(outer, world, e, "goal", m);
-    if (shelf.goal) |g| {
-        const m = try milestone_mod.milestone_goal(outer, "goal", g);
-        if (m.clicked) if (shelf.raised) |r| {
-            r.* = true;
-        };
-    }
     return outer;
 }
 
@@ -539,7 +513,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const progress: ?f32 = if (raising) |b| (if (b.total > 0) 1.0 - b.remaining / b.total else 1.0) else null;
     if (progress) |p| compact = std.mem.print(&compact_buf, "{d:.0}%", .{std.math.clamp(p, 0, 1) * 100}) catch "";
     // Locked names the first entry its gate still needs (`needs a RopeBag`), else counts the
-    // gate entries still unmet (`locked · 1 condition`), as the Exchange card does.
+    // gate entries still unmet (`locked · 1 condition`).
     var ready_buf: [64]u8 = undefined;
     const gate = if (quote.standing == .needs) capital.firstUnmetGate(world, e, cat, recipe) else null;
     const readiness = switch (state) {
@@ -550,7 +524,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
         .building => std.mem.print(&ready_buf, "building \u{00B7} {d:.1}d left", .{raising.?.remaining / spd / pace}) catch "building",
         .done => unreachable,
     };
-    // The CTA names the state it waits on (the Exchange card's `LOCKED`), then the act's verb;
+    // The CTA names the state it waits on (`LOCKED`), then the act's verb;
     // a raise under way shows the activity strip's building glyph.
     const action = switch (state) {
         .locked => "LOCKED",

@@ -1,10 +1,10 @@
-//! `act_page` — the skeleton every playable act page shares: the responsive shell (header,
-//! body, optional rail, the framed log footer), the HUD header (stockline + runline with the
+//! `act_page` — the skeleton of the play page: the responsive shell (header, body, the framed
+//! log footer), the HUD header (stockline + runline with the
 //! day), the live event log, and the page's roots in draw order. Two phases, because a page
 //! reads its stocks and builds its body in between:
 //!
 //!   const page = try act_page(ctx, .{ .id = "play", .act = .act_one });
-//!   // ... build into page.regions.body / page.regions.rail, collect stocks ...
+//!   // ... build into page.regions.body, collect stocks ...
 //!   return page.finish(.{ .stocks = &stocks, .act_label = "Act I", .overlay = dialog });
 //!
 //! The act's content — which stocks, the act label, the body — stays the page's.
@@ -25,14 +25,10 @@ const log_view_mod = @import("./log_view.zig");
 pub const Options = struct {
     id: []const u8,
     act: comp.Milestone.Act,
-    /// A shell rail region (Act II's Status rail); Act I's workspace carries its own rail.
-    rail: bool = false,
 };
 
 pub const Finish = struct {
     stocks: []const stock_mod.Stock,
-    /// The long-line stockline form (Act II's eight stocks).
-    compact_stocks: bool = false,
     act_label: []const u8,
     /// The framed event log under the page grid. A focus view drops it, and the grid takes
     /// its height.
@@ -53,7 +49,6 @@ pub const ActPage = struct {
         const ctx = self.ctx;
         _ = try header_mod.header(self.regions.header, "hud", .{
             .stocks = f.stocks,
-            .compact_stocks = f.compact_stocks,
             .run = .{
                 .act_label = f.act_label,
                 .day = day(ctx),
@@ -101,7 +96,6 @@ pub fn act_page(ctx: *UiCtx, opts: Options) !ActPage {
         .act = opts.act,
         .page_pad = page_pad,
         .section_gap = ha.tokens.gap.section,
-        .rail = opts.rail,
         // `finish` appends the footer last, when the page knows whether its view keeps it.
         .footer = false,
     });

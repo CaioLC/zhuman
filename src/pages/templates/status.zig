@@ -1,15 +1,11 @@
-//! `status` — the rail's whole column, the same template in every act: a SETTLEMENT panel of
-//! aggregates (the people, then what the settlement makes, uses and holds) and, 12px below it,
-//! a PLAYER panel of the player's own condition, which ends on the eating policy. The two are
-//! one grammar: the same padding, a title, then `label … value` lines on one rhythm, the label
-//! in the body ink and the value small at the panel's right edge. An act with no
-//! settlement (Act I, one person) builds no SETTLEMENT panel and PLAYER leads the column. The
-//! policy is not a verb, so it lives in the panel whose lines it moves rather than in
+//! `status` — the rail's whole column: a PLAYER panel of the player's own condition, which ends
+//! on the eating policy. The panel is a title, then `label … value` lines on one rhythm, the
+//! label in the body ink and the value small at the panel's right edge. The policy is not a verb, so it lives in the panel whose lines it moves rather than in
 //! the action catalog; it collapses with the rail because the rail only builds this while
 //! expanded. Rail collapse chrome remains the rail template's responsibility.
 //!
-//! The panels own presentation only. Each act projects its own domain state into a `Content`
-//! (`pages/act_one/status.zig`, `pages/act_two/status.zig`); the strings are the act's and
+//! The panel owns presentation only. The page projects its domain state into a `Content`
+//! (`pages/act_one/status.zig`); the strings are the page's and
 //! the tones and verdicts are semantic. The one world read is PLAYER's eating policy, which
 //! reads the agent's metabolism and writes the ration event.
 
@@ -46,23 +42,13 @@ const Role = style.ThemeRole;
 /// One `label … value` line. `key` is its stable node id (a stockpile's name, a condition's name)
 /// so a line keeps its identity as the list around it changes. The value paints in `tone`'s
 /// role (labels stay `fg`/`dim`; only the value carries it), or in its `verdict`'s (what the
-/// value means) when one is set. A non-null `stock` is the amount held, printed in its own
-/// column after the value, in `fg` or its `stock_verdict`'s color; empty, it keeps the column
-/// for a line with nothing to hold.
+/// value means) when one is set.
 pub const Line = struct {
     key: []const u8,
     label: []const u8,
     value: []const u8,
     tone: Role = .dim,
     verdict: ?Verdict = null,
-    stock: ?[]const u8 = null,
-    stock_verdict: ?Verdict = null,
-};
-
-/// The SETTLEMENT panel: one list of aggregate lines under the title, with no sub-sections. A
-/// line of a stock carries what is held after its value.
-pub const Settlement = struct {
-    lines: []const Line,
 };
 
 /// The PLAYER panel's projection: the player's own condition as lines; `note` replaces them
@@ -72,9 +58,8 @@ pub const Player = struct {
     note: ?[]const u8 = null,
 };
 
-/// What one act shows in the column. A null `settlement` builds no SETTLEMENT panel.
+/// What the column shows.
 pub const Content = struct {
-    settlement: ?Settlement = null,
     player: Player,
 };
 
@@ -86,12 +71,7 @@ fn valueColor(ctx: *uic.UiCtx, tone: Role, verdict: ?Verdict) uic.Color {
 fn lines(parent: El, id: []const u8, items: []const Line) !void {
     const col = try parent.box(id, .{ .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children, .flow = .{ .dir = .column }, .gap = line_gap }, .{});
     for (items) |l| {
-        const color = valueColor(parent.ctx, l.tone, l.verdict);
-        if (l.stock) |stock| {
-            try readout.kv_stock_line(col, l.key, l.label, l.value, color, stock, valueColor(parent.ctx, .fg, l.stock_verdict));
-        } else {
-            try readout.kv_line(col, l.key, l.label, l.value, color);
-        }
+        try readout.kv_line(col, l.key, l.label, l.value, valueColor(parent.ctx, l.tone, l.verdict));
     }
 }
 
@@ -99,11 +79,6 @@ fn panel(parent: El, id: []const u8, title: []const u8, col_w: f32) !El {
     const p = try readout.readout_panel(parent, id, col_w - panel_pad.left - panel_pad.right, panel_pad);
     (try readout.section_label(p, "title", title)).set(.{ .margin = .{ .after = title_gap } }, .{});
     return p;
-}
-
-fn settlementPanel(parent: El, s: Settlement, col_w: f32) !void {
-    const p = try panel(parent, "settlement", "SETTLEMENT", col_w);
-    try lines(p, "lines", s.lines);
 }
 
 /// PLAYER: the lines, then the eating policy as the list's last line and its slider. When the slider's rate differs
@@ -155,7 +130,6 @@ pub fn status(parent: El, world: *const World, e: Entity, id: []const u8, c: Con
             .flow = .{ .dir = if (sc.two_up) .row else .column, .cross = .start },
             .gap = if (sc.two_up) stacked_gap else panel_gap,
         }, .{});
-        if (c.settlement) |s| try settlementPanel(row, s, sc.col_w);
         try playerPanel(row, world, e, c.player, sc.col_w);
         return row;
     }
@@ -163,7 +137,6 @@ pub fn status(parent: El, world: *const World, e: Entity, id: []const u8, c: Con
         .w = .{ .fixed = column_width }, .h = .fit_children, .flow = .{ .dir = .column, .cross = .start },
         .gap = panel_gap,
     }, .{});
-    if (c.settlement) |s| try settlementPanel(column, s, column_width);
     try playerPanel(column, world, e, c.player, column_width);
     return column;
 }

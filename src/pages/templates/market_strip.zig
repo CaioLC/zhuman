@@ -1,14 +1,13 @@
 //! `market_strip` and `activity_strip` — the two optional header strips that fill the
-//! shell's `regions.market` / `regions.activity`. Both are **identity-map driven**: a small
-//! enum selects the signal, stock copy, action label, and semantic **tone** (a theme role), so
-//! presentation is a pure table (unit-tested) and the render resolves the role against the theme.
+//! shell's `regions.market` / `regions.activity`. Each reads a pure table (unit-tested) for its
+//! signal, copy, action label and semantic **tone** (a theme role), and the render resolves the
+//! role against the theme.
 //!
-//!   - **MarketStrip** — who is at the market right now: `● PASSERBY`, `● MERCHANT`, or
-//!     `◆ EXCHANGE`, each with its copy, an action label (the button to open the deal), and a
-//!     semantic color (`dim` idle passerby, `acc` a merchant, `good`/accent the exchange).
-//!   - **ActivityStrip** — what the actor is doing: `idle`/`working`/`building` glyph, the
-//!     subject, metadata, and exact `dim`/`accent`/`warn` styling; a state change is a **live
-//!     announcement** (`ctx.res.announcements`) so a screen reader hears "Building shelter".
+//!   - **MarketStrip** — who is at the market right now: `● PASSERBY`, with its copy, an action
+//!     label (the button to open the deal) and its tone.
+//!   - **ActivityStrip** — what the actor is doing, from an identity map keyed by its state:
+//!     the `idle`/`working`/`building` glyph, the subject, metadata, and exact
+//!     `dim`/`accent`/`warn` styling; a state change is a **live announcement** (`ctx.res.announcements`) so a screen reader hears "Building shelter".
 //!
 //! **STRUCTURE suppresses both without losing state:** suppression is the caller not requesting
 //! the region (or passing an empty identity), and the identity/subject live in the caller's sim
@@ -29,10 +28,7 @@ const Role = style.ThemeRole;
 
 // —— MarketStrip ————————————————————————————————————————————————————————————————————————
 
-/// Who is at the market. The identity map's key.
-pub const MarketKind = enum { passerby, merchant, exchange };
-
-/// The presentation an identity resolves to — a pure table row (no ctx, no color).
+/// The presentation of who is at the market — a pure table row (no ctx, no color).
 pub const MarketIdentity = struct {
     signal: []const u8,
     copy: []const u8,
@@ -47,37 +43,19 @@ const market_pad_x: f32 = 9;
 const market_gap: f32 = 10;
 const market_font: f32 = 12;
 
-/// The **identity map** (pure, tested): a market kind → signal, stock copy, link, and tone.
-pub fn marketIdentity(kind: MarketKind) MarketIdentity {
-    return switch (kind) {
-        .passerby => .{
-            .signal = "\u{25CF} PASSERBY",
-            .copy = "Fishing rod, hatchet, preserved food.",
-            .action = "TRADE \u{2192}",
-            .tone = .warn,
-        },
-        .merchant => .{
-            .signal = "\u{25CF} MERCHANT",
-            .copy = "9 lots \u{00B7} fiber, fuel, metal, minerals, goods.",
-            .action = "TRADE \u{2192}",
-            .tone = .warn,
-        },
-        .exchange => .{
-            .signal = "\u{25C6} EXCHANGE",
-            .copy = "standing trading floor \u{00B7} permanent books \u{00B7} open market.",
-            .action = "ENTER \u{2192}",
-            .tone = .good,
-        },
-    };
-}
+/// The passerby's identity (pure, tested): signal, stock copy, link, and tone.
+pub const passerby_identity = MarketIdentity{
+    .signal = "\u{25CF} PASSERBY",
+    .copy = "Fishing rod, hatchet, preserved food.",
+    .action = "TRADE \u{2192}",
+    .tone = .warn,
+};
 
-/// Build the market strip for `kind`. `available` controls whether it is interactive and whether
-/// its content is fully lit. The passerby's trailing action is hidden while absent and restored
-/// while dealable; permanent venues retain their action link.
-pub fn market_strip(parent: El, id: []const u8, kind: MarketKind, available: bool) !El {
-    var idn = marketIdentity(kind);
-    // The merchant's cart on the river road: the strip says so until it is back.
-    if (kind == .merchant and !available) idn.copy = "away downriver \u{00B7} back with fresh stock.";
+/// Build the market strip. `available` controls whether it is interactive and whether its
+/// content is fully lit. The passerby's trailing action is hidden while absent and restored
+/// while dealable.
+pub fn market_strip(parent: El, id: []const u8, available: bool) !El {
+    const idn = passerby_identity;
     // While nobody is there to deal with, signal and copy read `inactive`.
     const away = Style{ .verdict = style.verdict.when(!available, .inactive) };
 
@@ -103,7 +81,7 @@ pub fn market_strip(parent: El, id: []const u8, kind: MarketKind, available: boo
     }, .{});
     try copy_lane.label("copy", idn.copy, .{ Style{ .font = market_font, .ink = .fg }, away });
 
-    const show_action = idn.action.len > 0 and (kind != .passerby or available);
+    const show_action = idn.action.len > 0 and available;
 
     // Keep the action node keyed and returned in every phase so its dialog state cannot jump
     // between owners as the passerby arrives or leaves. Only its visible label, hit area and
@@ -191,7 +169,7 @@ pub fn activity_strip(parent: El, id: []const u8, state: ActivityState, subject:
 // ============================ Tests (pure identity maps) ================================
 
 test "market identity map mirrors prototype signal copy action and tone" {
-    const passerby = marketIdentity(.passerby);
+    const passerby = passerby_identity;
     try std.testing.expectEqualStrings("\u{25CF} PASSERBY", passerby.signal);
     try std.testing.expectEqualStrings("Fishing rod, hatchet, preserved food.", passerby.copy);
     try std.testing.expectEqualStrings("TRADE \u{2192}", passerby.action);

@@ -296,7 +296,7 @@ fn OldTile(comptime can: bool, comptime running: bool) type {
         //   the available outline rests dim and lifts to accent while hot
         //   unavailable rests line2; running rests dim and remains disabled
         //   name = if (enabled and q.hot()) acc else (lit ? fg : dim)
-        //   state = if (running) acc else dim; metric/icon = dim; yield = lit ? fg : dim
+        //   metric/icon = dim; yield = lit ? fg : dim
         const enabled = !running and can;
         const lit = can or running;
         const chrome: Role = if (lit) .fg else .dim;
@@ -305,9 +305,6 @@ fn OldTile(comptime can: bool, comptime running: bool) type {
         }
         fn name(_: Facts, q: Interaction) Want {
             return .{ .text = if (enabled and q.hot()) .acc else chrome };
-        }
-        fn state(_: Facts, _: Interaction) Want {
-            return .{ .text = if (running) .acc else if (!enabled) .dim else .dim };
         }
         fn metric(_: Facts, _: Interaction) Want {
             return .{ .text = if (lit) .dim else chrome };
@@ -448,12 +445,11 @@ test "look tables: every action tile state paints what its chain did, in every s
         const tag = comptime std.fmt.comptimePrint("tile can={} running={} ", .{ can, running });
         n += try rig.expectLook(tag ++ "outline", look.outline, .owner, p, Old.outline);
         n += try rig.expectLook(tag ++ "name", look.name, .child, p, Old.name);
-        n += try rig.expectLook(tag ++ "state", look.state, .child, p, Old.state);
         n += try rig.expectLook(tag ++ "metric", look.metric, .child, p, Old.metric);
         n += try rig.expectLook(tag ++ "icon", look.icon, .child, p, Old.icon);
         n += try rig.expectLook(tag ++ "yield", look.yield, .child, p, Old.yield);
     }
-    try std.testing.expectEqual(@as(usize, 4 * 6 * 12), n);
+    try std.testing.expectEqual(@as(usize, 4 * 5 * 12), n);
 }
 
 test "look tables: every BUILD row kind paints what its chain did, in every state" {

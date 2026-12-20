@@ -117,7 +117,12 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
     // The header (stocks left, run context right) and the log.
     return page.finish(.{
         .stocks = header_stocks[0..header_stock_count],
-        .act_label = "Act I",
+        // Every act shows this page; the runline names the one the run is in.
+        .act_label = switch (ctx.res.game.states.current) {
+            .act_two => "Act II",
+            .act_three => "Act III",
+            .title, .act_one, .game_over => "Act I",
+        },
         .log = !focus,
         .overlay = overlay,
     });
@@ -268,7 +273,7 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
 
     const days_left = enc.remaining / ctx.res.game.config.secs_per_day;
     const meta = try a.print("{d:.1} DAYS LEFT", .{days_left});
-    const res = try t.trade_dialog(ctx, "trade", .passerby, meta, book, &visit, ts);
+    const res = try t.trade_dialog(ctx, "trade", meta, book, &visit, ts);
 
     // A settlement is a `Barter` event; the handler resolves it next frame, and the slip
     // flashes the new values once its `Traded` event is read here.
