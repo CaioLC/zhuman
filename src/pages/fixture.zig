@@ -12,7 +12,7 @@
 //! **Seeded through events.** The harness holds `*const World`, as every page does, and changes
 //! the simulation only by writing events the schedule's next tick applies (`write`): `NewRun`
 //! begins the run (`begin_run` spawns the player, and the log opens the run with its line), a
-//! `DebugPoke` for the state moves the run to the one the screen shows, and the seed's
+//! `DebugPoke` for the state moves the run to the spec's, and the seed's
 //! `DebugPoke`s (`systems/debug.zig`) set the clock, the passerby, the log, the body, the goods and
 //! the rest every frame, so the seeded values stay pinned whatever a handler does to them.
 //! The curtain, the menu, the view, the playback and the window are the host's, and the build sets
@@ -50,10 +50,6 @@ const p_act_one_end = @import("./act_one_end.zig").ui_act_one_end;
 const p_title = @import("./title.zig").ui_title;
 const t = @import("./templates/root.zig");
 
-/// The screen a fixture seeds the shell onto. Act I is the live survival page; `title` is the
-/// title screen with its attract loop pinned.
-pub const Screen = enum { act_one, gameover, act_one_end, title };
-
 /// One owned good or building for a fixture: its tag (`.FishingRod`), how many, and for a
 /// generator the recipe attached, by id (null keeps the run's: its only one, or none), and the
 /// mode its corner shows, seeded every frame like the count (null leaves the run's mode).
@@ -85,7 +81,7 @@ pub const Balances = struct {
     goods: []const Owned = &.{},
 };
 
-/// A named, fully deterministic fixture: the screen, the logical window size (which drives the
+/// A named, fully deterministic fixture: the run's state, the logical window size (which drives the
 /// responsive width class through `view.compute`), the game clock in whole days, the passerby
 /// state, and the actor balances. Pure data — no window, font, or clock is read to build one.
 pub const Spec = struct {
@@ -93,7 +89,12 @@ pub const Spec = struct {
     name: []const u8,
     /// A one-line description for the dev index / an unknown-name listing.
     about: []const u8,
-    screen: Screen = .act_one,
+    /// The state the run is seeded into, which picks the page as the router does: the title, the
+    /// game-over curtain, or the play page every act shows.
+    state: ha.sim.GameState = .act_one,
+    /// Open on the first frame with the Act I curtain standing over a run already past it
+    /// (`state = .act_two`), as `ActEnded` opens it.
+    curtain_open: bool = false,
     /// The view the fixture opens on, as an index into the page's tabs: 0 ACTIONS, 1 BUILD,
     /// 2 MARKET.
     view: usize = 0,
@@ -137,7 +138,7 @@ pub const Spec = struct {
     menu_open: bool = false,
     /// The menu's screen when `menu_open` (save, load, settings, quit).
     menu_screen: ha.res.MenuScreen = .menu,
-    /// The title screen's screen and the attract loop's pinned time (`screen = .title`).
+    /// The title screen's screen and the attract loop's pinned time (`state = .title`).
     title_screen: ha.res.TitleScreen = .menu,
     attract_s: f32 = 6,
     /// The active catalog's search text and sort on the first frame (ACTIONS or BUILD).
@@ -250,12 +251,13 @@ pub const catalog = [_]Spec{
     .{
         .name = "gameover",
         .about = "The game-over curtain: the dead figure and Start over.",
-        .screen = .gameover,
+        .state = .game_over,
     },
     .{
         .name = "act_one_end",
         .about = "The Act I curtain, after the Shelter is built: the shelter scene from its first frame.",
-        .screen = .act_one_end,
+        .state = .act_two,
+        .curtain_open = true,
     },
     .{
         .name = "act_one_low_stock",
@@ -400,18 +402,18 @@ pub const catalog = [_]Spec{
     .{
         .name = "title",
         .about = "The title screen: the menu over the attract loop.",
-        .screen = .title,
+        .state = .title,
     },
     .{
         .name = "title_settings",
         .about = "The title screen's settings panel.",
-        .screen = .title,
+        .state = .title,
         .title_screen = .settings,
     },
     .{
         .name = "title_credits",
         .about = "The title screen's credits.",
-        .screen = .title,
+        .state = .title,
         .title_screen = .credits,
     },
     .{
@@ -464,7 +466,7 @@ pub const catalog = [_]Spec{
     .{
         .name = "title_w560",
         .about = "The title screen at the 560 width class.",
-        .screen = .title,
+        .state = .title,
         .window_w = 560,
         .window_h = 900,
     },
@@ -636,8 +638,7 @@ fn write(game: *ha.sim.res.Resources, world: *const World, spec: Spec) void {
         return;
     };
     const pokes = Pokes{ .writer = game.events.writer(DebugPoke), .agent = player[0] };
-    const want = stateOf(spec);
-    if (!game.states.in(want) and game.states.next == null) pokes.push(.{ .state = want });
+    if (!game.states.in(spec.state) and game.states.next == null) pokes.push(.{ .state = spec.state });
     seed(pokes, game, world, spec);
 }
 
@@ -745,7 +746,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
         @intFromFloat(physicalWindowDimension(spec.window_h)),
     ) catch {};
 
-    if (spec.screen != .title) ctx.res.route = .game;
+    if (spec.state != .title) ctx.res.route = .game;
     if (spec.reduced_motion) ctx.res.motion.reduced_motion = true;
 
     write(&ctx.res.game, world, spec);
@@ -763,7 +764,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
     if (first) ctx.res.saves.slots = @splat(null);
     // The curtain stands over a run already in Act II, opened (and pausing it) as `ActEnded`
     // would open it.
-    if (first and spec.screen == .act_one_end) _ = ctx.res.curtain.show(&ctx.res.playback);
+    if (first and spec.curtain_open) _ = ctx.res.curtain.show(&ctx.res.playback);
     // The focus order exists once the first frame has ended; Tab from there.
     const second = ctx.frame == settled_frame + 1;
     if (second) for (0..spec.tab_presses) |_| {
@@ -776,8 +777,10 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
         ctx.res.menu.show(&ctx.res.playback);
         ctx.res.menu.screen = spec.menu_screen;
     }
-    return switch (spec.screen) {
-        .act_one => try p_playgame(ctx, world, .{
+    // The page the router shows in the spec's state: the curtain while it stands, else the play
+    // page in every act.
+    return switch (spec.state) {
+        .act_one, .act_two, .act_three => if (spec.curtain_open) try p_act_one_end(ctx) else try p_playgame(ctx, world, .{
             .initial_view = opening,
             .initial_collapsed = collapsed,
             .open_trade = open_trade,
@@ -787,8 +790,7 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
             .milestone_open = first and spec.milestone_open,
             .trade_mode = if (second) spec.trade_mode else null,
         }),
-        .gameover => try p_gameover(ctx, world),
-        .act_one_end => try p_act_one_end(ctx),
+        .game_over => try p_gameover(ctx, world),
         .title => blk: {
             // The attract loop is pinned (the page adds this frame's real time after) and the
             // title screen is the spec's from the first frame.
@@ -809,16 +811,6 @@ fn catalogOf(spec: Spec, cat: *const ha.sim.roster.Catalog) ?uic.UiState.Catalog
     cs.show_hidden = spec.show_hidden;
     for (spec.hidden) |id| if (t.actionsKeyOf(cat, id)) |name| cs.hidden.set(name);
     return cs;
-}
-
-/// The state a spec's screen shows: the curtain stands over a world already in Act II.
-pub fn stateOf(spec: Spec) ha.sim.GameState {
-    return switch (spec.screen) {
-        .act_one => .act_one,
-        .act_one_end => .act_two,
-        .gameover => .game_over,
-        .title => .title,
-    };
 }
 
 // =============================== Tests (pure, SDL-free) ===================================
@@ -1014,20 +1006,19 @@ test "seeding is deterministic: the same spec yields identical state twice" {
     try testing.expectEqual(seen[0], seen[1]);
 }
 
-test "each screen's fixture puts the run in the state that screen shows" {
-    try testing.expectEqual(ha.sim.GameState.act_one, stateOf(find("act_one_low_stock").?));
-    try testing.expectEqual(ha.sim.GameState.game_over, stateOf(find("gameover").?));
-    for (catalog) |spec| switch (spec.screen) {
-        .title => try testing.expectEqual(ha.sim.GameState.title, stateOf(spec)),
-        else => {},
+test "a fixture opens the curtain only over a run already past it" {
+    try testing.expect(find("act_one_end").?.curtain_open);
+    for (catalog) |spec| if (spec.curtain_open) testing.expect(spec.state.pastCurtain()) catch |err| {
+        std.debug.print("fixture {s} opens the curtain in {s}\n", .{ spec.name, @tagName(spec.state) });
+        return err;
     };
 }
 
-test "every fixture settles by its first frame in the state its screen shows, its stockpiles what it names, its events within the events store" {
+test "every fixture settles by its first frame in its state, its stockpiles what it names, its events within the events store" {
     for (catalog) |spec| {
         var rig = try seedRig(spec);
         defer freeRig(&rig);
-        testing.expect(rig.res.states.in(stateOf(spec)) and rig.res.states.next == null) catch |err| {
+        testing.expect(rig.res.states.in(spec.state) and rig.res.states.next == null) catch |err| {
             std.debug.print("fixture {s} is in {s}\n", .{ spec.name, @tagName(rig.res.states.current) });
             return err;
         };
