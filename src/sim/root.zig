@@ -9,14 +9,15 @@
 //! `kernel` (the shared utilities, barebones: a kernel file imports `std`, third-party packages
 //! and other kernel files, nothing else of the simulation) and `formats` (the files the run reads
 //! and writes: `roster`, the authored roster with its definitions and the spawn of what an agent
-//! owns, and `save_file`, the save file's shape, its write and its read).
+//! owns; `save_file`, the save file's shape, its write and its read; and `config`, the game's
+//! knobs, the player's `Settings` with the settings file and the simulation's `Config`).
 //!
 //! It is also the root of `test-sim`, which compiles the simulation with no UI host and no SDL.
 //! That module is given only `ecs` and the roster files, so a sim file that imports
 //! `ui_client/`, the host `host.zig` or `sdl3` fails the step. The `test` block names every file,
 //! because Zig analyses a file only when something references it, except the files it cannot
-//! compile: `kernel/font.zig` and `kernel/assets.zig` import `sdl3` and
-//! `formats/settings_file.zig` imports the host, so the library root (`src/root.zig`) names them.
+//! compile: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, so the library root
+//! (`src/root.zig`) names them.
 
 const std = @import("std");
 
@@ -84,6 +85,7 @@ pub const kernel = struct {
 pub const formats = struct {
     pub const roster = @import("./formats/roster.zig");
     pub const save_file = @import("./formats/save_file.zig");
+    pub const config = @import("./formats/config.zig");
 };
 
 test {

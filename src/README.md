@@ -35,7 +35,7 @@ The resource model separates survival from accounting:
 tick at `base_rate × rate`, paid as the `food` stockpile across the goods that count toward it
 (`ledger_sys.pay`, the soonest-spoiling first), where `comp.Metabolism.rate` is a persisted agent-local
 multiplier, `1.0` at normal, that the Eating Policy slider sets through a `SetRation` event;
-`Config` owns the range and the default, the meagerest ration, which a body begins at (`sim/res.zig`, where every number of the metabolism
+`Config` owns the range and the default, the meagerest ration, which a body begins at (`sim/formats/config.zig`, where every number of the metabolism
 lives), and `Config.clampMetabolism` is the one place a rate is made legal.
 While the food feeds it the body regains vigor at `Config.regen(rate)` a day, a saturating
 curve toward a full speed it never reaches, so each further unit of food restores less than the
@@ -546,7 +546,7 @@ act, is what `detect_shelter` reads.
 
 ### Difficulty
 
-**How hard the land is scales the terms, in one place.** `sim.Difficulty` (`res.zig`) is
+**How hard the land is scales the terms, in one place.** `sim.Difficulty` (`formats/config.zig`) is
 abundant, temperate, harsh or barren, each a cost multiplier (0.8, 1, 1.25, 1.5) and a yield
 multiplier (1.25, 1, 0.8, 0.65). `effects.terms` applies it to a recipe: the energy and every
 stockpile its cost names take the cost, rounded to the nearest tenth (the tile prints a verb's
@@ -891,7 +891,12 @@ the game with the menu and the curtain closed and the simulation paused, sets th
 setting to the save's, and forgets the log lines already announced (`log_heard`). With no saves
 folder every slot is disabled and the game runs without saving.
 
-## Settings (`sim/formats/settings_file.zig`)
+## Settings and tuning (`sim/formats/config.zig`)
+
+The player's settings and the simulation's tuning are in one file. `Settings` is the player's
+choices, kept between launches in the settings file below; `Difficulty` is one of them, and the type whose multipliers
+scale the terms. `Config` is the simulation's tuning: the day's length, the bands, the
+metabolism and the cancel refund, read through `Resources.config` and held by no file.
 
 `Resources.settings` — difficulty, UI scale, brightness, text and window — are kept between
 launches in `settings.zon`, in the same preference folder as the saves. The file is ZON, a
@@ -916,7 +921,7 @@ not ZON is every default. What was wrong is logged once, and the file is not wri
 setting changes. Under `HA_FIXTURE` or `HA_DEBUG_PAGE` the file is neither read nor written.
 
 The pages edit `res.settings` in place; the host compares it each frame with what
-the file holds (`settings_file.Store`) and writes a change once the settings have held still
+the file holds (`config.Store`) and writes a change once the settings have held still
 for a second of real time (`settle_s`), so a BRIGHTNESS drag of many frames, or a run of key
 steps, is one write, whatever control made it. The loop's end writes a change still settling.
 A write goes to a temporary file renamed over the old one, so a failed write leaves the file as
@@ -979,9 +984,9 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | File | Holds |
 |---|---|
 | `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its events after the tick (`hearSaves`) |
-| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `host` (the host resources), `settings_file` (from `sim/formats/`) and `sim` (the simulation root). It names the three files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` or the host |
+| `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `host` (the host resources) and `sim` (the simulation root). It names the two files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
-| `host.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings`, `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
+| `host.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings` (`config.Settings`), `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
 | `ecs/` | the ECS engine package: `World(comps, tags)`, the queries, `Events`, `run`, `States`, `Schedule` (see `ecs/README.md`) |
 
 `sim/` is the simulation: its root, the schema, the resources a system may reach, and the ECS bound to them.
@@ -990,7 +995,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
-| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, the reach seen-set (`std.EnumSet` of the buildings' tags), the passerby encounter, the merchant visit, the Exchange, `population`, a stand-in (see `../docs/branch_roadmap.md`), and the run's `difficulty`; `Config`, `Time`, `Requested`, `Difficulty`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
+| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, the reach seen-set (`std.EnumSet` of the buildings' tags), the passerby encounter, the merchant visit, the Exchange, `population`, a stand-in (see `../docs/branch_roadmap.md`), and the run's `difficulty`; `Time`, `Requested`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here, and `Config` and `Difficulty` are re-exported from `formats/config.zig`; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
 | `market.zig` | the shapes of trade, held on `Sim` and read and written by the passerby, barter, merchant and Exchange systems and queries: a trader's memory (its level bounds `max_level` and `passerby_swing`, the chances of a reprice, `Flow`); the passerby's encounter (`Phase`, `Ware`, `Encounter`, `Schedule`) and what a visit's clock did (`Event`); the transfer grammar (`Item`, `Line`, `Bundle`, `Direction`, `Refusal`, `Quote`) and the board's food rates (`food_ask`, `food_bid`); the Coin Merchant (`merchant.Visit`, `merchant.Schedule`, and its stand-in lots: `merchant.Lot`, each term a `roster.ItemAmount`, `merchant.lots` and `merchant.group_of`, the lot each item's price level is kept at); and the Exchange (`exchange.State`, its price `exchange.cost`, a `roster.Cost`, and the population it waits on, `exchange.people_needed`). Imports `std` and the roster |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the events, grouped by what they are about, `Refused.Event` and `Refused.Reason`, `Who`, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`SaveRun`, `LoadRun`, `Saved`, `Loaded`) among them; and the private `Receipt`, the goods three events say moved |
@@ -1050,13 +1055,13 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `font.zig` | `Fonts`, a lazy size → `ttf.Font` cache. One font per point size. Imports `sdl3` |
 | `assets.zig` | the files the game draws with, compiled in (`font`, `icons`, `svg`), and `texture`, an embedded image decoded into a texture. Imports `sdl3` |
 
-`sim/formats/` holds the files the game reads and writes: the authored roster, the save file and the settings file.
+`sim/formats/` holds the files the game reads and writes: the authored roster, the save file, and the game's knobs with the settings file that keeps the player's.
 
 | File | Holds |
 |---|---|
 | `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `../kernel/dist.zig`, `../kernel/text.zig`, the components, the tags and `ecs.zig` |
 | `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for `Sim`, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
-| `settings_file.zig` | the settings file: its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written (see *Settings*). It reads and writes the host's `Settings`, so it imports `host.zig` |
+| `config.zig` | the game's knobs: `Settings`, the player's choices, and `Difficulty`, one of them, with its multipliers; `Config`, the simulation's tuning; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` and `res.zig`'s `Band` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
 
@@ -1069,7 +1074,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `tokens.zig` | the non-color design tokens, in logical px |
 | `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `Band`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
 
-Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`host.zig`), `ui_client/` or SDL but three files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`, and `formats/settings_file.zig` imports `host.zig`. `sim/root.zig` names none of the three, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
+Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`host.zig`), `ui_client/` or SDL but two files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`. `sim/root.zig` names neither, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
 
 `dist`'s `.fixed` kind is exempt from the `scaleOf` 0.2 floor: a fixed draw is its number exactly, so a fixed zero deposits nothing rather than a phantom 0.2.
 

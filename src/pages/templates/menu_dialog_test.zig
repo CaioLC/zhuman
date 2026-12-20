@@ -283,11 +283,11 @@ test "settings: TEXT is sharp by default; a click on SMOOTH holds smooth" {
     defer rig.tearDown();
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSettings(&r);
-    try testing.expectEqual(res_mod.Settings.Text.sharp, rig.res.settings.text);
+    try testing.expectEqual(ha.sim.formats.config.Settings.Text.sharp, rig.res.settings.text);
     try testing.expect((try rig.node("SHARP")).state.checked);
     try rig.click(&r, "SMOOTH");
     try r.idle(1);
-    try testing.expectEqual(res_mod.Settings.Text.smooth, rig.res.settings.text);
+    try testing.expectEqual(ha.sim.formats.config.Settings.Text.smooth, rig.res.settings.text);
     try testing.expect((try rig.node("SMOOTH")).state.checked);
     try testing.expect(!(try rig.node("SHARP")).state.checked);
 }
@@ -336,7 +336,7 @@ test "settings: the focused BRIGHTNESS slider steps by five on the arrows and st
 }
 
 test "settings: BRIGHTNESS's fill runs from its own min to its own max, (v - 80) / 60" {
-    const B = res_mod.Settings.Brightness;
+    const B = ha.sim.formats.config.Settings.Brightness;
     const model = uic.UiState.SliderModel{ .min = B.min, .max = B.max, .step = B.step };
     var v: f32 = B.min;
     while (v <= B.max) : (v += B.step) {

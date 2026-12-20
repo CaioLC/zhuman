@@ -17,7 +17,8 @@ const uic = ha.ui_client;
 const style = uic.style;
 const Style = style.Style;
 const El = uic.elements.El;
-const Settings = ha.host.Settings;
+const config = ha.sim.formats.config;
+const Settings = config.Settings;
 
 const slider_mod = @import("./slider.zig");
 
@@ -92,7 +93,7 @@ fn note(parent: El, id: []const u8, text: []const u8) !void {
 }
 
 /// DIFFICULTY's note: its sentence, then the two multipliers it names, in dim.
-fn difficultyNote(parent: El, d: Settings.Difficulty) !void {
+fn difficultyNote(parent: El, d: config.Difficulty) !void {
     const ctx = parent.ctx;
     try note(parent, "note", difficulty_notes[@intFromEnum(d)]);
     const terms = try parent.box("terms", .{ .flow = .{ .dir = .row, .cross = .center } }, .{});
@@ -169,5 +170,5 @@ pub fn settings_panel(parent: El, id: []const u8, s: *Settings, opts: Options) !
 }
 
 test "difficulty notes cover every difficulty" {
-    try std.testing.expectEqual(@typeInfo(Settings.Difficulty).@"enum".field_names.len, difficulty_notes.len);
+    try std.testing.expectEqual(@typeInfo(config.Difficulty).@"enum".field_names.len, difficulty_notes.len);
 }

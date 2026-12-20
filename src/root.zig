@@ -12,14 +12,12 @@ pub const UiCtx = ui_client.UiCtx;
 pub const font = @import("./sim/kernel/font.zig");
 pub const assets = @import("./sim/kernel/assets.zig");
 pub const host = @import("./host.zig");
-pub const settings_file = @import("./sim/formats/settings_file.zig");
 pub const sim = @import("./sim/root.zig");
 
 test {
     _ = ui;
     _ = ui_client;
     _ = host;
-    _ = settings_file;
     _ = font;
     _ = assets;
     _ = sim;

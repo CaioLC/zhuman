@@ -108,7 +108,7 @@ pub const Spec = struct {
     pixel_density: f32 = 1,
     /// The settings' UI scale the fixture renders at. The logical space shrinks by its factor,
     /// as `view.computeZoomed` does for the live setting.
-    ui_scale: ha.host.Settings.UiScale = .p100,
+    ui_scale: ha.sim.formats.config.Settings.UiScale = .p100,
     /// The game clock, in whole in-game days. Fixes the header's day counter deterministically
     /// (the production page derives the day from `sim.elapsed`).
     day: u32 = 1,
@@ -593,7 +593,7 @@ pub fn find(name: []const u8) ?Spec {
 /// Convert one pre-base fixture dimension to whole SDL client pixels. Specs stay in the
 /// prototype's logical space; the default UI base factor is applied only at the window boundary.
 fn physicalWindowDimension(logical: f32) f32 {
-    return @round(logical * ha.host.Settings.UiScale.base);
+    return @round(logical * ha.sim.formats.config.Settings.UiScale.base);
 }
 
 /// The deterministic view metrics a spec resolves to, computed the same way `build_ui`'s

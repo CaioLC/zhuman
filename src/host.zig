@@ -3,6 +3,7 @@ const sdl = @import("sdl3");
 const roster = @import("./sim/formats/roster.zig");
 const savemod = @import("./sim/formats/save_file.zig");
 const simres = @import("./sim/res.zig");
+const config = @import("./sim/formats/config.zig");
 const thememod = @import("./ui_client/theme.zig");
 const fontmod = @import("./sim/kernel/font.zig");
 const assets = @import("./sim/kernel/assets.zig");
@@ -261,61 +262,6 @@ pub const TitleState = struct {
     attract_s: f32 = 0,
 };
 
-/// The player's settings, shared by the title screen and the session menu. Kept between
-/// launches in the settings file (`settings_file.zig`), which the host reads before the window
-/// opens and writes when they change. Window mode, UI scale, brightness and text act on the
-/// host. Difficulty acts on the simulation: the host writes it each frame as the run's request
-/// (`sim.Requested`), which a new run starts at and a run under way takes from the next day
-/// onward; a load sets it to the difficulty the save was at.
-pub const Settings = struct {
-    /// The simulation's own type (`sim.Difficulty`): its multipliers are the ones the terms use.
-    pub const Difficulty = simres.Difficulty;
-    pub const UiScale = enum {
-        p90,
-        p100,
-        p110,
-        p125,
-
-        /// The 100% option renders at 1.1× the authored size, the demo's baseline; the
-        /// options are percentages of it.
-        pub const base: f32 = 1.1;
-
-        pub fn factor(self: UiScale) f32 {
-            return base * @as(f32, switch (self) {
-                .p90 => 0.9,
-                .p100 => 1.0,
-                .p110 => 1.1,
-                .p125 => 1.25,
-            });
-        }
-    };
-    /// BRIGHTNESS's range and step, in percent; 100 is the palette as authored.
-    pub const Brightness = struct {
-        pub const min: f32 = 80;
-        pub const max: f32 = 140;
-        pub const step: f32 = 5;
-    };
-    /// How glyphs are rasterized: `sharp` is one-bit, every pixel ink or not; `smooth` is
-    /// anti-aliased.
-    pub const Text = enum { sharp, smooth };
-    /// Whether the game shows in a window or fills the display.
-    pub const Window = enum { windowed, fullscreen };
-
-    difficulty: Difficulty = .temperate,
-    ui_scale: UiScale = .p100,
-    /// Percent; the host multiplies every painted colour by `brightnessFactor` before present.
-    brightness: f32 = 100,
-    /// `build_ui` projects it onto `View.text_smooth` each frame.
-    text: Text = .sharp,
-    /// The window mode; the game launches in the one the settings file holds, windowed by
-    /// default.
-    window: Window = .windowed,
-
-    /// The multiply brightness asks of every painted colour: 1 at 100%.
-    pub fn brightnessFactor(self: Settings) f32 {
-        return self.brightness / 100;
-    }
-};
 
 /// The save slots as the slot list shows them: what each of the saves folder's files holds
 /// (`sim.res.saves`; the folder is `game.saves_dir`, which the host opens at startup, null when
@@ -464,7 +410,9 @@ pub const Resources = struct {
     /// This build is the Act I demo (`zig build -Ddemo`): the Act I curtain leads to the
     /// thank-you instead of to Act II.
     demo: bool = false,
-    settings: Settings = .{},
+    /// The player's settings (`sim/formats/config.zig`), kept between launches in the settings
+    /// file.
+    settings: config.Settings = .{},
     saves: SaveSlots = .{},
     /// A web address a link asked to open this frame (`pages/templates/web_link.zig`), a
     /// string that outlives the frame. The host opens it in the system's browser between

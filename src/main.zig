@@ -6,6 +6,7 @@ const ui_client = ha.ui_client;
 const sdl = ha.sdl;
 const pages = @import("./pages/root.zig");
 const Resources = ha.host.Resources;
+const config = ha.sim.formats.config;
 
 // CONFIGS
 const fps = 60;
@@ -156,9 +157,9 @@ const App = struct {
     /// The per-user preference folder (`SDL_GetPrefPath`), which holds the saves and the
     /// settings file; null when there is none.
     pref_dir: ?std.Io.Dir = null,
-    /// The settings file and when to write it (`settings_file.zig`); `setup` copies what it read
+    /// The settings file and when to write it (`config.Store`); `setup` copies what it read
     /// into `resources.settings`.
-    settings_file: ha.settings_file.Store = .{},
+    settings_file: config.Store = .{},
     /// The saved window mode is fullscreen and not yet entered. It is entered after the first
     /// frame is presented, the way the settings panel enters it, because a window made
     /// fullscreen before it has presented leaves the screen frozen for seconds on Windows
@@ -232,13 +233,13 @@ const App = struct {
     /// Read the settings file from the preference folder. Under a developer harness
     /// (`HA_FIXTURE`, `HA_DEBUG_PAGE`) the player's file is neither read nor written: the
     /// harness renders at the defaults, and what it sets is not the player's choice.
-    fn openSettings(io: std.Io, gpa: std.mem.Allocator, environ: *const std.process.Environ.Map, pref_dir: ?std.Io.Dir) ha.settings_file.Store {
+    fn openSettings(io: std.Io, gpa: std.mem.Allocator, environ: *const std.process.Environ.Map, pref_dir: ?std.Io.Dir) config.Store {
         const fixture = environ.get("HA_FIXTURE") orelse "";
         const debug = environ.get("HA_DEBUG_PAGE") orelse "";
         if (fixture.len > 0) return .{};
         if (debug.len > 0 and !std.mem.eql(u8, debug, "0") and !std.ascii.eqlIgnoreCase(debug, "false")) return .{};
         const dir = pref_dir orelse return .{};
-        return .init(dir, ha.settings_file.read(io, dir, gpa));
+        return .init(dir, config.read(io, dir, gpa));
     }
 
     fn setup(self: *App) !void {
@@ -455,7 +456,7 @@ pub fn main(process: std.process.Init) !void {
             app.fullscreen_at_launch = false;
             if (app.resources.settings.window == .fullscreen) app.window.setFullscreen(true) catch {};
         }
-        // A settings change is written once it has held still (`settings_file.Store`).
+        // A settings change is written once it has held still (`config.Store`).
         app.settings_file.update(app.io, app.gpa, app.resources.settings, real_dt);
     }
     // A change still settling is written before the game closes.
@@ -659,7 +660,7 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
     res.game.io = testing.io;
     res.game.saves_dir = tmp.dir;
     res.game.gpa = testing.allocator;
-    var store: ha.settings_file.Store = .init(tmp.dir, res.settings);
+    var store: config.Store = .init(tmp.dir, res.settings);
 
     _ = ha.sim.systems.run.spawn_player(&world);
     res.game.states = .{ .current = .act_one };
@@ -667,11 +668,11 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
     _ = res.game.events.writer(events.SaveRun).push(.{ .slot = 0 });
     tickAndHear(&world, &res);
     res.game.sim.difficulty = .temperate;
-    try testing.expectEqual(ha.host.Settings.Difficulty.temperate, res.settings.difficulty);
+    try testing.expectEqual(config.Difficulty.temperate, res.settings.difficulty);
 
     _ = res.game.events.writer(events.LoadRun).push(.{ .slot = 0 });
     tickAndHear(&world, &res);
-    try testing.expectEqual(ha.host.Settings.Difficulty.harsh, res.settings.difficulty);
+    try testing.expectEqual(config.Difficulty.harsh, res.settings.difficulty);
     store.flush(testing.io, testing.allocator, res.settings);
-    try testing.expectEqual(ha.host.Settings.Difficulty.harsh, ha.settings_file.read(testing.io, tmp.dir, testing.allocator).difficulty);
+    try testing.expectEqual(config.Difficulty.harsh, config.read(testing.io, tmp.dir, testing.allocator).difficulty);
 }
