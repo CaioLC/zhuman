@@ -160,7 +160,7 @@ test "recipes: a click on the recipe running, or Escape, closes without a change
     try rig.open(&r);
     try rig.click(&r, "Make rope bag");
     try testing.expect(!rig.fx.st.open);
-    try testing.expectEqual(@as(usize, 0), rig.res.game.events.len(ha.sim.events.AttachRecipe));
+    try testing.expectEqual(@as(usize, 0), rig.res.game.events.len(ha.sim.events.GeneratorAttach));
     try testing.expectEqualStrings("make_rope_bag", rig.attached());
 
     try rig.open(&r);

@@ -135,10 +135,10 @@ pub fn ui_title(ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     if (r.changed.ui_scale_grew) growWindowForScale(ctx);
     switch (r.action) {
         .none => {},
-        // The next tick loads it, and the host, hearing `Loaded`, sets the route, the menu and the
+        // The next tick loads it, and the host, hearing `RunLoadSuccess`, sets the route, the menu and the
         // pause.
         .continue_game => if (latest) |i| {
-            _ = ctx.res.game.events.writer(ha.sim.events.LoadRun).push(.{ .slot = @intCast(i) });
+            _ = ctx.res.game.events.writer(ha.sim.events.RunLoad).push(.{ .slot = @intCast(i) });
         },
         // The arrival scene plays first (`openArrival`, once the screen has darkened); its
         // Begin starts the run (`beginRun`).
@@ -166,7 +166,7 @@ pub fn openTitle(ctx: *uic.UiCtx) void {
 /// curtain are the host's, reset here. The curtain keeps its cursor, so an event already heard
 /// is not heard again.
 pub fn beginRun(ctx: *uic.UiCtx) void {
-    _ = ctx.res.game.events.writer(ha.sim.events.NewRun).push(.{});
+    _ = ctx.res.game.events.writer(ha.sim.events.RunBegin).push(.{});
     ctx.res.route = .game;
     ctx.res.title = .{};
     ctx.res.playback.paused = false;

@@ -1,4 +1,4 @@
-//! `barter` — the passerby trade: the `Barter` handler and the **atomic** resolution it calls.
+//! `barter` — the passerby trade: the `PasserbyTrade` handler and the **atomic** resolution it calls.
 //!
 //! A trade happens whole or not at all: `resolve` revalidates the quote against live state and
 //! only then moves both bundles, so a refused trade changes nothing. `barter` is the one place
@@ -35,10 +35,10 @@ const Reason = events.Refused.Reason;
 pub fn barter(
     w: *World,
     res: *Resources,
-    barters: ecs.EventReader(events.Barter, .barter),
+    passerby_trades: ecs.EventReader(events.PasserbyTrade, .barter),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (barters.next()) |it| {
+    while (passerby_trades.next()) |it| {
         if (resolve(w, it.agent, res, &it.quote, it.lots)) |reason| {
             _ = refused.push(.{ .agent = it.agent, .event = .barter, .reason = reason });
         }
@@ -193,7 +193,7 @@ test "barter refuses a stale quote without mutating and emits Refused" {
     var res = try rig();
     defer res.catalog.deinit();
     const e = trader(&w, &res.catalog);
-    _ = res.events.writer(events.Barter).push(.{ .agent = e, .quote = foodQuote(2), .lots = 1 });
+    _ = res.events.writer(events.PasserbyTrade).push(.{ .agent = e, .quote = foodQuote(2), .lots = 1 });
     ecs.run(&w, &res, barter);
     try testing.expectEqual(@as(f32, 12), materials(&w, e));
     try testing.expectEqual(@as(f32, 6), larder(&w, e));
@@ -208,7 +208,7 @@ test "barter settles once and emits Traded with the passerby" {
     var res = try rig();
     defer res.catalog.deinit();
     const e = trader(&w, &res.catalog);
-    _ = res.events.writer(events.Barter).push(.{ .agent = e, .quote = foodQuote(1), .lots = 3 });
+    _ = res.events.writer(events.PasserbyTrade).push(.{ .agent = e, .quote = foodQuote(1), .lots = 3 });
     ecs.run(&w, &res, barter);
     ecs.run(&w, &res, barter); // the event is consumed once
     try testing.expectApproxEqAbs(@as(f32, 6), materials(&w, e), 1e-5);

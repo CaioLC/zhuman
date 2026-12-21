@@ -104,12 +104,12 @@ const MenuRig = struct {
 
     /// Whether the menu asked for neither a save nor a load.
     fn askedNothing(self: *const MenuRig) bool {
-        return self.asked(SaveRun) == null and self.asked(LoadRun) == null;
+        return self.asked(RunSave) == null and self.asked(RunLoad) == null;
     }
 };
 
-const SaveRun = ha.sim.events.SaveRun;
-const LoadRun = ha.sim.events.LoadRun;
+const RunSave = ha.sim.events.RunSave;
+const RunLoad = ha.sim.events.RunLoad;
 
 test "menu: a click on slot 1 of the save screen asks to save to slot 1, and returns to the menu" {
     var rig: MenuRig = undefined;
@@ -120,7 +120,7 @@ test "menu: a click on slot 1 of the save screen asks to save to slot 1, and ret
     try rig.openSave(&r);
     try testing.expect(rig.askedNothing());
     try rig.click(&r, "Slot 1");
-    try testing.expectEqual(@as(?SaveRun, .{ .slot = 0 }), rig.asked(SaveRun));
+    try testing.expectEqual(@as(?RunSave, .{ .slot = 0 }), rig.asked(RunSave));
     try testing.expectEqual(Screen.menu, rig.res.menu.screen);
     try testing.expect(rig.res.menu.open);
 }
@@ -168,7 +168,7 @@ test "menu: OVERWRITE asks to save to the filled slot and returns to the menu" {
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try openOverwrite(&rig, &r);
     try rig.click(&r, "OVERWRITE");
-    try testing.expectEqual(@as(?SaveRun, .{ .slot = 1 }), rig.asked(SaveRun));
+    try testing.expectEqual(@as(?RunSave, .{ .slot = 1 }), rig.asked(RunSave));
     try testing.expectEqual(Screen.menu, rig.res.menu.screen);
     try testing.expect(rig.res.menu.open);
 }
@@ -221,7 +221,7 @@ test "menu: beside a filled slot an empty slot still saves in one click" {
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSave(&r);
     try rig.click(&r, "Slot 3");
-    try testing.expectEqual(@as(?SaveRun, .{ .slot = 2 }), rig.asked(SaveRun));
+    try testing.expectEqual(@as(?RunSave, .{ .slot = 2 }), rig.asked(RunSave));
     try testing.expectEqual(Screen.menu, rig.res.menu.screen);
 }
 
@@ -236,7 +236,7 @@ test "menu: a click on a filled slot of the load screen loads it in one click" {
     rig.res.menu.screen = .load;
     try r.idle(2);
     try rig.click(&r, "Slot 2");
-    try testing.expectEqual(@as(?LoadRun, .{ .slot = 1 }), rig.asked(LoadRun));
+    try testing.expectEqual(@as(?RunLoad, .{ .slot = 1 }), rig.asked(RunLoad));
     try testing.expectEqual(Screen.menu, rig.res.menu.screen);
 }
 

@@ -1,4 +1,4 @@
-//! The run's lifecycle: a `NewRun` event requests Act I (`new_run`, in every state's `handle`
+//! The run's lifecycle: a `RunBegin` event requests Act I (`new_run`, in every state's `handle`
 //! set), entering Act I begins the run (`begin_run`, its `on_enter`), and a run with no player
 //! left requests the game-over state (`detect_death`, after `despawn_dead` in each act). The
 //! player's spawn lives here, so the world is empty until a run begins.
@@ -42,23 +42,23 @@ pub fn spawn_player(world: *World) Entity {
     return e;
 }
 
-/// Read `NewRun` and request Act I. Several in one tick are one request; from Act I it is a
+/// Read `RunBegin` and request Act I. Several in one tick are one request; from Act I it is a
 /// restart. Never refused.
-pub fn new_run(new_runs: ecs.EventReader(events.NewRun, .run), states: *States) void {
-    while (new_runs.next()) |_| states.set(.act_one);
+pub fn new_run(run_begins: ecs.EventReader(events.RunBegin, .run), states: *States) void {
+    while (run_begins.next()) |_| states.set(.act_one);
 }
 
 /// Begin a fresh run, entering Act I: retire any living player (a settled actor is still alive
 /// at a restart, so spawning over them would leave two), spawn the new one and deposit its
 /// `start_food` (`holdings` lands it in the handle set that follows), reset `Sim` (the clock, the
 /// log, the encounters; the prng carries over), make the difficulty the player has chosen the
-/// run's from its first breath, and emit `RunBegun`.
-pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, living: LivingPlayer, deposits: ecs.EventWriter(events.Deposit), begun: ecs.EventWriter(events.RunBegun)) void {
+/// run's from its first breath, and emit `RunStarted`.
+pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, living: LivingPlayer, deposits: ecs.EventWriter(events.Deposit), started: ecs.EventWriter(events.RunStarted)) void {
     if (living.get()) |entry| @import("./stacks.zig").despawnWith(w, entry[0]);
     _ = deposits.push(.{ .holder = spawn_player(w), .good = start_food.good, .amount = start_food.amount });
     sim.reset();
     sim.difficulty = requested.difficulty;
-    _ = begun.push(.{});
+    _ = started.push(.{});
 }
 
 /// Request the game-over state once no player remains. A transition already requested this
@@ -80,14 +80,14 @@ test "new_run requests Act I once for several events, and nothing without one" {
     res.events.update();
     ecs.run(&w, &res, new_run);
     try testing.expectEqual(@as(?@TypeOf(res.states.current), null), res.states.next);
-    _ = res.events.writer(events.NewRun).push(.{});
-    _ = res.events.writer(events.NewRun).push(.{});
+    _ = res.events.writer(events.RunBegin).push(.{});
+    _ = res.events.writer(events.RunBegin).push(.{});
     ecs.run(&w, &res, new_run);
     try testing.expectEqual(@as(?@TypeOf(res.states.current), .act_one), res.states.next);
     try testing.expect(res.states.in(.title));
 }
 
-test "begin_run retires the living player, spawns one with its start food, resets Sim and emits RunBegun" {
+test "begin_run retires the living player, spawns one with its start food, resets Sim and emits RunStarted" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{};
@@ -103,7 +103,7 @@ test "begin_run retires the living player, spawns one with its start food, reset
     try testing.expect(now[0] != old);
     try testing.expectEqual(@as(f32, 0), res.sim.elapsed);
     try testing.expectEqual(prng_before.s, res.sim.prng.s);
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.RunBegun));
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.RunStarted));
     // Its food is on the way, for `holdings` to land.
     const r = res.events.readerAt(events.Deposit, &cursor);
     const food = r.next().?;

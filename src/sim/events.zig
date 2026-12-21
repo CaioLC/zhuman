@@ -15,15 +15,12 @@ const comp = @import("./components.zig");
 const log = @import("./kernel/log.zig");
 const market = @import("./market.zig");
 const Band = @import("./res.zig").Band;
-const Sim = @import("./res.zig").Sim;
 const GameState = @import("./state.zig").GameState;
 const Id = @import("./kernel/text.zig").Id;
 const Tag = @import("./ecs.zig").Tag;
-
 const Entity = ecs.Entity;
-/// What a payment, a draw or a refund moved, one line per good, fixed-size so an event can carry
-/// it. A line names its good by its tag. A resource is the total of the goods that count toward
-/// it, so what a resource amount moved is the goods it moved, line by line.
+
+/// What a payment, a draw or a refund moved, one line per good
 const Receipt = struct {
     /// The most lines a receipt holds; a line past it is dropped.
     pub const capacity = 12;
@@ -35,7 +32,7 @@ const Receipt = struct {
     };
 
     /// Zeroed past `len`, so two receipts with the same lines compare equal (`std.meta.eql`).
-    lines: [capacity]Line = @splat(.{ .good = @enumFromInt(0), .qty = 0 }),
+    lines: [capacity]Line = @splat(.{ .good = @fromBackingInt(0), .qty = 0 }),
     len: u8 = 0,
 
     /// Append a line; a line past the capacity is dropped.
@@ -57,62 +54,28 @@ const Receipt = struct {
     }
 };
 
-/// Every reader the simulation runs, one stored cursor each per event type. The system that
-/// carries out an event reads it under its own id (`labor` reads `BeginLabor`, `build` reads
-/// `BeginBuild` and `CancelBuild`); `run` reads `NewRun`; `save` reads `SaveRun`; `load` reads
-/// `LoadRun`; `debug` reads `DebugPoke`; `reload` reads `RosterChanged`; `holdings` reads
-/// `Deposit`; `log` reads the events that say what happened.
+/// Every reader the simulation runs
 pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, run, save, load, debug, reload, holdings, log };
 
-/// Who comes and goes on the sim clock.
 pub const Who = enum { passerby, merchant };
 
 // —— the run ——————————————————————————————————————————————————————————————————————
 
-/// Begin a fresh run: the current one, if any, is retired. Never refused.
-pub const NewRun = struct {};
-
-/// A run began: a fresh player and a reset `Sim`.
-pub const RunBegun = struct {};
-
-/// The player's act `act` ended and the next act is requested.
-pub const ActEnded = struct { act: GameState };
-
-/// Write the run as it stands, the world, `Sim` and the state, to save slot `slot`, by its index
-/// among `res.zig`'s `saves` (`systems/save.zig`'s `save_run`). Refused when the run cannot be
-/// saved now (`queries/save.zig`'s `canSave`) or there is nowhere to save it, and when the file
-/// cannot be written.
-pub const SaveRun = struct { slot: u8 };
-
-/// The run was written to save slot `slot`.
-pub const Saved = struct { slot: u8 };
-
-/// Replace the run with the one save slot `slot` holds (`systems/save.zig`'s `load_run`). Every
-/// event written before the load is dropped with the run it named. Refused when the slot's file
-/// cannot be read, and the run stays as it was.
-pub const LoadRun = struct { slot: u8 };
-
-/// The run was replaced with the one save slot `slot` held, in the state it was saved in.
-/// `dropped` counts the records that name an id the roster no longer has (`save_file.Report`).
-pub const Loaded = struct { slot: u8, dropped: u32 };
-
-/// A file under `assets/roster/` appeared, changed or went away: the host's watch saw it, and
-/// `systems/reload.zig` re-reads the roster. Never refused.
+pub const RunBegin = struct {};
+pub const RunStarted = struct {};
+pub const RunSave = struct { slot: u8 };
+pub const RunSaveSuccess = struct { slot: u8 };
+pub const RunLoad = struct { slot: u8 };
+pub const RunLoadSuccess = struct { slot: u8, dropped: u32 };
 pub const RosterChanged = struct {};
+pub const ActEnded = struct { act: GameState };
 
 // —— labor and building ———————————————————————————————————————————————————————————
 
-/// Begin the labor of recipe `recipe` (`actions.begin`).
-pub const BeginLabor = struct { agent: Entity, recipe: Id };
-
-/// Begin raising a building with recipe `recipe`, the one that yields it (`capital.begin`).
+pub const ActionBegin = struct { agent: Entity, recipe: Id };
 pub const BeginBuild = struct { agent: Entity, recipe: Id };
-
-/// Abandon the build in progress (`capital.cancel_build`).
 pub const CancelBuild = struct { agent: Entity };
-
-/// `agent` began `doing`, paying `energy` and the `paid` lines, which the log says as the work
-/// begins. `weary` when that payment took it out of the alive band.
+pub const BuildCancelled = struct { agent: Entity, recipe: Id, refund: Receipt = .{} };
 pub const WorkBegun = struct {
     agent: Entity,
     doing: comp.Busy.Doing,
@@ -120,10 +83,6 @@ pub const WorkBegun = struct {
     energy: f32 = 0,
     paid: Receipt = .{},
 };
-
-/// `agent` finished `doing` and `receipt` landed. For a build, `owned` is the count of the
-/// building raised after it; for labor, `first_good` is the first good it yielded that the
-/// agent held none of before.
 pub const WorkDone = struct {
     agent: Entity,
     doing: comp.Busy.Doing,
@@ -131,30 +90,15 @@ pub const WorkDone = struct {
     owned: u32 = 0,
     first_good: ?Tag = null,
 };
-
-/// `agent`'s work finished as nothing: the verb was lost mid-task.
 pub const WorkLost = struct { agent: Entity, doing: comp.Busy.Doing };
-
-/// `agent` abandoned raising a building with recipe `recipe` and `refund` came back.
-pub const BuildCancelled = struct { agent: Entity, recipe: Id, refund: Receipt = .{} };
-
-/// The building recipe `recipe` raises came within `agent`'s reach.
 pub const RecipeInReach = struct { agent: Entity, recipe: Id };
 
 // —— generators ———————————————————————————————————————————————————————————————————
 
-/// Move the agent's generator `building` to its next mode: on, auto, off, on
-/// (`systems/generators.zig`).
-pub const ToggleGenerator = struct { agent: Entity, building: Entity };
-
-/// Collect the cycle of the agent's generator `building`.
-pub const CollectGenerator = struct { agent: Entity, building: Entity };
-
-/// Attach the recipe at `slot` of the agent's generator `building` (`Generator.v`).
-pub const AttachRecipe = struct { agent: Entity, building: Entity, slot: u8 };
-
-/// `agent` collected the cycle of its generator `building`, running the recipe at `slot`.
-pub const Collected = struct { agent: Entity, building: Entity, slot: u8 };
+pub const GeneratorToggle = struct { agent: Entity, building: Entity };
+pub const GeneratorAttach = struct { agent: Entity, building: Entity, slot: u8 };
+pub const GeneratorCollect = struct { agent: Entity, building: Entity };
+pub const GeneratorCollected = struct { agent: Entity, building: Entity, slot: u8 };
 
 // —— goods ————————————————————————————————————————————————————————————————————————
 
@@ -171,30 +115,15 @@ pub const GoodBroke = struct { agent: Entity, good: Tag };
 
 // —— the body —————————————————————————————————————————————————————————————————————
 
-/// Set the metabolism rate; the handler clamps it into the configured band.
-pub const SetRation = struct { agent: Entity, rate: f32 };
-
-/// `agent`'s condition band changed.
+pub const RationSet = struct { agent: Entity, rate: f32 };
 pub const BandCrossed = struct { agent: Entity, from: Band, to: Band };
-
-/// `agent`'s larder emptied.
 pub const FoodRanOut = struct { agent: Entity };
-
-/// `agent` died.
 pub const Died = struct { agent: Entity };
 
 // —— trade ————————————————————————————————————————————————————————————————————————
 
-/// Take `lots` of the passerby's offer `quote` (`barter.resolve`), every line scaled by `lots`.
-pub const Barter = struct { agent: Entity, quote: market.Quote, lots: u16 };
-
-/// Take `lots` of the Coin Merchant's lot `lot`, an index into `res.zig`'s `merchant.lots`.
+pub const PasserbyTrade = struct { agent: Entity, quote: market.Quote, lots: u16 };
 pub const MerchantDeal = struct { agent: Entity, lot: u32, lots: u32 };
-
-/// `agent` traded with `with` in `direction`, moving `biomass_moved` materials (for a sell to
-/// the passerby, what it paid). A merchant trade names the lot by index in the merchant's
-/// records (`res.zig`'s `merchant.lots`) and how many lots it took. `acquired` is the good a buy
-/// from the passerby brought in, when it was one; `paid` is what the passerby paid for a sell.
 pub const Traded = struct {
     agent: Entity,
     with: Who,
@@ -205,17 +134,9 @@ pub const Traded = struct {
     lot: u32 = 0,
     lots: u32 = 0,
 };
-
-/// Raise the Exchange.
 pub const RaiseExchange = struct { agent: Entity };
-
-/// `agent` raised the Exchange.
 pub const ExchangeRaised = struct { agent: Entity };
-
-/// A visitor arrived.
 pub const Arrived = struct { who: Who };
-
-/// A visitor left.
 pub const Departed = struct { who: Who };
 
 // —— refusals —————————————————————————————————————————————————————————————————————

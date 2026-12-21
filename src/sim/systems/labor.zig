@@ -1,4 +1,4 @@
-//! The labor handler: `BeginLabor` events become `actions.begin` calls. A refused begin changes
+//! The labor handler: `ActionBegin` events become `actions.begin` calls. A refused begin changes
 //! nothing and is answered by `Refused`; one that begins emits `WorkBegun` from `actions.begin`.
 
 const std = @import("std");
@@ -12,10 +12,10 @@ const World = ecs.World;
 pub fn labor(
     w: *World,
     res: *Resources,
-    begin_labors: ecs.EventReader(events.BeginLabor, .labor),
+    action_begins: ecs.EventReader(events.ActionBegin, .labor),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (begin_labors.next()) |it| {
+    while (action_begins.next()) |it| {
         if (actions.begin(w, it.agent, res, it.recipe.slice())) |reason| {
             _ = refused.push(.{ .agent = it.agent, .event = .begin_labor, .reason = reason });
         }
@@ -40,8 +40,8 @@ test "labor refuses without mutating and emits Refused" {
     defer res.catalog.deinit();
     const e = w.spawn(.{ comp.Vigor{ .v = 1.7, .max = 10 }, comp.Holdings{} });
     res.events.update();
-    _ = res.events.writer(events.BeginLabor).push(.{ .agent = e, .recipe = Id.of("forage").? });
-    _ = res.events.writer(events.BeginLabor).push(.{ .agent = e, .recipe = Id.of("no_such_recipe").? });
+    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = Id.of("forage").? });
+    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = Id.of("no_such_recipe").? });
     ecs.run(&w, &res, labor);
 
     try testing.expect(!w.has(e, comp.Busy));
@@ -60,7 +60,7 @@ test "labor begins the work once and emits WorkBegun" {
     defer res.catalog.deinit();
     const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
     res.events.update();
-    _ = res.events.writer(events.BeginLabor).push(.{ .agent = e, .recipe = Id.of("forage").? });
+    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = Id.of("forage").? });
     ecs.run(&w, &res, labor);
     ecs.run(&w, &res, labor); // the event is consumed once
 

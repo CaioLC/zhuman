@@ -2,7 +2,7 @@
 //! clock, balances, a domain snapshot) and renders it through the production page. Reached with
 //! `HA_FIXTURE=<name>`; an unknown name lists the catalog and falls back to the first fixture.
 //!
-//! The harness holds `*const World` and seeds only by writing events (`NewRun`, `DebugPoke`). The
+//! The harness holds `*const World` and seeds only by writing events (`RunBegin`, `DebugPoke`). The
 //! seed's `hold` zeroes each tick's time, so every frame renders the seed as set.
 //!
 //! The `Spec` catalog and its events are pure and SDL-free, so the tests run them through the real
@@ -585,7 +585,7 @@ pub fn metricsOf(spec: Spec) uic.view.ViewMetrics {
 }
 
 /// The frame a fixture's screen first renders, when its run has reached the seeded state:
-/// `NewRun`, written on frame 1, begins the run at the top of tick 3 (`new_run` requests Act I in
+/// `RunBegin`, written on frame 1, begins the run at the top of tick 3 (`new_run` requests Act I in
 /// tick 2, and `begin_run` enters it in tick 3, the player with it); the seed and the state the
 /// build of frame 3 writes land in tick 4, and the state's transition applies at the top of tick
 /// 5. The tests hold every fixture to it.
@@ -602,7 +602,7 @@ const Pokes = struct {
 };
 
 /// Write this frame's events for `spec`, which the schedule's next tick applies. With no living
-/// player on the title, `NewRun`, as the title's New game asks; once the player lives, a
+/// player on the title, `RunBegin`, as the title's New game asks; once the player lives, a
 /// `DebugPoke` for the spec's state while the run stands in another with no transition pending,
 /// and the seed (`seed`) every frame. A frame's pokes still stand while the next frame writes its
 /// own, so a frame writes at most half the events store's capacity; the tests hold every fixture
@@ -610,7 +610,7 @@ const Pokes = struct {
 fn write(game: *ha.sim.res.Resources, world: *const World, spec: Spec) void {
     const living = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
     const player = living.get() orelse {
-        if (game.states.in(.title) and game.states.next == null) _ = game.events.writer(ha.sim.events.NewRun).push(.{});
+        if (game.states.in(.title) and game.states.next == null) _ = game.events.writer(ha.sim.events.RunBegin).push(.{});
         return;
     };
     const pokes = Pokes{ .writer = game.events.writer(DebugPoke), .agent = player[0] };

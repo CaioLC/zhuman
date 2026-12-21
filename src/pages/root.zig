@@ -81,7 +81,7 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
         ui_ctx.res.route = .game;
         // The harness samples the live player, so it begins a run if none has begun.
         const states = &ui_ctx.res.game.states;
-        if (states.in(.title) and states.next == null) _ = ui_ctx.res.game.events.writer(ha.sim.events.NewRun).push(.{});
+        if (states.in(.title) and states.next == null) _ = ui_ctx.res.game.events.writer(ha.sim.events.RunBegin).push(.{});
         return try withMenu(ui_ctx, try p_debug(ui_ctx, world));
     }
 

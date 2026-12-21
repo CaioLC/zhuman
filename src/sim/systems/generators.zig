@@ -1,7 +1,7 @@
 //! Generators: a building an agent holds whose `Generator` lists recipes runs one of them on its
 //! own, beside whatever work occupies its holder's body. Its state is the generator's, not the
 //! recipe's: one `GeneratorRun` on the building holds the attached recipe, the mode and the
-//! cycle's progress. The handlers for `ToggleGenerator`, `AttachRecipe` and `CollectGenerator`
+//! cycle's progress. The handlers for `GeneratorToggle`, `GeneratorAttach` and `GeneratorCollect`
 //! and the `generators` system that matures and auto-collects live here; reads are in
 //! `queries/generators.zig`.
 
@@ -25,17 +25,17 @@ const Reason = events.Refused.Reason;
 
 pub fn generators_toggle(
     w: *World,
-    toggle_generators: ecs.EventReader(events.ToggleGenerator, .generators),
+    generator_toggles: ecs.EventReader(events.GeneratorToggle, .generators),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (toggle_generators.next()) |it| {
+    while (generator_toggles.next()) |it| {
         if (toggle(w, it)) |reason| _ = refused.push(.{ .agent = it.agent, .event = .toggle_generator, .reason = reason });
     }
 }
 
 /// Move the agent's generator to its next mode; every mode keeps the progress. `unavailable`,
 /// changing nothing, for a building that is not the agent's generator or runs no recipe.
-fn toggle(w: *World, it: events.ToggleGenerator) ?Reason {
+fn toggle(w: *World, it: events.GeneratorToggle) ?Reason {
     const gen = generatorOf(w, it.agent, it.building) orelse return .unavailable;
     const was: comp.GeneratorRun = if (w.get(it.building, comp.GeneratorRun)) |r| r.* else .{};
     _ = running(gen, was) orelse return .unavailable;
@@ -46,10 +46,10 @@ fn toggle(w: *World, it: events.ToggleGenerator) ?Reason {
 
 pub fn generators_attach(
     w: *World,
-    attach_recipes: ecs.EventReader(events.AttachRecipe, .generators),
+    generator_attaches: ecs.EventReader(events.GeneratorAttach, .generators),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (attach_recipes.next()) |it| {
+    while (generator_attaches.next()) |it| {
         if (attach(w, it)) |reason| _ = refused.push(.{ .agent = it.agent, .event = .attach_recipe, .reason = reason });
     }
 }
@@ -58,7 +58,7 @@ pub fn generators_attach(
 /// swaps in and starts the cycle again; the mode stays the generator's. The one already running
 /// changes nothing. `unavailable`, changing nothing, for a building that is not the agent's
 /// generator or a slot its list does not have.
-fn attach(w: *World, it: events.AttachRecipe) ?Reason {
+fn attach(w: *World, it: events.GeneratorAttach) ?Reason {
     const gen = generatorOf(w, it.agent, it.building) orelse return .unavailable;
     if (it.slot >= gen.v.len) return .unavailable;
     const was: comp.GeneratorRun = if (w.get(it.building, comp.GeneratorRun)) |r| r.* else .{};
@@ -74,11 +74,11 @@ pub fn generators_collect(
     cat: *const roster.Catalog,
     cfg: *const res_mod.Config,
     sim: *const res_mod.Sim,
-    collect_generators: ecs.EventReader(events.CollectGenerator, .generators),
-    collected: ecs.EventWriter(events.Collected),
+    generator_collects: ecs.EventReader(events.GeneratorCollect, .generators),
+    collected: ecs.EventWriter(events.GeneratorCollected),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (collect_generators.next()) |it| {
+    while (generator_collects.next()) |it| {
         if (collectIntent(w, cat, cfg, sim.difficulty, it, collected)) |reason| {
             _ = refused.push(.{ .agent = it.agent, .event = .collect_generator, .reason = reason });
         }
@@ -87,7 +87,7 @@ pub fn generators_collect(
 
 /// The player's collection: refuses unless the cycle is ready, then collects it. It never
 /// creates or inspects `Busy`, so collecting does not interrupt other work.
-fn collectIntent(w: *World, cat: *const roster.Catalog, cfg: *const res_mod.Config, d: res_mod.Difficulty, it: events.CollectGenerator, collected: ecs.EventWriter(events.Collected)) ?Reason {
+fn collectIntent(w: *World, cat: *const roster.Catalog, cfg: *const res_mod.Config, d: res_mod.Difficulty, it: events.GeneratorCollect, collected: ecs.EventWriter(events.GeneratorCollected)) ?Reason {
     _ = generatorOf(w, it.agent, it.building) orelse return .unavailable;
     const q = quote(w, cat, cfg, d, it.building) orelse return .unavailable;
     switch (q.standing) {
@@ -111,7 +111,7 @@ pub fn generators(
     cfg: *const res_mod.Config,
     sim: *const res_mod.Sim,
     time: *const res_mod.Time,
-    collected: ecs.EventWriter(events.Collected),
+    collected: ecs.EventWriter(events.GeneratorCollected),
 ) void {
     var due: [ecs.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
@@ -136,8 +136,8 @@ pub fn generators(
 }
 
 /// Collect one ready cycle, the one path for a player's and an `auto` collection: take the
-/// recipe's energy from the holder's vigor, start the cycle again and emit `Collected`.
-fn collect(w: *World, holder: Entity, building: Entity, q: Quote, collected: ecs.EventWriter(events.Collected)) void {
+/// recipe's energy from the holder's vigor, start the cycle again and emit `GeneratorCollected`.
+fn collect(w: *World, holder: Entity, building: Entity, q: Quote, collected: ecs.EventWriter(events.GeneratorCollected)) void {
     std.debug.assert(q.ready());
     w.get(holder, comp.Vigor).?.v -= q.energy;
     ensure(w, building).progress = 0;
@@ -214,17 +214,17 @@ const Rig = struct {
     }
 
     fn toggle(self: *Rig, building: Entity) void {
-        _ = self.res.events.writer(events.ToggleGenerator).push(.{ .agent = self.agent, .building = building });
+        _ = self.res.events.writer(events.GeneratorToggle).push(.{ .agent = self.agent, .building = building });
         ecs.run(&self.w, &self.res, generators_toggle);
     }
 
     fn attachSlot(self: *Rig, building: Entity, slot: u8) void {
-        _ = self.res.events.writer(events.AttachRecipe).push(.{ .agent = self.agent, .building = building, .slot = slot });
+        _ = self.res.events.writer(events.GeneratorAttach).push(.{ .agent = self.agent, .building = building, .slot = slot });
         ecs.run(&self.w, &self.res, generators_attach);
     }
 
     fn collectNow(self: *Rig, building: Entity) void {
-        _ = self.res.events.writer(events.CollectGenerator).push(.{ .agent = self.agent, .building = building });
+        _ = self.res.events.writer(events.GeneratorCollect).push(.{ .agent = self.agent, .building = building });
         ecs.run(&self.w, &self.res, generators_collect);
     }
 
@@ -329,7 +329,7 @@ test "the update matures a running generator up to its cycle, and an off one kee
     try testing.expectEqual(Standing.charging, quote(&rig.w, &rig.res.catalog, &rig.res.config, .temperate, rig.bed).?.standing);
     rig.advance(rig.cycle());
     try testing.expectEqual(rig.cycle(), rig.runOf(rig.bed).progress); // capped at the cycle
-    try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.Collected)); // `on` waits
+    try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.GeneratorCollected)); // `on` waits
 
     rig.toggle(rig.bed);
     rig.toggle(rig.bed); // off
@@ -355,7 +355,7 @@ test "collect takes the energy, starts the cycle again and emits Collected; refu
     try testing.expectEqual(10 - rig.garden().cost.energy, rig.w.get(rig.agent, comp.Vigor).?.v); // the energy paid
     try testing.expectEqual(@as(f32, 0), rig.runOf(rig.bed).progress);
     var cursor: u64 = 0;
-    try testing.expectEqual(events.Collected{ .agent = rig.agent, .building = rig.bed, .slot = 0 }, rig.res.events.readerAt(events.Collected, &cursor).next().?);
+    try testing.expectEqual(events.GeneratorCollected{ .agent = rig.agent, .building = rig.bed, .slot = 0 }, rig.res.events.readerAt(events.GeneratorCollected, &cursor).next().?);
 }
 
 test "an auto generator collects itself when ready, and waits while its holder cannot pay the energy" {
@@ -366,12 +366,12 @@ test "an auto generator collects itself when ready, and waits while its holder c
     rig.toggle(rig.bed); // auto
     rig.w.get(rig.agent, comp.Vigor).?.v = rig.garden().cost.energy; // the energy would take vigor to zero
     rig.advance(rig.cycle());
-    try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.Collected));
+    try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.GeneratorCollected));
     try testing.expectEqual(Standing.energy, quote(&rig.w, &rig.res.catalog, &rig.res.config, .temperate, rig.bed).?.standing);
 
     rig.w.get(rig.agent, comp.Vigor).?.v = 10;
     rig.advance(0);
-    try testing.expectEqual(@as(usize, 1), rig.res.events.len(events.Collected));
+    try testing.expectEqual(@as(usize, 1), rig.res.events.len(events.GeneratorCollected));
     try testing.expectEqual(@as(f32, 0), rig.runOf(rig.bed).progress);
     try testing.expectEqual(comp.GeneratorRun.Mode.auto, rig.runOf(rig.bed).mode);
 }

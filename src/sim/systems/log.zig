@@ -5,8 +5,8 @@
 //! its recipe raises. It reads the event types in the order the frame writes them (a load's,
 //! then a transition's, then the handlers', then the tick's in tick order), so one agent's lines
 //! land in the order they happened. An event no line describes (`GoodsChanged`, an upward
-//! `BandCrossed`, a build's beginning, `ActEnded`, whose curtain is the UI's, `Saved`, whose note
-//! is the menu's) is read and passed over.
+//! `BandCrossed`, a build's beginning, `ActEnded`, whose curtain is the UI's, `RunSaveSuccess`,
+//! whose note is the menu's) is read and passed over.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -22,7 +22,7 @@ const Id = @import("../kernel/text.zig").Id;
 /// recipe a collected generator ran.
 pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void {
     // The slot loaded, then the records the roster no longer has.
-    var loaded = ev.reader(events.Loaded, .log);
+    var loaded = ev.reader(events.RunLoadSuccess, .log);
     while (loaded.next()) |f| {
         var buf: [64]u8 = undefined;
         sim.log.push(.normal, std.mem.print(&buf, "Loaded slot {d}.", .{@as(u32, f.slot) + 1}) catch "Loaded.");
@@ -30,8 +30,8 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         if (f.dropped > 1) sim.log.push(.warn, std.mem.print(&buf, "{d} records in the save are gone from the roster.", .{f.dropped}) catch "Records in the save are gone from the roster.");
     }
 
-    var run_begun = ev.reader(events.RunBegun, .log);
-    while (run_begun.next()) |_| sim.log.push(.dim, res_mod.opening_line);
+    var started = ev.reader(events.RunStarted, .log);
+    while (started.next()) |_| sim.log.push(.dim, res_mod.opening_line);
 
     var begun = ev.reader(events.WorkBegun, .log);
     while (begun.next()) |f| switch (f.doing) {
@@ -61,7 +61,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         }) catch "You gave up on the build.");
     }
 
-    var collected = ev.reader(events.Collected, .log);
+    var collected = ev.reader(events.GeneratorCollected, .log);
     while (collected.next()) |f| {
         const name = recipeName(w, cat, f.building, f.slot) orelse "A generator's";
         var buf: [120]u8 = undefined;
@@ -172,7 +172,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
     while (changed.next()) |_| {}
     var ended = ev.reader(events.ActEnded, .log);
     while (ended.next()) |_| {}
-    var saved = ev.reader(events.Saved, .log);
+    var saved = ev.reader(events.RunSaveSuccess, .log);
     while (saved.next()) |_| {}
     var refused = ev.reader(events.Refused, .log);
     while (refused.next()) |_| {}
@@ -270,7 +270,6 @@ fn expectLine(rig: *const Rig, i: usize, tone: Tone, text: []const u8) !void {
     try testing.expectEqual(tone, rig.res.sim.log.get(i).tone);
 }
 
-
 test "the body's events: food ran out, a fall in band, death; a climb is silent" {
     var rig = try Rig.init();
     defer rig.deinit();
@@ -347,8 +346,8 @@ test "a cancelled build names its salvage; a collected cycle names its recipe" {
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     const bed = w.spawn(.{ comp.Owner{ .holder = 0, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
-    rig.emit(events.Collected{ .agent = 0, .building = bed, .slot = 0 });
-    rig.emit(events.Collected{ .agent = 0, .building = bed + 1, .slot = 0 }); // gone
+    rig.emit(events.GeneratorCollected{ .agent = 0, .building = bed, .slot = 0 });
+    rig.emit(events.GeneratorCollected{ .agent = 0, .building = bed + 1, .slot = 0 }); // gone
     ecs.run(&w, &rig.res, log);
     try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
     try expectLine(&rig, 3, .warn, "You gave up on the WireSnares. Salvaged 5 Wood.");
@@ -407,13 +406,13 @@ test "a broken good, a building in reach; GoodsChanged says nothing" {
     try expectLine(&rig, 0, .good, "A new building is within reach: Coop.");
 }
 
-test "Loaded: the slot, then the records the roster no longer has; Saved says nothing" {
+test "RunLoadSuccess: the slot, then the records the roster no longer has; RunSaveSuccess says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
-    rig.emit(events.Saved{ .slot = 0 });
-    rig.emit(events.Loaded{ .slot = 0, .dropped = 0 });
-    rig.emit(events.Loaded{ .slot = 1, .dropped = 1 });
-    rig.emit(events.Loaded{ .slot = 2, .dropped = 3 });
+    rig.emit(events.RunSaveSuccess{ .slot = 0 });
+    rig.emit(events.RunLoadSuccess{ .slot = 0, .dropped = 0 });
+    rig.emit(events.RunLoadSuccess{ .slot = 1, .dropped = 1 });
+    rig.emit(events.RunLoadSuccess{ .slot = 2, .dropped = 3 });
     try rig.run();
     try testing.expectEqual(@as(usize, 5), rig.res.sim.log.count);
     try expectLine(&rig, 4, .normal, "Loaded slot 1.");
@@ -423,10 +422,10 @@ test "Loaded: the slot, then the records the roster no longer has; Saved says no
     try expectLine(&rig, 0, .warn, "3 records in the save are gone from the roster.");
 }
 
-test "RunBegun: the opening line, dim; ActEnded says nothing" {
+test "RunStarted: the opening line, dim; ActEnded says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
-    rig.emit(events.RunBegun{});
+    rig.emit(events.RunStarted{});
     rig.emit(events.ActEnded{ .act = .act_one });
     try rig.run();
     try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);

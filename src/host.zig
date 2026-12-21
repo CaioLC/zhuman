@@ -292,8 +292,8 @@ pub const Dev = struct {
 /// The save slots as the slot list shows them: what each of the saves folder's files holds
 /// (`sim.res.saves`; the folder is `game.saves_dir`, which the host opens at startup, null when
 /// saving is unavailable), and the host's cursors on the save handlers' events. A slot click in the
-/// session menu or the title's Continue writes `SaveRun` or `LoadRun`, the tick carries it out
-/// (`sim/systems/save.zig`), and the host hears `Saved`, `Loaded` and their refusals after it
+/// session menu or the title's Continue writes `RunSave` or `RunLoad`, the tick carries it out
+/// (`sim/systems/save.zig`), and the host hears `RunSaveSuccess`, `RunLoadSuccess` and their refusals after it
 /// (`main.zig`); the file format is `sim/formats/save_file.zig`.
 pub const SaveSlots = struct {
     pub const count = simres.saves.slot_count;
@@ -305,7 +305,7 @@ pub const SaveSlots = struct {
 
     /// What each slot's file holds, null for an empty slot.
     slots: [count]?savemod.Summary = @splat(null),
-    /// The host's cursors on `Saved`, `Loaded` and `Refused`.
+    /// The host's cursors on `RunSaveSuccess`, `RunLoadSuccess` and `Refused`.
     heard: Heard = .{},
 
     /// Read what each slot's file holds, through the simulation's I/O, saves folder and allocator

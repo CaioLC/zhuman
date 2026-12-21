@@ -204,7 +204,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const priced_ration = rationFor(&res.config, met.base_rate, foodPerEnergy(cat, &res.config, d, path, kit));
     const ration = if (buying) @min(priced_ration, suppliedRation(&res.config, met.base_rate)) else priced_ration;
     const rate: f32 = if (food < 0.5) res.config.metabolism_rate_min else ration;
-    if (met.rate != rate) push(res, events.SetRation{ .agent = e, .rate = rate });
+    if (met.rate != rate) push(res, events.RationSet{ .agent = e, .rate = rate });
     const eats_a_day = met.base_rate * rate;
 
     // The next step: the first of the order not done, then the shelter. A step is a building to
@@ -244,7 +244,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
         // The tool, as soon as it can be paid for.
         if (next_tool) |tool| {
             const q = market.buy_quote(enc, &res.config, tool.ware);
-            if (market.takeable(&q, enc, food, biomass)) push(res, events.Barter{ .agent = e, .quote = q, .lots = 1 });
+            if (market.takeable(&q, enc, food, biomass)) push(res, events.PasserbyTrade{ .agent = e, .quote = q, .lots = 1 });
         }
         switch (path) {
             .generalist => {},
@@ -255,7 +255,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
                 const q = market.sell_quote(enc, &res.config, .food);
                 const spare = @floor(@max(0, food - keep));
                 const lots: u16 = @intFromFloat(@min(spare, @as(f32, @floatFromInt(q.stock))));
-                if (lots > 0) push(res, events.Barter{ .agent = e, .quote = q, .lots = lots });
+                if (lots > 0) push(res, events.PasserbyTrade{ .agent = e, .quote = q, .lots = lots });
             },
             // The woodcutter buys the days of eating ahead, or the roof's larder out of what
             // the roof itself leaves.
@@ -266,7 +266,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
                 const short = @ceil(@max(0, want - food));
                 const purse = if (roofing) @max(0, biomass - roof.biomass) else biomass;
                 const lots: u16 = @intFromFloat(@min(short, @min(@floor(purse / price), @as(f32, @floatFromInt(q.stock)))));
-                if (lots > 0 and food < want - 1) push(res, events.Barter{ .agent = e, .quote = q, .lots = lots });
+                if (lots > 0 and food < want - 1) push(res, events.PasserbyTrade{ .agent = e, .quote = q, .lots = lots });
             },
         }
     }
@@ -336,11 +336,11 @@ fn tend(w: *const World, res: *Resources, e: Entity, r: *const Recipe) bool {
     const run: comp.GeneratorRun = if (w.get(building, comp.GeneratorRun)) |it| it.* else .{};
     const attached = generators.running(gen, run);
     if (attached == null or attached.? != slot) {
-        push(res, events.AttachRecipe{ .agent = e, .building = building, .slot = slot });
+        push(res, events.GeneratorAttach{ .agent = e, .building = building, .slot = slot });
     } else if (run.mode == .off) {
-        push(res, events.ToggleGenerator{ .agent = e, .building = building });
+        push(res, events.GeneratorToggle{ .agent = e, .building = building });
     } else if (generators.quote(w, cat, &res.config, res.sim.difficulty, building)) |q| switch (q.standing) {
-        .ready => push(res, events.CollectGenerator{ .agent = e, .building = building }),
+        .ready => push(res, events.GeneratorCollect{ .agent = e, .building = building }),
         .energy => return true,
         .off, .charging => {},
     };
@@ -359,7 +359,7 @@ fn begin(w: *const World, res: *Resources, e: Entity, id: []const u8) void {
     // And with vigor to spare after the work is paid: a body worked to its last breath dies of
     // the first missed meal.
     if (!starving and vigor.v - v.verb.cost.energy < vigor_reserve) return;
-    push(res, events.BeginLabor{ .agent = e, .recipe = roster.id_of(r) });
+    push(res, events.ActionBegin{ .agent = e, .recipe = roster.id_of(r) });
 }
 
 /// How a scripted run ended: the day the shelter stood, or where it stopped.
@@ -386,7 +386,7 @@ fn play(path: Path, seed: u64, days: f32) !Outcome {
     // A new run, as the title's button writes it: the next tick enters Act I and spawns the
     // player at the spawn baselines (`run.begin_run`: its start food, 10 vigor, forage and
     // scavenge).
-    push(&res, events.NewRun{});
+    push(&res, events.RunBegin{});
     schedule.tick(&w, &res);
     schedule.tick(&w, &res);
     try std.testing.expect(res.states.in(.act_one));

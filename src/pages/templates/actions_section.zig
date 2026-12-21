@@ -454,7 +454,7 @@ fn kindToggles(top: El, list: []const Entry, st: *CatalogState) !void {
 /// building's tag (`@intFromEnum`, as `RecipeState.bi` holds it).
 pub const Pane = struct { el: El, pick: ?u16 = null };
 
-/// Build the pane for agent `e`. A ready verb tile's click writes `BeginLabor` for its verb; a
+/// Build the pane for agent `e`. A ready verb tile's click writes `ActionBegin` for its verb; a
 /// generator tile collects and cycles its mode itself (`generator_tile`), and its pick is the
 /// pane's `pick`. `catalog_state` and
 /// `search_owner` keep the query and the kind on an always-built owner when given; without them
@@ -527,7 +527,7 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
             } else null,
             .verb => |v| blk: {
                 const tl = try action_tile_mod.action_tile(lane, world, e, v.recipe, v.quote, pace, hide);
-                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = e, .recipe = roster.id_of(v.recipe) });
+                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .agent = e, .recipe = roster.id_of(v.recipe) });
                 break :blk tl;
             },
         };

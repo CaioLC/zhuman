@@ -6,7 +6,7 @@
 const ecs = @import("ecs");
 
 /// Where the run is. `title` is before a run has begun; it is the first tag, so a fresh
-/// `sim.Resources{}` begins there. `game_over` is terminal: no player, one way out (`NewRun`).
+/// `sim.Resources{}` begins there. `game_over` is terminal: no player, one way out (`RunBegin`).
 pub const GameState = enum {
     title,
     act_one,

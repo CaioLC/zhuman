@@ -184,7 +184,7 @@ fn logHas(res: *const Resources, text: []const u8) bool {
 }
 
 fn newRun(w: *ecs.World, res: *Resources) void {
-    _ = res.events.writer(events.NewRun).push(.{});
+    _ = res.events.writer(events.RunBegin).push(.{});
     tick(w, res);
     tick(w, res);
 }
@@ -243,7 +243,7 @@ test "paused, the events apply and nothing spends time" {
     const e = player(&w);
     res.time.dt = 0;
     const elapsed = res.sim.elapsed;
-    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 1.5 });
+    _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = 1.5 });
     tick(&w, &res);
     try testing.expectApproxEqAbs(@as(f32, 1.5), w.get(e, comp.Metabolism).?.rate, 1e-6);
     try testing.expectEqual(elapsed, res.sim.elapsed);
@@ -259,7 +259,7 @@ test "paused, a handler's event still becomes its log line before it expires" {
     res.time.dt = 0;
     // Beginning labor writes a line: what it paid.
     const lines = res.sim.log.count;
-    _ = res.events.writer(events.BeginLabor).push(.{ .agent = e, .recipe = Id.of("forage").? });
+    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = Id.of("forage").? });
     tick(&w, &res); // the handler begins the work and the log words WorkBegun, paused
     try testing.expect(w.has(e, comp.Busy));
     try testing.expectEqual(lines + 1, res.sim.log.count);
@@ -280,7 +280,7 @@ test "a load lands before the transition and the sets: the saved run, read by no
     const e = player(&w);
     const rate = w.get(e, comp.Metabolism).?.rate;
     const elapsed = res.sim.elapsed;
-    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    _ = res.events.writer(events.RunSave).push(.{ .slot = 0 });
     tick(&w, &res); // the save comes before this tick's update set spends its time
     try testing.expect(res.sim.elapsed > elapsed);
 
@@ -288,14 +288,14 @@ test "a load lands before the transition and the sets: the saved run, read by no
     // the tick the load lands in.
     for (0..5) |_| tick(&w, &res);
     res.states.set(.game_over);
-    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 2 });
-    _ = res.events.writer(events.LoadRun).push(.{ .slot = 0 });
+    _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = 2 });
+    _ = res.events.writer(events.RunLoad).push(.{ .slot = 0 });
     tick(&w, &res);
     try testing.expect(res.states.in(.act_one));
     try testing.expectEqual(@as(?GameState, null), res.states.next);
     try testing.expectEqual(elapsed, res.sim.elapsed); // no update set ran
     try testing.expectEqual(rate, w.get(player(&w), comp.Metabolism).?.rate); // the event was not read
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.Loaded)); // for the host, after the tick
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.RunLoadSuccess)); // for the host, after the tick
     try testing.expectEqualStrings("Loaded slot 1.", res.sim.log.get(0).text()); // worded in the loaded act's handle set
 }
 
@@ -308,7 +308,7 @@ test "a save comes before the transition: one asked for while a transition is pe
     defer res.catalog.deinit();
     newRun(&w, &res);
     res.states.set(.act_one); // a restart, which the tick would apply before any set
-    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    _ = res.events.writer(events.RunSave).push(.{ .slot = 0 });
     tick(&w, &res);
     var cursor: u64 = 0;
     const refused = res.events.readerAt(events.Refused, &cursor).next().?;

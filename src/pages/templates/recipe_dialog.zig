@@ -9,7 +9,7 @@
 //! The page keeps the dialog's state (`uic.UiState.RecipeState`) on an always-built owner and
 //! opens it on a generator tile's pick (`actions_section.Pane.pick`), the generator named by its
 //! building's tag (`RecipeState.bi` holds `@intFromEnum` of it); `recipe_overlay` builds it while
-//! it is open, writes `AttachRecipe` for a pick and closes it.
+//! it is open, writes `GeneratorAttach` for a pick and closes it.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -213,7 +213,7 @@ pub fn recipe_dialog(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity
 }
 
 /// The dialog while `st` is open: it builds over the page for the generator `st` names, writes
-/// `AttachRecipe` for a recipe other than the one running, and closes on a pick, ×, CLOSE or
+/// `GeneratorAttach` for a recipe other than the one running, and closes on a pick, ×, CLOSE or
 /// Escape. A generator the agent no longer holds, or one with nothing to choose, closes it.
 /// Returns the dialog's root while it stays open, for the page to list after its shell.
 pub fn recipe_overlay(ctx: *UiCtx, world: *const World, e: Entity, st: *RecipeState) !?*uic.Node {
@@ -224,7 +224,7 @@ pub fn recipe_overlay(ctx: *UiCtx, world: *const World, e: Entity, st: *RecipeSt
     };
     const res = try recipe_dialog_of(ctx, "recipes", world, e, held);
     if (res.pick) |slot| if (held.running != slot) {
-        _ = ctx.res.game.events.writer(ha.sim.events.AttachRecipe).push(.{ .agent = e, .building = held.building, .slot = slot });
+        _ = ctx.res.game.events.writer(ha.sim.events.GeneratorAttach).push(.{ .agent = e, .building = held.building, .slot = slot });
     };
     if (res.dismissed) st.* = .{};
     return if (st.open) res.root else null;

@@ -239,7 +239,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                     .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.action_tile_height },
                     .flow = .{ .dir = .column, .main = .center },
                 }, .{});
-                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.BeginLabor).push(.{ .agent = a[0], .recipe = ha.sim.formats.roster.id_of(forage) });
+                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .agent = a[0], .recipe = ha.sim.formats.roster.id_of(forage) });
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});

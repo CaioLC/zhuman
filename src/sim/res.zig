@@ -125,7 +125,7 @@ pub const Sim = struct {
     }
 };
 
-/// The opening line every run begins with; the log words `RunBegun` as it.
+/// The opening line every run begins with; the log words `RunStarted` as it.
 pub const opening_line = "You wake alone. Cold. Hungry.";
 
 /// Global data available to all game systems and UI
@@ -160,7 +160,7 @@ pub const Resources = struct {
 };
 
 /// The save slots: `slot_count` files in the saves folder (`Resources.saves_dir`), one run each,
-/// as `save_file.zig` writes it. `systems/save.zig` writes and reads them (`SaveRun`, `LoadRun`);
+/// as `save_file.zig` writes it. `systems/save.zig` writes and reads them (`RunSave`, `RunLoad`);
 /// the host lists what each holds.
 pub const saves = struct {
     pub const slot_count = 3;

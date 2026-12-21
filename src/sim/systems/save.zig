@@ -1,7 +1,7 @@
-//! `save` — the run's save and load: the handlers of `SaveRun` and `LoadRun`, and the run made
+//! `save` — the run's save and load: the handlers of `RunSave` and `RunLoad`, and the run made
 //! into the shape of its save file (`save_file.zig`) and back.
 //!
-//! `save_run` and `load_run` handle `SaveRun` and `LoadRun`; `capture` and `apply` turn the run
+//! `save_run` and `load_run` handle `RunSave` and `RunLoad`; `capture` and `apply` turn the run
 //! into a `Save` and back. They run in `tick`, before the schedule's sets.
 //!
 //! A load drops every event written before it, because those name entities of a run that is
@@ -38,17 +38,17 @@ const plain = save_file.plain;
 const version = save_file.version;
 const v4_hand_axe = save_file.v4_hand_axe;
 
-/// Read `SaveRun` and write the run to each slot asked for, answering each with `Saved`, or with
+/// Read `RunSave` and write the run to each slot asked for, answering each with `RunSaveSuccess`, or with
 /// `Refused` when the run cannot be saved now or there is nowhere to save it (`cannot_save`), and
 /// when the file could not be written (`write_failed`).
 pub fn save_run(
     w: *const World,
     res: *const Resources,
-    save_runs: ecs.EventReader(events.SaveRun, .save),
-    saved: ecs.EventWriter(events.Saved),
+    run_saves: ecs.EventReader(events.RunSave, .save),
+    saved: ecs.EventWriter(events.RunSaveSuccess),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (save_runs.next()) |it| {
+    while (run_saves.next()) |it| {
         if (writeRun(w, res, it.slot)) |reason| {
             _ = refused.push(.{ .agent = null, .event = .{ .save_run = it.slot }, .reason = reason });
         } else _ = saved.push(.{ .slot = it.slot });
@@ -71,19 +71,19 @@ fn writeRun(w: *const World, res: *const Resources, slot: u8) ?Reason {
     return null;
 }
 
-/// Read `LoadRun` and replace the run with the save in the slot asked for (the last, when several
-/// were), answering `Loaded`, or `Refused` when the slot's file cannot be read (`read_failed`),
+/// Read `RunLoad` and replace the run with the save in the slot asked for (the last, when several
+/// were), answering `RunLoadSuccess`, or `Refused` when the slot's file cannot be read (`read_failed`),
 /// the run left as it was. A load drops every event written before it and stills the tick's time
 /// (`time.dt`), so nothing after it reads the run that is gone and the run begins as it was saved.
 pub fn load_run(
     w: *World,
     res: *Resources,
-    load_runs: ecs.EventReader(events.LoadRun, .load),
-    loaded: ecs.EventWriter(events.Loaded),
+    run_loads: ecs.EventReader(events.RunLoad, .load),
+    loaded: ecs.EventWriter(events.RunLoadSuccess),
     refused: ecs.EventWriter(events.Refused),
 ) void {
     var asked: ?u8 = null;
-    while (load_runs.next()) |it| asked = it.slot;
+    while (run_loads.next()) |it| asked = it.slot;
     const slot = asked orelse return;
     var file = readSlot(res, slot) orelse {
         _ = refused.push(.{ .agent = null, .event = .{ .load_run = slot }, .reason = .read_failed });
@@ -710,7 +710,7 @@ test "write then read through a directory; peek gives the act, the day and the p
     try testing.expectEqual(save_file.Summary{ .act = 1, .day = 62, .people = 1 }, got);
 }
 
-test "SaveRun writes the slot it names, and LoadRun reads it back into an equal run" {
+test "RunSave writes the slot it names, and RunLoad reads it back into an equal run" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var res = try keeping(tmp.dir);
@@ -718,9 +718,9 @@ test "SaveRun writes the slot it names, and LoadRun reads it back into an equal 
     var w = try World.init(testing.allocator);
     defer w.deinit();
     _ = seedRun(&res, &w);
-    _ = res.events.writer(events.SaveRun).push(.{ .slot = 1 });
+    _ = res.events.writer(events.RunSave).push(.{ .slot = 1 });
     ecs.run(&w, &res, save_run);
-    try testing.expectEqual(@as(?events.Saved, .{ .slot = 1 }), try only(&res, events.Saved));
+    try testing.expectEqual(@as(?events.RunSaveSuccess, .{ .slot = 1 }), try only(&res, events.RunSaveSuccess));
     try tmp.dir.access(testing.io, res_mod.saves.slotFile(1), .{});
 
     var res2 = try keeping(tmp.dir);
@@ -729,9 +729,9 @@ test "SaveRun writes the slot it names, and LoadRun reads it back into an equal 
     defer w2.deinit();
     _ = spawnPlayer(&w2); // what the load replaces
     res2.states.set(.act_two);
-    _ = res2.events.writer(events.LoadRun).push(.{ .slot = 1 });
+    _ = res2.events.writer(events.RunLoad).push(.{ .slot = 1 });
     ecs.run(&w2, &res2, load_run);
-    try testing.expectEqual(@as(?events.Loaded, .{ .slot = 1, .dropped = 0 }), try only(&res2, events.Loaded));
+    try testing.expectEqual(@as(?events.RunLoadSuccess, .{ .slot = 1, .dropped = 0 }), try only(&res2, events.RunLoadSuccess));
     try expectWorldsEqual(&w, &w2);
     try expectSimsEqual(&res.sim, &res2.sim);
     try testing.expectEqual(GameState.act_one, res2.states.current);
@@ -747,11 +747,11 @@ test "a SaveRun the run cannot take writes nothing and is refused" {
     defer w.deinit();
     _ = spawnPlayer(&w);
     // On the title, then in an act with a transition pending.
-    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    _ = res.events.writer(events.RunSave).push(.{ .slot = 0 });
     ecs.run(&w, &res, save_run);
     res.states = .{ .current = .act_one };
     res.states.set(.act_two);
-    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    _ = res.events.writer(events.RunSave).push(.{ .slot = 0 });
     ecs.run(&w, &res, save_run);
 
     var cursor: u64 = 0;
@@ -759,7 +759,7 @@ test "a SaveRun the run cannot take writes nothing and is refused" {
     const refused = events.Refused{ .agent = null, .event = .{ .save_run = 0 }, .reason = .cannot_save };
     try testing.expectEqual(refused, refusals.next().?);
     try testing.expectEqual(refused, refusals.next().?);
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Saved));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.RunSaveSuccess));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, res_mod.saves.slotFile(0), .{}));
 }
 
@@ -773,17 +773,17 @@ test "a LoadRun of an empty slot is refused and leaves the run as it was" {
     const e = seedRun(&res, &w);
     const next_id = w.next_id;
     res.time.dt = 0.05;
-    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 2 });
-    _ = res.events.writer(events.LoadRun).push(.{ .slot = 2 });
+    _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = 2 });
+    _ = res.events.writer(events.RunLoad).push(.{ .slot = 2 });
     ecs.run(&w, &res, load_run);
     try testing.expectEqual(@as(?events.Refused, .{ .agent = null, .event = .{ .load_run = 2 }, .reason = .read_failed }), try only(&res, events.Refused));
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Loaded));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.RunLoadSuccess));
     try testing.expectEqual(next_id, w.next_id);
     try testing.expectEqual(@as(f32, 7.3), w.get(e, comp.Vigor).?.v);
     try testing.expectEqual(@as(f32, 1234.5), res.sim.elapsed);
     try testing.expectEqual(GameState.act_one, res.states.current);
     try testing.expectEqual(@as(f32, 0.05), res.time.dt);
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.SetRation)); // the run's events stand
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.RationSet)); // the run's events stand
 }
 
 test "after a load no handler reads an event written before it" {
@@ -795,20 +795,20 @@ test "after a load no handler reads an event written before it" {
     defer w.deinit();
     const e = seedRun(&res, &w);
     const rate = w.get(e, comp.Metabolism).?.rate;
-    _ = res.events.writer(events.SaveRun).push(.{ .slot = 0 });
+    _ = res.events.writer(events.RunSave).push(.{ .slot = 0 });
     ecs.run(&w, &res, save_run);
 
     // An event of the run the load replaces, naming its player by the id the loaded player
     // takes too.
     res.time.dt = 0.05;
-    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 2 });
-    _ = res.events.writer(events.LoadRun).push(.{ .slot = 0 });
+    _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = 2 });
+    _ = res.events.writer(events.RunLoad).push(.{ .slot = 0 });
     ecs.run(&w, &res, load_run);
     ecs.run(&w, &res, ration.ration);
     try testing.expect(w.has(e, tags.Player));
     try testing.expectEqual(rate, w.get(e, comp.Metabolism).?.rate);
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.SetRation));
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Saved)); // an event from before goes too
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.Loaded));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.RationSet));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.RunSaveSuccess)); // an event from before goes too
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.RunLoadSuccess));
     try testing.expectEqual(@as(f32, 0), res.time.dt); // and the tick spends no time
 }

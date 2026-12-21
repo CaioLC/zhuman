@@ -7,7 +7,7 @@
 //! that confirm.
 //!
 //! A click on an empty save slot or a filled load slot asks for the save or the load, writing
-//! `SaveRun` or `LoadRun`; a click on a filled save slot opens the overwrite confirmation, whose
+//! `RunSave` or `RunLoad`; a click on a filled save slot opens the overwrite confirmation, whose
 //! OVERWRITE asks for the save. The next tick carries it out, and the host, hearing its outcome,
 //! leaves the flash the menu screen shows. While the curtain is open no save is asked for: the
 //! flash says it cannot be made now. With no saves folder every slot is disabled and the footer
@@ -173,11 +173,11 @@ fn ask(ctx: *uic.UiCtx, saving: bool, at: u8) void {
     menu.overwrite_slot = null;
     menu.screen = .menu;
     if (!saving) {
-        _ = ctx.res.game.events.writer(ha.sim.events.LoadRun).push(.{ .slot = at });
+        _ = ctx.res.game.events.writer(ha.sim.events.RunLoad).push(.{ .slot = at });
     } else if (ctx.res.curtain.open) {
         menu.setFlash(res_mod.SaveSlots.cannot_save);
     } else {
-        _ = ctx.res.game.events.writer(ha.sim.events.SaveRun).push(.{ .slot = at });
+        _ = ctx.res.game.events.writer(ha.sim.events.RunSave).push(.{ .slot = at });
     }
 }
 

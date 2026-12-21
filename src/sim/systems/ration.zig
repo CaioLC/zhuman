@@ -1,4 +1,4 @@
-//! The ration handler: a `SetRation` event sets the agent's metabolism rate, clamped into the
+//! The ration handler: a `RationSet` event sets the agent's metabolism rate, clamped into the
 //! configured band by `Config.clampMetabolism`, the one place a rate is made legal. An agent with
 //! no metabolism refuses it with `Refused`.
 
@@ -13,10 +13,10 @@ const World = ecs.World;
 pub fn ration(
     w: *World,
     cfg: *const res_mod.Config,
-    set_rations: ecs.EventReader(events.SetRation, .ration),
+    ration_sets: ecs.EventReader(events.RationSet, .ration),
     refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (set_rations.next()) |it| {
+    while (ration_sets.next()) |it| {
         const met = w.get(it.agent, comp.Metabolism) orelse {
             _ = refused.push(.{ .agent = it.agent, .event = .set_ration, .reason = .unavailable });
             continue;
@@ -35,7 +35,7 @@ test "ration refuses an agent with no metabolism without mutating and emits Refu
     var res = res_mod.Resources{};
     res.events.update();
     const e = w.spawn(.{comp.Vigor{}});
-    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 1.5 });
+    _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = 1.5 });
     ecs.run(&w, &res, ration);
     try testing.expect(!w.has(e, comp.Metabolism));
     var cursor: u64 = 0;
@@ -48,10 +48,10 @@ test "ration sets the rate, clamped into the band, once per event" {
     var res = res_mod.Resources{};
     res.events.update();
     const e = w.spawn(.{comp.Metabolism{}});
-    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = 1.5 });
+    _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = 1.5 });
     ecs.run(&w, &res, ration);
     try testing.expectEqual(@as(f32, 1.5), w.get(e, comp.Metabolism).?.rate);
-    _ = res.events.writer(events.SetRation).push(.{ .agent = e, .rate = res.config.metabolism_rate_max * 2 });
+    _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = res.config.metabolism_rate_max * 2 });
     ecs.run(&w, &res, ration);
     try testing.expectEqual(res.config.metabolism_rate_max, w.get(e, comp.Metabolism).?.rate);
     w.get(e, comp.Metabolism).?.rate = 1;

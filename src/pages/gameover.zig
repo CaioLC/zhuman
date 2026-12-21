@@ -1,5 +1,5 @@
 //! The game-over screen builder (`src/pages/` game content): the shared `curtain` with the dead
-//! figure, one line, and "Start over", which writes `NewRun` and unpauses; the schedule begins
+//! figure, one line, and "Start over", which writes `RunBegin` and unpauses; the schedule begins
 //! the fresh run (`systems/run.zig`).
 
 const ha = @import("ha");
@@ -28,7 +28,7 @@ pub fn ui_gameover(ctx: *uic.UiCtx, world: *const World) !uic.Trees {
         .button = "Start over",
     });
     if (c.clicked) {
-        _ = ctx.res.game.events.writer(ha.sim.events.NewRun).push(.{});
+        _ = ctx.res.game.events.writer(ha.sim.events.RunBegin).push(.{});
         ctx.res.playback.paused = false;
     }
     return try uic.oneRoot(ctx.arena, regions.root.get());

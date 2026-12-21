@@ -4,8 +4,8 @@
 //! on, auto and off. A generator that lists several recipes and runs none reads `Shack [EMPTY]`,
 //! with no underbar and no mode corner.
 //!
-//! A click on the ready tile writes `CollectGenerator`; a click on the corner writes
-//! `ToggleGenerator` and never collects; a click on the `[recipe]` slot, or anywhere on an empty
+//! A click on the ready tile writes `GeneratorCollect`; a click on the corner writes
+//! `GeneratorToggle` and never collects; a click on the `[recipe]` slot, or anywhere on an empty
 //! generator, asks for the recipe dialog (`Generated.pick`).
 
 const std = @import("std");
@@ -127,14 +127,14 @@ pub const hidden_mode_ink = Style{ .ink = .dim, .on = &.{.{ .when = .hot, .ink =
 /// toggle, a pointer release or Enter/Space on its focus, is routed to the toggle and bubbles
 /// to the tile, so:
 ///
-/// - the toggle writes `ToggleGenerator` on the click and reads the mode that event asks for
+/// - the toggle writes `GeneratorToggle` on the click and reads the mode that event asks for
 ///   (`Mode.next`) before its lifecycle publishes, so the accessible name and the label (from
 ///   the returned mode) are current on the click frame, as `tabs` and `rail` do; the handler
 ///   applies it before the next build;
 /// - the flip is gated by the same `enabled` the lifecycle receives, so a click the lifecycle
 ///   would consume as disabled can never flip it;
 /// - the toggle then consumes its click, and the tile is re-queried after it, as
-///   `capital_row` does: only a click on the tile body writes `CollectGenerator`.
+///   `capital_row` does: only a click on the tile body writes `GeneratorCollect`.
 ///
 /// The corner is a button named for the generator and its mode (`Farm bed generator · auto`):
 /// a three-way cycle has no `checked` to publish. Returns the mode after this frame's activation.
@@ -143,7 +143,7 @@ fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, buildi
     // A generator can always be paused or resumed. The flip and the lifecycle share this gate.
     const enabled = true;
     const flip = enabled and toggle.query().clicked;
-    if (flip) _ = ctx.res.game.events.writer(ha.sim.events.ToggleGenerator).push(.{ .agent = e, .building = building });
+    if (flip) _ = ctx.res.game.events.writer(ha.sim.events.GeneratorToggle).push(.{ .agent = e, .building = building });
     // A generator without a `GeneratorRun` is off (`comp.GeneratorRun`).
     const was: Mode = if (world.get(building, comp.GeneratorRun)) |run| run.mode else .off;
     const mode = if (flip) was.next() else was;
@@ -158,7 +158,7 @@ fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, buildi
     _ = toggle.consume(.clicked);
     // The tile's lifecycle gated its own click on readiness (a disabled tile consumed it);
     // read it again now that the toggle has taken its click.
-    if (tile.query().clicked) _ = ctx.res.game.events.writer(ha.sim.events.CollectGenerator).push(.{ .agent = e, .building = building });
+    if (tile.query().clicked) _ = ctx.res.game.events.writer(ha.sim.events.GeneratorCollect).push(.{ .agent = e, .building = building });
     return mode;
 }
 

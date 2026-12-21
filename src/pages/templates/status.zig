@@ -82,7 +82,7 @@ fn panel(parent: El, id: []const u8, title: []const u8, col_w: f32) !El {
 }
 
 /// PLAYER: the lines, then the eating policy as the list's last line and its slider. When the slider's rate differs
-/// from agent `e`'s metabolism rate it writes `SetRation`, which the ration handler applies
+/// from agent `e`'s metabolism rate it writes `RationSet`, which the ration handler applies
 /// before the next build; only a change is written, so a still slider writes nothing. An agent
 /// with no metabolism shows the policy disabled at normal.
 fn playerPanel(parent: El, world: *const World, e: Entity, b: Player, col_w: f32) !void {
@@ -101,7 +101,7 @@ fn playerPanel(parent: El, world: *const World, e: Entity, b: Player, col_w: f32
         const band = eating_mod.Range.of(ctx.res.game.config);
         const value = try eating_policy_mod.eating_policy(slot, "eating_policy", eating_mod.valueFromRate(met.rate, band), true);
         const rate = eating_mod.rate(value, band);
-        if (rate != met.rate) _ = ctx.res.game.events.writer(ha.sim.events.SetRation).push(.{ .agent = e, .rate = rate });
+        if (rate != met.rate) _ = ctx.res.game.events.writer(ha.sim.events.RationSet).push(.{ .agent = e, .rate = rate });
     } else {
         _ = try eating_policy_mod.eating_policy(slot, "eating_policy", 50, false);
     }
