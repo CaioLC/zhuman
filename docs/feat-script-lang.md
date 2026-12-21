@@ -333,7 +333,7 @@ library-wide:
 ```zig
 // src/script_api.zig
 pub const pure = .{ ledger.balance, roster.Resource.word, market.sell_quote, query.filter, … };
-pub const mutating = .{ barter.resolve, capital.begin, capital.cancel_build, capital.collect_generator, actions.begin, … };
+pub const mutating = .{ barter.resolve, capital.begin, actions.cancel, capital.collect_generator, actions.begin, … };
 ```
 
 The host reflects each signature into a thunk. In the script they are reached as

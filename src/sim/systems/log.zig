@@ -44,20 +44,24 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         .build => {},
     };
 
-    var cancelled = ev.reader(events.BuildCancelled, .log);
+    var cancelled = ev.reader(events.ActionCancelConfirmed, .log);
     while (cancelled.next()) |f| {
-        // A recipe the roster no longer has salvaged nothing (`capital.cancel_build`).
-        const building = raised(cat, f.recipe) orelse {
-            sim.log.push(.warn, "You gave up on the build.");
-            continue;
-        };
         var buf: [128]u8 = undefined;
         const lines = f.refund.slice();
-        sim.log.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
-            actions.goodName(roster.tag_of(building)),
-            f.refund.total(),
-            if (lines.len > 0) actions.goodName(lines[0].good) else "units",
-        }) catch "You gave up on the build.");
+        if (raised(cat, f.recipe)) |building| {
+            // A build names its building and what came back of it.
+            sim.log.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
+                actions.goodName(roster.tag_of(building)),
+                f.refund.total(),
+                if (lines.len > 0) actions.goodName(lines[0].good) else "units",
+            }) catch "You gave up on the build.");
+        } else if (lines.len > 0) {
+            // Labor says what came back of its item lines.
+            sim.log.push(.warn, std.mem.print(&buf, "You gave up on the work. Salvaged {d:.0} {s}.", .{ f.refund.total(), actions.goodName(lines[0].good) }) catch "You gave up on the work.");
+        } else {
+            // Labor that paid no item line, or a recipe the roster no longer has (`actions.cancel`).
+            sim.log.push(.warn, "You gave up on the work.");
+        }
     }
 
     var collected = ev.reader(events.GeneratorCollected, .log);
@@ -292,33 +296,39 @@ test "WorkDone: labor's line, a first good's copy, a miss, a first build, a repe
     try expectLine(&rig, 0, .dim, "The work came to nothing.");
 }
 
-test "a build whose recipe the roster no longer has is still worded" {
+test "work whose recipe the roster no longer has is still worded" {
     var rig = try Rig.init();
     defer rig.deinit();
-    rig.emit(events.BuildCancelled{ .agent = 0, .recipe = idOf("make_nothing") });
+    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("make_nothing") });
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_nothing") }, .owned = 1 });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
-    try expectLine(&rig, 1, .warn, "You gave up on the build.");
+    try expectLine(&rig, 1, .warn, "You gave up on the work.");
     try expectLine(&rig, 0, .good, "You built it.");
 }
 
-test "a cancelled build names its salvage; a collected cycle names its recipe" {
+test "cancelled work names its salvage, a build its building; a collected cycle names its recipe" {
     var rig = try Rig.init();
     defer rig.deinit();
     var refund = Receipt{};
     refund.add(.Wood, 5);
-    rig.emit(events.BuildCancelled{ .agent = 0, .recipe = idOf("make_wire_snares"), .refund = refund });
-    rig.emit(events.BuildCancelled{ .agent = 0, .recipe = idOf("make_wire_snares") });
+    var corn = Receipt{};
+    corn.add(.Corn, 1);
+    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("make_wire_snares"), .refund = refund });
+    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("make_wire_snares") });
+    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("forage") });
+    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("make_flour"), .refund = corn });
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     const bed = w.spawn(.{ comp.Owner{ .holder = 0, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });
     rig.emit(events.GeneratorCollected{ .agent = 0, .building = bed, .slot = 0 });
     rig.emit(events.GeneratorCollected{ .agent = 0, .building = bed + 1, .slot = 0 }); // gone
     ecs.run(&w, &rig.res, log);
-    try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
-    try expectLine(&rig, 3, .warn, "You gave up on the WireSnares. Salvaged 5 Wood.");
-    try expectLine(&rig, 2, .warn, "You gave up on the WireSnares. Salvaged 0 units.");
+    try testing.expectEqual(@as(usize, 6), rig.res.sim.log.count);
+    try expectLine(&rig, 5, .warn, "You gave up on the WireSnares. Salvaged 5 Wood.");
+    try expectLine(&rig, 4, .warn, "You gave up on the WireSnares. Salvaged 0 units.");
+    try expectLine(&rig, 3, .warn, "You gave up on the work.");
+    try expectLine(&rig, 2, .warn, "You gave up on the work. Salvaged 1 Corn.");
     try expectLine(&rig, 1, .good, "Tend garden cycle collected.");
     try expectLine(&rig, 0, .good, "A generator's cycle collected.");
 }

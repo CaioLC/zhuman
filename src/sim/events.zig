@@ -55,7 +55,7 @@ const Receipt = struct {
 };
 
 /// Every reader the simulation runs
-pub const ReaderId = enum { labor, build, generators, ration, barter, run, save, load, debug, reload, holdings, log };
+pub const ReaderId = enum { labor, generators, ration, barter, run, save, load, debug, reload, holdings, log };
 
 // —— the run ——————————————————————————————————————————————————————————————————————
 
@@ -68,12 +68,11 @@ pub const RunLoadSuccess = struct { slot: u8, dropped: u32 };
 pub const RosterChanged = struct {};
 pub const ActEnded = struct { act: GameState };
 
-// —— labor and building ———————————————————————————————————————————————————————————
+// —— actions ——————————————————————————————————————————————————————————————————————
 
 pub const ActionBegin = struct { agent: Entity, recipe: Id };
-pub const BeginBuild = struct { agent: Entity, recipe: Id };
-pub const CancelBuild = struct { agent: Entity };
-pub const BuildCancelled = struct { agent: Entity, recipe: Id, refund: Receipt = .{} };
+pub const ActionCancelRequest = struct { agent: Entity };
+pub const ActionCancelConfirmed = struct { agent: Entity, recipe: Id, refund: Receipt = .{} };
 pub const WorkBegun = struct {
     agent: Entity,
     doing: comp.Busy.Doing,

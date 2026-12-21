@@ -175,8 +175,7 @@ harness begins its run with `RunBegin`.
 
 **Resources.** `sim/res.zig` holds `sim.Resources { sim, config, time, requested, catalog, events }`:
 exactly what a system may reach. `sim: Sim` is the run (the clock, the log, the prng behind `random()`, the
-reach seen-set, the passerby, the merchant, the Exchange, the
-population stand-in and the difficulty; `reset` starts a
+passerby, the population stand-in and the difficulty; `reset` starts a
 fresh one), `config: Config` the tuning, `time: Time` this frame's real and simulation deltas,
 `requested: Requested` what the player has asked of the run (the difficulty, *Difficulty*),
 `catalog` the authored roster, `events` the event store (*Events*, below); `hours_to_secs`
@@ -186,7 +185,7 @@ field `game` beside its own: the platform, input, the UI registries, playback, m
 title, scene, fade, demo, settings, saves and view. The UI reads the simulation through `ctx.res.game.sim`,
 `ctx.res.game.config`, `ctx.res.game.catalog` directly and writes events through
 `ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a trade settled, the
-Exchange raised) as an event, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
+act ended) as an event, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
 re-exported by the library as `ha.sim`; a caller spells the folder (`ha.sim.systems.actions`,
 `ha.sim.kernel.dist`). `zig build test-sim` compiles the sim files and the `ecs` package with
 no `sdl3`, `ui` or host import (root: `sim/root.zig`), so a sim file that reaches the host fails
@@ -289,7 +288,7 @@ may be: what the line says, not a name for a record.
 
 `Deposit { holder, good, amount }` says a good lands with a holder, naming the good by its tag
 (`ecs.Tag`, the same across a roster reload); the `holdings` system lands it.
-A receipt in an event (`WorkBegun.paid`, `WorkDone.receipt`, `BuildCancelled.refund`) is
+A receipt in an event (`WorkBegun.paid`, `WorkDone.receipt`, `ActionCancelConfirmed.refund`) is
 `events.zig`'s `Receipt`: up to `Receipt.capacity` (12) lines of `{ good, qty }`, a good by its
 tag, and goods only: what a stockpile amount moved is the goods it moved, line by line. It is
 not public, since a public struct there is an event; a file that builds one names it as
@@ -381,9 +380,8 @@ The `handle` sets:
 | `save.load_run` (in `tick`, after `save_run`) | `RunLoad` | refuses when the slot's file cannot be read; else replaces the world, `Sim` and the state with the file's, drops every event written before, zeroes `time.dt`, `RunLoadSuccess` |
 | `reload.reload` | `RosterChanged` | re-reads `assets/roster/` and swaps the catalog in (`reload.swap`), or keeps it and logs why |
 | `holdings.holdings` | `Deposit` | lands each deposit on the holder's entity for its good or spawns it, rebuilds every `Holdings` |
-| `labor.labor` | `ActionBegin` | `actions.begin`: pays and starts the work, `WorkBegun` |
-| `builds.build` | `BeginBuild` | `capital.begin`: pays and starts the build, `WorkBegun` |
-| `builds.cancel` | `CancelBuild` | `capital.cancel_build`: the salvage of the price's item lines, `BuildCancelled` |
+| `labor.labor` | `ActionBegin` | pays and starts the work, `WorkBegun`: `capital.begin` for a recipe that raises a building, `actions.begin` for any other |
+| `labor.cancel` | `ActionCancelRequest` | `actions.cancel`: the body freed and the salvage of the cost's item lines, `ActionCancelConfirmed` |
 | `generators.generators_toggle` | `GeneratorToggle` | the agent's generator's next mode, on → auto → off → on |
 | `generators.generators_attach` | `GeneratorAttach` | the recipe the agent's generator runs: another swaps in and starts the cycle again |
 | `generators.generators_collect` | `GeneratorCollect` | a ready cycle collected (`generators.quote`), `GeneratorCollected` |
@@ -998,8 +996,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | File | Holds |
 |---|---|
 | `tick.zig` | the tick systems, in tick order |
-| `labor.zig` | the `ActionBegin` handler |
-| `builds.zig` | the `BeginBuild` and `CancelBuild` handlers. Not `build.zig`: ZLS takes any file of that name for a build script and compiles it as the root of a module of its own |
+| `labor.zig` | the action handlers: `labor`, which begins the work an `ActionBegin` names, a build or labor, and `cancel`, which abandons the work in progress on an `ActionCancelRequest` |
 | `generators.zig` | the `GeneratorToggle`, `GeneratorAttach` and `GeneratorCollect` handlers, and the `generators` update system |
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `RationSet` handler |

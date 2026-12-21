@@ -1,11 +1,13 @@
 //! Actions: per-agent labor over the authored roster, in two halves: `begin` pays and starts the
-//! work, `finish` draws and deposits its yield. A verb is a recipe, named by its id. Whether an
-//! agent holds a verb, the gate and the labor lines are read in `queries/actions.zig`.
+//! work, `finish` draws and deposits its yield. `cancel` abandons the work in progress, labor or
+//! a build. A verb is a recipe, named by its id. Whether an agent holds a verb, the gate and the
+//! labor lines are read in `queries/actions.zig`.
 
 const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../formats/roster.zig");
 const actions = @import("../queries/actions.zig");
+const effects = @import("../queries/effects.zig");
 const ledger = @import("../queries/ledger.zig");
 const ledger_sys = @import("./ledger.zig");
 const res_mod = @import("../res.zig");
@@ -108,9 +110,46 @@ pub fn finish(w: *World, e: Entity, res: *Resources, id: Id, quality: f32) void 
     });
 }
 
+/// Abandon the work in progress, labor or a build: salvage `config.cancel_refund` of the item
+/// lines of the recipe's cost at the run's difficulty now (a verb's terms, a build's price;
+/// `ledger_sys.refund` gives no stockpile back, since which goods paid it was the payment's
+/// choice), and free the body. The energy and every hour already spent are gone: this is an
+/// exit, not an undo. The refund is flat rather than prorated because the cost is charged in full
+/// at the begin and nothing draws it down over time. A recipe the roster no longer has salvages
+/// nothing. Emits `ActionCancelConfirmed` with what came back and returns null; on an idle body it
+/// changes nothing and returns `nothing_to_cancel`.
+pub fn cancel(w: *World, e: Entity, res: *Resources) ?Reason {
+    const doing = (w.get(e, comp.Busy) orelse return .nothing_to_cancel).doing;
+    const cat = &res.catalog;
+    const id = switch (doing) {
+        inline else => |r| r,
+    };
+    const refund = if (roster.find_recipe(cat, id.slice())) |r| blk: {
+        const cost = switch (doing) {
+            .labor => effects.terms(r, res.sim.difficulty).cost,
+            .build => effects.price(r, res.sim.difficulty),
+        };
+        break :blk ledger_sys.refund(w, e, cat, &cost, res.config.cancel_refund);
+    } else Receipt{};
+    w.remove(e, comp.Busy);
+    if (ledger.hasGood(&refund)) goodsMoved(w, e, res);
+    _ = res.events.writer(events.ActionCancelConfirmed).push(.{ .agent = e, .recipe = id, .refund = refund });
+    return null;
+}
+
 // ============================ Tests ==========================================
 
 const testing = std.testing;
+const capital_sys = @import("./capital.zig");
+
+/// The one live event of `T`, or null when there is none.
+fn only(res: *Resources, comptime T: type) ?T {
+    var cursor: u64 = 0;
+    const r = res.events.readerAt(T, &cursor);
+    const first = r.next() orelse return null;
+    std.debug.assert(r.next() == null);
+    return first;
+}
 
 /// The simulation's resources with the shipped catalog. The prng is seeded fixed so a test's
 /// draws are reproducible. The caller deinits the catalog.
@@ -254,4 +293,75 @@ test "a verb lost mid-task finishes as nothing" {
     logged(&w, &res);
     try testing.expectEqual(@as(usize, 1), res.sim.log.count);
     try testing.expectEqualStrings("The work came to nothing.", res.sim.log.get(0).text());
+}
+
+/// Resources over a roster of a saw pit raised from wood and planks, and flour ground from corn.
+fn cancel_res() !Resources {
+    return .{
+        .sim = .{ .prng = std.Random.DefaultPrng.init(7) },
+        .catalog = try roster.load(testing.allocator, .{
+            .goods =
+            \\.{
+            \\    .{ .name = "Wood", .attr = .{ .good = true, .biomass = 1.0 }, .effects = null, .copy = null },
+            \\    .{ .name = "Plank", .attr = .{ .good = true, .biomass = 2.0 }, .effects = null, .copy = null },
+            \\    .{ .name = "Corn", .attr = .{ .good = true, .food = 1.0 }, .effects = null, .copy = null },
+            \\    .{ .name = "Flour", .attr = .{ .good = true }, .effects = null, .copy = null },
+            \\    .{ .name = "SawPit", .attr = .{ .building = true }, .effects = null, .copy = null },
+            \\}
+            ,
+            .recipes =
+            \\.{
+            \\    .{ .id = "make_saw_pit", .name = "Build saw pit", .cost = .{ .energy = 2.0, .hours = 8.0, .biomass = 6.0, .items = .{.{ .name = "Plank", .n = 4 }} },
+            \\       .gates = null, .output = .{ .items = .{.{ .name = "SawPit", .draw = .{ .fixed = 1.0 } }} } },
+            \\    .{ .id = "make_flour", .name = "Make flour", .cost = .{ .energy = 1.0, .hours = 5.0, .items = .{.{ .name = "Corn", .n = 4 }} },
+            \\       .gates = null, .output = .{ .items = .{.{ .name = "Flour", .draw = .{ .fixed = 5.0 } }} } },
+            \\}
+            ,
+        }, null),
+    };
+}
+
+test "cancel salvages half a build's item lines, frees the body, and raises nothing" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try cancel_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const e = spawn_agent(&w, &res, 10, 6);
+    stacks_sys.set(&w, cat, e, .Plank, 4);
+
+    try testing.expect(capital_sys.begin(&w, e, &res, "make_saw_pit") == null);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Plank)); // the item line first
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // then the materials
+
+    try testing.expect(cancel(&w, e, &res) == null);
+    try testing.expect(!w.has(e, comp.Busy)); // the body is free again
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .SawPit)); // and owns nothing for the trouble
+    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, holdings.amount(&w, e, .Plank), 1e-5);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // a stockpile is not given back
+    const back = only(&res, events.ActionCancelConfirmed).?;
+    try testing.expect(back.recipe.is("make_saw_pit"));
+    try testing.expectEqual(Tag.Plank, back.refund.slice()[0].good);
+    // The energy is gone with the hours: cancelling is an exit, not an undo.
+    try testing.expectEqual(@as(f32, 8), w.get(e, comp.Vigor).?.v);
+}
+
+test "cancel frees a body at labor and salvages its item lines; an idle body refuses" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try cancel_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const e = spawn_agent(&w, &res, 10, 0);
+    try testing.expectEqual(Reason.nothing_to_cancel, cancel(&w, e, &res).?); // nothing in progress
+    try testing.expect(only(&res, events.ActionCancelConfirmed) == null);
+
+    stacks_sys.set(&w, cat, e, .Corn, 4);
+    try testing.expect(begin(&w, e, &res, "make_flour") == null);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Corn));
+    try testing.expect(cancel(&w, e, &res) == null);
+    try testing.expect(!w.has(e, comp.Busy));
+    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, holdings.amount(&w, e, .Corn), 1e-5);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Flour)); // nothing was made
+    try testing.expect(only(&res, events.ActionCancelConfirmed).?.recipe.is("make_flour"));
 }

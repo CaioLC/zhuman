@@ -54,7 +54,7 @@ fn click(r: *uic.Replay, x: f32, y: f32) !void {
     try r.frame(&.{ .{ .pointer_press = .{ .x = x, .y = y } }, .{ .pointer_release = .{ .x = x, .y = y } } });
 }
 
-test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and building, its CTA is a disabled ■ BUILDING with the build's progress" {
+test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and building, its CTA is a disabled ■ BUILDING with the build's progress" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
     var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
@@ -102,7 +102,7 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     const x = rect.x + rect.w / 2;
     const y = rect.y + rect.h / 2;
     try click(&r, x, y);
-    try testing.expectEqual(@as(usize, 1), res.game.events.len(ha.sim.events.BeginBuild));
+    try testing.expectEqual(@as(usize, 1), res.game.events.len(ha.sim.events.ActionBegin));
 
     // The simulation begins the build: the order is paid, the energy spent, and the hands are
     // on it.
@@ -120,5 +120,5 @@ test "the Shelter card: busy hands wait, a ready click writes BeginBuild, and bu
     try r.idle(1);
     try testing.expectEqualStrings("50%", (controlNamed(&res, "\u{25A0} BUILDING") orelse return error.NoSuchControl).value.slice());
     try click(&r, x, y);
-    try testing.expectEqual(@as(usize, 1), res.game.events.len(ha.sim.events.BeginBuild));
+    try testing.expectEqual(@as(usize, 1), res.game.events.len(ha.sim.events.ActionBegin));
 }

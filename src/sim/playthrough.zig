@@ -283,7 +283,7 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     if (!saving) {
         if (build) |r| if (capital.quote(w, e, cat, d, r)) |q| switch (q.standing) {
             // The roof waits for its larder, which `for_shelter` below fills.
-            .ready => if (!roofing or food >= roof_larder) return push(res, events.BeginBuild{ .agent = e, .recipe = roster.id_of(r) }),
+            .ready => if (!roofing or food >= roof_larder) return push(res, events.ActionBegin{ .agent = e, .recipe = roster.id_of(r) }),
             // The order is on hand and only the body is short: rest until it is not.
             .energy => if (food >= food_floor) return,
             else => {},
