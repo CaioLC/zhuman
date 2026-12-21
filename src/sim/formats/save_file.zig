@@ -57,7 +57,7 @@ const defined = .{ comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, c
 const excluded = .{comp.Holdings};
 
 /// The fields of `Sim` the save holds; `log` among them, as lines.
-const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "population", "difficulty" };
+const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "encounter", "population", "difficulty" };
 
 fn named(comptime T: type) bool {
     inline for (plain) |p| if (p[1] == T) return true;
@@ -202,12 +202,11 @@ pub const SimSave = struct {
     tutorial_done: bool,
     /// The Xoshiro256 state.
     prng: [4]u64,
-    /// The buildings in `Sim.reach_seen`, by their tags' names.
-    reach_seen: []const []const u8,
     encounter: EncounterSave,
     population: f32,
-    /// An older file's Coin Merchant visit and its Exchange: a load passes over them, and a capture
-    /// never writes them.
+    /// An older file's list of the buildings a run had announced within reach, its Coin Merchant
+    /// visit and its Exchange: a load passes over them, and a capture never writes them.
+    reach_seen: ?[]const []const u8 = null,
     merchant: ?MerchantSave = null,
     exchange: ?ExchangeSave = null,
     /// An older file's neighbour book (`NeighboursSave`): a load passes over it, and a capture
@@ -229,9 +228,9 @@ pub const Save = struct {
 
 /// What a load could not place.
 pub const Report = struct {
-    /// Records naming a name or an id the roster no longer has: a good or a building, a reach
-    /// entry, a generator's attached recipe, or the work in progress; and a holding past the
-    /// world's spawn cap.
+    /// Records naming a name or an id the roster no longer has: a good or a building, a
+    /// generator's attached recipe, or the work in progress; and a holding past the world's spawn
+    /// cap.
     dropped: u32 = 0,
 };
 

@@ -104,8 +104,7 @@ fn reachOf(w: *const World, e: Entity, cat: *const Catalog, cost: *const roster.
 
 /// Whether the building recipe `r` raises is one of act `act`'s listed for this agent: raised
 /// rather than standing, of the act (`roster.act_of_recipe`), not a milestone, and every gate
-/// passing (`effects.gatesMet`). A building whose gate fails is absent from Act I's BUILD shelf,
-/// and `track_reach` announces a building only once it is listed.
+/// passing (`effects.gatesMet`). A building whose gate fails is absent from Act I's BUILD shelf.
 pub fn listed(w: *const World, e: Entity, cat: *const Catalog, r: *const Recipe, act: Act) bool {
     const building = roster.raises(cat, r) orelse return false;
     if (building.component(comp.Milestone) != null or roster.act_of_recipe(cat, r) != act) return false;

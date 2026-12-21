@@ -4,7 +4,6 @@ const comp = @import("./components.zig");
 const logmod = @import("./kernel/log.zig");
 const rostermod = @import("./formats/roster.zig");
 const Events = @import("./ecs.zig").Events;
-const Tag = @import("./ecs.zig").Tag;
 const market = @import("./market.zig");
 const States = @import("./state.zig").States;
 const config = @import("./formats/config.zig");
@@ -87,13 +86,6 @@ pub const Sim = struct {
     /// so every actor draws uncertainty from the same stream. Reached through
     /// `Resources.random()`.
     prng: std.Random.DefaultPrng = std.Random.DefaultPrng.init(0),
-    /// Eligibility transition memory: the buildings, by tag, whose prerequisite has been seen
-    /// satisfied this run. The `systems.track_reach` tick adds a building the first time and logs
-    /// "A new recipe is within reach" exactly once; because it is sim state (not UI), tab switches,
-    /// filters, sorts and rebuilds never touch it, so the line cannot repeat. A tag outlasts a
-    /// roster reload. Cleared by `reset`.
-    reach_seen: std.EnumSet(Tag) = .empty,
-
     /// The Passerby encounter: the run's one Act I counterparty as a clock-driven state
     /// machine (absent/approaching/present/departed, a stable visit `id`, and a finite
     /// per-visit satchel). Ticked each frame by the passerby system (`passerby.tick`) off the

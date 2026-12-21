@@ -38,7 +38,7 @@ pub const schedule = engine.Schedule(GameState, .{
     .act_one = .{
         .on_enter = .{run.begin_run},
         .handle = .{ reload.reload, holdings.holdings, labor.labor, builds.build, builds.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, run.new_run, debug.poke, log.log },
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, tick_sys.track_reach, passerby.passerby, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
+        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, passerby.passerby, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
     },
     .act_two = .{
         .handle = act_two_handle,

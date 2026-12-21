@@ -254,7 +254,6 @@ test "a swap puts each holding's new definition back in place, and keeps a gener
     const berries = holdings.find(&w, e, .Berries).?;
     const rod = holdings.find(&w, e, .FishingRod).?;
     const shack = holdings.find(&w, e, .Shack).?;
-    res.sim.reach_seen.insert(.Shack);
 
     swap(&res, &w, try roster.load(testing.allocator, .{ .recipes = recipes_b, .goods = goods_b }, null));
     // The same entities, their amounts kept, each with what its new definition sets.
@@ -272,7 +271,6 @@ test "a swap puts each holding's new definition back in place, and keeps a gener
     try testing.expectEqual(comp.GeneratorRun{ .attached = 2, .mode = .auto, .progress = 2 }, w.get(shack, comp.GeneratorRun).?.*);
     try testing.expectEqualStrings("make_net", gen.v[2]);
     try testing.expect(w.get(e, comp.Busy).?.isLabor("go_fish"));
-    try testing.expect(res.sim.reach_seen.contains(.Shack));
     try testing.expectEqual(@as(usize, 0), res.sim.log.count);
 }
 

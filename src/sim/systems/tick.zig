@@ -5,12 +5,9 @@ const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
 const world = @import("../ecs.zig");
 const actions = @import("./actions.zig");
-const capital = @import("../queries/capital.zig");
 const capital_sys = @import("./capital.zig");
-const ledger = @import("../queries/ledger.zig");
 const ledger_sys = @import("./ledger.zig");
 const holdings = @import("../queries/holdings.zig");
-const effects = @import("../queries/effects.zig");
 const roster = @import("../formats/roster.zig");
 const events = @import("../events.zig");
 const Id = @import("../kernel/text.zig").Id;
@@ -184,44 +181,6 @@ pub fn despawn_dead(
         n += 1;
     }
     for (dead[0..n]) |e| @import("./stacks.zig").despawnWith(w, e);
-}
-
-/// **Eligibility transition tracking.** For each Act I building, when it is first both listed on
-/// the BUILD shelf (`capital.listed`: its raising recipe's gates pass) and affordable (the ledger
-/// covers the recipe's stockpiles and goods), emit one `RecipeInReach` naming the raising recipe
-/// (the log's "A new recipe is within reach: {name}."). A building whose gate fails is absent and
-/// never announced. The seen-set is sim state (`Sim.reach_seen`, by the building's tag), so it
-/// survives frames untouched by the UI — tab switches, filter/sort changes, and rebuilds cannot
-/// re-emit the event; only this tick, on the actual false→true edge, does. A building that leaves
-/// the shelf (its gate's tool sold or broke) re-arms; one that only falls short again does not.
-/// Cleared by `Sim.reset` so a fresh run re-announces. Runs once per frame over the player.
-pub fn track_reach(
-    res: *Resources,
-    w: *World,
-    q: Query(.{ Entity, comp.Vigor, With(tag.Player) }),
-) void {
-    const cat = &res.catalog;
-    var it = q.iter();
-    while (it.next()) |entry| {
-        const e: Entity = entry[0];
-        for (cat.goods) |*g| {
-            if (!g.tag(tag.Building)) continue;
-            const r = roster.raised_by(cat, g.name) orelse continue; // stands without a build
-            const t = roster.tag_of(g);
-            // A later act's building is announced by that act's own edge detector.
-            if (!capital.listed(w, e, cat, r, .act_one)) {
-                // Absent: its gate failed (a tool sold or broke). Re-arm, so it is announced
-                // again when it returns.
-                res.sim.reach_seen.remove(t);
-                continue;
-            }
-            if (res.sim.reach_seen.contains(t)) continue;
-            const price = effects.price(r, res.sim.difficulty);
-            if (!ledger.affords(w, e, cat, &price, 1)) continue;
-            res.sim.reach_seen.insert(t);
-            _ = res.events.writer(events.RecipeInReach).push(.{ .agent = e, .recipe = roster.id_of(r) });
-        }
-    }
 }
 
 // ============================ Tests ==========================================
@@ -458,103 +417,4 @@ test "resolve_busy works a job off at the pace the body's ration keeps" {
     try std.testing.expectApproxEqAbs(total - total / 2 * slowest, left(&w, meager), 1e-3);
     try std.testing.expectEqual(left(&w, meager), left(&w, unfed)); // a feast with nothing to eat is the slowest pace
     try std.testing.expect(left(&w, feast) < left(&w, normal) and left(&w, normal) < left(&w, meager));
-}
-
-/// What `reached` read: how many `RecipeInReach`, and whether one names the recipe asked for.
-const Reached = struct { n: usize, names: bool };
-
-/// Every `RecipeInReach` written since `cursor`, the cursor moved past them: how many, and
-/// whether one names recipe `id`.
-fn reached(res: *Resources, cursor: *u64, id: []const u8) Reached {
-    const r = res.events.readerAt(events.RecipeInReach, cursor);
-    var out = Reached{ .n = 0, .names = false };
-    while (r.next()) |ev| {
-        out.n += 1;
-        if (ev.recipe.is(id)) out.names = true;
-    }
-    return out;
-}
-
-test "track_reach announces a building once it is listed and affordable, not on repeats, and re-arms when it leaves the shelf" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = test_res(0);
-    res.catalog = try roster.load(std.testing.allocator, roster.shipped, null);
-    defer res.catalog.deinit();
-    const set = @import("./stacks.zig").set;
-    var cursor: u64 = 0;
-    // Nothing stockpiled: every building is short, so nothing is in reach.
-    const e = w.spawn(.{ comp.Vigor{}, comp.Holdings{}, tag.Player{} });
-    ecs.run(&w, &res, track_reach);
-    try std.testing.expectEqual(@as(usize, 0), reached(&res, &cursor, "").n);
-
-    // A hundred and fifty materials: every listed building the stock covers is announced, once
-    // each; the root cellar (gated on a shovel) is absent, so it is not.
-    set(&w, &res.catalog, e, .Wood, 150);
-    ecs.run(&w, &res, track_reach);
-    const crude = reached(&res, &cursor, "make_root_cellar");
-    try std.testing.expect(crude.n > 0);
-    try std.testing.expect(!crude.names);
-
-    // Spending the stock and gathering it again announces nothing new.
-    set(&w, &res.catalog, e, .Wood, 0);
-    ecs.run(&w, &res, track_reach);
-    set(&w, &res.catalog, e, .Wood, 150);
-    ecs.run(&w, &res, track_reach);
-    try std.testing.expectEqual(@as(usize, 0), reached(&res, &cursor, "").n);
-
-    // Hold a shovel: the root cellar is listed and affordable — one announcement.
-    set(&w, &res.catalog, e, .Shovel, 1);
-    ecs.run(&w, &res, track_reach);
-    const cellar = reached(&res, &cursor, "make_root_cellar");
-    try std.testing.expectEqual(@as(usize, 1), cellar.n);
-    try std.testing.expect(cellar.names);
-    ecs.run(&w, &res, track_reach);
-    try std.testing.expectEqual(@as(usize, 0), reached(&res, &cursor, "").n); // no repeat
-
-    // The gate going away (the shovel lost) re-arms the announcement; regaining it announces
-    // again.
-    set(&w, &res.catalog, e, .Shovel, 0);
-    ecs.run(&w, &res, track_reach);
-    try std.testing.expectEqual(@as(usize, 0), reached(&res, &cursor, "").n); // losing it says nothing
-    set(&w, &res.catalog, e, .Shovel, 1);
-    ecs.run(&w, &res, track_reach);
-    try std.testing.expectEqual(@as(usize, 1), reached(&res, &cursor, "make_root_cellar").n); // re-armed: one more
-}
-
-test "track_reach announces this act's buildings only" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = test_res(0);
-    res.catalog = try roster.load(std.testing.allocator, .{
-        .goods =
-        \\.{
-        \\    .{ .name = "FishingRod", .attr = .{ .good = true }, .effects = null, .copy = null },
-        \\    .{ .name = "Shelter", .attr = .{ .building = true, .milestone = .act_one }, .effects = null, .copy = null },
-        \\    .{ .name = "RootCellar", .attr = .{ .building = true }, .effects = null, .copy = null },
-        \\    .{ .name = "Smokehouse", .attr = .{ .building = true }, .effects = null, .copy = null },
-        \\}
-        ,
-        .recipes =
-        \\.{
-        \\    .{ .id = "go_fish", .name = "Fish", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = .{ .any = .{"FishingRod"} }, .output = .{} },
-        \\    .{ .id = "make_shelter", .name = "Build shelter", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null,
-        \\       .output = .{ .items = .{.{ .name = "Shelter", .draw = .{ .fixed = 1.0 } }} } },
-        \\    .{ .id = "make_root_cellar", .name = "Build root cellar", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = .{ .all = .{"go_fish"} },
-        \\       .output = .{ .items = .{.{ .name = "RootCellar", .draw = .{ .fixed = 1.0 } }} } },
-        \\    .{ .id = "make_smokehouse", .name = "Build smokehouse", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = .{ .all = .{ "go_fish", "Shelter" } },
-        \\       .output = .{ .items = .{.{ .name = "Smokehouse", .draw = .{ .fixed = 1.0 } }} } },
-        \\}
-        ,
-    }, null);
-    defer res.catalog.deinit();
-    const e = w.spawn(.{ comp.Vigor{}, comp.Holdings{}, tag.Player{} });
-    @import("./stacks.zig").set(&w, &res.catalog, e, .FishingRod, 1);
-    ecs.run(&w, &res, track_reach);
-    // The root cellar (this act) is announced; the smokehouse (the next act) and the shelter (the
-    // act's milestone) are not.
-    var cursor: u64 = 0;
-    const got = reached(&res, &cursor, "make_root_cellar");
-    try std.testing.expectEqual(@as(usize, 1), got.n);
-    try std.testing.expect(got.names);
 }

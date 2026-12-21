@@ -667,10 +667,6 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, sp
     if (spec.working) |id| if (ha.sim.formats.roster.find_recipe(cat, id)) |r| {
         pokes.push(.{ .busy = .{ .doing = .{ .labor = ha.sim.formats.roster.id_of(r) }, .left = 1.0 / 3.0 } });
     };
-
-    // A seeded state is set, not reached: the Act I buildings already listed and affordable are
-    // seen, so `track_reach` does not announce a fixture's stock as news.
-    pokes.push(.reach_seen);
 }
 
 /// Stockpile `name` (a `roster.Cost` field) at `n`, as that much of its good in `stockpile_goods`:

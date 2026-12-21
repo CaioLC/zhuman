@@ -556,7 +556,7 @@ are never scaled, nor is an item line, a good spent whole; the gates are not amo
 because the roster prices it beside the stockpiles (`Cost.energy`): it is the price of the act,
 paid out of the body's vigor. Temperate returns every amount untouched, so it is the authored
 roster bit for bit. Every reader — the quotes, `begin`, `finish`, a collection, a cancel's
-refund, `track_reach`, the tiles and the BUILD rows — takes its terms from these two functions,
+refund, the tiles and the BUILD rows — takes its terms from these two functions,
 so the cards print what the sim charges. A labor verb's yield is drawn at the difficulty of the
 frame it finishes.
 
@@ -744,7 +744,7 @@ generator, and one with no gate is Act I's. A gate entry opens in its good's or 
 but a building that ends an act (`Milestone`) opens the act after it. A good, a building among
 them, opens with the earliest recipe that yields it, or in Act I when none does. Acts only rise,
 within a bounded set, so the passes settle. Each act's ACTIONS and BUILD shelves list the
-records of that act, and `capital.listed` and `track_reach` take a building's recipe by it; no
+records of that act, and `capital.listed` takes a building's recipe by it; no
 shipped gate leads past the Shelter, so every shipped record is Act I's
 ([`../docs/roadmap.md`](../docs/roadmap.md), ACT2-10).
 
@@ -841,9 +841,11 @@ own time, and its count of lines ever pushed.
 
 An older file's fields the run no longer has are read and passed over, never written: an
 agent's balances (`food` … `coin`) and what its goods gave its body (`granted`), its own verbs,
-its generator records, and the neighbour book (`SimSave.neighbours`); its buildings, kept apart
-from its goods, are placed among them. A file of an older shape names its goods, its buildings,
-its reach entries and the building a build raises by the snake-case ids the roster had then
+its generator records, and, of the run, the neighbour book (`SimSave.neighbours`), the list of
+buildings announced within reach (`reach_seen`), the Coin Merchant's visit (`merchant`) and the
+Exchange (`exchange`); its buildings, kept apart
+from its goods, are placed among them. A file of an older shape names its goods, its buildings
+and the building a build raises by the snake-case ids the roster had then
 (`fishing_rod`), which no tag carries, so it loads with none of them, each dropped and counted,
 though its version is one `read` accepts.
 

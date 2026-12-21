@@ -12,9 +12,6 @@ const tags = @import("../tags.zig");
 const roster = @import("../formats/roster.zig");
 const res_mod = @import("../res.zig");
 const market_mod = @import("../market.zig");
-const capital = @import("../queries/capital.zig");
-const effects = @import("../queries/effects.zig");
-const ledger = @import("../queries/ledger.zig");
 const stacks_sys = @import("./stacks.zig");
 const States = @import("../state.zig").States;
 
@@ -57,12 +54,6 @@ pub fn poke(
             const total = res_mod.hours_to_secs(r.cost.hours, cfg.secs_per_day);
             if (w.has(it.agent, comp.Busy)) w.remove(it.agent, comp.Busy);
             w.add(it.agent, comp.Busy{ .doing = b.doing, .total = total, .remaining = total * b.left, .quality = 1 });
-        },
-        .reach_seen => for (cat.goods) |*g| {
-            if (!g.tag(tags.Building)) continue;
-            const r = roster.raised_by(cat, g.name) orelse continue;
-            const price = effects.price(r, sim.difficulty);
-            if (capital.listed(w, it.agent, cat, r, .act_one) and ledger.affords(w, it.agent, cat, &price, 1)) sim.reach_seen.insert(roster.tag_of(g));
         },
         .day => |d| {
             sim.elapsed = dayStart(cfg, d);
@@ -256,22 +247,4 @@ test "a busy poke replaces the work in progress, the fraction left of its recipe
     try testing.expectEqual(res_mod.hours_to_secs(hours, res.config.secs_per_day), b.total);
     try testing.expectEqual(b.total * 0.5, b.remaining);
     try testing.expectEqual(@as(f32, 1), b.quality);
-}
-
-test "a reach poke marks seen, by tag, the buildings listed and affordable now" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = res_mod.Resources{ .catalog = try shipped() };
-    defer res.catalog.deinit();
-    res.events.update();
-    const e = w.spawn(.{ comp.Vigor{}, comp.Holdings{} });
-    // The root cellar is gated on the shovel and costs ten materials.
-    stacks_sys.set(&w, &res.catalog, e, .Shovel, 1);
-    _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .reach_seen });
-    ecs.run(&w, &res, poke);
-    try testing.expect(!res.sim.reach_seen.contains(.RootCellar)); // listed, not affordable
-    stacks_sys.set(&w, &res.catalog, e, .Wood, 20);
-    _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .reach_seen });
-    ecs.run(&w, &res, poke);
-    try testing.expect(res.sim.reach_seen.contains(.RootCellar));
 }

@@ -127,16 +127,6 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         sim.log.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{actions.goodName(f.good)}) catch "Something of yours broke.");
     }
 
-    var reach = ev.reader(events.RecipeInReach, .log);
-    while (reach.next()) |f| {
-        const building = raised(cat, f.recipe) orelse {
-            sim.log.push(.good, "A new building is within reach.");
-            continue;
-        };
-        var buf: [96]u8 = undefined;
-        sim.log.push(.good, std.mem.print(&buf, "A new building is within reach: {s}.", .{actions.goodName(roster.tag_of(building))}) catch "A new building is within reach.");
-    }
-
     var arrived = ev.reader(events.PasserbyArrived, .log);
     while (arrived.next()) |_| sim.log.push(.good, "A passerby stops, and opens a satchel of odds and ends.");
 
@@ -307,12 +297,10 @@ test "a build whose recipe the roster no longer has is still worded" {
     defer rig.deinit();
     rig.emit(events.BuildCancelled{ .agent = 0, .recipe = idOf("make_nothing") });
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_nothing") }, .owned = 1 });
-    rig.emit(events.RecipeInReach{ .agent = 0, .recipe = idOf("forage") }); // raises no building
     try rig.run();
-    try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
-    try expectLine(&rig, 2, .warn, "You gave up on the build.");
-    try expectLine(&rig, 1, .good, "You built it.");
-    try expectLine(&rig, 0, .good, "A new building is within reach.");
+    try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
+    try expectLine(&rig, 1, .warn, "You gave up on the build.");
+    try expectLine(&rig, 0, .good, "You built it.");
 }
 
 test "a cancelled build names its salvage; a collected cycle names its recipe" {
@@ -362,16 +350,14 @@ test "PasserbyTraded: a buy, and a sell naming the materials paid" {
     try expectLine(&rig, 0, .good, "You sell to the passerby for 2.0 food.");
 }
 
-test "a broken good, a building in reach; GoodsChanged says nothing" {
+test "a broken good; GoodsChanged says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
     rig.emit(events.GoodBroke{ .agent = 0, .good = .Sandals });
-    rig.emit(events.RecipeInReach{ .agent = 0, .recipe = idOf("make_coop") });
     rig.emit(events.GoodsChanged{ .agent = 0 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
-    try expectLine(&rig, 1, .warn, "Your Sandals broke.");
-    try expectLine(&rig, 0, .good, "A new building is within reach: Coop.");
+    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
+    try expectLine(&rig, 0, .warn, "Your Sandals broke.");
 }
 
 test "RunLoadSuccess: the slot, then the records the roster no longer has; RunSaveSuccess says nothing" {

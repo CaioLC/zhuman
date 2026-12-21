@@ -89,7 +89,6 @@ pub const WorkDone = struct {
     first_good: ?Tag = null,
 };
 pub const WorkLost = struct { agent: Entity, doing: comp.Busy.Doing };
-pub const RecipeInReach = struct { agent: Entity, recipe: Id };
 
 // —— generators ———————————————————————————————————————————————————————————————————
 
@@ -255,9 +254,6 @@ pub const DebugPoke = struct {
         attach: struct { building: Entity, slot: ?u8 },
         /// The agent's body at work on `doing` at quality 1, the fraction `left` of it to do.
         busy: struct { doing: comp.Busy.Doing, left: f32 },
-        /// The buildings the agent has listed and can afford, marked seen in `Sim.reach_seen`, so
-        /// `track_reach` does not announce them.
-        reach_seen,
         /// The run: its clock at the start of in-game day `day` (from 1), `Sim.elapsed` and the
         /// log's `now`.
         day: u32,
