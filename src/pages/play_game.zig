@@ -276,16 +276,16 @@ fn trade_overlay(ctx: *uic.UiCtx, world: *const World, e: Entity, ts_opt: ?*uic.
     const res = try t.trade_dialog(ctx, "trade", meta, book, &visit, ts);
 
     // A settlement is a `PasserbyTrade` event; the handler resolves it next frame, and the slip
-    // flashes the new values once its `Traded` event is read here.
+    // flashes the new values once its `PasserbyTraded` event is read here.
     if (res.settle) |s| {
         for (backed.items) |b| {
             if (b.quote.id != s.id) continue;
             _ = ctx.res.game.events.writer(ha.sim.events.PasserbyTrade).push(.{ .agent = e, .quote = b.quote, .lots = @intCast(@min(s.lots, std.math.maxInt(u16))) });
         }
     }
-    const traded = ctx.res.game.events.readerAt(ha.sim.events.Traded, &ts.heard);
+    const traded = ctx.res.game.events.readerAt(ha.sim.events.PasserbyTraded, &ts.heard);
     while (traded.next()) |f| {
-        if (f.with == .passerby and f.agent == e) ts.settled = true;
+        if (f.agent == e) ts.settled = true;
     }
     // Escape / × / LEAVE closes; so does the passerby leaving.
     if (res.dismissed or !market.dealable(enc)) ts.open = false;

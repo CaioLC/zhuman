@@ -55,9 +55,7 @@ const Receipt = struct {
 };
 
 /// Every reader the simulation runs
-pub const ReaderId = enum { labor, build, generators, ration, passerby, barter, merchant, exchange, run, save, load, debug, reload, holdings, log };
-
-pub const Who = enum { passerby, merchant };
+pub const ReaderId = enum { labor, build, generators, ration, barter, run, save, load, debug, reload, holdings, log };
 
 // —— the run ——————————————————————————————————————————————————————————————————————
 
@@ -123,21 +121,15 @@ pub const Died = struct { agent: Entity };
 // —— trade ————————————————————————————————————————————————————————————————————————
 
 pub const PasserbyTrade = struct { agent: Entity, quote: market.Quote, lots: u16 };
-pub const MerchantDeal = struct { agent: Entity, lot: u32, lots: u32 };
-pub const Traded = struct {
+pub const PasserbyTraded = struct {
     agent: Entity,
-    with: Who,
     direction: market.Direction,
     biomass_moved: f32 = 0,
     acquired: ?Tag = null,
     paid: ?market.Line = null,
-    lot: u32 = 0,
-    lots: u32 = 0,
 };
-pub const RaiseExchange = struct { agent: Entity };
-pub const ExchangeRaised = struct { agent: Entity };
-pub const Arrived = struct { who: Who };
-pub const Departed = struct { who: Who };
+pub const PasserbyArrived = struct {};
+pub const PasserbyDeparted = struct {};
 
 // —— refusals —————————————————————————————————————————————————————————————————————
 
@@ -276,11 +268,6 @@ pub const DebugPoke = struct {
         log_line: LogLine,
         /// The run: the passerby away or here.
         passerby: Encounter,
-        /// The run: the Coin Merchant here or away, `days` left of that, and the lots taken
-        /// this visit.
-        merchant: struct { present: bool, days: f32, taken: @FieldType(market.merchant.Visit, "taken") },
-        /// The run: the Exchange.
-        exchange: market.exchange.State,
         /// The run: the settlement's population stand-in.
         population: f32,
         /// The run: state `state` requested, as a transition the next tick applies with its

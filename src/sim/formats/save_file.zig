@@ -5,9 +5,8 @@
 //! survives a roster edit.
 //!
 //! A component or `Sim` field this file does not name is a compile error, so neither is forgotten.
-//! The merchant's visit indexes a static table in code, so a change to that table is a change of
-//! `version`. File IO goes through the `std.Io.Dir` the caller passes; `systems/save.zig` makes
-//! the run a `Save` and a `Save` the run.
+//! File IO goes through the `std.Io.Dir` the caller passes; `systems/save.zig` makes the run a
+//! `Save` and a `Save` the run.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -58,7 +57,7 @@ const defined = .{ comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, c
 const excluded = .{comp.Holdings};
 
 /// The fields of `Sim` the save holds; `log` among them, as lines.
-const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "merchant", "exchange", "population", "difficulty" };
+const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "reach_seen", "encounter", "population", "difficulty" };
 
 fn named(comptime T: type) bool {
     inline for (plain) |p| if (p[1] == T) return true;
@@ -173,6 +172,19 @@ pub const NeighboursSave = struct {
     seeded: bool = false,
 };
 
+/// An older file's Coin Merchant visit, its per-lot arrays read as lists: a load passes over it,
+/// and a capture never writes it.
+pub const MerchantSave = struct {
+    present: bool = true,
+    id: u32 = 1,
+    remaining: f32 = -1,
+    taken: []const u16 = &.{},
+    level: []const i8 = &.{},
+};
+
+/// An older file's Exchange: a load passes over it, and a capture never writes it.
+pub const ExchangeSave = struct { standing: bool = false };
+
 /// The passerby's encounter, its per-ware arrays as lists in `market.Ware` order.
 pub const EncounterSave = struct {
     phase: market_mod.Phase = .absent,
@@ -193,9 +205,11 @@ pub const SimSave = struct {
     /// The buildings in `Sim.reach_seen`, by their tags' names.
     reach_seen: []const []const u8,
     encounter: EncounterSave,
-    merchant: market_mod.merchant.Visit,
-    exchange: market_mod.exchange.State,
     population: f32,
+    /// An older file's Coin Merchant visit and its Exchange: a load passes over them, and a capture
+    /// never writes them.
+    merchant: ?MerchantSave = null,
+    exchange: ?ExchangeSave = null,
     /// An older file's neighbour book (`NeighboursSave`): a load passes over it, and a capture
     /// never writes it.
     neighbours: ?NeighboursSave = null,

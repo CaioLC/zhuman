@@ -15,7 +15,6 @@ const comp = @import("../components.zig");
 const actions = @import("../queries/actions.zig");
 const res_mod = @import("../res.zig");
 const roster = @import("../formats/roster.zig");
-const merchant = @import("../market.zig").merchant;
 const Id = @import("../kernel/text.zig").Id;
 
 /// Run last in the frame, after every writer of an event it reads. The world is read for the
@@ -68,30 +67,16 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         sim.log.push(.good, std.mem.print(&buf, "{s} cycle collected.", .{name}) catch "A generator's cycle collected.");
     }
 
-    var traded = ev.reader(events.Traded, .log);
+    var traded = ev.reader(events.PasserbyTraded, .log);
     while (traded.next()) |f| {
         var buf: [96]u8 = undefined;
-        switch (f.with) {
-            .passerby => sim.log.push(.good, switch (f.direction) {
-                // A tool bought is an acquisition: its own line, the good's `copy`.
-                .buy => (if (f.acquired) |t| copyOf(cat, t) else null) orelse "You trade with the passerby.",
-                // The passerby pays in food or in materials, the word the player reads for biomass.
-                .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, if (p.item == .food) "food" else "materials" }) catch "You sell." else "You sell to the passerby.",
-            }),
-            .merchant => {
-                // `You trade for Fiber ×6.`, `You sell Food ×8, 3 lots.`
-                var wr = std.Io.Writer.fixed(&buf);
-                wr.writeAll(if (f.direction == .sell) "You sell " else "You trade for ") catch {};
-                wr.writeAll(if (f.lot < merchant.lots.len) merchant.lots[f.lot].lot else "goods") catch {};
-                if (f.lots > 1) wr.print(", {d} lots", .{f.lots}) catch {};
-                wr.writeAll(".") catch {};
-                sim.log.push(.good, wr.buffered());
-            },
-        }
+        sim.log.push(.good, switch (f.direction) {
+            // A tool bought is an acquisition: its own line, the good's `copy`.
+            .buy => (if (f.acquired) |t| copyOf(cat, t) else null) orelse "You trade with the passerby.",
+            // The passerby pays in food or in materials, the word the player reads for biomass.
+            .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, if (p.item == .food) "food" else "materials" }) catch "You sell." else "You sell to the passerby.",
+        });
     }
-
-    var exchange = ev.reader(events.ExchangeRaised, .log);
-    while (exchange.next()) |_| sim.log.push(.good, "The Exchange stands. Passing merchants become a permanent market; Act III opens.");
 
     var ran_out = ev.reader(events.FoodRanOut, .log);
     while (ran_out.next()) |_| sim.log.push(.warn, "Your food has run out.");
@@ -152,17 +137,11 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         sim.log.push(.good, std.mem.print(&buf, "A new building is within reach: {s}.", .{actions.goodName(roster.tag_of(building))}) catch "A new building is within reach.");
     }
 
-    var arrived = ev.reader(events.Arrived, .log);
-    while (arrived.next()) |f| sim.log.push(.good, switch (f.who) {
-        .passerby => "A passerby stops, and opens a satchel of odds and ends.",
-        .merchant => "The merchant's cart is back, restocked from downriver.",
-    });
+    var arrived = ev.reader(events.PasserbyArrived, .log);
+    while (arrived.next()) |_| sim.log.push(.good, "A passerby stops, and opens a satchel of odds and ends.");
 
-    var departed = ev.reader(events.Departed, .log);
-    while (departed.next()) |f| sim.log.push(.dim, switch (f.who) {
-        .passerby => "The passerby shoulders the satchel and moves on.",
-        .merchant => "The merchant packs the cart and takes the river road.",
-    });
+    var departed = ev.reader(events.PasserbyDeparted, .log);
+    while (departed.next()) |_| sim.log.push(.dim, "The passerby shoulders the satchel and moves on.");
 
     var died = ev.reader(events.Died, .log);
     while (died.next()) |_| sim.log.push(.danger, "You perished, cold and starved.");
@@ -359,8 +338,8 @@ test "a cancelled build names its salvage; a collected cycle names its recipe" {
 test "the passerby's arrival and departure; Refused says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
-    rig.emit(events.Arrived{ .who = .passerby });
-    rig.emit(events.Departed{ .who = .passerby });
+    rig.emit(events.PasserbyArrived{});
+    rig.emit(events.PasserbyDeparted{});
     rig.emit(events.Refused{ .agent = 0, .event = .begin_build, .reason = .busy });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
@@ -368,30 +347,19 @@ test "the passerby's arrival and departure; Refused says nothing" {
     try expectLine(&rig, 0, .dim, "The passerby shoulders the satchel and moves on.");
 }
 
-test "Traded with the passerby: a buy, and a sell naming the materials paid" {
+test "PasserbyTraded: a buy, and a sell naming the materials paid" {
     var rig = try Rig.init();
     defer rig.deinit();
-    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .biomass_moved = 4 });
-    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .sell, .biomass_moved = 5, .paid = .{ .item = .biomass, .qty = 5 } });
-    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .buy, .acquired = .Cookpot });
-    rig.emit(events.Traded{ .agent = 0, .with = .passerby, .direction = .sell, .paid = .{ .item = .food, .qty = 2 } });
+    rig.emit(events.PasserbyTraded{ .agent = 0, .direction = .buy, .biomass_moved = 4 });
+    rig.emit(events.PasserbyTraded{ .agent = 0, .direction = .sell, .biomass_moved = 5, .paid = .{ .item = .biomass, .qty = 5 } });
+    rig.emit(events.PasserbyTraded{ .agent = 0, .direction = .buy, .acquired = .Cookpot });
+    rig.emit(events.PasserbyTraded{ .agent = 0, .direction = .sell, .paid = .{ .item = .food, .qty = 2 } });
     try rig.run();
     try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
     try expectLine(&rig, 3, .good, "You trade with the passerby.");
     try expectLine(&rig, 2, .good, "You sell to the passerby for 5.0 materials.");
     try expectLine(&rig, 1, .good, roster.find_good(&rig.res.catalog, tags.Cookpot).?.copy.?);
     try expectLine(&rig, 0, .good, "You sell to the passerby for 2.0 food.");
-}
-
-test "Traded with the merchant names the lot and how many" {
-    var rig = try Rig.init();
-    defer rig.deinit();
-    rig.emit(events.Traded{ .agent = 0, .with = .merchant, .direction = .buy, .lot = 0, .lots = 1 });
-    rig.emit(events.Traded{ .agent = 0, .with = .merchant, .direction = .sell, .lot = 12, .lots = 3 });
-    try rig.run();
-    try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
-    try expectLine(&rig, 1, .good, "You trade for " ++ merchant.lots[0].lot ++ ".");
-    try expectLine(&rig, 0, .good, "You sell " ++ merchant.lots[12].lot ++ ", 3 lots.");
 }
 
 test "a broken good, a building in reach; GoodsChanged says nothing" {

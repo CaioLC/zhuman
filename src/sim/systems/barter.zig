@@ -78,8 +78,8 @@ fn give(enc: *Encounter, w: Ware, n: f32) void {
 /// linearly by `lots`. Revalidates everything first; on any failure returns the reason and
 /// mutates nothing. On success: pays the give side from the agent's goods into the passerby's
 /// satchel, credits the receive side out of it, counts the lots on the passerby's own tallies
-/// (`bought`, `sold`: what it remembers the visit by), tallies the visit, and emits `Traded`
-/// with the materials moved and, for a sell, what the passerby paid.
+/// (`bought`, `sold`: what it remembers the visit by), tallies the visit, and emits
+/// `PasserbyTraded` with the materials moved and, for a sell, what the passerby paid.
 pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: u16) ?Reason {
     const enc = &res.sim.encounter;
     const cat = &res.catalog;
@@ -138,9 +138,8 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
         },
     }
 
-    _ = res.events.writer(events.Traded).push(.{
+    _ = res.events.writer(events.PasserbyTraded).push(.{
         .agent = e,
-        .with = .passerby,
         .direction = q.direction,
         .biomass_moved = biomass_moved,
         .acquired = acquired,
@@ -197,12 +196,12 @@ test "barter refuses a stale quote without mutating and emits Refused" {
     ecs.run(&w, &res, barter);
     try testing.expectEqual(@as(f32, 12), materials(&w, e));
     try testing.expectEqual(@as(f32, 6), larder(&w, e));
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.PasserbyTraded));
     var cursor: u64 = 0;
     try testing.expectEqual(events.Refused{ .agent = e, .event = .barter, .reason = .stale }, res.events.readerAt(events.Refused, &cursor).next().?);
 }
 
-test "barter settles once and emits Traded with the passerby" {
+test "barter settles once and emits PasserbyTraded" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig();
@@ -215,9 +214,8 @@ test "barter settles once and emits Traded with the passerby" {
     try testing.expectApproxEqAbs(@as(f32, 9), larder(&w, e), 1e-5);
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Refused));
     var cursor: u64 = 0;
-    const r = res.events.readerAt(events.Traded, &cursor);
+    const r = res.events.readerAt(events.PasserbyTraded, &cursor);
     const got = r.next().?;
-    try testing.expectEqual(events.Who.passerby, got.with);
     try testing.expectEqual(market_mod.Direction.buy, got.direction);
     try testing.expectApproxEqAbs(@as(f32, 6), got.biomass_moved, 1e-5);
     try testing.expect(r.next() == null);
@@ -269,7 +267,7 @@ test "a buy moves both bundles atomically and decrements the satchel" {
     try testing.expect(held(&w, e, &res, "go_fish"));
     // The satchel decremented.
     try testing.expectEqual(@as(f32, 0), market.stockOf(&res.sim.encounter, .fish_hook));
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.Traded)); // one event
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.PasserbyTraded)); // one event
 }
 
 test "a sell releases the good, credits materials, and passes it to the passerby" {
@@ -292,8 +290,7 @@ test "a sell releases the good, credits materials, and passes it to the passerby
 
     try testing.expect(resolve(&w, e, &res, &q, 1) == null);
     var cursor: u64 = 0;
-    const traded = res.events.readerAt(events.Traded, &cursor).next().?;
-    try testing.expectEqual(events.Who.passerby, traded.with);
+    const traded = res.events.readerAt(events.PasserbyTraded, &cursor).next().?;
     try testing.expectEqual(market_mod.Direction.sell, traded.direction);
     try testing.expectApproxEqAbs(@as(f32, 5), traded.biomass_moved, 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 17), materials(&w, e), 1e-5); // 12+5
@@ -302,7 +299,7 @@ test "a sell releases the good, credits materials, and passes it to the passerby
     try testing.expect(!held(&w, e, &res, "chop_wood"));
     // The passerby now carries a whetstone, and the sale is the only event.
     try testing.expectEqual(@as(f32, 2), market.stockOf(&res.sim.encounter, .whetstone)); // 1 + 1
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.Traded));
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.PasserbyTraded));
 }
 
 test "every refusal path rolls back — nothing moves" {
@@ -329,7 +326,7 @@ test "every refusal path rolls back — nothing moves" {
     try testing.expectEqual(Reason.unaffordable, resolve(&w, e, &res, &q, 1).?);
     try testing.expectEqual(before_mat, materials(&w, e));
     try testing.expect(!capital.owns(&w, e, &res.catalog, .FishingRod));
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.PasserbyTraded));
 
     // Affordable but stale (a different passerby now) → still nothing.
     q.give = Bundle.one(.biomass, 2);
@@ -342,7 +339,7 @@ test "every refusal path rolls back — nothing moves" {
     res.sim.encounter.phase = .departed;
     try testing.expectEqual(Reason.departed, resolve(&w, e, &res, &q, 1).?);
     try testing.expect(!capital.owns(&w, e, &res.catalog, .FishingRod));
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Traded)); // never an event for a failed trade
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.PasserbyTraded)); // never an event for a failed trade
 }
 
 test "selling a good you do not own is refused, not a panic" {
@@ -452,7 +449,7 @@ test "a sell is paid out of the satchel at the visit's price, up to what the pas
     try testing.expect(resolve(&w, e, &res, &mats, 1) == null);
     try testing.expectApproxEqAbs(10 + mats.receive.qtyOf(.food), larder(&w, e), 1e-5);
     var cursor: u64 = 0;
-    const r = res.events.readerAt(events.Traded, &cursor);
+    const r = res.events.readerAt(events.PasserbyTraded, &cursor);
     _ = r.next().?;
     _ = r.next().?;
     const paid = r.next().?.paid.?;

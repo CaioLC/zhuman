@@ -100,17 +100,8 @@ pub const Sim = struct {
     /// sim clock (never a hardcoded day); the UI reads it. Cleared by `reset`.
     encounter: market.Encounter = .{},
 
-    /// The Act II Coin Merchant's visits: present or away, a visit identity, the time left,
-    /// and the lots sold this visit. Ticked by the `merchant` system in Act II and dealt with by
-    /// `merchant_deal` (`systems/merchant.zig`); the merchant dialog and strip read it.
-    merchant: market.merchant.Visit = .{},
-
-    /// The Exchange: Act II's milestone, `standing` once it is raised (the settlement then
-    /// reads as Act III). Raised by `systems/exchange.zig`. Cleared by `reset`.
-    exchange: market.exchange.State = .{},
-
-    /// The settlement's population: a stand-in number (`docs/roadmap.md`). The Exchange's unlock
-    /// and the Act II header read it; a fixture sets it to reach every state of the Exchange card.
+    /// The settlement's population: a stand-in number (`docs/roadmap.md`). The Act II header and
+    /// a save's summary read it.
     population: f32 = 48,
 
     /// The difficulty this run's terms are computed at (`Difficulty`): set from

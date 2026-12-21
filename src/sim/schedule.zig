@@ -23,8 +23,6 @@ const holdings = @import("./systems/holdings.zig");
 const passerby = @import("./systems/passerby.zig");
 const ration = @import("./systems/ration.zig");
 const barter = @import("./systems/barter.zig");
-const merchant = @import("./systems/merchant.zig");
-const exchange = @import("./systems/exchange.zig");
 const reload = @import("./systems/reload.zig");
 const save = @import("./systems/save.zig");
 const run = @import("./systems/run.zig");
@@ -32,7 +30,7 @@ const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
 const debug = @import("./systems/debug.zig");
 
-const act_two_handle = .{ reload.reload, holdings.holdings, labor.labor, builds.build, builds.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, merchant.merchant_deal, exchange.raise_exchange, run.new_run, debug.poke, log.log };
+const act_two_handle = .{ reload.reload, holdings.holdings, labor.labor, builds.build, builds.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, run.new_run, debug.poke, log.log };
 
 /// The systems per state, in the order they run.
 pub const schedule = engine.Schedule(GameState, .{
@@ -44,7 +42,7 @@ pub const schedule = engine.Schedule(GameState, .{
     },
     .act_two = .{
         .handle = act_two_handle,
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, merchant.merchant, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_exchange, log.log },
+        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
     },
     .act_three = .{
         .handle = act_two_handle,

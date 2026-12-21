@@ -1,19 +1,18 @@
 //! `market` — the shapes of trade, held on `Sim` (`res.zig`) and read and written by the
-//! passerby, barter, merchant and Exchange systems and queries.
+//! passerby and barter systems and queries.
 //!
-//! The passerby and the Coin Merchant as simulation state: the encounter and the merchant's visit
-//! held on `Sim`, the typed bundles and quotes a trade moves, and the board's authored rates.
-//! The UI reads the encounter from here and never infers it from a day, because the strip can be
-//! hidden while the passerby is still present. The reads are `queries/market.zig`.
+//! The passerby as simulation state: the encounter held on `Sim`, the typed bundles and quotes a
+//! trade moves, and the board's authored rates. The UI reads the encounter from here and never
+//! infers it from a day, because the strip can be hidden while the passerby is still present. The
+//! reads are `queries/market.zig`.
 
 const std = @import("std");
-const roster = @import("./formats/roster.zig");
 
 // ============================ A trader's memory ================================
 //
 // What a trader carries from one visit to the next: a price level per ware, moved by chance
-// against the lots traded in the visit that just ended (`queries.market.reprice`). Shared by
-// the passerby and the Coin Merchant, and blind to who traded.
+// against the lots traded in the visit that just ended (`queries.market.reprice`), and blind to
+// who traded.
 
 /// The bound of a price level either side of the board's price: four steps of a tenth.
 pub const max_level: i8 = 4;
@@ -103,8 +102,8 @@ pub const Schedule = struct {
     },
 };
 
-/// What a visit's clock did in one tick (`passerby.tick`, `merchant.tickMerchant`): the
-/// system that ticked it turns it into an `Arrived` or `Departed` event.
+/// What a visit's clock did in one tick (`passerby.tick`): the system that ticked it turns it
+/// into a `PasserbyArrived` or `PasserbyDeparted` event.
 pub const Event = enum { none, arrived, departed };
 
 // ============================ Typed bundles & quotes ===========================
@@ -209,122 +208,6 @@ pub const Quote = struct {
         for (q.receive.lines[0..q.receive.len]) |*l| l.qty *= k;
         return q;
     }
-};
-
-// ============================ The Act II merchant's visits =========================
-//
-
-/// The Coin Merchant's lots, a stand-in: finite, priced in the stub Coin and authored here in
-/// place of a stock and a valuation of the merchant's own (`docs/roadmap.md`). A term (`roster.ItemAmount`) names a
-/// stockpile or a good; a lot is one unit of trade, scaled linearly by the lots
-/// taken. `stock` is the lots dealt per visit: what the merchant carries of a BUY lot, what it
-/// takes of a SELL lot. The coin side is the board's price, scaled by the lot's price level
-/// (`queries.merchant.amount`). The visit they are dealt in is `Visit`; the reads
-/// of a lot against it are `queries/merchant.zig`, and `systems/merchant.zig` runs the visits and
-/// settles a deal.
-pub const merchant = struct {
-    // The Coin Merchant stays a few days, packs up, and comes back after a short absence with fresh
-    // stock. A smaller clock than the passerby's: two phases, a visit identity that bumps on each
-    // return (so a lot sold out last visit is restocked), and an `Event` at each edge. It keeps the
-    // passerby's memory: a price level per lot, rolled when the cart leaves against the lots dealt
-    // that visit. Ticked off the
-    // sim clock in Act II only, by the `merchant` system (`systems/merchant.zig`), and read by the
-    // dialog and the strip; its lots are `lots` below.
-
-    /// How many lots the merchant deals in (`lots`): the length of a visit's per-lot arrays.
-    pub const lot_count = lots.len;
-
-    pub const Visit = struct {
-        present: bool = true,
-        /// Bumps on every return.
-        id: u32 = 1,
-        /// Seconds left in the current phase; negative until the first tick seeds the stay.
-        remaining: f32 = -1,
-        /// Lots dealt this visit, by lot index and by anyone; a lot's stock left is its record's
-        /// stock less this. The `merchant` system clears it when a new visit begins.
-        taken: [lot_count]u16 = @splat(0),
-        /// The price level of each lot's coin side, carried from visit to visit
-        /// (`queries.market.modifier`). The lots of one item share a level, kept at the first of
-        /// them (`group_of`).
-        level: [lot_count]i8 = @splat(0),
-    };
-
-    pub const Schedule = struct {
-        stay_days: f32 = 3.0,
-        away_days: f32 = 1.5,
-    };
-
-    pub const Lot = struct {
-        id: u32,
-        sell: bool = false,
-        lot: []const u8,
-        /// A note on the lot itself. A BUY lot of a good shows the good's roster `effect` instead
-        /// (`queries.merchant.effectOf`), so it carries none here.
-        effect: []const u8 = "",
-        price: []const roster.ItemAmount,
-        receive: []const roster.ItemAmount,
-        stock: u32,
-        consequence: []const u8 = "",
-    };
-
-    pub const lots = [_]Lot{
-        .{ .id = 1, .lot = "Fiber \u{00d7}6", .price = &.{.{ .name = "coin", .n = 5 }}, .receive = &.{.{ .name = "fiber", .n = 6 }}, .stock = 3 },
-        .{ .id = 2, .lot = "Minerals \u{00d7}5", .price = &.{.{ .name = "coin", .n = 7 }}, .receive = &.{.{ .name = "minerals", .n = 5 }}, .stock = 2 },
-        .{ .id = 3, .lot = "Fuel \u{00d7}4", .price = &.{.{ .name = "coin", .n = 8 }}, .receive = &.{.{ .name = "fuel", .n = 4 }}, .stock = 2 },
-        .{ .id = 4, .lot = "Metal \u{00d7}3", .price = &.{.{ .name = "coin", .n = 12 }}, .receive = &.{.{ .name = "metal", .n = 3 }}, .stock = 2 },
-        .{ .id = 5, .lot = "Food \u{00d7}10", .effect = "preserved, keeps well", .price = &.{.{ .name = "coin", .n = 8 }}, .receive = &.{.{ .name = "food", .n = 10 }}, .stock = 3 },
-        .{ .id = 6, .lot = "Materials \u{00d7}15", .effect = "baled fibre", .price = &.{.{ .name = "coin", .n = 5 }}, .receive = &.{.{ .name = "biomass", .n = 15 }}, .stock = 4 },
-        .{ .id = 7, .lot = "Brick \u{00d7}4", .price = &.{.{ .name = "coin", .n = 9 }}, .receive = &.{.{ .name = "Brick", .n = 4 }}, .stock = 2 },
-        .{ .id = 8, .lot = "Glass \u{00d7}1", .price = &.{.{ .name = "coin", .n = 22 }}, .receive = &.{.{ .name = "Glass", .n = 1 }}, .stock = 1 },
-        .{ .id = 9, .lot = "Pick axe \u{00d7}1", .price = &.{.{ .name = "coin", .n = 26 }}, .receive = &.{.{ .name = "PickAxe", .n = 1 }}, .stock = 2 },
-        .{ .id = 10, .lot = "Fishing net \u{00d7}1", .price = &.{.{ .name = "coin", .n = 18 }}, .receive = &.{.{ .name = "FishingNet", .n = 1 }}, .stock = 1, .consequence = "Fishing costs less and catches more." },
-        .{ .id = 11, .lot = "Carpenter bench \u{00d7}1", .price = &.{.{ .name = "coin", .n = 60 }}, .receive = &.{.{ .name = "CarpenterBench", .n = 1 }}, .stock = 1 },
-        .{ .id = 101, .sell = true, .lot = "Materials \u{00d7}6", .price = &.{.{ .name = "biomass", .n = 6 }}, .receive = &.{.{ .name = "coin", .n = 5 }}, .stock = 4 },
-        .{ .id = 102, .sell = true, .lot = "Food \u{00d7}8", .price = &.{.{ .name = "food", .n = 8 }}, .receive = &.{.{ .name = "coin", .n = 4 }}, .stock = 4 },
-        .{ .id = 103, .sell = true, .lot = "Fuel \u{00d7}4", .price = &.{.{ .name = "fuel", .n = 4 }}, .receive = &.{.{ .name = "coin", .n = 6 }}, .stock = 4 },
-        .{ .id = 104, .sell = true, .lot = "Minerals \u{00d7}3", .price = &.{.{ .name = "minerals", .n = 3 }}, .receive = &.{.{ .name = "coin", .n = 4 }}, .stock = 4 },
-        .{ .id = 105, .sell = true, .lot = "Metal \u{00d7}3", .price = &.{.{ .name = "metal", .n = 3 }}, .receive = &.{.{ .name = "coin", .n = 9 }}, .stock = 4 },
-        .{ .id = 106, .sell = true, .lot = "Fiber \u{00d7}5", .effect = "spun this morning", .price = &.{.{ .name = "fiber", .n = 5 }}, .receive = &.{.{ .name = "coin", .n = 3 }}, .stock = 4 },
-        .{ .id = 107, .sell = true, .lot = "Forge \u{00d7}1", .price = &.{.{ .name = "Forge", .n = 1 }}, .receive = &.{.{ .name = "coin", .n = 30 }}, .stock = 1, .consequence = "A spare goes first; the forge you use keeps its verb." },
-        .{ .id = 108, .sell = true, .lot = "Firepit \u{00d7}1", .price = &.{.{ .name = "Firepit", .n = 1 }}, .receive = &.{.{ .name = "coin", .n = 7 }}, .stock = 2 },
-    };
-
-    /// The item lot `i` deals in: what a BUY lot hands over, what a SELL lot takes.
-    fn itemOf(comptime i: usize) []const u8 {
-        return if (lots[i].sell) lots[i].price[0].name else lots[i].receive[0].name;
-    }
-
-    /// For each lot, the first lot of its item: where the item's price level is kept, so a BUY lot
-    /// and the SELL lot of the same item move together and the spread between them holds.
-    pub const group_of: [lots.len]u8 = blk: {
-        @setEvalBranchQuota(20_000);
-        var g: [lots.len]u8 = undefined;
-        for (0..lots.len) |i| {
-            g[i] = i;
-            for (0..i) |j| if (std.mem.eql(u8, itemOf(i), itemOf(j))) {
-                g[i] = g[j];
-                break;
-            };
-        }
-        break :blk g;
-    };
-};
-
-/// The Exchange's authored terms: its price and the population it waits on. Whether it stands is
-/// `State`, held on `Sim.exchange`; where it stands is read in `queries/exchange.zig`, and `systems/exchange.zig`
-/// raises it.
-pub const exchange = struct {
-    /// Whether the Exchange stands: raised once, after which the settlement reads as Act III. Held
-    /// on `Sim`.
-    pub const State = struct {
-        standing: bool = false,
-    };
-
-    /// The Exchange's price, the prototype's (`act-ii.html`).
-    pub const cost = roster.Cost{ .biomass = 80, .minerals = 40, .metal = 24 };
-
-    /// The population the Exchange waits on: strictly more than this many people.
-    pub const people_needed: f32 = 500;
 };
 
 // ============================ Tests =====================================================

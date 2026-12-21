@@ -31,16 +31,16 @@ pub fn passerby(
     cfg: *const res_mod.Config,
     cat: *const roster.Catalog,
     player: ecs.MaybeSingle(.{ Entity, comp.Holdings, ecs.With(tag.Player) }),
-    arrived: ecs.EventWriter(events.Arrived),
-    departed: ecs.EventWriter(events.Departed),
+    arrived: ecs.EventWriter(events.PasserbyArrived),
+    departed: ecs.EventWriter(events.PasserbyDeparted),
 ) void {
     const kinds: u32 = if (player.get()) |p| capital.buildingsOwned(w, p[0], cat) else 0;
     switch (tick(&sim.encounter, time.dt, .{}, cfg.secs_per_day, kinds)) {
         .none => {},
-        .arrived => _ = arrived.push(.{ .who = .passerby }),
+        .arrived => _ = arrived.push(.{}),
         .departed => {
             remember(&sim.encounter, cfg, sim.prng.random());
-            _ = departed.push(.{ .who = .passerby });
+            _ = departed.push(.{});
         },
     }
 }
@@ -131,7 +131,7 @@ fn camp(w: *World, e: Entity, cat: *const roster.Catalog, n: u32) void {
     }
 }
 
-test "passerby emits Arrived when the encounter opens and Departed when it ends" {
+test "passerby emits PasserbyArrived when the encounter opens and PasserbyDeparted when it ends" {
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
@@ -142,16 +142,14 @@ test "passerby emits Arrived when the encounter opens and Departed when it ends"
     camp(&w, spawn_player(&w), &res.catalog, sched.camp_kinds);
     res.time.dt = 0.001;
     ecs.run(&w, &res, passerby); // absent → approaching: no event
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Arrived));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.PasserbyArrived));
     res.time.dt = sched.approach_days * spd;
     ecs.run(&w, &res, passerby);
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.Arrived));
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.PasserbyArrived));
     try testing.expect(market.dealable(&res.sim.encounter));
     res.time.dt = sched.linger_days * spd;
     ecs.run(&w, &res, passerby);
-    try testing.expectEqual(@as(usize, 1), res.events.len(events.Departed));
-    var cursor: u64 = 0;
-    try testing.expectEqual(events.Who.passerby, res.events.readerAt(events.Departed, &cursor).next().?.who);
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.PasserbyDeparted));
 }
 
 test "passerby waits for the player's camp, read from the buildings the player has raised" {

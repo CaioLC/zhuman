@@ -236,8 +236,6 @@ fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
             .bought = try arena.dupe(u16, &s.encounter.bought),
             .level = try arena.dupe(i8, &s.encounter.level),
         },
-        .merchant = s.merchant,
-        .exchange = s.exchange,
         .population = s.population,
         .log = .{ .pushed = s.log.pushed, .now = s.log.now, .lines = lines },
         .difficulty = s.difficulty,
@@ -363,8 +361,6 @@ fn applySim(sim: *Sim, cat: *const roster.Catalog, s: *const SimSave, file_versi
     wares(u16, &sim.encounter.sold, s.encounter.sold, skip);
     wares(u16, &sim.encounter.bought, s.encounter.bought, skip);
     wares(i8, &sim.encounter.level, s.encounter.level, skip);
-    sim.merchant = s.merchant;
-    sim.exchange = s.exchange;
     sim.population = s.population;
     sim.difficulty = s.difficulty;
 
@@ -436,7 +432,7 @@ fn seedRun(res: *Resources, w: *World) Entity {
     _ = res.random().int(u64);
     sim.reach_seen.insert(.RootCellar);
     sim.encounter = .{ .phase = .present, .id = 3, .remaining = 17.5, .stock = .{ 1, 2.5, 3, 4, 1, 1, 1 }, .visit = .{ -1, 2.5, 0, 1, 0, 0, -1 }, .sold = .{ 2, 0, 0, 0, 0, 0, 1 }, .bought = .{ 0, 3, 1, 0, 0, 0, 0 }, .level = .{ -2, 0, 4, 1, 0, -4, 0 } };
-    sim.exchange = .{ .standing = true };
+    sim.population = 61;
     sim.difficulty = .harsh;
     sim.log.now = 10;
     sim.log.push(.normal, "You wake alone. Cold. Hungry.");
@@ -482,8 +478,6 @@ fn expectSimsEqual(a: *Sim, b: *Sim) !void {
     try testing.expectEqual(a.prng.s, b.prng.s);
     try testing.expect(a.reach_seen.eql(b.reach_seen));
     try testing.expect(std.meta.eql(a.encounter, b.encounter));
-    try testing.expect(std.meta.eql(a.merchant, b.merchant));
-    try testing.expectEqual(a.exchange, b.exchange);
     try testing.expectEqual(a.population, b.population);
     try testing.expectEqual(a.difficulty, b.difficulty);
     try testing.expectEqual(a.log.pushed, b.log.pushed);

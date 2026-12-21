@@ -1,10 +1,8 @@
-//! The reads of the passerby's encounter and the Coin Merchant's visit (`market.zig`): a
-//! trader's price levels and the roll that moves them, what the satchel holds and what the
-//! passerby still takes, the board's prices and the quotes it posts, a quote's refusal against the
-//! live encounter, and whether the merchant's cart is here. Each takes the state it reads as an
-//! argument. The passerby and merchant systems advance the visits (`systems/passerby.zig`,
-//! `systems/merchant.zig`), and `barter.resolve` revalidates a quote here before it moves the
-//! goods.
+//! The reads of the passerby's encounter (`market.zig`): a trader's price levels and the roll
+//! that moves them, what the satchel holds and what the passerby still takes, the board's prices
+//! and the quotes it posts, and a quote's refusal against the live encounter. Each takes the state
+//! it reads as an argument. The passerby system advances the visit (`systems/passerby.zig`), and
+//! `barter.resolve` revalidates a quote here before it moves the goods.
 
 const std = @import("std");
 const market = @import("../market.zig");
@@ -22,7 +20,7 @@ const passerby_swing = market.passerby_swing;
 // ============================ A trader's memory ================================
 //
 // A price level as the multiplier it puts on the board, and the roll that moves it against the
-// lots traded in a visit. Shared by the passerby and the Coin Merchant, and blind to who traded.
+// lots traded in a visit, blind to who traded.
 
 /// The price multiplier at `level`: 0.6 at the floor, 1 on the board, 1.4 at the ceiling.
 pub fn modifier(level: i8) f32 {
@@ -214,13 +212,6 @@ pub fn sell_quote(enc: *const Encounter, cfg: *const Config, ware: Ware) Quote {
         .receive = Bundle.one(in, pay),
         .stock = @min(wantsLeft(enc, ware), @as(u16, @intFromFloat(payable))),
     };
-}
-
-// ============================ The Act II merchant's visits =========================
-
-/// Whether the Coin Merchant's cart is here to deal with.
-pub fn merchantDealable(v: *const market.merchant.Visit) bool {
-    return v.present;
 }
 
 // ============================ Tests =====================================================

@@ -35,8 +35,6 @@ pub const systems = struct {
     pub const passerby = @import("./systems/passerby.zig");
     pub const ration = @import("./systems/ration.zig");
     pub const barter = @import("./systems/barter.zig");
-    pub const merchant = @import("./systems/merchant.zig");
-    pub const exchange = @import("./systems/exchange.zig");
     pub const reload = @import("./systems/reload.zig");
     pub const save = @import("./systems/save.zig");
     pub const run = @import("./systems/run.zig");
@@ -57,8 +55,6 @@ pub const queries = struct {
     pub const actions = @import("./queries/actions.zig");
     pub const capital = @import("./queries/capital.zig");
     pub const generators = @import("./queries/generators.zig");
-    pub const merchant = @import("./queries/merchant.zig");
-    pub const exchange = @import("./queries/exchange.zig");
     pub const barter = @import("./queries/barter.zig");
     pub const save = @import("./queries/save.zig");
 };
