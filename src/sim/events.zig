@@ -87,7 +87,6 @@ pub const WorkDone = struct {
     owned: u32 = 0,
     first_good: ?Tag = null,
 };
-pub const WorkLost = struct { agent: Entity, doing: comp.Busy.Doing };
 
 // —— generators ———————————————————————————————————————————————————————————————————
 

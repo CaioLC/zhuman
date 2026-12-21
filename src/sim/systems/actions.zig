@@ -78,15 +78,11 @@ fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
 /// The **finish** half: draw each yield at the quality locked at begin (the spread *is* the
 /// risk — no separate success roll), deposit, and emit `WorkDone` with the receipt; a good that
 /// lands is a `GoodsChanged` (`goodsMoved`). A verb lost mid-task (the tool was sold while
-/// fishing, or a roster reload dropped the recipe) finishes as nothing, `WorkLost`, rather than
-/// a crash.
+/// fishing, or a roster reload dropped the recipe) finishes as nothing: no yield and no event.
 pub fn finish(w: *World, e: Entity, res: *Resources, id: Id, quality: f32) void {
     const cat = &res.catalog;
     const r = roster.find_recipe(cat, id.slice());
-    const v = (if (r) |rec| actions.verbOf(w, e, cat, rec, res.sim.difficulty) else null) orelse {
-        _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .labor = id } });
-        return;
-    };
+    const v = (if (r) |rec| actions.verbOf(w, e, cat, rec, res.sim.difficulty) else null) orelse return;
     // Which of the goods the verb yields the agent held none of, so the first to land is news.
     var none: [Receipt.capacity]?Tag = @splat(null);
     for (v.output.items, 0..) |it, k| {
@@ -291,8 +287,8 @@ test "a verb lost mid-task finishes as nothing" {
     // Never held the rod: the busy marker is stale, and finishing it must not crash.
     finish(&w, e, &res, Id.of("go_fish").?, 1);
     logged(&w, &res);
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expectEqualStrings("The work came to nothing.", res.sim.log.get(0).text());
+    try testing.expect(only(&res, events.WorkDone) == null);
+    try testing.expectEqual(@as(usize, 0), res.sim.log.count);
 }
 
 /// Resources over a roster of a saw pit raised from wood and planks, and flour ground from corn.

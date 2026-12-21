@@ -74,14 +74,11 @@ pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
 /// settled if this is the first (a repeat build is stock, not a second effect), and `WorkDone`
 /// with the unit as its receipt and the count now owned, then `GoodsChanged`. A recipe lost
 /// mid-build (a roster reload dropped it, or it no longer raises a building) finishes as
-/// nothing, `WorkLost`. Called by `systems.resolve_busy`.
+/// nothing: no building and no event. Called by `systems.resolve_busy`.
 pub fn finish(w: *World, e: Entity, res: *Resources, id: Id) void {
     const cat = &res.catalog;
     const r = roster.find_recipe(cat, id.slice());
-    const building = (if (r) |rec| roster.raises(cat, rec) else null) orelse {
-        _ = res.events.writer(events.WorkLost).push(.{ .agent = e, .doing = .{ .build = id } });
-        return;
-    };
+    const building = (if (r) |rec| roster.raises(cat, rec) else null) orelse return;
     const t = roster.tag_of(building);
     stacks_sys.put(w, cat, e, t, 1);
     var receipt = Receipt{};
@@ -327,6 +324,6 @@ test "a build whose recipe is gone finishes as nothing" {
     defer res.catalog.deinit();
     const e = spawn_test_agent(&w, &res, 10, 0);
     finish(&w, e, &res, Id.of("make_nothing").?);
-    try testing.expect(only(&res, events.WorkLost).?.doing.build.is("make_nothing"));
     try testing.expect(only(&res, events.WorkDone) == null);
+    try testing.expect(only(&res, events.GoodsChanged) == null);
 }

@@ -122,9 +122,6 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         },
     };
 
-    var lost = ev.reader(events.WorkLost, .log);
-    while (lost.next()) |_| sim.log.push(.dim, "The work came to nothing.");
-
     var broke = ev.reader(events.GoodBroke, .log);
     while (broke.next()) |f| {
         var buf: [64]u8 = undefined;
@@ -260,7 +257,7 @@ test "the body's events: food ran out, a fall in band, death; a climb is silent"
     try expectLine(&rig, 0, .danger, "You perished, cold and starved.");
 }
 
-test "WorkDone: labor's line, a first good's copy, a miss, a first build, a repeat build; WorkLost" {
+test "WorkDone: labor's line, a first good's copy, a miss, a first build, a repeat build" {
     var rig = try Rig.init();
     defer rig.deinit();
     const cat = &rig.res.catalog;
@@ -282,18 +279,16 @@ test "WorkDone: labor's line, a first good's copy, a miss, a first build, a repe
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = idOf("make_spear") }, .receipt = spear, .first_good = .Spear }); // no copy
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_root_cellar") }, .receipt = cellar, .owned = 1 });
     rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_wire_snares") }, .receipt = snares, .owned = 2 });
-    rig.emit(events.WorkLost{ .agent = 0, .doing = .{ .labor = forage } });
     try rig.run();
-    try testing.expectEqual(@as(usize, 8), rig.res.sim.log.count);
-    try expectLine(&rig, 7, .normal, "You gathered 3 Berries and 2 Fish.");
-    try expectLine(&rig, 6, .dim, "You gathered nothing.");
-    try expectLine(&rig, 5, .normal, "You gathered 1 LeafBed.");
-    try expectLine(&rig, 4, .good, roster.find_good(cat, tags.LeafBed).?.copy.?);
-    try expectLine(&rig, 3, .normal, "You gathered 1 Spear.");
+    try testing.expectEqual(@as(usize, 7), rig.res.sim.log.count);
+    try expectLine(&rig, 6, .normal, "You gathered 3 Berries and 2 Fish.");
+    try expectLine(&rig, 5, .dim, "You gathered nothing.");
+    try expectLine(&rig, 4, .normal, "You gathered 1 LeafBed.");
+    try expectLine(&rig, 3, .good, roster.find_good(cat, tags.LeafBed).?.copy.?);
+    try expectLine(&rig, 2, .normal, "You gathered 1 Spear.");
     var buf: [256]u8 = undefined;
-    try expectLine(&rig, 2, .good, try std.fmt.bufPrint(&buf, "RootCellar built. {s}", .{roster.find_good(cat, tags.RootCellar).?.copy.?}));
-    try expectLine(&rig, 1, .good, "Another WireSnares. You have 2.");
-    try expectLine(&rig, 0, .dim, "The work came to nothing.");
+    try expectLine(&rig, 1, .good, try std.fmt.bufPrint(&buf, "RootCellar built. {s}", .{roster.find_good(cat, tags.RootCellar).?.copy.?}));
+    try expectLine(&rig, 0, .good, "Another WireSnares. You have 2.");
 }
 
 test "work whose recipe the roster no longer has is still worded" {

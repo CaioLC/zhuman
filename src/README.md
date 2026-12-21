@@ -261,7 +261,7 @@ events.
 | Group | Events |
 |---|---|
 | the run | `RunBegin`, `RunStarted`, `ActEnded{act}`, `RunSave{slot}`, `RunSaveSuccess{slot}`, `RunLoad{slot}`, `RunLoadSuccess{slot, dropped}`, `RosterChanged` |
-| labor and building | `ActionBegin`, `BeginBuild`, `CancelBuild`, `WorkBegun`, `WorkDone`, `WorkLost`, `BuildCancelled`, `RecipeInReach` |
+| actions | `ActionBegin`, `ActionCancelRequest`, `ActionCancelConfirmed`, `WorkBegun`, `WorkDone` |
 | generators | `GeneratorToggle`, `GeneratorCollect`, `GeneratorAttach`, `GeneratorCollected` |
 | goods | `Deposit`, `GoodsChanged`, `GoodBroke` |
 | the body | `RationSet`, `BandCrossed`, `FoodRanOut`, `Died` |
@@ -399,9 +399,8 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 | `tick.advance_clock` | ✓ | ✓ | ✓ | bumps `sim.elapsed`, only while a player exists; on entering a new day, makes the requested difficulty the run's |
 | `tick.update_food` | ✓ | ✓ | ✓ | rots every food good held by `Config.spoils_per_day` of it per day, in proportion to what is held |
 | `tick.metabolize` | ✓ | ✓ | ✓ | eats the food held at the ration rate (`ledger_sys.pay`) and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down with no food at `starve_per_day × rate`; `FoodRanOut` once, on the frame the food runs out, and `BandCrossed` when the band moves |
-| `tick.resolve_busy` | ✓ | ✓ | ✓ | ticks work in progress at the body's pace (`Config.pace`) and dispatches its finish half at completion (`WorkDone`, `WorkLost`), then drops the `Busy` |
-| `tick.track_reach` | ✓ | | | `RecipeInReach`, naming the raising recipe, once when an Act I building is first both listed (`capital.listed`: raised by a recipe rather than standing, its recipe Act I's, not the milestone, every gate passing) and affordable; the seen-set is `Sim.reach_seen`, by the building's tag, so tab/filter/sort rebuilds never re-announce, falling short again does not re-arm it, and leaving the shelf (a gate's tool lost) does |
-| `passerby.passerby` | ✓ | | | advances the passerby's clock (`passerby.tick`), `Arrived` / `Departed`; a departure rolls its price levels (`passerby.remember`) |
+| `tick.resolve_busy` | ✓ | ✓ | ✓ | ticks work in progress at the body's pace (`Config.pace`) and dispatches its finish half at completion (`WorkDone`; work whose recipe is gone finishes as nothing), then drops the `Busy` |
+| `passerby.passerby` | ✓ | | | advances the passerby's clock (`passerby.tick`), `PasserbyArrived` / `PasserbyDeparted`; a departure rolls its price levels (`passerby.remember`) |
 | `generators.generators` | ✓ | ✓ | ✓ | matures every running generator not switched off by `dt`, and collects each `auto` one that is ready |
 | `tick.mark_dead` | ✓ | ✓ | ✓ | tags `Dead` at `vigor ≤ 0`, `Died` |
 | `tick.despawn_dead` | ✓ | ✓ | ✓ | reaps them |
@@ -474,7 +473,7 @@ generator runs has none: it is collected, not begun.
   there is no separate success roll) and land it (`ledger_sys.draw`), emit `WorkDone` with the
   receipt of what landed and the first good it brought that the agent held none of
   (`first_good`). A verb lost mid-task — the rod sold while fishing, or the recipe dropped by a
-  roster reload — finishes as nothing, `WorkLost`.
+  roster reload — finishes as nothing: no yield and no event.
 
 Both take the recipe's id; `systems.resolve_busy` dispatches on the busy marker's tag.
 The affordability gates are asymmetric on purpose — **energy is strict** (vigor must stay
