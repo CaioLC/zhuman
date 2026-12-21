@@ -296,7 +296,7 @@ test "a load lands before the transition and the sets: the saved run, read by no
     try testing.expectEqualStrings("Loaded slot 1.", res.sim.log.get(0).text()); // worded in the loaded act's handle set
 }
 
-test "a save comes before the transition: one asked for while a transition is pending is refused" {
+test "a save comes before the transition: one asked for while a transition is pending fails" {
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     var tmp = testing.tmpDir(.{});
@@ -308,8 +308,8 @@ test "a save comes before the transition: one asked for while a transition is pe
     _ = res.events.writer(events.RunSave).push(.{ .slot = 0 });
     tick(&w, &res);
     var cursor: u64 = 0;
-    const refused = res.events.readerAt(events.Refused, &cursor).next().?;
-    try testing.expectEqual(events.Refused{ .agent = null, .event = .{ .save_run = 0 }, .reason = .cannot_save }, refused);
+    const failed = res.events.readerAt(events.RunSaveFailure, &cursor).next().?;
+    try testing.expectEqual(events.RunSaveFailure{ .slot = 0, .why = .cannot_save }, failed);
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, @import("./res.zig").saves.slotFile(0), .{}));
 }
 

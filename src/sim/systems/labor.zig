@@ -1,8 +1,7 @@
 //! The action handlers. `labor` begins the work an `ActionBegin` names: a build when its recipe
 //! raises a building (`capital.begin`), labor otherwise (`actions.begin`). `cancel` abandons the
 //! work in progress on an `ActionCancelRequest` (`actions.cancel`). A refused event changes
-//! nothing and is answered by `Refused`; one that applies emits `WorkBegun` or
-//! `ActionCancelConfirmed` from the operation.
+//! nothing; one that applies emits `WorkBegun` or `ActionCancelConfirmed` from the operation.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -18,13 +17,11 @@ pub fn labor(
     w: *World,
     res: *Resources,
     action_begins: ecs.EventReader(events.ActionBegin, .labor),
-    refused: ecs.EventWriter(events.Refused),
 ) void {
     while (action_begins.next()) |it| {
         const id = it.recipe.slice();
-        const build = if (roster.find_recipe(&res.catalog, id)) |r| roster.raises(&res.catalog, r) != null else false;
-        const reason = (if (build) capital.begin(w, it.agent, res, id) else actions.begin(w, it.agent, res, id)) orelse continue;
-        _ = refused.push(.{ .agent = it.agent, .event = if (build) .begin_build else .begin_labor, .reason = reason });
+        const r = roster.find_recipe(&res.catalog, id) orelse continue;
+        _ = if (roster.raises(&res.catalog, r) != null) capital.begin(w, it.agent, res, id) else actions.begin(w, it.agent, res, id);
     }
 }
 
@@ -32,11 +29,8 @@ pub fn cancel(
     w: *World,
     res: *Resources,
     action_cancel_requests: ecs.EventReader(events.ActionCancelRequest, .labor),
-    refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (action_cancel_requests.next()) |it| {
-        if (actions.cancel(w, it.agent, res)) |reason| _ = refused.push(.{ .agent = it.agent, .event = .cancel_build, .reason = reason });
-    }
+    while (action_cancel_requests.next()) |it| _ = actions.cancel(w, it.agent, res);
 }
 
 // ============================ Tests ==========================================

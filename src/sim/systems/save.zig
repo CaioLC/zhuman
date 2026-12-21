@@ -25,7 +25,7 @@ const World = ecs.World;
 const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
 const Sim = res_mod.Sim;
-const Reason = events.Refused.Reason;
+const Why = events.RunSaveFailure.Why;
 const Save = save_file.Save;
 const AgentSave = save_file.AgentSave;
 const SimSave = save_file.SimSave;
@@ -38,25 +38,26 @@ const plain = save_file.plain;
 const version = save_file.version;
 const v4_hand_axe = save_file.v4_hand_axe;
 
-/// Read `RunSave` and write the run to each slot asked for, answering each with `RunSaveSuccess`, or with
-/// `Refused` when the run cannot be saved now or there is nowhere to save it (`cannot_save`), and
-/// when the file could not be written (`write_failed`).
+/// Read `RunSave` and write the run to each slot asked for, answering each with `RunSaveSuccess`,
+/// or with `RunSaveFailure`: `cannot_save` when the run cannot be saved now (`queries/save.zig`'s
+/// `canSave`) or there is nowhere to save it (no saves folder, no such slot), `write_failed` when
+/// the file could not be written, the slot holding what it held.
 pub fn save_run(
     w: *const World,
     res: *const Resources,
     run_saves: ecs.EventReader(events.RunSave, .save),
     saved: ecs.EventWriter(events.RunSaveSuccess),
-    refused: ecs.EventWriter(events.Refused),
+    failed: ecs.EventWriter(events.RunSaveFailure),
 ) void {
     while (run_saves.next()) |it| {
-        if (writeRun(w, res, it.slot)) |reason| {
-            _ = refused.push(.{ .agent = null, .event = .{ .save_run = it.slot }, .reason = reason });
+        if (writeRun(w, res, it.slot)) |why| {
+            _ = failed.push(.{ .slot = it.slot, .why = why });
         } else _ = saved.push(.{ .slot = it.slot });
     }
 }
 
 /// Capture the run and write it to slot `slot`: null once it is written, else why it was not.
-fn writeRun(w: *const World, res: *const Resources, slot: u8) ?Reason {
+fn writeRun(w: *const World, res: *const Resources, slot: u8) ?Why {
     const io = res.io orelse return .cannot_save;
     const dir = res.saves_dir orelse return .cannot_save;
     const gpa = res.gpa orelse return .cannot_save;
@@ -72,21 +73,21 @@ fn writeRun(w: *const World, res: *const Resources, slot: u8) ?Reason {
 }
 
 /// Read `RunLoad` and replace the run with the save in the slot asked for (the last, when several
-/// were), answering `RunLoadSuccess`, or `Refused` when the slot's file cannot be read (`read_failed`),
-/// the run left as it was. A load drops every event written before it and stills the tick's time
+/// were), answering `RunLoadSuccess`, or `RunLoadFailure` when the slot's file cannot be read, the
+/// run left as it was. A load drops every event written before it and stills the tick's time
 /// (`time.dt`), so nothing after it reads the run that is gone and the run begins as it was saved.
 pub fn load_run(
     w: *World,
     res: *Resources,
     run_loads: ecs.EventReader(events.RunLoad, .load),
     loaded: ecs.EventWriter(events.RunLoadSuccess),
-    refused: ecs.EventWriter(events.Refused),
+    failed: ecs.EventWriter(events.RunLoadFailure),
 ) void {
     var asked: ?u8 = null;
     while (run_loads.next()) |it| asked = it.slot;
     const slot = asked orelse return;
     var file = readSlot(res, slot) orelse {
-        _ = refused.push(.{ .agent = null, .event = .{ .load_run = slot }, .reason = .read_failed });
+        _ = failed.push(.{ .slot = slot });
         return;
     };
     defer file.deinit();
@@ -720,7 +721,7 @@ test "RunSave writes the slot it names, and RunLoad reads it back into an equal 
     try testing.expectEqual(@as(?GameState, null), res2.states.next);
 }
 
-test "a SaveRun the run cannot take writes nothing and is refused" {
+test "a RunSave the run cannot take writes nothing and answers RunSaveFailure" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var res = try keeping(tmp.dir);
@@ -737,15 +738,15 @@ test "a SaveRun the run cannot take writes nothing and is refused" {
     ecs.run(&w, &res, save_run);
 
     var cursor: u64 = 0;
-    const refusals = res.events.readerAt(events.Refused, &cursor);
-    const refused = events.Refused{ .agent = null, .event = .{ .save_run = 0 }, .reason = .cannot_save };
-    try testing.expectEqual(refused, refusals.next().?);
-    try testing.expectEqual(refused, refusals.next().?);
+    const failures = res.events.readerAt(events.RunSaveFailure, &cursor);
+    const failed = events.RunSaveFailure{ .slot = 0, .why = .cannot_save };
+    try testing.expectEqual(failed, failures.next().?);
+    try testing.expectEqual(failed, failures.next().?);
     try testing.expectEqual(@as(usize, 0), res.events.len(events.RunSaveSuccess));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, res_mod.saves.slotFile(0), .{}));
 }
 
-test "a LoadRun of an empty slot is refused and leaves the run as it was" {
+test "a RunLoad of an empty slot answers RunLoadFailure and leaves the run as it was" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var res = try keeping(tmp.dir);
@@ -758,7 +759,7 @@ test "a LoadRun of an empty slot is refused and leaves the run as it was" {
     _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = 2 });
     _ = res.events.writer(events.RunLoad).push(.{ .slot = 2 });
     ecs.run(&w, &res, load_run);
-    try testing.expectEqual(@as(?events.Refused, .{ .agent = null, .event = .{ .load_run = 2 }, .reason = .read_failed }), try only(&res, events.Refused));
+    try testing.expectEqual(@as(?events.RunLoadFailure, .{ .slot = 2 }), try only(&res, events.RunLoadFailure));
     try testing.expectEqual(@as(usize, 0), res.events.len(events.RunLoadSuccess));
     try testing.expectEqual(next_id, w.next_id);
     try testing.expectEqual(@as(f32, 7.3), w.get(e, comp.Vigor).?.v);

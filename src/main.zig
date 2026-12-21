@@ -477,11 +477,12 @@ fn applyOpenUrl(res: *Resources) void {
 // ---- Saves ------------------------------------------------------------------------------
 
 /// Hear what a save or a load the tick carried out left for the host (`sim/systems/save.zig`),
-/// with the host's own cursors (`SaveSlots.heard`). `RunSaveSuccess` leaves its note as the menu's flash
-/// and rereads the slots; a refused save or load leaves why. `RunLoadSuccess`, the world, `Sim` and the
-/// state already replaced and the load logged, sets the difficulty setting to the save's, routes
-/// to the game with the menu and the curtain closed and the simulation paused, and forgets the
-/// log lines already announced (the log's count came back from the file).
+/// with the host's own cursors (`SaveSlots.heard`). `RunSaveSuccess` leaves its note as the menu's
+/// flash and rereads the slots; `RunSaveFailure` and `RunLoadFailure` leave why. `RunLoadSuccess`,
+/// the world, `Sim` and the state already replaced and the load logged, sets the difficulty
+/// setting to the save's, routes to the game with the menu and the curtain closed and the
+/// simulation paused, and forgets the log lines already announced (the log's count came back from
+/// the file).
 fn hearSaves(res: *Resources) void {
     const events = ha.sim.events;
     const store = &res.game.events;
@@ -491,12 +492,13 @@ fn hearSaves(res: *Resources) void {
         res.menu.setFlash(std.mem.print(&buf, "Saved to slot {d}.", .{@as(u32, f.slot) + 1}) catch "Saved.");
         res.saves.refresh(&res.game);
     }
-    var refused = store.readerAt(events.Refused, &res.saves.heard.refused);
-    while (refused.next()) |f| switch (f.event) {
-        .save_run => res.menu.setFlash(if (f.reason == .write_failed) "Could not save." else ha.host.SaveSlots.cannot_save),
-        .load_run => |i| res.menu.setFlash(std.mem.print(&buf, "Could not load slot {d}.", .{@as(u32, i) + 1}) catch "Could not load."),
-        else => {},
-    };
+    var save_failed = store.readerAt(events.RunSaveFailure, &res.saves.heard.save_failed);
+    while (save_failed.next()) |f| res.menu.setFlash(switch (f.why) {
+        .write_failed => "Could not save.",
+        .cannot_save => ha.host.SaveSlots.cannot_save,
+    });
+    var load_failed = store.readerAt(events.RunLoadFailure, &res.saves.heard.load_failed);
+    while (load_failed.next()) |f| res.menu.setFlash(std.mem.print(&buf, "Could not load slot {d}.", .{@as(u32, f.slot) + 1}) catch "Could not load.");
     var loaded = store.readerAt(events.RunLoadSuccess, &res.saves.heard.loaded);
     while (loaded.next()) |_| {
         // The run's difficulty is the save's; the settings panel shows it and asks for it.

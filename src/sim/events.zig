@@ -63,8 +63,14 @@ pub const RunBegin = struct {};
 pub const RunStarted = struct {};
 pub const RunSave = struct { slot: u8 };
 pub const RunSaveSuccess = struct { slot: u8 };
+pub const RunSaveFailure = struct {
+    pub const Why = enum { cannot_save, write_failed };
+    slot: u8,
+    why: Why,
+};
 pub const RunLoad = struct { slot: u8 };
 pub const RunLoadSuccess = struct { slot: u8, dropped: u32 };
+pub const RunLoadFailure = struct { slot: u8 };
 pub const RosterChanged = struct {};
 pub const ActEnded = struct { act: GameState };
 
@@ -127,79 +133,6 @@ pub const PasserbyTraded = struct {
 };
 pub const PasserbyArrived = struct {};
 pub const PasserbyDeparted = struct {};
-
-// —— refusals —————————————————————————————————————————————————————————————————————
-
-/// A system refused an event it reads, and nothing changed.
-pub const Refused = struct {
-    /// The agent the refused event named; null for a save or a load, which are the run's.
-    agent: ?Entity,
-    event: Event,
-    reason: Reason,
-
-    /// The event refused, by name; a save or a load names the slot it asked for.
-    pub const Event = union(enum) {
-        begin_labor,
-        begin_build,
-        cancel_build,
-        toggle_generator,
-        collect_generator,
-        attach_recipe,
-        set_ration,
-        barter,
-        raise_exchange,
-        merchant_deal,
-        save_run: u8,
-        load_run: u8,
-    };
-
-    /// The gate that refused. The labor, build and generator quotes' standings map onto these
-    /// by name.
-    pub const Reason = enum {
-        /// No such verb, recipe or generator for this agent: not held, not buildable, not
-        /// owned, or an index the roster does not have.
-        unavailable,
-        /// A prerequisite verb or tool is not held.
-        needs,
-        /// The recipe's standing conditions are not met.
-        unlock,
-        /// The body is occupied.
-        busy,
-        /// The energy price would take vigor to zero.
-        energy,
-        /// An input is short.
-        short,
-        /// The generator's cycle has not matured.
-        not_ready,
-        /// The generator is switched off.
-        off,
-        /// No build is in progress.
-        nothing_to_cancel,
-        /// The counterparty has gone.
-        departed,
-        /// The offer was made by a visitor who is no longer the one here.
-        stale,
-        /// The counterparty has no more of it.
-        sold_out,
-        /// The agent cannot cover the price.
-        unaffordable,
-        /// The agent does not own the good it offers.
-        not_owned,
-        /// The milestone's conditions are not met.
-        locked,
-        /// The milestone already stands.
-        already_standing,
-        /// The run cannot be saved now: it is in no act or a transition is pending
-        /// (`queries/save.zig`'s `canSave`), or there is nowhere to save it (no saves folder, no
-        /// such slot).
-        cannot_save,
-        /// The save file could not be written; the slot holds what it held.
-        write_failed,
-        /// The save file could not be read: no saves folder or no such slot, no file in the
-        /// slot, or one that is not a save of a version the game reads.
-        read_failed,
-    };
-};
 
 // —— the developer's poke —————————————————————————————————————————————————————————
 

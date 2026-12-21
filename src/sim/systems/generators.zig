@@ -3,7 +3,7 @@
 //! recipe's: one `GeneratorRun` on the building holds the attached recipe, the mode and the
 //! cycle's progress. The handlers for `GeneratorToggle`, `GeneratorAttach` and `GeneratorCollect`
 //! and the `generators` system that matures and auto-collects live here; reads are in
-//! `queries/generators.zig`.
+//! `queries/generators.zig`. A refused event changes nothing.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -21,52 +21,43 @@ const quote = @import("../queries/generators.zig").quote;
 
 const World = ecs.World;
 const Entity = ecs.Entity;
-const Reason = events.Refused.Reason;
 
 pub fn generators_toggle(
     w: *World,
     generator_toggles: ecs.EventReader(events.GeneratorToggle, .generators),
-    refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (generator_toggles.next()) |it| {
-        if (toggle(w, it)) |reason| _ = refused.push(.{ .agent = it.agent, .event = .toggle_generator, .reason = reason });
-    }
+    while (generator_toggles.next()) |it| toggle(w, it);
 }
 
-/// Move the agent's generator to its next mode; every mode keeps the progress. `unavailable`,
-/// changing nothing, for a building that is not the agent's generator or runs no recipe.
-fn toggle(w: *World, it: events.GeneratorToggle) ?Reason {
-    const gen = generatorOf(w, it.agent, it.building) orelse return .unavailable;
+/// Move the agent's generator to its next mode; every mode keeps the progress. Nothing changes
+/// for a building that is not the agent's generator or runs no recipe.
+fn toggle(w: *World, it: events.GeneratorToggle) void {
+    const gen = generatorOf(w, it.agent, it.building) orelse return;
     const was: comp.GeneratorRun = if (w.get(it.building, comp.GeneratorRun)) |r| r.* else .{};
-    _ = running(gen, was) orelse return .unavailable;
+    _ = running(gen, was) orelse return;
     const run = ensure(w, it.building);
     run.mode = run.mode.next();
-    return null;
 }
 
 pub fn generators_attach(
     w: *World,
     generator_attaches: ecs.EventReader(events.GeneratorAttach, .generators),
-    refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (generator_attaches.next()) |it| {
-        if (attach(w, it)) |reason| _ = refused.push(.{ .agent = it.agent, .event = .attach_recipe, .reason = reason });
-    }
+    while (generator_attaches.next()) |it| attach(w, it);
 }
 
 /// Attach the recipe at `it.slot` of the agent's generator. Another recipe than the one running
 /// swaps in and starts the cycle again; the mode stays the generator's. The one already running
-/// changes nothing. `unavailable`, changing nothing, for a building that is not the agent's
-/// generator or a slot its list does not have.
-fn attach(w: *World, it: events.GeneratorAttach) ?Reason {
-    const gen = generatorOf(w, it.agent, it.building) orelse return .unavailable;
-    if (it.slot >= gen.v.len) return .unavailable;
+/// changes nothing, and neither does a building that is not the agent's generator or a slot its
+/// list does not have.
+fn attach(w: *World, it: events.GeneratorAttach) void {
+    const gen = generatorOf(w, it.agent, it.building) orelse return;
+    if (it.slot >= gen.v.len) return;
     const was: comp.GeneratorRun = if (w.get(it.building, comp.GeneratorRun)) |r| r.* else .{};
-    if (running(gen, was) == it.slot) return null;
+    if (running(gen, was) == it.slot) return;
     const run = ensure(w, it.building);
     run.attached = it.slot;
     run.progress = 0;
-    return null;
 }
 
 pub fn generators_collect(
@@ -76,28 +67,14 @@ pub fn generators_collect(
     sim: *const res_mod.Sim,
     generator_collects: ecs.EventReader(events.GeneratorCollect, .generators),
     collected: ecs.EventWriter(events.GeneratorCollected),
-    refused: ecs.EventWriter(events.Refused),
 ) void {
     while (generator_collects.next()) |it| {
-        if (collectIntent(w, cat, cfg, sim.difficulty, it, collected)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .event = .collect_generator, .reason = reason });
-        }
+        // The player's collection: only a ready cycle of the agent's own generator is collected.
+        // It never creates or inspects `Busy`, so collecting does not interrupt other work.
+        _ = generatorOf(w, it.agent, it.building) orelse continue;
+        const q = quote(w, cat, cfg, sim.difficulty, it.building) orelse continue;
+        if (q.ready()) collect(w, it.agent, it.building, q, collected);
     }
-}
-
-/// The player's collection: refuses unless the cycle is ready, then collects it. It never
-/// creates or inspects `Busy`, so collecting does not interrupt other work.
-fn collectIntent(w: *World, cat: *const roster.Catalog, cfg: *const res_mod.Config, d: res_mod.Difficulty, it: events.GeneratorCollect, collected: ecs.EventWriter(events.GeneratorCollected)) ?Reason {
-    _ = generatorOf(w, it.agent, it.building) orelse return .unavailable;
-    const q = quote(w, cat, cfg, d, it.building) orelse return .unavailable;
-    switch (q.standing) {
-        .ready => {},
-        .off => return .off,
-        .charging => return .not_ready,
-        .energy => return .energy,
-    }
-    collect(w, it.agent, it.building, q, collected);
-    return null;
 }
 
 /// Accumulate every generator an agent holds that runs a recipe and is not `off` toward its
@@ -208,11 +185,6 @@ const Rig = struct {
         return self.w.get(building, comp.GeneratorRun).?;
     }
 
-    fn refusal(self: *Rig) ?events.Refused {
-        var cursor: u64 = 0;
-        return self.res.events.readerAt(events.Refused, &cursor).next();
-    }
-
     fn toggle(self: *Rig, building: Entity) void {
         _ = self.res.events.writer(events.GeneratorToggle).push(.{ .agent = self.agent, .building = building });
         ecs.run(&self.w, &self.res, generators_toggle);
@@ -256,10 +228,8 @@ test "toggle moves the generator through on, auto, off, and refuses one it canno
         rig.toggle(rig.bed);
         try testing.expectEqual(want, rig.runOf(rig.bed).mode);
     }
-    try testing.expect(rig.refusal() == null);
 
     rig.toggle(rig.shack); // five recipes, none attached
-    try testing.expectEqual(events.Refused{ .agent = rig.agent, .event = .toggle_generator, .reason = .unavailable }, rig.refusal().?);
     try testing.expect(!rig.w.has(rig.shack, comp.GeneratorRun));
 }
 
@@ -271,9 +241,9 @@ test "a generator the agent does not hold refuses every event and changes nothin
     rig.attachSlot(rig.theirs, 0);
     rig.collectNow(rig.theirs);
     try testing.expect(!rig.w.has(rig.theirs, comp.GeneratorRun));
-    try testing.expectEqual(@as(usize, 3), rig.res.events.len(events.Refused));
+    try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.GeneratorCollected));
     rig.toggle(rig.agent); // an agent is no generator
-    try testing.expectEqual(@as(usize, 4), rig.res.events.len(events.Refused));
+    try testing.expect(!rig.w.has(rig.agent, comp.GeneratorRun));
 }
 
 test "a generator spent to zero, or held by no agent, is no one's: it stands nowhere and the update passes it by" {
@@ -287,8 +257,7 @@ test "a generator spent to zero, or held by no agent, is no one's: it stands now
     try testing.expect(quote(&rig.w, cat, &rig.res.config, .temperate, rig.bed) == null);
     rig.advance(1);
     try testing.expectEqual(@as(f32, 0), rig.runOf(rig.bed).progress);
-    rig.toggle(rig.bed);
-    try testing.expectEqual(Reason.unavailable, rig.refusal().?.reason);
+    rig.toggle(rig.bed); // no one's: the mode stays
     try testing.expectEqual(comp.GeneratorRun.Mode.on, rig.runOf(rig.bed).mode);
 
     const body = rig.w.spawn(.{comp.Vigor{}}); // a body without `Holdings` is no agent
@@ -316,7 +285,6 @@ test "attaching another recipe swaps it in and starts the cycle again; the mode 
     try testing.expectEqual(comp.GeneratorRun.Mode.on, rig.runOf(rig.shack).mode);
 
     rig.attachSlot(rig.shack, @intCast(rig.w.get(rig.shack, comp.Generator).?.v.len)); // past the list
-    try testing.expectEqual(Reason.unavailable, rig.refusal().?.reason);
     try testing.expectEqual(@as(?u8, 0), rig.runOf(rig.shack).attached);
 }
 
@@ -338,16 +306,16 @@ test "the update matures a running generator up to its cycle, and an off one kee
     try testing.expectEqual(@as(f32, 5), rig.runOf(rig.bed).progress);
 }
 
-test "collect takes the energy, starts the cycle again and emits Collected; refusals change nothing" {
+test "collect takes the energy, starts the cycle again and emits GeneratorCollected; refusals change nothing" {
     var rig: Rig = undefined;
     try rig.init();
     defer rig.deinit();
     rig.collectNow(rig.bed); // off
-    try testing.expectEqual(Reason.off, rig.refusal().?.reason);
     rig.toggle(rig.bed);
     rig.advance(1);
     rig.collectNow(rig.bed); // charging
-    try testing.expectEqual(@as(usize, 2), rig.res.events.len(events.Refused));
+    try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.GeneratorCollected));
+    try testing.expectEqual(@as(f32, 10), rig.w.get(rig.agent, comp.Vigor).?.v); // nothing paid
     try testing.expectEqual(@as(f32, 1), rig.runOf(rig.bed).progress);
 
     rig.advance(rig.cycle());

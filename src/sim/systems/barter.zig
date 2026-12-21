@@ -13,7 +13,6 @@ const ledger_sys = @import("./ledger.zig");
 const capital_sys = @import("./capital.zig");
 // The reads of `queries/barter.zig`, named one by one, since the module's own name is this file's
 // `barter` system.
-const reasonOf = @import("../queries/barter.zig").reasonOf;
 const goodOf = @import("../queries/barter.zig").goodOf;
 const offered = @import("../queries/barter.zig").offered;
 const res_mod = @import("../res.zig");
@@ -30,19 +29,22 @@ const Ware = market_mod.Ware;
 const Quote = market_mod.Quote;
 const Bundle = market_mod.Bundle;
 const Encounter = market_mod.Encounter;
-const Reason = events.Refused.Reason;
+const Reason = @import("./refusal.zig").Reason;
 
 pub fn barter(
     w: *World,
     res: *Resources,
     passerby_trades: ecs.EventReader(events.PasserbyTrade, .barter),
-    refused: ecs.EventWriter(events.Refused),
 ) void {
-    while (passerby_trades.next()) |it| {
-        if (resolve(w, it.agent, res, &it.quote, it.lots)) |reason| {
-            _ = refused.push(.{ .agent = it.agent, .event = .barter, .reason = reason });
-        }
-    }
+    while (passerby_trades.next()) |it| _ = resolve(w, it.agent, res, &it.quote, it.lots);
+}
+
+/// A quote's refusal as the reason `resolve` answers, by name; null when the quote is takeable.
+fn reasonOf(r: market_mod.Refusal) ?Reason {
+    return switch (r) {
+        .none => null,
+        inline else => |tag| @field(Reason, @tagName(tag)),
+    };
 }
 
 /// What the give side of `q` costs the agent: its food and materials as stockpiles, and each tool
@@ -186,7 +188,7 @@ fn foodQuote(rev: u32) Quote {
     return .{ .id = 1, .rev = rev, .direction = .buy, .give = Bundle.one(.biomass, 2), .receive = Bundle.one(.food, 1), .stock = 8 };
 }
 
-test "barter refuses a stale quote without mutating and emits Refused" {
+test "barter refuses a stale quote without mutating" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig();
@@ -197,8 +199,6 @@ test "barter refuses a stale quote without mutating and emits Refused" {
     try testing.expectEqual(@as(f32, 12), materials(&w, e));
     try testing.expectEqual(@as(f32, 6), larder(&w, e));
     try testing.expectEqual(@as(usize, 0), res.events.len(events.PasserbyTraded));
-    var cursor: u64 = 0;
-    try testing.expectEqual(events.Refused{ .agent = e, .event = .barter, .reason = .stale }, res.events.readerAt(events.Refused, &cursor).next().?);
 }
 
 test "barter settles once and emits PasserbyTraded" {
@@ -212,7 +212,6 @@ test "barter settles once and emits PasserbyTraded" {
     ecs.run(&w, &res, barter); // the event is consumed once
     try testing.expectApproxEqAbs(@as(f32, 6), materials(&w, e), 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 9), larder(&w, e), 1e-5);
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.Refused));
     var cursor: u64 = 0;
     const r = res.events.readerAt(events.PasserbyTraded, &cursor);
     const got = r.next().?;

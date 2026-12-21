@@ -21,7 +21,7 @@ const Resources = res_mod.Resources;
 const Band = res_mod.Band;
 const World = world.World;
 const Entity = world.Entity;
-const Reason = events.Refused.Reason;
+const Reason = @import("./refusal.zig").Reason;
 const Tag = world.Tag;
 const Receipt = @FieldType(events.WorkDone, "receipt");
 

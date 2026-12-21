@@ -42,6 +42,7 @@ pub const systems = struct {
     pub const log = @import("./systems/log.zig");
     pub const actions = @import("./systems/actions.zig");
     pub const capital = @import("./systems/capital.zig");
+    pub const refusal = @import("./systems/refusal.zig");
     pub const ledger = @import("./systems/ledger.zig");
     pub const stacks = @import("./systems/stacks.zig");
 };

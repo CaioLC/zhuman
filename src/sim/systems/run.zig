@@ -43,7 +43,7 @@ pub fn spawn_player(world: *World) Entity {
 }
 
 /// Read `RunBegin` and request Act I. Several in one tick are one request; from Act I it is a
-/// restart. Never refused.
+/// restart.
 pub fn new_run(run_begins: ecs.EventReader(events.RunBegin, .run), states: *States) void {
     while (run_begins.next()) |_| states.set(.act_one);
 }

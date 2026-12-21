@@ -144,8 +144,10 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
     while (ended.next()) |_| {}
     var saved = ev.reader(events.RunSaveSuccess, .log);
     while (saved.next()) |_| {}
-    var refused = ev.reader(events.Refused, .log);
-    while (refused.next()) |_| {}
+    var save_failed = ev.reader(events.RunSaveFailure, .log);
+    while (save_failed.next()) |_| {}
+    var load_failed = ev.reader(events.RunLoadFailure, .log);
+    while (load_failed.next()) |_| {}
 }
 
 /// The name of the recipe at `slot` of generator `building`, or null when the building or the
@@ -328,12 +330,13 @@ test "cancelled work names its salvage, a build its building; a collected cycle 
     try expectLine(&rig, 0, .good, "A generator's cycle collected.");
 }
 
-test "the passerby's arrival and departure; Refused says nothing" {
+test "the passerby's arrival and departure; a failed save or load says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
     rig.emit(events.PasserbyArrived{});
     rig.emit(events.PasserbyDeparted{});
-    rig.emit(events.Refused{ .agent = 0, .event = .begin_build, .reason = .busy });
+    rig.emit(events.RunSaveFailure{ .slot = 0, .why = .write_failed });
+    rig.emit(events.RunLoadFailure{ .slot = 1 });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
     try expectLine(&rig, 1, .good, "A passerby stops, and opens a satchel of odds and ends.");

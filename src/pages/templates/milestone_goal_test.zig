@@ -106,7 +106,7 @@ test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and b
 
     // The simulation begins the build: the order is paid, the energy spent, and the hands are
     // on it.
-    try testing.expectEqual(@as(?ha.sim.events.Refused.Reason, null), capital.begin(&w, e, &res.game, shelter.id));
+    try testing.expect(capital.begin(&w, e, &res.game, shelter.id) == null);
     try r.idle(1);
     try testing.expect(controlNamed(&res, "BUILD SHELTER \u{2192}") == null);
     const building = controlNamed(&res, "\u{25A0} BUILDING") orelse return error.NoSuchControl;

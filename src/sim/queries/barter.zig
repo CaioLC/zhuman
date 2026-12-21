@@ -1,28 +1,17 @@
-//! The reads of a passerby trade (`systems/barter.zig` resolves one): a quote's refusal as the
-//! handler's reason (`reasonOf`), the tag of the good a tool `Ware` stands for (`goodOf`), and
-//! whether the passerby offers a ware to an agent (`offered`). The trade dialog reads the last two,
-//! and `barter.resolve` asks all three as it revalidates a quote.
+//! The reads of a passerby trade (`systems/barter.zig` resolves one): the tag of the good a tool
+//! `Ware` stands for (`goodOf`), and whether the passerby offers a ware to an agent (`offered`).
+//! The trade dialog reads both, and `barter.resolve` asks both as it revalidates a quote.
 
 const market = @import("./market.zig");
 const capital = @import("./capital.zig");
 const roster = @import("../formats/roster.zig");
 const market_mod = @import("../market.zig");
 const ecs = @import("../ecs.zig");
-const events = @import("../events.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Tag = ecs.Tag;
 const Ware = market_mod.Ware;
-const Reason = events.Refused.Reason;
-
-/// A quote's refusal as the handler's reason, by name; null when the quote is takeable.
-pub fn reasonOf(r: market_mod.Refusal) ?Reason {
-    return switch (r) {
-        .none => null,
-        inline else => |tag| @field(Reason, @tagName(tag)),
-    };
-}
 
 /// The tag of the good a tradeable tool `Ware` stands for, or null for food and materials, which
 /// are stockpiles rather than one good. The passerby's good slots carry the manufactured Act I
