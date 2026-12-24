@@ -43,7 +43,7 @@ pub const Requested = struct {
 /// One vocabulary for the condition word, the vigor chip's tone, the "you feel weak" log lines
 /// and labor's yield step. Nothing remembers it: a crossing is the band before a change to the
 /// vigor against the band after, taken where the vigor changes. `metabolize` reports its own as
-/// `BandCrossed`; `actions.begin` and `capital.begin` carry theirs on `WorkBegun.weary`, because
+/// `BandCrossed`; `actions.begin` and `capital.begin` carry theirs on `ActionBegun.weary`, because
 /// the log words labor's toll ("You feel weak. Work will yield less.") apart from hunger ("You
 /// feel weak with hunger.").
 pub const Band = enum {
@@ -60,7 +60,7 @@ pub const Band = enum {
         return .{ .from = was, .to = now };
     }
 
-    /// Whether a crossing is the first step out of `alive`: what `WorkBegun.weary` says.
+    /// Whether a crossing is the first step out of `alive`: what `ActionBegun.weary` says.
     pub fn wearied(c: ?Crossing) bool {
         const step = c orelse return false;
         return step.from == .alive and step.to != .alive;

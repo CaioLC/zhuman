@@ -391,8 +391,8 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
         const r = try capital_row(rows, world, e, set, ent.q, pace, ent.kind);
         // A ready/owned click writes `ActionBegin`; the cancel corner writes `ActionCancelRequest`, the
         // refund path. The lifecycle is the simulation's.
-        if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .agent = e, .recipe = roster.id_of(ent.q.recipe) });
-        if (r.clicked_cancel) _ = ctx.res.game.events.writer(ha.sim.events.ActionCancelRequest).push(.{ .agent = e });
+        if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(ent.q.recipe) });
+        if (r.clicked_cancel) _ = ctx.res.game.events.writer(ha.sim.events.ActionCancelRequest).push(.{ .entity = e });
     }
 
     // --- the milestone, pinned below and outside the filter ------------------------------
@@ -533,7 +533,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     });
     // Raising the milestone is the same begin lifecycle; the transition itself happens when
     // the build completes in the simulation (no UI-local shortcut).
-    if (m.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .agent = e, .recipe = roster.id_of(recipe) });
+    if (m.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(recipe) });
 }
 
 /// One price line of the milestone card: its `word` upper-cased, and `have/n`, or `n paid` once

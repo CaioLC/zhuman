@@ -32,7 +32,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
     var started = ev.reader(events.RunStarted, .log);
     while (started.next()) |_| sim.log.push(.dim, res_mod.opening_line);
 
-    var begun = ev.reader(events.WorkBegun, .log);
+    var begun = ev.reader(events.ActionBegun, .log);
     while (begun.next()) |f| switch (f.doing) {
         // Labor says what it paid as it begins, then warns when that toll wearies; what it
         // gathered is said when it finishes. A build begins silently.
@@ -92,7 +92,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         if (f.from != .spent and f.to == .spent) sim.log.push(.danger, "You are starving.");
     }
 
-    var done = ev.reader(events.WorkDone, .log);
+    var done = ev.reader(events.ActionDone, .log);
     while (done.next()) |f| switch (f.doing) {
         .labor => {
             var buf: [192]u8 = undefined;
@@ -184,7 +184,7 @@ fn said(g: *const roster.GoodDef) ?[]const u8 {
 const testing = std.testing;
 const tags = @import("../tags.zig");
 const Tone = @import("../kernel/log.zig").Tone;
-const Receipt = @FieldType(events.WorkDone, "receipt");
+const Receipt = @FieldType(events.ActionDone, "receipt");
 
 /// Recipe `id` as an event carries it.
 fn idOf(id: []const u8) Id {
@@ -219,15 +219,15 @@ const Rig = struct {
     }
 };
 
-test "WorkBegun: labor says what it paid and warns when that wearies; a build says nothing" {
+test "ActionBegun: labor says what it paid and warns when that wearies; a build says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
     const forage = idOf("forage");
     var paid = Receipt{};
     paid.add(.Wood, 1);
-    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .weary = true, .energy = 4, .paid = paid });
-    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .labor = forage }, .energy = 4, .paid = paid });
-    rig.emit(events.WorkBegun{ .agent = 0, .doing = .{ .build = idOf("make_root_cellar") }, .weary = true, .energy = 2 });
+    rig.emit(events.ActionBegun{ .entity = 0, .doing = .{ .labor = forage }, .weary = true, .energy = 4, .paid = paid });
+    rig.emit(events.ActionBegun{ .entity = 0, .doing = .{ .labor = forage }, .energy = 4, .paid = paid });
+    rig.emit(events.ActionBegun{ .entity = 0, .doing = .{ .build = idOf("make_root_cellar") }, .weary = true, .energy = 2 });
     try rig.run();
     try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
     try expectLine(&rig, 2, .normal, "You spent 4.0e 1 Wood.");
@@ -259,7 +259,7 @@ test "the body's events: food ran out, a fall in band, death; a climb is silent"
     try expectLine(&rig, 0, .danger, "You perished, cold and starved.");
 }
 
-test "WorkDone: labor's line, a first good's copy, a miss, a first build, a repeat build" {
+test "ActionDone: labor's line, a first good's copy, a miss, a first build, a repeat build" {
     var rig = try Rig.init();
     defer rig.deinit();
     const cat = &rig.res.catalog;
@@ -275,12 +275,12 @@ test "WorkDone: labor's line, a first good's copy, a miss, a first build, a repe
     cellar.add(.RootCellar, 1);
     var snares = Receipt{};
     snares.add(.WireSnares, 1);
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage }, .receipt = r });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = forage } });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = idOf("make_leaf_bed") }, .receipt = bed, .first_good = .LeafBed });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .labor = idOf("make_spear") }, .receipt = spear, .first_good = .Spear }); // no copy
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_root_cellar") }, .receipt = cellar, .owned = 1 });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_wire_snares") }, .receipt = snares, .owned = 2 });
+    rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .labor = forage }, .receipt = r });
+    rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .labor = forage } });
+    rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .labor = idOf("make_leaf_bed") }, .receipt = bed, .first_good = .LeafBed });
+    rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .labor = idOf("make_spear") }, .receipt = spear, .first_good = .Spear }); // no copy
+    rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .build = idOf("make_root_cellar") }, .receipt = cellar, .owned = 1 });
+    rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .build = idOf("make_wire_snares") }, .receipt = snares, .owned = 2 });
     try rig.run();
     try testing.expectEqual(@as(usize, 7), rig.res.sim.log.count);
     try expectLine(&rig, 6, .normal, "You gathered 3 Berries and 2 Fish.");
@@ -296,8 +296,8 @@ test "WorkDone: labor's line, a first good's copy, a miss, a first build, a repe
 test "work whose recipe the roster no longer has is still worded" {
     var rig = try Rig.init();
     defer rig.deinit();
-    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("make_nothing") });
-    rig.emit(events.WorkDone{ .agent = 0, .doing = .{ .build = idOf("make_nothing") }, .owned = 1 });
+    rig.emit(events.ActionCancelConfirmed{ .entity = 0, .recipe = idOf("make_nothing") });
+    rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .build = idOf("make_nothing") }, .owned = 1 });
     try rig.run();
     try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
     try expectLine(&rig, 1, .warn, "You gave up on the work.");
@@ -311,10 +311,10 @@ test "cancelled work names its salvage, a build its building; a collected cycle 
     refund.add(.Wood, 5);
     var corn = Receipt{};
     corn.add(.Corn, 1);
-    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("make_wire_snares"), .refund = refund });
-    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("make_wire_snares") });
-    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("forage") });
-    rig.emit(events.ActionCancelConfirmed{ .agent = 0, .recipe = idOf("make_flour"), .refund = corn });
+    rig.emit(events.ActionCancelConfirmed{ .entity = 0, .recipe = idOf("make_wire_snares"), .refund = refund });
+    rig.emit(events.ActionCancelConfirmed{ .entity = 0, .recipe = idOf("make_wire_snares") });
+    rig.emit(events.ActionCancelConfirmed{ .entity = 0, .recipe = idOf("forage") });
+    rig.emit(events.ActionCancelConfirmed{ .entity = 0, .recipe = idOf("make_flour"), .refund = corn });
     var w = try ecs.World.init(std.testing.allocator);
     defer w.deinit();
     const bed = w.spawn(.{ comp.Owner{ .holder = 0, .amount = 1 }, comp.Generator{ .v = &.{"tend_garden"} } });

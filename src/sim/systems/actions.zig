@@ -23,11 +23,11 @@ const World = world.World;
 const Entity = world.Entity;
 const Reason = @import("./refusal.zig").Reason;
 const Tag = world.Tag;
-const Receipt = @FieldType(events.WorkDone, "receipt");
+const Receipt = @FieldType(events.ActionDone, "receipt");
 
 /// The **begin** half: gate → pay → start the work. The yield resolves only at completion.
 /// Quality is locked here: the band the tile advertised at the click is the band the draw
-/// will use, even if the metabolism drains the body while working. Emits `WorkBegun`, which
+/// will use, even if the metabolism drains the body while working. Emits `ActionBegun`, which
 /// carries what it paid for the line the log writes as the work begins, and returns null; when
 /// the quote is not ready it changes nothing and returns why.
 pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
@@ -39,15 +39,15 @@ pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
 
     // Pay the price upfront. The strict energy gate keeps vigor > 0, so labor alone can't
     // kill — running the body to death takes starving it of the refill. The band the toll
-    // moves is labor's, carried on `WorkBegun.weary`, not the metabolism's (`Band`).
+    // moves is labor's, carried on `ActionBegun.weary`, not the metabolism's (`Band`).
     const was = res.config.condition(vigor.v / vigor.max);
     vigor.v -= q.verb.cost.energy;
     const crossing = Band.crossing(was, res.config.condition(vigor.v / vigor.max));
     const paid = ledger_sys.pay(w, e, cat, &q.verb.cost, 1);
     if (ledger.hasGood(&paid)) goodsMoved(w, e, res);
 
-    _ = res.events.writer(events.WorkBegun).push(.{
-        .agent = e,
+    _ = res.events.writer(events.ActionBegun).push(.{
+        .entity = e,
         .doing = .{ .labor = roster.id_of(r) },
         .weary = Band.wearied(crossing),
         .energy = q.verb.cost.energy,
@@ -76,7 +76,7 @@ fn goodsMoved(w: *World, e: Entity, res: *Resources) void {
 }
 
 /// The **finish** half: draw each yield at the quality locked at begin (the spread *is* the
-/// risk — no separate success roll), deposit, and emit `WorkDone` with the receipt; a good that
+/// risk — no separate success roll), deposit, and emit `ActionDone` with the receipt; a good that
 /// lands is a `GoodsChanged` (`goodsMoved`). A verb lost mid-task (the tool was sold while
 /// fishing, or a roster reload dropped the recipe) finishes as nothing: no yield and no event.
 pub fn finish(w: *World, e: Entity, res: *Resources, id: Id, quality: f32) void {
@@ -98,8 +98,8 @@ pub fn finish(w: *World, e: Entity, res: *Resources, id: Id, quality: f32) void 
         first_good = t;
         break;
     };
-    _ = res.events.writer(events.WorkDone).push(.{
-        .agent = e,
+    _ = res.events.writer(events.ActionDone).push(.{
+        .entity = e,
         .doing = .{ .labor = id },
         .receipt = receipt,
         .first_good = first_good,
@@ -129,7 +129,7 @@ pub fn cancel(w: *World, e: Entity, res: *Resources) ?Reason {
     } else Receipt{};
     w.remove(e, comp.Busy);
     if (ledger.hasGood(&refund)) goodsMoved(w, e, res);
-    _ = res.events.writer(events.ActionCancelConfirmed).push(.{ .agent = e, .recipe = id, .refund = refund });
+    _ = res.events.writer(events.ActionCancelConfirmed).push(.{ .entity = e, .recipe = id, .refund = refund });
     return null;
 }
 
@@ -287,7 +287,7 @@ test "a verb lost mid-task finishes as nothing" {
     // Never held the rod: the busy marker is stale, and finishing it must not crash.
     finish(&w, e, &res, Id.of("go_fish").?, 1);
     logged(&w, &res);
-    try testing.expect(only(&res, events.WorkDone) == null);
+    try testing.expect(only(&res, events.ActionDone) == null);
     try testing.expectEqual(@as(usize, 0), res.sim.log.count);
 }
 

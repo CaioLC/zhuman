@@ -33,13 +33,13 @@ const Resources = res_mod.Resources;
 const Band = res_mod.Band;
 const Catalog = roster.Catalog;
 const Reason = @import("./refusal.zig").Reason;
-const Receipt = @FieldType(events.WorkDone, "receipt");
+const Receipt = @FieldType(events.ActionDone, "receipt");
 
 // --- build / acquire / release ------------------------------------------------------------
 
 /// Begin raising a building with recipe `id`, the one whose output yields it: pay the energy, the
 /// stockpiles and the goods upfront and start the work — the building, and whatever it does,
-/// arrives only when `finish` resolves, the recipe's hours later. Emits `WorkBegun` with the
+/// arrives only when `finish` resolves, the recipe's hours later. Emits `ActionBegun` with the
 /// goods paid and returns null; when the quote is not ready it changes nothing and returns why.
 /// Dying mid-build loses the work.
 pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
@@ -57,8 +57,8 @@ pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
     const crossing = Band.crossing(was, res.config.condition(vigor.v / vigor.max));
     const paid = ledger_sys.pay(w, e, cat, &q.price, 1);
     if (ledger.hasGood(&paid)) goodsMoved(w, e, res);
-    _ = res.events.writer(events.WorkBegun).push(.{
-        .agent = e,
+    _ = res.events.writer(events.ActionBegun).push(.{
+        .entity = e,
         .doing = .{ .build = roster.id_of(r) },
         .weary = Band.wearied(crossing),
         .energy = q.price.energy,
@@ -71,7 +71,7 @@ pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
 }
 
 /// Completion of a build with recipe `id`: one more unit of the building it raises, its effect
-/// settled if this is the first (a repeat build is stock, not a second effect), and `WorkDone`
+/// settled if this is the first (a repeat build is stock, not a second effect), and `ActionDone`
 /// with the unit as its receipt and the count now owned, then `GoodsChanged`. A recipe lost
 /// mid-build (a roster reload dropped it, or it no longer raises a building) finishes as
 /// nothing: no building and no event. Called by `systems.resolve_busy`.
@@ -83,8 +83,8 @@ pub fn finish(w: *World, e: Entity, res: *Resources, id: Id) void {
     stacks_sys.put(w, cat, e, t, 1);
     var receipt = Receipt{};
     receipt.add(t, 1);
-    _ = res.events.writer(events.WorkDone).push(.{
-        .agent = e,
+    _ = res.events.writer(events.ActionDone).push(.{
+        .entity = e,
         .doing = .{ .build = id },
         .receipt = receipt,
         .owned = capital.buildingCount(w, e, t),
@@ -193,7 +193,7 @@ test "build pays upfront and starts the work; finish raises the root cellar and 
     const b = w.get(e, comp.Busy).?.*;
     try testing.expect(b.isBuild("make_root_cellar"));
     try testing.expectEqual(res_mod.hours_to_secs(price.hours, res.config.secs_per_day), b.total);
-    const begun = only(&res, events.WorkBegun).?;
+    const begun = only(&res, events.ActionBegun).?;
     try testing.expect(begun.doing.build.is("make_root_cellar"));
     try testing.expectEqual(Tag.Wood, begun.paid.slice()[0].good); // the receipt names the goods
     try testing.expectEqual(price.biomass, begun.paid.total());
@@ -202,7 +202,7 @@ test "build pays upfront and starts the work; finish raises the root cellar and 
     finish(&w, e, &res, b.doing.build);
     try testing.expectEqual(@as(u32, 1), capital.buildingCount(&w, e, .RootCellar));
     try testing.expect(capital.owns(&w, e, cat, .RootCellar));
-    const done = only(&res, events.WorkDone).?;
+    const done = only(&res, events.ActionDone).?;
     try testing.expect(done.doing.build.is("make_root_cellar"));
     try testing.expectEqual(Tag.RootCellar, done.receipt.slice()[0].good);
     try testing.expectEqual(@as(u32, 1), done.owned);
@@ -256,7 +256,7 @@ test "a repeat build is stock: the count rises, one kind raised" {
     w.remove(e, comp.Busy);
     finish(&w, e, &res, roster.id_of(snares));
     try testing.expectEqual(@as(u32, 2), capital.buildingCount(&w, e, .WireSnares));
-    try testing.expectEqual(@as(u32, 2), last(&res, events.WorkDone).?.owned);
+    try testing.expectEqual(@as(u32, 2), last(&res, events.ActionDone).?.owned);
     try testing.expectEqual(@as(u32, 1), capital.buildingsOwned(&w, e, cat)); // kinds, not units
 }
 
@@ -324,6 +324,6 @@ test "a build whose recipe is gone finishes as nothing" {
     defer res.catalog.deinit();
     const e = spawn_test_agent(&w, &res, 10, 0);
     finish(&w, e, &res, Id.of("make_nothing").?);
-    try testing.expect(only(&res, events.WorkDone) == null);
+    try testing.expect(only(&res, events.ActionDone) == null);
     try testing.expect(only(&res, events.GoodsChanged) == null);
 }

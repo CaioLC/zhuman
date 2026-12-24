@@ -19,7 +19,7 @@ const World = @import("../ecs.zig").World;
 const Entity = @import("../ecs.zig").Entity;
 const Catalog = roster.Catalog;
 const Tag = @import("../ecs.zig").Tag;
-const Receipt = @FieldType(@import("../events.zig").WorkDone, "receipt");
+const Receipt = @FieldType(@import("../events.zig").ActionDone, "receipt");
 
 /// Whether the agent cannot pay one of `cost`'s stockpiles at `scale`: each the total of the goods
 /// that count toward it (`food` is what `comp.Food` its goods carry), less what the item lines

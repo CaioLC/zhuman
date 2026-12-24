@@ -21,7 +21,7 @@ const World = ecs.World;
 const Entity = ecs.Entity;
 const Catalog = roster.Catalog;
 const Tag = ecs.Tag;
-const Receipt = @FieldType(@import("../events.zig").WorkDone, "receipt");
+const Receipt = @FieldType(@import("../events.zig").ActionDone, "receipt");
 
 /// Pay `cost` at `scale` from what agent `e` holds, in place, and return the goods it took: each
 /// item line first, so a stockpile cannot spend a good a line names, then each stockpile

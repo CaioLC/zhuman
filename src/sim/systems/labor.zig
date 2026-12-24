@@ -1,7 +1,7 @@
 //! The action handlers. `labor` begins the work an `ActionBegin` names: a build when its recipe
 //! raises a building (`capital.begin`), labor otherwise (`actions.begin`). `cancel` abandons the
 //! work in progress on an `ActionCancelRequest` (`actions.cancel`). A refused event changes
-//! nothing; one that applies emits `WorkBegun` or `ActionCancelConfirmed` from the operation.
+//! nothing; one that applies emits `ActionBegun` or `ActionCancelConfirmed` from the operation.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -21,7 +21,7 @@ pub fn labor(
     while (action_begins.next()) |it| {
         const id = it.recipe.slice();
         const r = roster.find_recipe(&res.catalog, id) orelse continue;
-        _ = if (roster.raises(&res.catalog, r) != null) capital.begin(w, it.agent, res, id) else actions.begin(w, it.agent, res, id);
+        _ = if (roster.raises(&res.catalog, r) != null) capital.begin(w, it.entity, res, id) else actions.begin(w, it.entity, res, id);
     }
 }
 
@@ -30,7 +30,7 @@ pub fn cancel(
     res: *Resources,
     action_cancel_requests: ecs.EventReader(events.ActionCancelRequest, .labor),
 ) void {
-    while (action_cancel_requests.next()) |it| _ = actions.cancel(w, it.agent, res);
+    while (action_cancel_requests.next()) |it| _ = actions.cancel(w, it.entity, res);
 }
 
 // ============================ Tests ==========================================
@@ -71,28 +71,28 @@ test "labor refuses a begin the body cannot pay, and one naming no recipe, witho
     var res = try rig();
     defer res.catalog.deinit();
     const e = w.spawn(.{ comp.Vigor{ .v = 1.7, .max = 10 }, comp.Holdings{} });
-    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = Id.of("forage").? });
-    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = Id.of("no_such_recipe").? });
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = Id.of("forage").? });
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = Id.of("no_such_recipe").? });
     ecs.run(&w, &res, labor);
 
     try testing.expect(!w.has(e, comp.Busy));
     try testing.expectApproxEqAbs(@as(f32, 1.7), w.get(e, comp.Vigor).?.v, 1e-6);
-    try testing.expectEqual(@as(usize, 0), res.events.len(events.WorkBegun));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.ActionBegun));
 }
 
-test "labor begins the work once and emits WorkBegun" {
+test "labor begins the work once and emits ActionBegun" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try rig();
     defer res.catalog.deinit();
     const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
-    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = Id.of("forage").? });
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = Id.of("forage").? });
     ecs.run(&w, &res, labor);
     ecs.run(&w, &res, labor); // the event is consumed once
 
     try testing.expect(w.get(e, comp.Busy).?.isLabor("forage"));
-    const begun = only(&res, events.WorkBegun).?;
-    try testing.expectEqual(e, begun.agent);
+    const begun = only(&res, events.ActionBegun).?;
+    try testing.expectEqual(e, begun.entity);
     try testing.expect(begun.doing.labor.is("forage"));
 }
 
@@ -102,12 +102,12 @@ test "labor refuses a build the agent is short of, without mutating" {
     var res = try rig();
     defer res.catalog.deinit();
     const e = agent(&w, &res, 1); // short of the build order
-    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = snares });
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = snares });
     ecs.run(&w, &res, labor);
     try testing.expect(!w.has(e, comp.Busy));
     try testing.expectEqual(@as(f32, 1), holdings.amount(&w, e, .Wood));
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v);
-    try testing.expect(only(&res, events.WorkBegun) == null);
+    try testing.expect(only(&res, events.ActionBegun) == null);
 }
 
 test "labor begins a build for a recipe that raises a building; cancel frees the body and emits ActionCancelConfirmed" {
@@ -117,14 +117,14 @@ test "labor begins a build for a recipe that raises a building; cancel frees the
     defer res.catalog.deinit();
     const order = roster.find_recipe(&res.catalog, snares.slice()).?.cost.biomass;
     const e = agent(&w, &res, order);
-    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = snares });
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = snares });
     ecs.run(&w, &res, labor);
     try testing.expect(w.get(e, comp.Busy).?.isBuild(snares.slice()));
-    const begun = only(&res, events.WorkBegun).?;
+    const begun = only(&res, events.ActionBegun).?;
     try testing.expect(begun.doing.build.is(snares.slice()));
     try testing.expectEqual(order, begun.paid.total());
 
-    _ = res.events.writer(events.ActionCancelRequest).push(.{ .agent = e });
+    _ = res.events.writer(events.ActionCancelRequest).push(.{ .entity = e });
     ecs.run(&w, &res, cancel);
     try testing.expect(!w.has(e, comp.Busy));
     const back = only(&res, events.ActionCancelConfirmed).?;
@@ -138,7 +138,7 @@ test "cancel refuses on an idle body without mutating" {
     var res = try rig();
     defer res.catalog.deinit();
     const e = agent(&w, &res, 5);
-    _ = res.events.writer(events.ActionCancelRequest).push(.{ .agent = e });
+    _ = res.events.writer(events.ActionCancelRequest).push(.{ .entity = e });
     ecs.run(&w, &res, cancel);
     try testing.expectEqual(@as(f32, 5), holdings.amount(&w, e, .Wood));
     try testing.expect(only(&res, events.ActionCancelConfirmed) == null);

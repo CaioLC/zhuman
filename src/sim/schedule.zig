@@ -256,8 +256,8 @@ test "paused, a handler's event still becomes its log line before it expires" {
     res.time.dt = 0;
     // Beginning labor writes a line: what it paid.
     const lines = res.sim.log.count;
-    _ = res.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = Id.of("forage").? });
-    tick(&w, &res); // the handler begins the work and the log words WorkBegun, paused
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = Id.of("forage").? });
+    tick(&w, &res); // the handler begins the work and the log words ActionBegun, paused
     try testing.expect(w.has(e, comp.Busy));
     try testing.expectEqual(lines + 1, res.sim.log.count);
     tick(&w, &res);

@@ -8,7 +8,7 @@
 //! schedule: they write through `events.writer(T)` and read with cursors of their own.
 //!
 //! `Receipt` is not public, because a public struct here is an event; a file that builds one names
-//! it through an event, `@FieldType(events.WorkDone, "receipt")`.
+//! it through an event, `@FieldType(events.ActionDone, "receipt")`.
 
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
@@ -76,18 +76,18 @@ pub const ActEnded = struct { act: GameState };
 
 // —— actions ——————————————————————————————————————————————————————————————————————
 
-pub const ActionBegin = struct { agent: Entity, recipe: Id };
-pub const ActionCancelRequest = struct { agent: Entity };
-pub const ActionCancelConfirmed = struct { agent: Entity, recipe: Id, refund: Receipt = .{} };
-pub const WorkBegun = struct {
-    agent: Entity,
+pub const ActionBegin = struct { entity: Entity, recipe: Id };
+pub const ActionCancelRequest = struct { entity: Entity };
+pub const ActionCancelConfirmed = struct { entity: Entity, recipe: Id, refund: Receipt = .{} };
+pub const ActionBegun = struct {
+    entity: Entity,
     doing: comp.Busy.Doing,
     weary: bool = false,
     energy: f32 = 0,
     paid: Receipt = .{},
 };
-pub const WorkDone = struct {
-    agent: Entity,
+pub const ActionDone = struct {
+    entity: Entity,
     doing: comp.Busy.Doing,
     receipt: Receipt = .{},
     owned: u32 = 0,

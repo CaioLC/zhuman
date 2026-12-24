@@ -639,7 +639,7 @@ test "the host hears a save as the menu's note and the slot it filled, and a loa
     res.menu.open = false;
     res.playback.paused = false;
     res.log_heard = 7;
-    _ = res.game.events.writer(events.ActionBegin).push(.{ .agent = e, .recipe = ha.sim.kernel.text.Id.of("forage").? }); // from the run that is gone
+    _ = res.game.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = ha.sim.kernel.text.Id.of("forage").? }); // from the run that is gone
     _ = res.game.events.writer(events.RunLoad).push(.{ .slot = 0 });
     tickAndHear(&world, &res);
     try testing.expectEqual(@as(usize, 0), res.game.events.len(events.ActionBegin));

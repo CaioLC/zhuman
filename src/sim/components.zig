@@ -141,7 +141,7 @@ pub const GeneratorRun = struct {
 };
 
 /// The one act in progress: an agent holds at most one (one body, one act at a time;
-/// `actions.begin` refuses while it exists). Costs are paid at start, and `WorkBegun` says what
+/// `actions.begin` refuses while it exists). Costs are paid at start, and `ActionBegun` says what
 /// was paid; the yield resolves at *completion* (`systems.resolve_busy` dispatches on `doing`). `quality` is
 /// locked at the click — the band the tile advertised is the band the draw uses, even if
 /// the metabolism drains the body mid-work. Death mid-task loses the work: the component

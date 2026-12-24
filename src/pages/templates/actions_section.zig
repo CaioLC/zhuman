@@ -527,7 +527,7 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
             } else null,
             .verb => |v| blk: {
                 const tl = try action_tile_mod.action_tile(lane, world, e, v.recipe, v.quote, pace, hide);
-                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .agent = e, .recipe = roster.id_of(v.recipe) });
+                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(v.recipe) });
                 break :blk tl;
             },
         };

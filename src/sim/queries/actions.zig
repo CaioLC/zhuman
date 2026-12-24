@@ -21,7 +21,7 @@ const Catalog = roster.Catalog;
 const Recipe = roster.Recipe;
 const Tag = ecs.Tag;
 const Difficulty = res_mod.Difficulty;
-const Receipt = @FieldType(events.WorkDone, "receipt");
+const Receipt = @FieldType(events.ActionDone, "receipt");
 
 // --- labor quality: two levels, one constant step ---
 // An agent that isn't `.alive` yields `Config.weary_yield`; one that is yields full. A
