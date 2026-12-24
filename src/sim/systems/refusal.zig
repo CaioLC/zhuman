@@ -1,5 +1,5 @@
-//! Why an operation refused: what `actions.begin`, `capital.begin`, `actions.cancel` and
-//! `barter.resolve` answer when they change nothing. A quote's standing maps onto it by name.
+//! Why an operation refused: what `actions.abandon` and `barter.resolve` answer when they change
+//! nothing.
 
 pub const Reason = enum {
     /// No such recipe for this agent: not held, not buildable, or one the roster does not have.

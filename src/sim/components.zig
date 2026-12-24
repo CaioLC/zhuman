@@ -37,37 +37,37 @@ pub const Holdings = struct {
 };
 
 /// How much food one unit of a stack counts for: its good's `food`.
-/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `actions.pay`.
 pub const Food = struct {
     v: f32,
 };
 
 /// How many materials one unit of a stack counts for: its good's `biomass`.
-/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `actions.pay`.
 pub const Biomass = struct {
     v: f32,
 };
 
 /// How much fiber one unit of a stack counts for: its good's `fiber`.
-/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `actions.pay`.
 pub const Fiber = struct {
     v: f32,
 };
 
 /// How much fuel one unit of a stack counts for: its good's `fuel`.
-/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `actions.pay`.
 pub const Fuel = struct {
     v: f32,
 };
 
 /// How much metal one unit of a stack counts for: its good's `metal`.
-/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `actions.pay`.
 pub const Metal = struct {
     v: f32,
 };
 
 /// How many minerals one unit of a stack counts for: its good's `minerals`.
-/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `ledger_sys.pay`.
+/// Read as a stockpile, its total over a holder's goods (`holdings.total`), and spent by `actions.pay`.
 pub const Minerals = struct {
     v: f32,
 };
@@ -78,7 +78,7 @@ pub const Coin = struct {
     v: f32,
 };
 
-/// The rate a stack of a consumable decays at while held: its good's `decay`. `ledger_sys.pay`
+/// The rate a stack of a consumable decays at while held: its good's `decay`. `actions.pay`
 /// spends the soonest-spoiling good first by it; nothing makes a good decay (DEFER-02).
 pub const Decay = struct {
     v: f32,
@@ -142,10 +142,8 @@ pub const GeneratorRun = struct {
 
 /// The one act in progress: an agent holds at most one (one body, one act at a time;
 /// `actions.begin` refuses while it exists). Costs are paid at start, and `ActionBegun` says what
-/// was paid; the yield resolves at *completion* (`systems.resolve_busy` dispatches on `doing`). `quality` is
-/// locked at the click — the band the tile advertised is the band the draw uses, even if
-/// the metabolism drains the body mid-work. Death mid-task loses the work: the component
-/// despawns with the agent, paid and undelivered.
+/// was paid; the yield resolves at *completion* (`systems.resolve_busy` dispatches on `doing`).
+/// Death mid-task loses the work: the component despawns with the agent, paid and undelivered.
 pub const Busy = struct {
     /// The act that occupies the body: a labor verb or a building going up, by its recipe's id,
     /// held inline so it outlasts a roster reload. `systems.resolve_busy` dispatches on the tag.
@@ -158,8 +156,6 @@ pub const Busy = struct {
     /// `res.hours_to_secs`); `resolve_busy` works it off at the body's pace.
     total: f32,
     remaining: f32,
-    /// Labor quality locked at begin (see `actions.yield_factor`).
-    quality: f32,
 
     /// Whether the body is at labor on recipe `id`.
     pub fn isLabor(self: Busy, id: []const u8) bool {

@@ -58,7 +58,7 @@ pub fn update_food(
 /// The metabolism loop: every agent with a `Metabolism` eats continuously from the food it
 /// holds — no eat action, eating happens regardless; the *rate* is the agent's standing choice
 /// (`Metabolism.rate`, a bounded scalar). It pays its ration as the `food` stockpile across the
-/// goods that count toward it (`ledger_sys.pay`: the soonest-spoiling first). While the food
+/// goods that count toward it (`actions.pay`: the soonest-spoiling first). While the food
 /// feeds it the body regains vigor at `Config.regen(rate)` a day, clamped at `max`: a saturating
 /// curve, so eating more restores more by ever less; **no food starves vigor down** instead, at
 /// `starve_per_day × rate`: the drain is proportional to the ration missed, so a body kept on a
@@ -89,7 +89,7 @@ pub fn metabolize(
             const want = met.base_rate * cfg.clampMetabolism(met.rate) * dt_days;
             const eaten = @min(food, want);
             // Eating the last of it spends every food good to nothing, not to a rounding's crumb.
-            _ = ledger_sys.pay(w, e, cat, &.{ .food = if (eaten < food) eaten else std.math.inf(f32) }, 1);
+            _ = actions.pay(w, e, cat, &.{ .food = if (eaten < food) eaten else std.math.inf(f32) }, 1);
             // The ration sets the pace of recovery (`Config.regen`); food that runs out mid-tick
             // restores the share of the tick it fed.
             const fed = if (want > 0) eaten / want else 0;
@@ -133,8 +133,8 @@ pub fn resolve_busy(
         const b = w.get(e, comp.Busy).?.*; // copy out before removing the slot
         w.remove(e, comp.Busy);
         switch (b.doing) {
-            // labor: draw at the locked quality, deposit, receipt
-            .labor => |id| actions.finish(w, e, res, id, b.quality),
+            // labor: draw, deposit, receipt
+            .labor => |id| actions.finish(w, e, res, id),
             // capital: own the building, settle what it does, receipt
             .build => |id| capital_sys.finish(w, e, res, id),
         }
@@ -232,7 +232,7 @@ test "resolve_busy ticks the work and resolves it exactly once, at completion" {
     const e = w.spawn(.{
         comp.Vigor{ .v = 10, .max = 10 },
         comp.Holdings{},
-        comp.Busy{ .doing = .{ .labor = forage }, .total = res_mod.hours_to_secs(4, res.config.secs_per_day), .remaining = res_mod.hours_to_secs(4, res.config.secs_per_day), .quality = 1 },
+        comp.Busy{ .doing = .{ .labor = forage }, .total = res_mod.hours_to_secs(4, res.config.secs_per_day), .remaining = res_mod.hours_to_secs(4, res.config.secs_per_day) },
     });
 
     ecs.run(&w, &res, resolve_busy); // 2h in — still working
@@ -396,7 +396,7 @@ test "resolve_busy works a job off at the pace the body's ration keeps" {
     defer res.catalog.deinit();
     const total: f32 = 100;
     res.time.dt = total / 2; // half the job at the normal pace
-    const job = comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = total, .remaining = total, .quality = 1 };
+    const job = comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = total, .remaining = total };
     const put = @import("./stacks.zig").put;
     const normal = w.spawn(.{ job, comp.Metabolism{ .rate = 1.0 } });
     const meager = w.spawn(.{ job, comp.Metabolism{ .rate = res.config.metabolism_rate_min } });

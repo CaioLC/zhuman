@@ -9,7 +9,7 @@ const comp = @import("../components.zig");
 const market = @import("../queries/market.zig");
 const ledger = @import("../queries/ledger.zig");
 const holdings = @import("../queries/holdings.zig");
-const ledger_sys = @import("./ledger.zig");
+const actions_sys = @import("./actions.zig");
 const capital_sys = @import("./capital.zig");
 // The reads of `queries/barter.zig`, named one by one, since the module's own name is this file's
 // `barter` system.
@@ -109,7 +109,7 @@ pub fn resolve(w: *World, e: Entity, res: *Resources, base: *const Quote, lots: 
 
     // Give side leaves the agent: its food and materials across the goods that count toward
     // them, its tools by tag.
-    const paid = ledger_sys.pay(w, e, cat, &cost, 1);
+    const paid = actions_sys.pay(w, e, cat, &cost, 1);
     if (ledger.hasGood(&paid)) capital_sys.goodsMoved(w, e, res);
     for (q.give.slice()) |line| {
         if (line.item == .biomass) biomass_moved += line.qty;

@@ -55,7 +55,7 @@ const Receipt = struct {
 };
 
 /// Every reader the simulation runs
-pub const ReaderId = enum { labor, generators, ration, barter, run, save, load, debug, reload, holdings, log };
+pub const ReaderId = enum { actions, generators, ration, barter, run, save, load, debug, reload, holdings, log };
 
 // —— the run ——————————————————————————————————————————————————————————————————————
 
@@ -77,6 +77,7 @@ pub const ActEnded = struct { act: GameState };
 // —— actions ——————————————————————————————————————————————————————————————————————
 
 pub const ActionBegin = struct { entity: Entity, recipe: Id };
+pub const ActionError = struct { entity: Entity, recipe: Id };
 pub const ActionCancelRequest = struct { entity: Entity };
 pub const ActionCancelConfirmed = struct { entity: Entity, recipe: Id, refund: Receipt = .{} };
 pub const ActionBegun = struct {

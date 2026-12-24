@@ -43,8 +43,8 @@ pub const Requested = struct {
 /// One vocabulary for the condition word, the vigor chip's tone, the "you feel weak" log lines
 /// and labor's yield step. Nothing remembers it: a crossing is the band before a change to the
 /// vigor against the band after, taken where the vigor changes. `metabolize` reports its own as
-/// `BandCrossed`; `actions.begin` and `capital.begin` carry theirs on `ActionBegun.weary`, because
-/// the log words labor's toll ("You feel weak. Work will yield less.") apart from hunger ("You
+/// `BandCrossed`; `actions.begin` carries its own on `ActionBegun.weary`, because the log words
+/// labor's toll ("You feel weak. Work will yield less.") apart from hunger ("You
 /// feel weak with hunger.").
 pub const Band = enum {
     alive,
@@ -80,7 +80,7 @@ pub const Sim = struct {
     /// Newest-first event feed shown in the HUD log panel; one feed for the run.
     log: logmod.Log = .{},
     /// The player has successfully begun at least one action this run. Set by
-    /// `actions.begin_labor`; run-progression memory.
+    /// `actions.begin`; run-progression memory.
     tutorial_done: bool = false,
     /// The simulation's one source of chance: every uncertain outcome is rolled against this,
     /// so every actor draws uncertainty from the same stream. Reached through

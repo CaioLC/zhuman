@@ -3,9 +3,10 @@
 //! Everything an agent holds is a good, one entity per good per holder (`queries/holdings.zig`). A
 //! payment spends in place, on the `Owner.amount` of the goods it takes: an item line from its
 //! good first, then a stockpile (`food` …) across the goods that count toward it, soonest-spoiling
-//! first and then the most per unit (`pay`). What comes in lands on the good's entity or spawns it
-//! (`systems/stacks.zig`'s `put`): a recipe's output (`draw`) and a cancelled build's goods
-//! (`refund`). What a path checks first is read in `queries/ledger.zig`.
+//! first and then the most per unit (`systems/actions.zig`'s `pay`, through `spend`). What comes
+//! in lands on the good's entity or spawns it (`systems/stacks.zig`'s `put`): a recipe's output
+//! (`draw`) and a cancelled build's goods (`refund`). What a path checks first is read in
+//! `queries/ledger.zig`.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -23,34 +24,11 @@ const Catalog = roster.Catalog;
 const Tag = ecs.Tag;
 const Receipt = @FieldType(@import("../events.zig").ActionDone, "receipt");
 
-/// Pay `cost` at `scale` from what agent `e` holds, in place, and return the goods it took: each
-/// item line first, so a stockpile cannot spend a good a line names, then each stockpile
-/// (`spend`). The energy is the body's, paid by the caller, and the hours the clock's. The caller
-/// has checked `ledger.affords`. A line naming no good of the catalog is passed over.
-pub fn pay(w: *World, e: Entity, cat: *const Catalog, cost: *const roster.Cost, scale: f32) Receipt {
-    var r = Receipt{};
-    for (cost.items) |it| {
-        const g = roster.find_good_named(cat, it.name) orelse continue;
-        const t = roster.tag_of(g);
-        const ge = holdings.find(w, e, t) orelse continue;
-        const owner = w.get(ge, comp.Owner).?;
-        const take = @min(owner.amount, it.n * scale);
-        owner.amount -= take;
-        r.add(t, take);
-    }
-    inline for (@typeInfo(roster.Cost).@"struct".field_names) |field| {
-        if (comptime (@FieldType(roster.Cost, field) != f32 or std.mem.eql(u8, field, "energy") or std.mem.eql(u8, field, "hours"))) continue;
-        const n = @field(cost, field);
-        if (n > 0) spend(w, e, cat, @field(comp, text.pascal(field)), n * scale, &r);
-    }
-    return r;
-}
-
 /// Spend `amount` of the stockpile `C` counts (`comp.Food` for food) across the goods `e` holds
 /// that carry it, in place: soonest-spoiling first (the highest `Decay`, one that does not decay
 /// last), then the most per unit. Each good it takes is a line of `r`. It stops when nothing that
 /// counts is left.
-fn spend(w: *World, e: Entity, cat: *const Catalog, comptime C: type, amount: f32, r: *Receipt) void {
+pub fn spend(w: *World, e: Entity, cat: *const Catalog, comptime C: type, amount: f32, r: *Receipt) void {
     var left = amount;
     while (left > 0) {
         var best: ?struct { owner: *comp.Owner, per: f32, decay: f32, good: Tag } = null;
@@ -105,6 +83,7 @@ pub fn draw(w: *World, e: Entity, cat: *const Catalog, out: *const roster.Output
 // ============================ Tests =====================================================
 
 const testing = std.testing;
+const pay = @import("./actions.zig").pay;
 
 /// A catalog of four goods: berries spoil fastest, fish slower, corn not at all, all food; wood is
 /// materials.

@@ -104,7 +104,8 @@ pub const BusySave = struct {
     doing: Doing,
     total: f32,
     remaining: f32,
-    quality: f32,
+    /// An older file's labor quality: a load passes over it, and a capture never writes it.
+    quality: ?f32 = null,
 };
 
 /// One live entity that is no holding. A null field is a component the entity does not carry.

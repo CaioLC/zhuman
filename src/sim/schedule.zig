@@ -16,7 +16,7 @@ const Resources = @import("./res.zig").Resources;
 const Difficulty = @import("./res.zig").Difficulty;
 
 const tick_sys = @import("./systems/tick.zig");
-const labor = @import("./systems/labor.zig");
+const actions_sys = @import("./systems/actions.zig");
 const generators = @import("./systems/generators.zig");
 const holdings = @import("./systems/holdings.zig");
 const passerby = @import("./systems/passerby.zig");
@@ -29,14 +29,14 @@ const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
 const debug = @import("./systems/debug.zig");
 
-const act_two_handle = .{ reload.reload, holdings.holdings, labor.labor, labor.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, run.new_run, debug.poke, log.log };
+const act_two_handle = .{ reload.reload, holdings.holdings, actions_sys.begin, actions_sys.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, run.new_run, debug.poke, log.log };
 
 /// The systems per state, in the order they run.
 pub const schedule = engine.Schedule(GameState, .{
     .title = .{ .handle = .{ reload.reload, holdings.holdings, run.new_run } },
     .act_one = .{
         .on_enter = .{run.begin_run},
-        .handle = .{ reload.reload, holdings.holdings, labor.labor, labor.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, run.new_run, debug.poke, log.log },
+        .handle = .{ reload.reload, holdings.holdings, actions_sys.begin, actions_sys.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, barter.barter, run.new_run, debug.poke, log.log },
         .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, passerby.passerby, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
     },
     .act_two = .{
@@ -126,7 +126,7 @@ test "no handler is in an update set" {
         const update = comptime schedule.setOf(@field(GameState, name), .update);
         inline for (update) |sys| try testing.expect(comptime !readsEvents(sys));
     }
-    try testing.expect(comptime readsEvents(labor.labor)); // the test can tell a handler
+    try testing.expect(comptime readsEvents(actions_sys.begin)); // the test can tell a handler
 }
 
 test "only an act has an update set" {

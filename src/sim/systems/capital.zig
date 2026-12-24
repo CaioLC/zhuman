@@ -6,7 +6,7 @@
 //! gates; a build is named by that recipe's id. An agent owns a building as it owns any good, as
 //! its tag and an `Owner` (`systems/holdings.zig`), one standing per unit held; a building no recipe
 //! raises stands for everyone. A verb's yield makes a good and a trade moves it; a change of
-//! ownership is a `GoodsChanged`. `begin` asks the build's quote at apply time; the quote, the
+//! ownership is a `GoodsChanged`. `systems/actions.zig`'s `begin` starts a build; the quote, the
 //! gates and what an agent owns are read in `queries/capital.zig`.
 //!
 //! Every building and good carries a count, and owning one is no reason you can't make another:
@@ -36,39 +36,6 @@ const Reason = @import("./refusal.zig").Reason;
 const Receipt = @FieldType(events.ActionDone, "receipt");
 
 // --- build / acquire / release ------------------------------------------------------------
-
-/// Begin raising a building with recipe `id`, the one whose output yields it: pay the energy, the
-/// stockpiles and the goods upfront and start the work — the building, and whatever it does,
-/// arrives only when `finish` resolves, the recipe's hours later. Emits `ActionBegun` with the
-/// goods paid and returns null; when the quote is not ready it changes nothing and returns why.
-/// Dying mid-build loses the work.
-pub fn begin(w: *World, e: Entity, res: *Resources, id: []const u8) ?Reason {
-    const cat = &res.catalog;
-    const r = roster.find_recipe(cat, id) orelse return .unavailable;
-    const q = capital.quote(w, e, cat, res.sim.difficulty, r) orelse return .unavailable;
-    if (!q.ready()) return switch (q.standing) {
-        .ready => unreachable,
-        inline else => |t| @field(Reason, @tagName(t)),
-    };
-    const vigor = w.get(e, comp.Vigor).?;
-    const was = res.config.condition(vigor.v / vigor.max);
-    vigor.v -= q.price.energy;
-    // The band the toll moves is the build's, not the metabolism's (`Band`).
-    const crossing = Band.crossing(was, res.config.condition(vigor.v / vigor.max));
-    const paid = ledger_sys.pay(w, e, cat, &q.price, 1);
-    if (ledger.hasGood(&paid)) goodsMoved(w, e, res);
-    _ = res.events.writer(events.ActionBegun).push(.{
-        .entity = e,
-        .doing = .{ .build = roster.id_of(r) },
-        .weary = Band.wearied(crossing),
-        .energy = q.price.energy,
-        .paid = paid,
-    });
-    const total = res_mod.hours_to_secs(q.price.hours, res.config.secs_per_day);
-    // quality is a labor concept — a build either completes or it doesn't, so lock 1.
-    w.add(e, comp.Busy{ .doing = .{ .build = roster.id_of(r) }, .total = total, .remaining = total, .quality = 1 });
-    return null;
-}
 
 /// Completion of a build with recipe `id`: one more unit of the building it raises, its effect
 /// settled if this is the first (a repeat build is stock, not a second effect), and `ActionDone`
@@ -140,11 +107,20 @@ fn test_res_over(src: roster.Sources) !Resources {
     };
 }
 
-/// An agent with `vigor` and `materials` of wood.
+/// The player, with `vigor` and `materials` of wood.
 fn spawn_test_agent(w: *World, res: *Resources, vigor: f32, materials: f32) Entity {
-    const e = w.spawn(.{ comp.Vigor{ .v = vigor, .max = vigor }, comp.Holdings{} });
+    const e = w.spawn(.{ comp.Vigor{ .v = vigor, .max = vigor }, comp.Holdings{}, @import("../tags.zig").Player{} });
     if (materials > 0) stacks_sys.put(w, &res.catalog, e, .Wood, materials);
     return e;
+}
+
+/// Write `ActionBegin` for agent `e` and recipe `id` and run the handler that begins the work
+/// (`systems/actions.zig`): whether it began rather than answering `ActionError`.
+fn began(w: *World, e: Entity, res: *Resources, id: []const u8) bool {
+    const refused = res.events.len(events.ActionError);
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = Id.of(id).? });
+    ecs.run(w, res, @import("./actions.zig").begin);
+    return res.events.len(events.ActionError) == refused;
 }
 
 fn recipe(cat: *const Catalog, id: []const u8) *const roster.Recipe {
@@ -184,7 +160,7 @@ test "build pays upfront and starts the work; finish raises the root cellar and 
     const e = spawn_test_agent(&w, &res, 20, price.biomass); // exactly the order — spendable to 0
     stacks_sys.set(&w, cat, e, .Shovel, 1); // its gate
 
-    try testing.expect(begin(&w, e, &res, "make_root_cellar") == null);
+    try testing.expect(began(&w, e, &res, "make_root_cellar"));
 
     // Paid and busy — the cellar doesn't exist until the work completes.
     try testing.expectEqual(@as(u32, 0), capital.buildingCount(&w, e, .RootCellar));
@@ -208,7 +184,7 @@ test "build pays upfront and starts the work; finish raises the root cellar and 
     try testing.expectEqual(@as(u32, 1), done.owned);
 }
 
-test "begin refuses when unaffordable or busy, and a name that raises nothing; the quote says why" {
+test "a build is refused when unaffordable or busy, and a name the roster lacks; the quote says why" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
@@ -219,22 +195,21 @@ test "begin refuses when unaffordable or busy, and a name that raises nothing; t
     const e = spawn_test_agent(&w, &res, 10, order - 1); // one material short
 
     try testing.expectEqual(capital.Standing.short, capital.quote(&w, e, cat, .temperate, snares).?.standing);
-    try testing.expectEqual(Reason.short, begin(&w, e, &res, "make_wire_snares").?);
+    try testing.expect(!began(&w, e, &res, "make_wire_snares"));
     try testing.expect(!w.has(e, comp.Busy)); // refused, no work started
     try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v); // unpaid
-    try testing.expectEqual(Reason.unavailable, begin(&w, e, &res, "forage").?); // labor, not a build
-    try testing.expectEqual(Reason.unavailable, begin(&w, e, &res, "make_nothing").?);
+    try testing.expect(!began(&w, e, &res, "make_nothing"));
 
     stacks_sys.set(&w, cat, e, .Wood, order + 3);
-    try testing.expect(begin(&w, e, &res, "make_wire_snares") == null); // starts the build
+    try testing.expect(began(&w, e, &res, "make_wire_snares")); // starts the build
     try testing.expectEqual(capital.Standing.busy, capital.quote(&w, e, cat, .temperate, snares).?.standing);
-    try testing.expectEqual(Reason.busy, begin(&w, e, &res, "make_wire_snares").?); // must refuse, not double-pay
+    try testing.expect(!began(&w, e, &res, "make_wire_snares")); // must refuse, not double-pay
     try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Wood)); // paid once
 
     w.remove(e, comp.Busy);
     finish(&w, e, &res, roster.id_of(snares));
     try testing.expectEqual(@as(u32, 1), capital.quote(&w, e, cat, .temperate, snares).?.count); // owned, and still buildable
-    _ = begin(&w, e, &res, "make_wire_snares"); // short of a second
+    _ = began(&w, e, &res, "make_wire_snares"); // short of a second
     try testing.expect(!w.has(e, comp.Busy));
 }
 
@@ -247,12 +222,12 @@ test "a repeat build is stock: the count rises, one kind raised" {
     const snares = recipe(cat, "make_wire_snares");
     const e = spawn_test_agent(&w, &res, 10, snares.cost.biomass * 3);
 
-    _ = begin(&w, e, &res, "make_wire_snares");
+    _ = began(&w, e, &res, "make_wire_snares");
     w.remove(e, comp.Busy);
     finish(&w, e, &res, roster.id_of(snares));
     try testing.expectEqual(@as(u32, 1), capital.buildingCount(&w, e, .WireSnares));
 
-    _ = begin(&w, e, &res, "make_wire_snares");
+    _ = began(&w, e, &res, "make_wire_snares");
     w.remove(e, comp.Busy);
     finish(&w, e, &res, roster.id_of(snares));
     try testing.expectEqual(@as(u32, 2), capital.buildingCount(&w, e, .WireSnares));
@@ -302,11 +277,11 @@ test "the shelter waits on its gates, and owning it ends Act I" {
     // Its gate: without the rope bag the shelter needs it.
     try testing.expectEqual(capital.Standing.needs, capital.quote(&w, e, cat, .temperate, shelter).?.standing);
     try testing.expectEqualStrings("RopeBag", capital.firstUnmetGate(&w, e, cat, shelter).?);
-    try testing.expectEqual(Reason.needs, begin(&w, e, &res, "make_shelter").?);
+    try testing.expect(!began(&w, e, &res, "make_shelter"));
     try testing.expect(!w.has(e, comp.Busy));
 
     stacks_sys.set(&w, cat, e, .RopeBag, 1);
-    try testing.expect(begin(&w, e, &res, "make_shelter") == null);
+    try testing.expect(began(&w, e, &res, "make_shelter"));
     try testing.expect(w.get(e, comp.Busy).?.isBuild("make_shelter"));
     try testing.expectEqual(@as(f32, 13 - shelter.cost.energy), w.get(e, comp.Vigor).?.v);
     try testing.expectEqual(@as(f32, 80), holdings.amount(&w, e, .Wood)); // what was over the price

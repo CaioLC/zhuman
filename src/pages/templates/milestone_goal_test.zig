@@ -10,7 +10,6 @@ const uic = ha.ui_client;
 const el = uic.elements;
 const style = uic.style;
 const comp = ha.sim.comp;
-const capital = ha.sim.systems.capital;
 const roster = ha.sim.formats.roster;
 const build_list = @import("./build_list.zig");
 const views = @import("../views.zig");
@@ -88,7 +87,7 @@ test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and b
 
     // The hands on a farm bed: everything is on hand, so the card waits on them, not on inputs.
     const bed = roster.id_of(roster.find_recipe(cat, "make_farm_bed").?);
-    w.add(e, comp.Busy{ .doing = .{ .build = bed }, .total = 10, .remaining = 5, .quality = 1 });
+    w.add(e, comp.Busy{ .doing = .{ .build = bed }, .total = 10, .remaining = 5 });
     try testing.expectEqual(ha.sim.queries.capital.Standing.busy, views.build(&w, &res.game, e, shelter).?.standing);
     try r.idle(2);
     try testing.expect((controlNamed(&res, "HANDS BUSY") orelse return error.NoSuchControl).state.disabled);
@@ -106,7 +105,8 @@ test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and b
 
     // The simulation begins the build: the order is paid, the energy spent, and the hands are
     // on it.
-    try testing.expect(capital.begin(&w, e, &res.game, shelter.id) == null);
+    ha.sim.ecs.run(&w, &res.game, ha.sim.systems.actions.begin);
+    try testing.expect(w.get(e, comp.Busy).?.isBuild(shelter.id));
     try r.idle(1);
     try testing.expect(controlNamed(&res, "BUILD SHELTER \u{2192}") == null);
     const building = controlNamed(&res, "\u{25A0} BUILDING") orelse return error.NoSuchControl;

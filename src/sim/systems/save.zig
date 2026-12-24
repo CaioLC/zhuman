@@ -196,7 +196,6 @@ fn captureAgent(arena: Allocator, w: *const World, e: Entity) !AgentSave {
             },
             .total = b.total,
             .remaining = b.remaining,
-            .quality = b.quality,
         };
     }
     return a;
@@ -291,7 +290,6 @@ fn applyAgent(w: *World, cat: *const roster.Catalog, a: *const AgentSave, report
                 },
                 .total = b.total,
                 .remaining = b.remaining,
-                .quality = b.quality,
             });
         } else report.dropped += 1;
     }
@@ -413,7 +411,7 @@ fn seedRun(res: *Resources, w: *World) Entity {
     stacks_sys.set(w, cat, e, .Shack, 1);
     w.add(holdings.find(w, e, .Shack).?, comp.GeneratorRun{ .attached = 1, .mode = .auto, .progress = 3.5 });
     stacks_sys.set(w, cat, e, .FarmBed, 1);
-    w.add(e, comp.Busy{ .doing = .{ .build = Id.of("make_root_cellar").? }, .total = 5, .remaining = 2.125, .quality = 0.7 });
+    w.add(e, comp.Busy{ .doing = .{ .build = Id.of("make_root_cellar").? }, .total = 5, .remaining = 2.125 });
     w.get(e, comp.Vigor).?.v = 7.3;
 
     _ = w.spawn(.{ comp.Vigor{ .v = 1, .max = 3 }, tags.Dead{} });

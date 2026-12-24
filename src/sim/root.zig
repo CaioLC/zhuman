@@ -28,7 +28,6 @@ pub const schedule = @import("./schedule.zig");
 
 pub const systems = struct {
     pub const tick = @import("./systems/tick.zig");
-    pub const labor = @import("./systems/labor.zig");
     pub const generators = @import("./systems/generators.zig");
     pub const holdings = @import("./systems/holdings.zig");
     pub const passerby = @import("./systems/passerby.zig");

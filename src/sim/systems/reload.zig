@@ -241,7 +241,7 @@ fn agent(w: *World, cat: *const Catalog) Entity {
     stacks_sys.set(w, cat, e, .FishingRod, 1);
     stacks_sys.set(w, cat, e, .Shack, 1);
     w.add(holdings.find(w, e, .Shack).?, comp.GeneratorRun{ .attached = 1, .mode = .auto, .progress = 2 });
-    w.add(e, comp.Busy{ .doing = .{ .labor = Id.of("go_fish").? }, .total = 1, .remaining = 1, .quality = 1 });
+    w.add(e, comp.Busy{ .doing = .{ .labor = Id.of("go_fish").? }, .total = 1, .remaining = 1 });
     return e;
 }
 

@@ -33,7 +33,7 @@ The resource model separates survival from accounting:
 
 **Eating is a standing policy, not an action.** `systems.metabolize` eats the food held every
 tick at `base_rate × rate`, paid as the `food` stockpile across the goods that count toward it
-(`ledger_sys.pay`, the soonest-spoiling first), where `comp.Metabolism.rate` is a persisted agent-local
+(`actions.pay`, the soonest-spoiling first), where `comp.Metabolism.rate` is a persisted agent-local
 multiplier, `1.0` at normal, that the Eating Policy slider sets through a `RationSet` event;
 `Config` owns the range and the default, the meagerest ration, which a body begins at (`sim/formats/config.zig`, where every number of the metabolism
 lives), and `Config.clampMetabolism` is the one place a rate is made legal.
@@ -60,7 +60,7 @@ tired an agent is, `alive`, `weary` or `spent`: the vigor fraction against the t
 `Config.condition(vigor.v / vigor.max)`. Labor's yield step (`actions.yield_factor`) and the
 vigor chip's tone read it. A crossing is the band before a change to the vigor against the band
 after, taken where the vigor changes (`Band.crossing`). `metabolize` reports its own as
-`BandCrossed`; `actions.begin` and `capital.begin` carry theirs on `ActionBegun.weary`
+`BandCrossed`; `actions.begin` carries its own on `ActionBegun.weary`
 (`Band.wearied`), because the log words labor's toll ("You feel weak. Work will yield less.")
 apart from hunger ("You feel weak with hunger."); a generator's collection reports none.
 
@@ -261,7 +261,7 @@ events.
 | Group | Events |
 |---|---|
 | the run | `RunBegin`, `RunStarted`, `RunSave{slot}`, `RunSaveSuccess{slot}`, `RunSaveFailure{slot, why}`, `RunLoad{slot}`, `RunLoadSuccess{slot, dropped}`, `RunLoadFailure{slot}`, `RosterChanged`, `ActEnded{act}` |
-| actions | `ActionBegin`, `ActionCancelRequest`, `ActionCancelConfirmed`, `ActionBegun`, `ActionDone` |
+| actions | `ActionBegin`, `ActionError`, `ActionBegun`, `ActionDone`, `ActionCancelRequest`, `ActionCancelConfirmed` |
 | generators | `GeneratorToggle`, `GeneratorAttach`, `GeneratorCollect`, `GeneratorCollected` |
 | goods | `Deposit`, `GoodsChanged`, `GoodBroke` |
 | the body | `RationSet`, `BandCrossed`, `FoodRanOut`, `Died` |
@@ -277,9 +277,10 @@ replaced with the one a slot holds (*Saves*); `RunSaveSuccess{slot}` and
 `RunLoadSuccess{slot, dropped}` say it was, `dropped` counting the records whose name or id the
 roster no longer has; `RunSaveFailure{slot, why}` and `RunLoadFailure{slot}` say it was not.
 `RunBegin` asks for a fresh run and `RunStarted` says one began; `ActEnded{act}` says the
-player's act ended and the next is requested. `ActionBegin{entity, recipe}` begins the work of a
-recipe, labor or a build, and `ActionCancelRequest{entity}` abandons the work in progress,
-answered by `ActionCancelConfirmed` with what was salvaged. The host writes `RosterChanged` when
+player's act ended and the next is requested. `ActionBegin{entity, recipe}` begins the work of
+a recipe, labor or a build, answered by `ActionBegun` (the player's only) or by
+`ActionError{entity, recipe}` when it cannot begin; `ActionCancelRequest{entity}` abandons the
+work in progress, answered by `ActionCancelConfirmed` with what was salvaged. The host writes `RosterChanged` when
 its watch sees an `assets/roster/` file change (*Live reload*). The developer's harnesses write
 `DebugPoke` (`systems/debug.zig`), which sets one thing outright: a part of an agent (its vigor,
 its ration, its amount of a good or a building by tag, which only an agent takes, what one of
@@ -301,7 +302,7 @@ the previous frame began. An event the UI writes during frame N's build is read 
 handlers of frame N+1, and gone at the top of N+2; an event a system writes is readable for the
 rest of its frame and the next.
 
-**Reader ids.** `ReaderId` names every reader the simulation runs: `labor` (`labor` and `cancel`),
+**Reader ids.** `ReaderId` names every reader the simulation runs: `actions` (`begin` and `cancel`),
 `generators`, `ration`, `barter`, `run` (`new_run`), `save` (`save_run`), `load` (`load_run`),
 `debug`, `reload`, `holdings`, `log`. The store keeps one cursor per event type per id, so a handler
 reading its event sees each one once. The UI reads events with a `u64` cursor it keeps
@@ -374,8 +375,8 @@ The `handle` sets:
 | State | Handlers, in order |
 |---|---|
 | `title`, `game_over` | `reload`, `holdings`, `new_run` |
-| `act_one` | `reload`, `holdings`, `labor`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `barter`, `new_run`, `poke`, `log` |
-| `act_two`, `act_three` | `reload`, `holdings`, `labor`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `new_run`, `poke`, `log` |
+| `act_one` | `reload`, `holdings`, `begin`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `barter`, `new_run`, `poke`, `log` |
+| `act_two`, `act_three` | `reload`, `holdings`, `begin`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `new_run`, `poke`, `log` |
 
 | Handler | Reads | Does |
 |---|---|---|
@@ -383,8 +384,8 @@ The `handle` sets:
 | `save.load_run` (in `tick`, after `save_run`) | `RunLoad` | `RunLoadFailure` when the slot's file cannot be read; else replaces the world, `Sim` and the state with the file's, drops every event written before, zeroes `time.dt`, `RunLoadSuccess` |
 | `reload.reload` | `RosterChanged` | re-reads `assets/roster/` and swaps the catalog in (`reload.swap`), or keeps it and logs why |
 | `holdings.holdings` | `Deposit` | lands each deposit on the holder's entity for its good or spawns it, rebuilds every `Holdings` |
-| `labor.labor` | `ActionBegin` | pays and starts the work, `ActionBegun`: `capital.begin` for a recipe that raises a building, `actions.begin` for any other |
-| `labor.cancel` | `ActionCancelRequest` | `actions.cancel`: the body freed and the salvage of the cost's item lines, `ActionCancelConfirmed` |
+| `actions.begin` | `ActionBegin` | pays and starts the work, a build when the recipe raises a building and labor otherwise; `ActionBegun` for the player, `ActionError` when it cannot begin |
+| `actions.cancel` | `ActionCancelRequest` | `actions.abandon`: the body freed and the salvage of the cost's item lines, `ActionCancelConfirmed` |
 | `generators.generators_toggle` | `GeneratorToggle` | the agent's generator's next mode, on → auto → off → on |
 | `generators.generators_attach` | `GeneratorAttach` | the recipe the agent's generator runs: another swaps in and starts the cycle again |
 | `generators.generators_collect` | `GeneratorCollect` | a ready cycle collected (`generators.quote`), `GeneratorCollected` |
@@ -399,7 +400,7 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 |---|---|---|---|---|
 | `tick.advance_clock` | ✓ | ✓ | ✓ | bumps `sim.elapsed`, only while a player exists; on entering a new day, makes the requested difficulty the run's |
 | `tick.update_food` | ✓ | ✓ | ✓ | rots every food good held by `Config.spoils_per_day` of it per day, in proportion to what is held |
-| `tick.metabolize` | ✓ | ✓ | ✓ | eats the food held at the ration rate (`ledger_sys.pay`) and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down with no food at `starve_per_day × rate`; `FoodRanOut` once, on the frame the food runs out, and `BandCrossed` when the band moves |
+| `tick.metabolize` | ✓ | ✓ | ✓ | eats the food held at the ration rate (`actions.pay`) and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down with no food at `starve_per_day × rate`; `FoodRanOut` once, on the frame the food runs out, and `BandCrossed` when the band moves |
 | `tick.resolve_busy` | ✓ | ✓ | ✓ | ticks work in progress at the body's pace (`Config.pace`) and dispatches its finish half at completion (`ActionDone`; work whose recipe is gone finishes as nothing), then drops the `Busy` |
 | `passerby.passerby` | ✓ | | | advances the passerby's clock (`passerby.tick`), `PasserbyArrived` / `PasserbyDeparted`; a departure rolls its price levels (`passerby.remember`) |
 | `generators.generators` | ✓ | ✓ | ✓ | matures every running generator not switched off by `dt`, and collects each `auto` one that is ready |
@@ -455,33 +456,33 @@ building no recipe raises always does) and a verb while it is held (`effects.hel
 the world by `actions.verbOf`). A recipe a generator runs, and one that raises a building, is
 never held. A verb with no gate is everyone's: Forage and Scavenge are the player's from
 the first breath that way. `actions.quote` is the one gate
-calculation: the verb's terms (`effects.Verb`), the quality a begin would lock (`yield_factor`
+calculation: the verb's terms (`effects.Verb`), the quality its tile shows (`yield_factor`
 over the agent's band, `Config.condition`), and a `Standing` of `ready`, `busy`, `energy` or
-`short`. The pages' `views.labor` asks it for the tile, the playthrough asks it for a verb it
-begins, and `begin` asks it again at apply time.
+`short`. The pages' `views.labor` asks it for the tile and the playthrough for a verb it begins.
 An agent without a `Vigor` has no quote, nor an entity that is no agent, and a recipe a
 generator runs has none: it is collected, not begun.
 
-**Labor resolves in two halves,** because actions take time:
+**Work resolves in two halves,** because actions take time:
 
-- `begin` — refuse unless the quote is ready (one body, one act; energy strict; the cost
-  payable), returning the `Reason` (`systems/refusal.zig`); pay the energy from vigor and the cost from the
-  agent's goods upfront (`ledger_sys.pay`); lock
-  `quality` at the *advertised* pre-payment band; take the band's crossing, before the toll against after; add
-  `comp.Busy{ .doing = .{ .labor = id } }`, the recipe's id; emit `ActionBegun` with the energy and
-  the goods paid, `weary` when the toll crossed out of `alive`.
-- `finish` — draw each good of the output at the locked quality (**the spread is the risk**,
-  there is no separate success roll) and land it (`ledger_sys.draw`), emit `ActionDone` with the
-  receipt of what landed and the first good it brought that the agent held none of
-  (`first_good`). A verb lost mid-task — the rod sold while fishing, or the recipe dropped by a
-  roster reload — finishes as nothing: no yield and no event.
+- `begin`, the handler of `ActionBegin`, for labor and a build alike — refuse with
+  `ActionError` unless the agent has a body and no work in progress (its query's filters), the
+  recipe is one no generator runs, its gates pass and its price at the run's difficulty is
+  payable (energy strict; a build priced in whole units, `effects.price`, labor to the tenth,
+  `effects.terms`); pay the energy from vigor and the rest from the agent's goods (`actions.pay`);
+  take the band's crossing, before the toll against after; add `comp.Busy`, `.build` when the
+  recipe raises a building and `.labor` otherwise, by the recipe's id; for the player, set
+  `tutorial_done` and emit `ActionBegun` with the energy and the goods paid, `weary` when the
+  toll crossed out of `alive`.
+- `finish` — draw each good of the output (**the spread is the risk**, there is no separate
+  success roll) and land it (`ledger_sys.draw`), emit `ActionDone` with the receipt of what
+  landed and the first good it brought that the agent held none of (`first_good`). A verb lost
+  mid-task — the rod sold while fishing, or the recipe dropped by a roster reload — finishes as
+  nothing: no yield and no event. A build finishes through `capital.finish`.
 
-Both take the recipe's id; `systems.resolve_busy` dispatches on the busy marker's tag. One event
-begins either kind of work: the `labor` handler reads `ActionBegin` and calls `capital.begin`
-for a recipe that raises a building and `actions.begin` for any other.
+`systems.resolve_busy` dispatches on the busy marker's tag.
 
-`actions.cancel` abandons the work in progress, labor or a build, on an `ActionCancelRequest`:
-it salvages `config.cancel_refund` of the item lines of the recipe's cost at the run's
+`abandon` gives up the work in progress, labor or a build, for the `cancel` handler, which reads
+`ActionCancelRequest`: it salvages `config.cancel_refund` of the item lines of the recipe's cost at the run's
 difficulty (a verb's terms, a build's price; `ledger_sys.refund`), frees the body and emits
 `ActionCancelConfirmed` with what came back, while the energy, the stockpiles paid and every
 hour already spent are gone: which goods paid a stockpile was the payment's choice, and nothing
@@ -494,8 +495,8 @@ every action that costs no materials at all).
 
 ### Capital
 
-Every building goes through one path — `quote`, `begin`, `finish` — and a build yields one
-unit. A building is raised by the recipe whose output yields it (`roster.raises`), which holds
+Every building goes through one path — `capital.quote`, `actions.begin`, `capital.finish` — and
+a build yields one unit. A building is raised by the recipe whose output yields it (`roster.raises`), which holds
 its cost and its gates, and a build is named by that recipe's id (`Busy.Doing.build`). A good is
 never built: a verb's yield makes it — the by-hand recipe Make spear makes the spear — and a
 trade moves it. What a good or a building does once owned is its `.effects`, which nothing reads
@@ -511,7 +512,7 @@ firepit, the rope bag and the leaf bed; the gates read the same way a verb's do,
 `effects.firstUnmet`), `busy`, `energy`, `short` (a stockpile or a good of the price), `ready`.
 
 **Ownership moves through five doors.** `finish` adds the built building; a verb's yield adds a
-made good, and its cost takes the goods it spends (`goodsMoved`); `acquire` adds a traded good,
+made good, and its cost takes the goods it spends; `acquire` adds a traded good,
 to an agent only; `release` takes whole units; `break_one` is `release` with `GoodBroke`. Each
 emits `GoodsChanged` when an amount moves. A gain lands through `systems/stacks.zig`'s `put`.
 
@@ -631,7 +632,7 @@ agent land nowhere (`systems/barter.zig`; [`../docs/roadmap.md`](../docs/roadmap
 **`barter.resolve` is all-or-nothing.** The `barter` handler calls it for each `PasserbyTrade`
 event. It revalidates the quote, against the agent's food and materials as stockpiles
 (`holdings.total`), plus give-side ownership before touching anything, then moves both
-bundles: the give side paid from the agent's goods as a `roster.Cost` (`ledger_sys.pay`: food
+bundles: the give side paid from the agent's goods as a `roster.Cost` (`actions.pay`: food
 and materials across the goods that count toward them, a tool by its tag as an item line), a
 bought tool owned through `capital.acquire` (a repeat is stock), the satchel paid out and topped
 up, the lots counted on the passerby's tallies, and one `PasserbyTraded` emitted with the materials
@@ -990,7 +991,6 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | File | Holds |
 |---|---|
 | `tick.zig` | the tick systems, in tick order |
-| `labor.zig` | the action handlers: `labor`, which begins the work an `ActionBegin` names, a build or labor, and `cancel`, which abandons the work in progress on an `ActionCancelRequest` |
 | `generators.zig` | the `GeneratorToggle`, `GeneratorAttach` and `GeneratorCollect` handlers, and the `generators` update system |
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `RationSet` handler |
@@ -1001,10 +1001,10 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, `swap` putting each holding's new definition back on it, despawning one whose good is gone and stopping work on a recipe the new files lack |
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one thing outright for the template audit and fixture harnesses, a component of an agent or a part of the run, the state as a requested transition; a missing component changes nothing |
 | `log.zig` | the log system: the events that say what happened, each into its `Log` line |
-| `actions.zig` | per-agent labor: `begin`, which pays and starts a verb, `finish`, which draws and deposits its yield, and `cancel`, which abandons the work in progress, labor or a build, and salvages its item lines |
-| `refusal.zig` | `Reason`: why an operation refused, what `actions.begin`, `capital.begin`, `actions.cancel` and `barter.resolve` answer when they change nothing |
-| `capital.zig` | the build path (`begin`, `finish`) and the doors of ownership (`acquire`, `release`, `break_one`), each emitting `GoodsChanged` when an amount moves (`goodsMoved`) |
-| `ledger.zig` | where a record's amounts move an agent's goods: `pay` a `roster.Cost` in place (item lines first, then each stockpile soonest-spoiling first and then the most per unit), returning the goods taken; `refund` a cost's item lines; `draw` an `Output` |
+| `actions.zig` | the action handlers: `begin`, which pays for the work an `ActionBegin` names, a build or labor, and starts it, and `cancel`, which abandons the work in progress on an `ActionCancelRequest`; `pay`, a `roster.Cost` paid in place from what an agent holds (item lines first, then each stockpile through `ledger.zig`'s `spend`), which barter and the metabolism pay through too; `finish`, which draws and deposits labor's yield; and `abandon`, which gives up the work in progress, labor or a build, and salvages its item lines |
+| `refusal.zig` | `Reason`: why an operation refused, what `actions.abandon` and `barter.resolve` answer when they change nothing |
+| `capital.zig` | a build's completion (`finish`) and the doors of ownership (`acquire`, `release`, `break_one`), each emitting `GoodsChanged` when an amount moves (`goodsMoved`) |
+| `ledger.zig` | where a record's amounts move an agent's goods: `spend` a stockpile in place across the goods that count toward it (soonest-spoiling first and then the most per unit), for `actions.pay`; `refund` a cost's item lines; `draw` an `Output` |
 | `stacks.zig` | the writes of what an agent holds, one entity per good per holder (its tag and `comp.Owner`), spawned from its definition (`roster.spawn_good`) and kept at zero once spent: `put` and `set`, `despawnHeld` and `despawnWith` |
 | `save.zig` | the `RunSave` and `RunLoad` handlers, `save_run` and `load_run`, and the run and the `Save` shape of `save_file.zig` between them: `capture`, the world, `Sim` and the state as a `Save`, and `apply`, a `Save` as the run |
 

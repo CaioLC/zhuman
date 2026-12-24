@@ -213,7 +213,7 @@ test "a build is quoted by the recipe that raises it: needs, short, energy, busy
     w.get(e, comp.Vigor).?.v = cellar.cost.energy; // exactly the energy: strict
     try testing.expectEqual(Standing.energy, quote(&w, e, &cat, .temperate, cellar).?.standing);
     w.get(e, comp.Vigor).?.v = 20;
-    w.add(e, comp.Busy{ .doing = .{ .build = roster.id_of(cellar) }, .total = 1, .remaining = 1, .quality = 1 });
+    w.add(e, comp.Busy{ .doing = .{ .build = roster.id_of(cellar) }, .total = 1, .remaining = 1 });
     try testing.expectEqual(Standing.busy, quote(&w, e, &cat, .temperate, cellar).?.standing);
 }
 

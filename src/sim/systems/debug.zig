@@ -53,7 +53,7 @@ pub fn poke(
             const r = roster.find_recipe(cat, id.slice()) orelse continue;
             const total = res_mod.hours_to_secs(r.cost.hours, cfg.secs_per_day);
             if (w.has(it.agent, comp.Busy)) w.remove(it.agent, comp.Busy);
-            w.add(it.agent, comp.Busy{ .doing = b.doing, .total = total, .remaining = total * b.left, .quality = 1 });
+            w.add(it.agent, comp.Busy{ .doing = b.doing, .total = total, .remaining = total * b.left });
         },
         .day => |d| {
             sim.elapsed = dayStart(cfg, d);
@@ -237,7 +237,7 @@ test "a busy poke replaces the work in progress, the fraction left of its recipe
     var res = res_mod.Resources{ .catalog = try shipped() };
     defer res.catalog.deinit();
     res.events.update();
-    const e = w.spawn(.{ comp.Vigor{}, comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = 10, .remaining = 1, .quality = 0.5 } });
+    const e = w.spawn(.{ comp.Vigor{}, comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = 10, .remaining = 1 } });
     const doing = comp.Busy.Doing{ .build = Id.of("make_root_cellar").? };
     _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .{ .busy = .{ .doing = doing, .left = 0.5 } } });
     ecs.run(&w, &res, poke);
@@ -246,5 +246,4 @@ test "a busy poke replaces the work in progress, the fraction left of its recipe
     const hours = roster.find_recipe(&res.catalog, "make_root_cellar").?.cost.hours;
     try testing.expectEqual(res_mod.hours_to_secs(hours, res.config.secs_per_day), b.total);
     try testing.expectEqual(b.total * 0.5, b.remaining);
-    try testing.expectEqual(@as(f32, 1), b.quality);
 }
