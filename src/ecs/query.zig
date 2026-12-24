@@ -145,9 +145,9 @@ fn checkWorldPtr(comptime WorldPtr: type) void {
     }
 }
 
-/// Iterate every entity matching `params`. `next()` yields a tuple of `*T` in declaration
-/// order (plus `Entity`, and `?*T` for `Maybe`), built at comptime by `EntryType`; through
-/// `*const World` the pointers are `*const T`.
+/// Every entity matching `params`: `iter()` walks them, and `get(e)` answers for one. An entry is
+/// a tuple of `*T` in declaration order (plus `Entity`, and `?*T` for `Maybe`), built at
+/// comptime by `EntryType`; through `*const World` the pointers are `*const T`.
 ///
 /// A note for editors: that tuple is `@Tuple`-constructed, which no language server
 /// evaluates, so a destructure of it resolves to nothing. Annotating the bindings
@@ -171,6 +171,24 @@ pub fn Query(comptime WorldPtr: type, comptime params: anytype) type {
 
         pub fn iter(self: @This()) Iter {
             return .{ .world = self.world, .driver_idx = 0 };
+        }
+
+        /// The entry of `e` when it matches: every fetch present, every `With` held, no
+        /// `Without`. Null otherwise, an id past the world's range among it: a caller holding
+        /// an id from elsewhere (an event, a stored handle) asks whether it still qualifies.
+        pub fn get(self: @This(), e: Entity) ?E {
+            if (e >= world_mod.MAX_ENTITIES) return null;
+            const w = self.world;
+            inline for (spec.fetches) |T| {
+                if (!w.storageOf(T).has(e)) return null;
+            }
+            inline for (spec.withs) |T| {
+                if (!w.storageOf(T).has(e)) return null;
+            }
+            inline for (spec.withouts) |T| {
+                if (w.storageOf(T).has(e)) return null;
+            }
+            return buildEntry(spec, E, w, e, w.storageOf(driver_T).sparse[e].?);
         }
 
         pub const Iter = struct {
@@ -318,6 +336,34 @@ test "Query: fetches, With, Without, Maybe and Entity in declaration order" {
     try std.testing.expectEqual(@as(Entity, 0), hero.get()[0]);
     const none = MaybeSingle(*TestWorld, .{ test_comps.Name, With(test_tags.Hero) }){ .world = &w };
     try std.testing.expect(none.get() == null);
+}
+
+test "Query.get answers for one entity: its entry when it matches, null when it does not" {
+    var w = try sampleWorld();
+    defer w.deinit();
+    var alive: Query(*TestWorld, .{ Entity, test_comps.Pos, Without(test_tags.Dead), Maybe(test_comps.Name) }) = .{ .world = &w };
+    const e, const pos, const name = alive.get(1).?;
+    try std.testing.expectEqual(@as(Entity, 1), e);
+    try std.testing.expectEqual(@as(f32, 2), pos.x);
+    try std.testing.expectEqualStrings("b", name.?.s);
+    try std.testing.expect(alive.get(0).?[2] == null); // no name: the Maybe is null
+    try std.testing.expect(alive.get(2) == null); // dead: the Without refuses it
+    try std.testing.expect(alive.get(3) == null); // never spawned
+    try std.testing.expect(alive.get(world_mod.MAX_ENTITIES) == null); // past the world's range
+
+    // A required fetch missing, and a With not held.
+    var hp: Query(*TestWorld, .{test_comps.Hp}) = .{ .world = &w };
+    try std.testing.expect(hp.get(1) == null);
+    var hero: Query(*TestWorld, .{ test_comps.Pos, With(test_tags.Hero) }) = .{ .world = &w };
+    try std.testing.expect(hero.get(2) == null);
+    try std.testing.expectEqual(@as(f32, 1), hero.get(0).?.x); // one entry: the pointer alone
+
+    // Through *World the entry writes; through *const World it is const.
+    hp.get(2).?.v = 9;
+    try std.testing.expectEqual(@as(u32, 9), w.get(2, test_comps.Hp).?.v);
+    const cw: *const TestWorld = &w;
+    const chp: Query(*const TestWorld, .{test_comps.Hp}) = .{ .world = cw };
+    try std.testing.expect(@TypeOf(chp.get(0)) == ?*const test_comps.Hp);
 }
 
 test "a *const World query yields *const T" {
