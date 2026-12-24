@@ -1,9 +1,4 @@
-//! The reads of what an agent holds: one entity per good per holder, the buildings among them,
-//! each its good's tag and an `Owner` (`systems/holdings.zig` lands what it gains, and a payment
-//! spends it in place). `tally` folds a holder's goods into a `Tally`, an amount per tag, which a
-//! gate reads; `find` and `amount` read one good's entity; `total` reads a stockpile, the sum over
-//! a holder's goods of each one's amount times what one unit counts for (`comp.Food` …).
-
+//! The reads of what an agent holds
 const std = @import("std");
 const comp = @import("../components.zig");
 const tags = @import("../tags.zig");

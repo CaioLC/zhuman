@@ -82,7 +82,7 @@ pub const Attribute = @Union(.auto, Key, &writable.names, &writable.payloads, &@
 
 /// The component or the tag `key` names.
 fn Target(comptime key: Key) type {
-    return writable.types[@intFromEnum(key)];
+    return writable.types[@backingInt(key)];
 }
 
 /// The key that names the component or the tag `T`.
@@ -667,12 +667,12 @@ fn actAfter(ended: Act) Act {
 
 /// The later of two acts.
 fn laterAct(a: Act, b: Act) Act {
-    return if (@intFromEnum(a) >= @intFromEnum(b)) a else b;
+    return if (@backingInt(a) >= @backingInt(b)) a else b;
 }
 
 /// The earlier of two acts.
 fn earlierAct(a: Act, b: Act) Act {
-    return if (@intFromEnum(a) <= @intFromEnum(b)) a else b;
+    return if (@backingInt(a) <= @backingInt(b)) a else b;
 }
 
 /// The place of `item` in `list`, or null when it is not one of `list`'s.
