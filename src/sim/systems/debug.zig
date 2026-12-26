@@ -20,13 +20,12 @@ const Catalog = roster.Catalog;
 
 pub fn poke(
     w: *World,
-    cat: *const Catalog,
-    cfg: *const res_mod.Config,
-    sim: *res_mod.Sim,
-    states: *States,
-    time: *res_mod.Time,
+    res: ecs.Res(.{ Catalog, res_mod.Config }),
+    res_mut: ecs.ResMut(.{ res_mod.Sim, States, res_mod.Time }),
     debug_pokes: ecs.EventReader(events.DebugPoke, .debug),
 ) void {
+    const cat: *const Catalog, const cfg: *const res_mod.Config = res.get();
+    const sim: *res_mod.Sim, const states: *States, const time: *res_mod.Time = res_mut.get();
     while (debug_pokes.next()) |it| switch (it.what) {
         .vigor => |v| if (w.get(it.agent, comp.Vigor)) |vigor| {
             vigor.v = v.v;

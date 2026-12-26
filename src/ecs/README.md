@@ -129,6 +129,8 @@ everything live starts at the oldest live event.
 
 ```zig
 run(world: anytype, res: anytype, comptime sys: anytype) void
+Res(comptime params: anytype) type       // .get(): a tuple of *const T, or the one pointer
+ResMut(comptime params: anytype) type    // .get(): a tuple of *T, or the one pointer
 ```
 
 `run` reads `sys`'s parameter types at comptime, builds each one, and calls it. `world` is a
@@ -138,19 +140,23 @@ pointer to a `World`, `res` a pointer to any struct of resources. A parameter ma
 |---|---|
 | `world`'s pointer type, or its `*const` form | the world |
 | `*R` / `*const R` | the whole resources struct `R` |
-| `*T` / `*const T`, `T` a struct-typed field of `R` | that field: a **resource group** |
+| `Res(.{ A, B })` / `ResMut(.{C})`, each a struct-typed field of `R` | those fields: **resource groups**, read or written |
 | `Query`, `Single`, `MaybeSingle` | built over the world |
 | `Events(…).Writer(T)`, `Events(…).Reader(T, id)` | the one group of `R` whose type is that `Events` store |
 
 The groups are derived from `R`'s fields, so a field added to `R` is injectable with no edit
 to the engine. Two guards keep the type-directed binding honest: only struct-typed fields inject (a
-bare `f32` on `R` would make `*f32` bind to it), and two fields sharing a type is a build
-error rather than a silent bind to the first. An event param whose store is not a field of `R`
-is a compile error naming the store. Any other parameter is a compile error that lists what is
-valid.
+bare `f32` on `R` would make `Res(.{f32})` bind to it), and two fields sharing a type is a build
+error rather than a silent bind to the first. A listed type that is no group of `R`, and an event
+param whose store is not a field of `R`, is a compile error naming it. A bare pointer to a group
+(`*T`) is a compile error pointing at `Res` and `ResMut`: a group has one way in. Any other
+parameter is a compile error that lists what is valid.
 
-Naming a group instead of taking the whole `*R` puts a system's reach in its signature, and
-`*const` against `*` says whether it reads or writes. Structural changes (`spawn`, `add`,
+Listing groups instead of taking the whole `*R` puts a system's reach in its signature, and
+`Res` against `ResMut` says whether it reads or writes: the plain word is the read-only one, so
+the form reached for first cannot write. `get()` answers the pointers in the order listed, and
+the one pointer when one group is listed, as a query's entry does; a `ResMut` handed read-only
+resources is a compile error. Structural changes (`spawn`, `add`,
 `remove`, `despawn`) go through the world pointer; mutating a storage while iterating it is
 unsafe, so a system collects ids first and applies after.
 
@@ -168,8 +174,8 @@ sameSystem(comptime a, comptime b) bool
 ```
 
 `States(S)` is plain data, so it sits as a field of the resources struct and a system takes it
-as a resource group: `*const States(S)` to read with `in`, `*States(S)` to request a transition
-with `set`. A request waits in `next`; a later request in the same tick replaces it.
+as a resource group: `Res(.{States(S)})` to read with `in`, `ResMut(.{States(S)})` to request a
+transition with `set`. A request waits in `next`; a later request in the same tick replaces it.
 
 `Schedule(S, sets)` is the systems, declared once, per state. `sets` is a struct literal with one
 field per state that runs anything, each a struct literal of sets, each a tuple of system

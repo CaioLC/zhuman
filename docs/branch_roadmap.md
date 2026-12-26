@@ -21,7 +21,7 @@ What this branch still has to build, in the order to build it. Act II and after,
 The shape a population will copy. When it is done, the simulation is systems over components and resources, plus queries the systems and the UI share; the UI only writes events.
 
 - [ ] **SIM-02 — One definition of an agent.** Name what an agent is once, before ACT2-01 spawns agents other than the player: `Holdings` as the marker, a tag, or the spawn bundle. Three readers still decide on their own: `tick.metabolize` (anything with `Vigor` and `Metabolism`), the quotes (`Vigor` beside `Holdings`), and the save capture (every live entity without an `Owner` becomes a record).
-- [ ] **SIM-04 — A query states its reach.** Each query takes the entry it reads (`ConstEntry(...)`, or a `ConstQuery` when it walks many entities) instead of `*const World` and an entity, so the const rule proves it only reads. `queries/holdings.zig` already walks a `ConstQuery` inside.
+- [ ] **SIM-04 — A query states its reach.** Each query takes the entry it reads, or a `Query` when it walks many entities, instead of `*const World` and an entity, so the const rule proves it only reads. `queries/holdings.zig` already walks a `Query` inside.
 
 ## 3. Authored tables and builds
 

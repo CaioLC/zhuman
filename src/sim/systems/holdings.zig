@@ -24,11 +24,12 @@ comptime {
 
 pub fn holdings(
     w: *World,
-    cat: *const roster.Catalog,
+    res: ecs.Res(.{roster.Catalog}),
     read_deposit: ecs.EventReader(events.Deposit, .holdings),
-    agents: ecs.Query(.{comp.Holdings}),
+    agents: ecs.QueryMut(.{comp.Holdings}),
     goods: ecs.Query(.{ Entity, comp.Owner }),
 ) void {
+    const cat: *const roster.Catalog = res.get();
     while (read_deposit.next()) |d| land(w, cat, d);
 
     // Every `Holdings`, from the owned entities that hold something.
@@ -36,7 +37,7 @@ pub fn holdings(
     while (lists.next()) |h| h.len = 0;
     var it = goods.iter();
     while (it.next()) |entry| {
-        const e: Entity, const owner: *comp.Owner = entry;
+        const e: Entity, const owner: *const comp.Owner = entry;
         if (owner.amount <= 0) continue;
         const h = agents.get(owner.holder) orelse continue;
         if (h.len == comp.Holdings.capacity) continue;
@@ -64,7 +65,7 @@ fn land(w: *World, cat: *const roster.Catalog, d: events.Deposit) void {
 /// The holder's entity for the good tagged `T`, looked for among the owned entities rather than in
 /// `Holdings`, which lists neither a good landed earlier in this run nor one at zero.
 fn heldOf(w: *World, holder: Entity, comptime T: type) ?*comp.Owner {
-    var q: ecs.Query(.{ comp.Owner, ecs.With(T) }) = .{ .world = w };
+    var q: ecs.QueryMut(.{ comp.Owner, ecs.With(T) }) = .{ .world = w };
     var it = q.iter();
     while (it.next()) |owner| if (owner.holder == holder) return owner;
     return null;

@@ -547,7 +547,7 @@ const Pokes = struct {
 /// own, so a frame writes at most half the events store's capacity; the tests hold every fixture
 /// to it.
 fn write(game: *ha.sim.res.Resources, world: *const World, spec: Spec) void {
-    const living = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
+    const living = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
     const player = living.get() orelse {
         if (game.states.in(.title) and game.states.next == null) _ = game.events.writer(ha.sim.events.RunBegin).push(.{});
         return;
@@ -747,7 +747,7 @@ fn seedRig(spec: Spec) !Rig {
         ha.sim.schedule.tick(&world, &res);
         write(&res, &world, spec);
     }
-    const living = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = &world };
+    const living = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = &world };
     const player = living.get() orelse return error.NoPlayer;
     return .{ .res = res, .world = world, .player = player[0] };
 }

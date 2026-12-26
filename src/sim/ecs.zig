@@ -4,11 +4,12 @@
 //! engine itself is the package `ecs` (`src/ecs/README.md`). `Events` is the engine's event store
 //! over `events.zig`, and `EventWriter(T)` / `EventReader(T, id)` are its system params.
 //!
-//! `Query`, `Single` and `MaybeSingle` are over `*World` and yield `*T`; the `Const` forms are
-//! over `*const World` and yield `*const T`. A system names a group of `sim.Resources` (`*Sim`,
-//! `*const Config`) rather than the whole `*sim.Resources` where it can: the signature then
-//! states its reach. `run` takes the simulation's resources, not the host's, so no system can
-//! reach the renderer, the input or the view.
+//! The plain word reads and the `Mut` form writes, so the form reached for first cannot write.
+//! `Query`, `Single` and `MaybeSingle` are over `*const World` and yield `*const T`; `QueryMut`,
+//! `SingleMut` and `MaybeSingleMut` are over `*World` and yield `*T`. `Res(.{ Sim, Config })`
+//! reads groups of `sim.Resources` and `ResMut(.{Sim})` writes them: a system lists the groups
+//! it reaches rather than taking the whole `*sim.Resources`. `run` takes the simulation's
+//! resources, not the host's, so no system can reach the renderer, the input or the view.
 
 const engine = @import("ecs");
 const Resources = @import("./res.zig").Resources;
@@ -29,28 +30,33 @@ pub const Maybe = engine.Maybe;
 pub const getMany = engine.getMany;
 
 pub fn Query(comptime params: anytype) type {
-    return engine.Query(*World, params);
-}
-
-pub fn Single(comptime params: anytype) type {
-    return engine.Single(*World, params);
-}
-
-pub fn MaybeSingle(comptime params: anytype) type {
-    return engine.MaybeSingle(*World, params);
-}
-
-pub fn ConstQuery(comptime params: anytype) type {
     return engine.Query(*const World, params);
 }
 
-pub fn ConstSingle(comptime params: anytype) type {
+pub fn Single(comptime params: anytype) type {
     return engine.Single(*const World, params);
 }
 
-pub fn ConstMaybeSingle(comptime params: anytype) type {
+pub fn MaybeSingle(comptime params: anytype) type {
     return engine.MaybeSingle(*const World, params);
 }
+
+pub fn QueryMut(comptime params: anytype) type {
+    return engine.Query(*World, params);
+}
+
+pub fn SingleMut(comptime params: anytype) type {
+    return engine.Single(*World, params);
+}
+
+pub fn MaybeSingleMut(comptime params: anytype) type {
+    return engine.MaybeSingle(*World, params);
+}
+
+/// A system param reading the resource groups it lists: `res.get()` is a tuple of `*const T`.
+pub const Res = engine.Res;
+/// A system param writing the resource groups it lists: `res.get()` is a tuple of `*T`.
+pub const ResMut = engine.ResMut;
 
 /// The event store over `events.zig`, one stored cursor per `ReaderId`.
 pub const Events = engine.Events(events, events.ReaderId);

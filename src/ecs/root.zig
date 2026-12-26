@@ -26,6 +26,8 @@ pub const Maybe = query.Maybe;
 pub const Events = events.Events;
 
 pub const run = run_mod.run;
+pub const Res = run_mod.Res;
+pub const ResMut = run_mod.ResMut;
 
 pub const States = schedule.States;
 pub const Schedule = schedule.Schedule;

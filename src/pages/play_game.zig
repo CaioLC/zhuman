@@ -46,7 +46,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
     var focus = false; // a focus view (MARKET) drops the log
     var header_stocks: [3]t.Stock = undefined;
     var header_stock_count: usize = 0;
-    const q = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
+    const q = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
     if (q.get()) |a| {
         const e, const vigor = a;
         // The stockline is a row of StockTokens whose order/membership is this act's

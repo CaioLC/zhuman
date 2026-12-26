@@ -13,6 +13,9 @@ const Resources = res_mod.Resources;
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Query = ecs.Query;
+const QueryMut = ecs.QueryMut;
+const Res = ecs.Res;
+const ResMut = ecs.ResMut;
 const With = ecs.With;
 const Maybe = ecs.Maybe;
 const EventWriter = ecs.EventWriter;
@@ -26,12 +29,12 @@ const Band = res_mod.Band;
 /// player has asked for becomes the run's (`Sim.difficulty`), so a change in the settings
 /// applies from the next day onward and every system after this one sees the new terms.
 pub fn advance_clock(
-    sim: *res_mod.Sim,
-    time: *const res_mod.Time,
-    cfg: *const res_mod.Config,
-    requested: *const res_mod.Requested,
+    res: Res(.{ res_mod.Time, res_mod.Config, res_mod.Requested }),
+    res_mut: ResMut(.{res_mod.Sim}),
     q: Query(.{ comp.Vigor, With(tag.Player) }),
 ) void {
+    const time: *const res_mod.Time, const cfg: *const res_mod.Config, const requested: *const res_mod.Requested = res.get();
+    const sim: *res_mod.Sim = res_mut.get();
     var it = q.iter();
     if (it.next() != null) {
         const day = @floor(sim.elapsed / cfg.secs_per_day);
@@ -45,10 +48,10 @@ pub fn advance_clock(
 /// how much there is: food rots, so a surplus can't simply be banked forever, and a big store
 /// rots fastest. Every good that counts toward food rots at that one rate.
 pub fn update_food(
-    time: *const res_mod.Time,
-    cfg: *const res_mod.Config,
-    q: Query(.{ comp.Owner, With(comp.Food) }),
+    res: Res(.{ res_mod.Time, res_mod.Config }),
+    q: QueryMut(.{ comp.Owner, With(comp.Food) }),
 ) void {
+    const time: *const res_mod.Time, const cfg: *const res_mod.Config = res.get();
     const dt_days = time.dt / cfg.secs_per_day;
     var it = q.iter();
     while (it.next()) |owner| owner.amount = @max(0, owner.amount - owner.amount * cfg.spoils_per_day * dt_days);
@@ -70,13 +73,13 @@ pub fn update_food(
 /// `mark_dead` (starving to 0 dies the same frame).
 pub fn metabolize(
     w: *const World,
-    time: *const res_mod.Time,
-    cfg: *const res_mod.Config,
+    res: Res(.{ res_mod.Time, res_mod.Config }),
     ran_out: EventWriter(events.FoodRanOut),
     crossed: EventWriter(events.BandCrossed),
-    q: Query(.{ Entity, comp.Vigor, comp.Metabolism }),
+    q: QueryMut(.{ Entity, comp.Vigor, comp.Metabolism }),
     foods: Foods,
 ) void {
+    const time: *const res_mod.Time, const cfg: *const res_mod.Config = res.get();
     const dt_days = time.dt / cfg.secs_per_day;
     var it = q.iter();
     while (it.next()) |entry| {
@@ -105,7 +108,7 @@ pub fn metabolize(
 }
 
 /// Every food good held, with what a unit of it counts for and how fast it spoils.
-const Foods = Query(.{ comp.Owner, comp.Food, Maybe(comp.Decay) });
+const Foods = QueryMut(.{ comp.Owner, comp.Food, Maybe(comp.Decay) });
 
 /// Eat `amount` of food out of the food goods `holder` holds, in place: the soonest-spoiling
 /// first (the highest `Decay`, one that does not decay last), then the most food per unit. It
@@ -142,7 +145,7 @@ pub fn mark_dead(
 ) void {
     var it = q.iter();
     while (it.next()) |entry| {
-        const e: Entity, const vigor: *comp.Vigor = entry;
+        const e: Entity, const vigor: *const comp.Vigor = entry;
         if (vigor.v <= 0 and !w.has(e, tag.Dead)) {
             w.add(e, tag.Dead{});
             _ = died.push(.{ .agent = e });
@@ -168,7 +171,7 @@ pub fn despawn_dead(
     }
     var held = goods.iter();
     while (held.next()) |entry| {
-        const e: Entity, const owner: *comp.Owner = entry;
+        const e: Entity, const owner: *const comp.Owner = entry;
         if (n < gone.len and w.has(owner.holder, tag.Dead)) {
             gone[n] = e;
             n += 1;

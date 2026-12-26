@@ -201,31 +201,35 @@ fn request(go: *Go, states: *States(Phase)) void {
     go.to = null;
 }
 
-fn handleIdle(trace: *Trace, go: *Go, states: *States(Phase)) void {
+const ResMut = @import("./run.zig").ResMut;
+
+fn handleIdle(res: ResMut(.{ Trace, Go, States(Phase) })) void {
+    const trace: *Trace, const go: *Go, const states: *States(Phase) = res.get();
     trace.put('i');
     request(go, states);
 }
 
-fn handlePlay(trace: *Trace, go: *Go, states: *States(Phase)) void {
+fn handlePlay(res: ResMut(.{ Trace, Go, States(Phase) })) void {
+    const trace: *Trace, const go: *Go, const states: *States(Phase) = res.get();
     trace.put('h');
     request(go, states);
 }
 
-fn updateOne(trace: *Trace) void {
-    trace.put('u');
+fn updateOne(trace: ResMut(.{Trace})) void {
+    trace.get().put('u');
 }
 
-fn updateTwo(trace: *Trace, w: *TestWorld) void {
+fn updateTwo(trace: ResMut(.{Trace}), w: *TestWorld) void {
     _ = w;
-    trace.put('v');
+    trace.get().put('v');
 }
 
-fn enterPlay(trace: *Trace) void {
-    trace.put('E');
+fn enterPlay(trace: ResMut(.{Trace})) void {
+    trace.get().put('E');
 }
 
-fn exitPlay(trace: *Trace) void {
-    trace.put('X');
+fn exitPlay(trace: ResMut(.{Trace})) void {
+    trace.get().put('X');
 }
 
 const TestSchedule = Schedule(Phase, .{

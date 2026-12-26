@@ -88,7 +88,7 @@ fn swap(res: *Resources, w: *World, next: Catalog) void {
         var q: ecs.Query(.{ Entity, comp.Busy }) = .{ .world = w };
         var it = q.iter();
         while (it.next()) |entry| {
-            const e: Entity, const busy: *comp.Busy = entry;
+            const e: Entity, const busy: *const comp.Busy = entry;
             const id = switch (busy.doing) {
                 .labor, .build => |*named| named,
             };

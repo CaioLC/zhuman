@@ -149,7 +149,7 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
 fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
     const ctx = stage.ctx;
     const th = ctx.res.view.theme;
-    const player = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
+    const player = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
 
     if (eq(name, "button")) {
         _ = try t.button(stage, "b_on", "Enabled", true);

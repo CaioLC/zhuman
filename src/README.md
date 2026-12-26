@@ -152,9 +152,10 @@ type, and knows nothing of this game; its API, the queries and the binding rules
 in [`ecs/README.md`](ecs/README.md). This game instantiates it in one file, `sim/ecs.zig`:
 `World = ecs.World(components.zig, tags.zig)`, plus `Entity`, `MAX_ENTITIES` and `SparseSet`,
 `Tag` and `TagType` (the world's enum of every tag by name, how data names a good or a building,
-and its way back to the type), and the system params over that `World` and `sim.Resources`. `Query(.{…})`, `Single` and
-`MaybeSingle` are over `*World` and yield `*T`; `ConstQuery`, `ConstSingle` and
-`ConstMaybeSingle` are over `*const World` and yield `*const T`. `With`, `Without`, `Maybe` and
+and its way back to the type), and the system params over that `World` and `sim.Resources`. The
+plain word reads and the `Mut` form writes: `Query(.{…})`, `Single` and
+`MaybeSingle` are over `*const World` and yield `*const T`; `QueryMut`, `SingleMut` and
+`MaybeSingleMut` are over `*World` and yield `*T`. `Res` and `ResMut` are the engine's, as `With`, `Without`, `Maybe` and
 `getMany` are the engine's; `run(world, res, system)` takes `*World` and `*sim.Resources`, so
 the host calls `ecs.run(&world, &res.game, system)`.
 
@@ -164,7 +165,7 @@ the only code that holds `*World`; a helper only that system needs is private to
 `*const World`: a query (`queries/`: a gate, the interpreter, what an agent owns), or a view,
 the pages' own display helper worked out from the queries (`pages/views.zig`); that is what the
 UI holds. The UI build takes `*const World`, reads components
-through the `Const` queries and the reads, and writes events; a template that writes a
+through the read-only queries (`Query`, `Single`, `MaybeSingle`) and the reads, and writes events; a template that writes a
 component does not compile, and `tools/boundary_check.sh` fails a page or template whose `pub fn`
 takes a mutable world, or whose code outside its tests names `ha.sim.systems`: the UI changes
 the simulation only by writing an event, and a system returns nothing for it to read. The
@@ -200,26 +201,28 @@ through comptime introspection:
 
 | Param | Meaning |
 |---|---|
-| `Query(.{…})` | iterate every matching entity |
-| `Single` / `MaybeSingle` | expect exactly one / at most one |
-| bare component type | a *fetch*: drives iteration, yields `*T` |
+| `Query(.{…})` / `QueryMut(.{…})` | iterate every matching entity, reading / writing |
+| `Single` / `MaybeSingle`, `SingleMut` / `MaybeSingleMut` | expect exactly one / at most one |
+| bare component type | a *fetch*: drives iteration, yields `*const T` (`*T` through a `Mut` form) |
 | `With(T)` / `Without(T)` | filter without fetching |
-| `Maybe(T)` | yields `?*T` |
+| `Maybe(T)` | yields `?*const T` (`?*T` through a `Mut` form) |
 | `Entity` | yields the id; does not drive iteration |
 | `*sim.Resources` / `*World` | taken directly |
-| `*Sim`, `*const Config`, `*const Time`, `*const Requested`, `*const roster.Catalog`, `*Events` | one **resource group**: any struct-typed field of `sim.Resources` |
+| `Res(.{ Config, Time })` / `ResMut(.{Sim})` | **resource groups** read / written: `Sim`, `Config`, `Time`, `Requested`, `roster.Catalog`, `States`, any struct-typed field of `sim.Resources`; `get()` is a tuple of their pointers in the order listed, or the one pointer |
 | `EventWriter(T)` | appends `T` to the store on `sim.Resources.events` |
 | `EventReader(T, id)` | reads `T` with the cursor the store keeps for reader `id` |
 
-Prefer naming groups over taking `*sim.Resources`: the signature then states what the system
+A system lists the groups it reaches instead of taking `*sim.Resources`: the signature then states what the system
 reaches, and the compiler holds it to that. No system can touch the renderer, the input or the
-view, because `run` is handed the simulation's resources, not the host's. `*const` vs `*` says
-whether it reads or writes, which is why `*const Config` (tuning) and `*Sim` (the run) read
-differently at a glance. The groups are derived from `sim.Resources`' fields, so a new group
+view, because `run` is handed the simulation's resources, not the host's. `Res` against `ResMut`,
+like `Query` against `QueryMut`, says whether it reads or writes, and the plain word is the
+read-only one, so the form reached for first cannot write: `res: Res(.{ roster.Catalog,
+res_mod.Config })` beside `res_mut: ResMut(.{res_mod.Sim})`, each destructured at the top of the
+system. A bare pointer to a group (`*Sim`) is a compile error. The groups are derived from `sim.Resources`' fields, so a new group
 needs no change in `ecs.zig`, and the engine's two guards apply (struct-typed fields only,
 distinct types). A system takes `*World` when it adds, removes, spawns or despawns, since no
 command buffer queues those, and `*const World` to hand to a query (`queries/`); the components
-it reads and writes are a typed `Query` param. `reload` and the save handlers take
+it reads and writes are a typed `Query` or `QueryMut` param. `reload` and the save handlers take
 `*sim.Resources` whole: one swaps the catalog, the others capture and replace the run.
 
 `ecs.getMany(world, entity, params)` is `Query`'s non-iterating sibling, for pulling several
@@ -898,7 +901,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
 | `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Time`, `Requested`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here, and `Config` and `Difficulty` are re-exported from `formats/config.zig`; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
-| `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
+| `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, the read-only forms and their `Mut` twins, `Res` and `ResMut`; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the events, grouped by what they are about, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`RunSave`, `RunLoad` and what each answers) among them; and the private `Receipt`, the goods three events say moved |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame, which runs the run's save and load before the sets |

@@ -24,8 +24,8 @@ pub const start_food: struct { good: ecs.Tag, amount: f32 } = .{ .good = .Berrie
 
 /// Read `RunBegin` and request Act I. Several in one tick are one request; from Act I it is a
 /// restart.
-pub fn new_run(run_begins: ecs.EventReader(events.RunBegin, .run), states: *States) void {
-    while (run_begins.next()) |_| states.set(.act_one);
+pub fn new_run(run_begins: ecs.EventReader(events.RunBegin, .run), res_mut: ecs.ResMut(.{States})) void {
+    while (run_begins.next()) |_| res_mut.get().set(.act_one);
 }
 
 /// Begin a fresh run, entering Act I: retire any living player with the goods it held (a settled
@@ -36,13 +36,15 @@ pub fn new_run(run_begins: ecs.EventReader(events.RunBegin, .run), states: *Stat
 /// the first breath (`effects.held`).
 pub fn begin_run(
     w: *World,
-    sim: *res_mod.Sim,
-    requested: *const res_mod.Requested,
+    res: ecs.Res(.{res_mod.Requested}),
+    res_mut: ecs.ResMut(.{res_mod.Sim}),
     living: LivingPlayer,
     goods: ecs.Query(.{ Entity, comp.Owner }),
     deposits: ecs.EventWriter(events.Deposit),
     started: ecs.EventWriter(events.RunStarted),
 ) void {
+    const requested: *const res_mod.Requested = res.get();
+    const sim: *res_mod.Sim = res_mut.get();
     if (living.get()) |entry| {
         // Collect, then despawn: a despawn swap-removes from the storage the query walks.
         const old: Entity = entry[0];
@@ -73,7 +75,8 @@ pub fn begin_run(
 
 /// Request the game-over state once no player remains. A transition already requested this
 /// tick (a new run) stands.
-pub fn detect_death(states: *States, living: LivingPlayer) void {
+pub fn detect_death(res_mut: ecs.ResMut(.{States}), living: LivingPlayer) void {
+    const states: *States = res_mut.get();
     if (living.get() == null and states.next == null) states.set(.game_over);
 }
 

@@ -48,7 +48,7 @@ pub fn find(w: *const World, holder: Entity, good: Tag) ?Entity {
 
 /// `find` for one tag, a function of its own per tag so each query is worked out on its own.
 fn findTagged(w: *const World, holder: Entity, comptime good: Tag) ?Entity {
-    var q: ecs.ConstQuery(.{ Entity, comp.Owner, ecs.With(ecs.TagType(good)) }) = .{ .world = w };
+    var q: ecs.Query(.{ Entity, comp.Owner, ecs.With(ecs.TagType(good)) }) = .{ .world = w };
     var it = q.iter();
     while (it.next()) |entry| {
         const e: Entity, const owner: *const comp.Owner = entry;
@@ -67,7 +67,7 @@ pub fn amount(w: *const World, holder: Entity, good: Tag) f32 {
 /// for food), the amount times what one unit counts for.
 pub fn total(w: *const World, holder: Entity, comptime C: type) f32 {
     var sum: f32 = 0;
-    var q: ecs.ConstQuery(.{ comp.Owner, C }) = .{ .world = w };
+    var q: ecs.Query(.{ comp.Owner, C }) = .{ .world = w };
     var it = q.iter();
     while (it.next()) |entry| {
         const owner: *const comp.Owner, const per: *const C = entry;

@@ -13,6 +13,9 @@ const world = @import("../ecs.zig");
 const World = world.World;
 const Entity = world.Entity;
 const Query = world.Query;
+const QueryMut = world.QueryMut;
+const Res = world.Res;
+const ResMut = world.ResMut;
 const Maybe = world.Maybe;
 const With = world.With;
 const Without = world.Without;
@@ -39,15 +42,16 @@ const Receipt = @FieldType(events.ActionDone, "receipt");
 /// writes `ActionError` and changes nothing. `ActionBegun` is the player's.
 pub fn begin(
     w: *World,
-    q: Query(.{ comp.Vigor, Maybe(tag.Player), With(comp.Holdings), Without(comp.Busy) }),
-    cat: *const roster.Catalog,
-    cfg: *const res_mod.Config,
-    sim: *res_mod.Sim,
+    q: QueryMut(.{ comp.Vigor, Maybe(tag.Player), With(comp.Holdings), Without(comp.Busy) }),
+    res: Res(.{ roster.Catalog, res_mod.Config }),
+    res_mut: ResMut(.{res_mod.Sim}),
     read_action_begin: world.EventReader(events.ActionBegin, .actions),
     write_action_begun: world.EventWriter(events.ActionBegun),
     write_action_err: world.EventWriter(events.ActionError),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
+    const cat: *const roster.Catalog, const cfg: *const res_mod.Config = res.get();
+    const sim: *res_mod.Sim = res_mut.get();
     while (read_action_begin.next()) |it| {
         const e = it.entity;
         const vigor: *comp.Vigor, const player: ?*tag.Player = q.get(e) orelse {
@@ -166,14 +170,13 @@ fn spend(w: *World, e: Entity, cat: *const roster.Catalog, comptime C: type, amo
 pub fn cancel(
     w: *World,
     q: Query(.{comp.Busy}),
-    cat: *const roster.Catalog,
-    cfg: *const res_mod.Config,
-    sim: *const res_mod.Sim,
+    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Sim }),
     read_action_cancel: world.EventReader(events.ActionCancelRequest, .actions),
     write_action_cancelled: world.EventWriter(events.ActionCancelConfirmed),
     write_deposit: world.EventWriter(events.Deposit),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
+    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const sim: *const res_mod.Sim = res.get();
     while (read_action_cancel.next()) |it| {
         const e = it.entity;
         const doing = (q.get(e) orelse continue).doing;
@@ -209,15 +212,15 @@ pub fn cancel(
 /// `metabolize` (the body pays its keep while working) and before `mark_dead`.
 pub fn resolve_busy(
     w: *World,
-    q: Query(.{ Entity, comp.Busy, Maybe(comp.Metabolism) }),
-    cat: *const roster.Catalog,
-    cfg: *const res_mod.Config,
-    sim: *res_mod.Sim,
-    time: *const res_mod.Time,
+    q: QueryMut(.{ Entity, comp.Busy, Maybe(comp.Metabolism) }),
+    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Time }),
+    res_mut: ResMut(.{res_mod.Sim}),
     write_action_done: world.EventWriter(events.ActionDone),
     write_deposit: world.EventWriter(events.Deposit),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
+    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const time: *const res_mod.Time = res.get();
+    const sim: *res_mod.Sim = res_mut.get();
     var done: [world.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
     var it = q.iter();

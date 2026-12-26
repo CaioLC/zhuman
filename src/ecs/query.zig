@@ -7,10 +7,11 @@ const world_mod = @import("./world.zig");
 const Entity = world_mod.Entity;
 const Ref = world_mod.Ref;
 
-/// The system params `run` builds beyond the world and the resource groups; a type carrying
-/// `_system_param_kind` is one. The queries are built from the world, the event params
-/// (`events.zig`) from the resource group that is their store.
-pub const ParamKind = enum { query, single, maybe_single, event_writer, event_reader };
+/// The system params `run` builds beyond the world and the whole resources; a type carrying
+/// `_system_param_kind` is one. The queries are built from the world, `Res` and `ResMut`
+/// (`run.zig`) from the resource groups they list, and the event params (`events.zig`) from the
+/// resource group that is their store.
+pub const ParamKind = enum { query, single, maybe_single, res, event_writer, event_reader };
 const FilterKind = enum { with, without, maybe };
 
 /// Must have `T`; fetches nothing.

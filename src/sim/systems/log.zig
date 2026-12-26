@@ -20,9 +20,9 @@ const Id = @import("../kernel/text.zig").Id;
 /// Run last in the frame, after every writer of an event it reads. The generators are read for
 /// the recipe a collected one ran.
 pub fn log(
-    sim: *res_mod.Sim,
-    cat: *const roster.Catalog,
-    generators: ecs.ConstQuery(.{comp.Generator}),
+    res: ecs.Res(.{roster.Catalog}),
+    res_mut: ecs.ResMut(.{res_mod.Sim}),
+    generators: ecs.Query(.{comp.Generator}),
     read_run_loaded: ecs.EventReader(events.RunLoadSuccess, .log),
     read_run_started: ecs.EventReader(events.RunStarted, .log),
     read_action_begun: ecs.EventReader(events.ActionBegun, .log),
@@ -34,6 +34,8 @@ pub fn log(
     read_good_broke: ecs.EventReader(events.GoodBroke, .log),
     read_died: ecs.EventReader(events.Died, .log),
 ) void {
+    const cat: *const roster.Catalog = res.get();
+    const sim: *res_mod.Sim = res_mut.get();
     // The slot loaded, then the records the roster no longer has.
     while (read_run_loaded.next()) |f| {
         var buf: [64]u8 = undefined;
@@ -127,7 +129,7 @@ pub fn log(
 
 /// The name of the recipe at `slot` of generator `building`, or null when the building or the
 /// recipe is gone.
-fn recipeName(generators: ecs.ConstQuery(.{comp.Generator}), cat: *const roster.Catalog, building: ecs.Entity, slot: u8) ?[]const u8 {
+fn recipeName(generators: ecs.Query(.{comp.Generator}), cat: *const roster.Catalog, building: ecs.Entity, slot: u8) ?[]const u8 {
     const gen = generators.get(building) orelse return null;
     if (slot >= gen.v.len) return null;
     const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;

@@ -18,11 +18,13 @@ const Entity = ecs.Entity;
 /// milestone. Only in Act I with no transition pending, so the request is made once.
 pub fn detect_shelter(
     w: *const World,
-    cat: *const roster.Catalog,
-    states: *States,
+    res: ecs.Res(.{roster.Catalog}),
+    res_mut: ecs.ResMut(.{States}),
     ended: ecs.EventWriter(events.ActEnded),
     player: ecs.MaybeSingle(.{ Entity, comp.Holdings, ecs.With(tag.Player) }),
 ) void {
+    const cat: *const roster.Catalog = res.get();
+    const states: *States = res_mut.get();
     if (!states.in(.act_one) or states.next != null) return;
     const p = player.get() orelse return;
     if (!capital.ownsMilestone(w, p[0], cat, .act_one)) return;

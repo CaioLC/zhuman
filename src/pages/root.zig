@@ -116,7 +116,7 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
         if (ui_ctx.res.curtain.open) ui_ctx.res.playback.paused = true;
         return trees;
     }
-    const player = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
+    const player = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
     if (states.in(.game_over) or player.get() == null) return try withMenu(ui_ctx, try p_gameover(ui_ctx, world));
     return try withMenu(ui_ctx, switch (states.current) {
         .act_one, .act_two, .act_three => try p_act_one(ui_ctx, world, .{}),
