@@ -165,7 +165,7 @@ goods     an item you hold. Every good writes the same four fields, .name,
           lowercase with _ between words: a name it does not know, or a
           mark like .consumable set to anything but true, stops the file
           from loading, and the console says where.
-          An action's output makes a good; the passerby trades some. .copy = "..." is one sentence:
+          An action's output makes a good. .copy = "..." is one sentence:
           what the good does, and what the log says when the first one
           arrives.
 buildings a building is written in goods.zon as a good is, with
@@ -180,8 +180,7 @@ buildings a building is written in goods.zon as a good is, with
           such recipes make, belongs to Act II and is not on Act I's
           lists. .copy = "..." is one sentence:
           what the building does, on its BUILD row and in the log when it
-          completes. What the passerby offers and asks is set in the
-          program, not in these files.
+          completes.
 recipes   everything you do, in recipes.zon. A recipe no generator lists
           is an action: you do it yourself, at the building it names in
           .gates while you own it, or by hand, and one with .gates = null

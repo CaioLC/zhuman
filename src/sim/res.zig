@@ -4,7 +4,6 @@ const comp = @import("./components.zig");
 const logmod = @import("./kernel/log.zig");
 const rostermod = @import("./formats/roster.zig");
 const Events = @import("./ecs.zig").Events;
-const market = @import("./market.zig");
 const States = @import("./state.zig").States;
 const config = @import("./formats/config.zig");
 
@@ -86,12 +85,6 @@ pub const Sim = struct {
     /// so every actor draws uncertainty from the same stream. Reached through
     /// `Resources.random()`.
     prng: std.Random.DefaultPrng = std.Random.DefaultPrng.init(0),
-    /// The Passerby encounter: the run's one Act I counterparty as a clock-driven state
-    /// machine (absent/approaching/present/departed, a stable visit `id`, and a finite
-    /// per-visit satchel). Ticked each frame by the passerby system (`passerby.tick`) off the
-    /// sim clock (never a hardcoded day); the UI reads it. Cleared by `reset`.
-    encounter: market.Encounter = .{},
-
     /// The settlement's population: a stand-in number (`docs/roadmap.md`). The Act II header and
     /// a save's summary read it.
     population: f32 = 48,

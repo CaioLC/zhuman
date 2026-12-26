@@ -1,5 +1,5 @@
 //! The `sim` namespace: the simulation, re-exported by the library as `ha.sim`. A caller spells
-//! the folder (`sim.systems.actions.begin`, `sim.queries.market.buy_quote`), so the call says what
+//! the folder (`sim.systems.actions.begin`, `sim.queries.holdings.total`), so the call says what
 //! it reaches. `state` holds the run's states and `schedule` the systems each runs, with `tick`.
 //! The folders `systems`, `queries`, `kernel` and `formats` are declared here as nested structs.
 //!
@@ -12,7 +12,6 @@ const std = @import("std");
 pub const comp = @import("./components.zig");
 pub const tag = @import("./tags.zig");
 pub const res = @import("./res.zig");
-pub const market = @import("./market.zig");
 pub const Resources = res.Resources;
 pub const Sim = res.Sim;
 pub const Config = res.Config;
@@ -30,9 +29,7 @@ pub const systems = struct {
     pub const tick = @import("./systems/tick.zig");
     pub const generators = @import("./systems/generators.zig");
     pub const holdings = @import("./systems/holdings.zig");
-    pub const passerby = @import("./systems/passerby.zig");
     pub const ration = @import("./systems/ration.zig");
-    pub const barter = @import("./systems/barter.zig");
     pub const reload = @import("./systems/reload.zig");
     pub const save = @import("./systems/save.zig");
     pub const run = @import("./systems/run.zig");
@@ -41,20 +38,17 @@ pub const systems = struct {
     pub const log = @import("./systems/log.zig");
     pub const actions = @import("./systems/actions.zig");
     pub const capital = @import("./systems/capital.zig");
-    pub const refusal = @import("./systems/refusal.zig");
     pub const ledger = @import("./systems/ledger.zig");
     pub const stacks = @import("./systems/stacks.zig");
 };
 
 pub const queries = struct {
-    pub const market = @import("./queries/market.zig");
     pub const effects = @import("./queries/effects.zig");
     pub const ledger = @import("./queries/ledger.zig");
     pub const holdings = @import("./queries/holdings.zig");
     pub const actions = @import("./queries/actions.zig");
     pub const capital = @import("./queries/capital.zig");
     pub const generators = @import("./queries/generators.zig");
-    pub const barter = @import("./queries/barter.zig");
     pub const save = @import("./queries/save.zig");
 };
 

@@ -51,7 +51,7 @@ pub fn new_run(run_begins: ecs.EventReader(events.RunBegin, .run), states: *Stat
 /// Begin a fresh run, entering Act I: retire any living player (a settled actor is still alive
 /// at a restart, so spawning over them would leave two), spawn the new one and deposit its
 /// `start_food` (`holdings` lands it in the handle set that follows), reset `Sim` (the clock, the
-/// log, the encounters; the prng carries over), make the difficulty the player has chosen the
+/// log; the prng carries over), make the difficulty the player has chosen the
 /// run's from its first breath, and emit `RunStarted`.
 pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, living: LivingPlayer, deposits: ecs.EventWriter(events.Deposit), started: ecs.EventWriter(events.RunStarted)) void {
     if (living.get()) |entry| @import("./stacks.zig").despawnWith(w, entry[0]);

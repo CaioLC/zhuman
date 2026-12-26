@@ -32,7 +32,6 @@ const Tag = ecs.Tag;
 const Resources = res_mod.Resources;
 const Band = res_mod.Band;
 const Catalog = roster.Catalog;
-const Reason = @import("./refusal.zig").Reason;
 const Receipt = @FieldType(events.ActionDone, "receipt");
 
 // --- build / acquire / release ------------------------------------------------------------

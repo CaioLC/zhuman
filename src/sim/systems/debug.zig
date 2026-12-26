@@ -11,7 +11,6 @@ const comp = @import("../components.zig");
 const tags = @import("../tags.zig");
 const roster = @import("../formats/roster.zig");
 const res_mod = @import("../res.zig");
-const market_mod = @import("../market.zig");
 const stacks_sys = @import("./stacks.zig");
 const States = @import("../state.zig").States;
 
@@ -68,13 +67,6 @@ pub fn poke(
             sim.log.now = dayStart(cfg, l.day) + res_mod.hours_to_secs(l.hour, cfg.secs_per_day);
             sim.log.push(l.tone, l.slice());
             sim.log.now = now;
-        },
-        .passerby => |p| sim.encounter = switch (p) {
-            .absent => .{},
-            .present => present: {
-                const sched = market_mod.Schedule{};
-                break :present .{ .phase = .present, .id = 1, .remaining = sched.linger_days * cfg.secs_per_day, .stock = sched.satchel };
-            },
         },
         .population => |p| sim.population = p,
         .state => |s| states.set(s),
@@ -174,7 +166,7 @@ test "a poke at a missing agent or a missing component changes nothing" {
     try testing.expect(w.get(gone, comp.Vigor) == null);
 }
 
-test "the run's pokes set the clock, the log, the passerby, the population and the state" {
+test "the run's pokes set the clock, the log, the population and the state" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{};
@@ -185,7 +177,6 @@ test "the run's pokes set the clock, the log, the passerby, the population and t
     _ = poker.push(.{ .agent = e, .what = .{ .day = 4 } });
     _ = poker.push(.{ .agent = e, .what = .clear_log });
     _ = poker.push(.{ .agent = e, .what = .{ .log_line = .of(3, 6, .warn, "Cold.") } });
-    _ = poker.push(.{ .agent = e, .what = .{ .passerby = .present } });
     _ = poker.push(.{ .agent = e, .what = .{ .population = 520 } });
     _ = poker.push(.{ .agent = e, .what = .{ .state = .act_two } });
     ecs.run(&w, &res, poke);
@@ -199,19 +190,10 @@ test "the run's pokes set the clock, the log, the passerby, the population and t
     try testing.expectEqual(@import("../kernel/log.zig").Tone.warn, res.sim.log.get(0).tone);
     try testing.expectEqual(2 * spd + res_mod.hours_to_secs(6, spd), res.sim.log.get(0).at);
     try testing.expectEqual(res.sim.elapsed, res.sim.log.now);
-    // The passerby is here with a full satchel.
-    const sched = market_mod.Schedule{};
-    try testing.expectEqual(market_mod.Phase.present, res.sim.encounter.phase);
-    try testing.expectEqual(sched.satchel, res.sim.encounter.stock);
     try testing.expectEqual(@as(f32, 520), res.sim.population);
     // The state is a request the next tick applies.
     try testing.expect(res.states.in(.title));
     try testing.expectEqual(@as(?@TypeOf(res.states.current), .act_two), res.states.next);
-
-    // The absent passerby is a fresh encounter.
-    _ = poker.push(.{ .agent = e, .what = .{ .passerby = .absent } });
-    ecs.run(&w, &res, poke);
-    try testing.expectEqual(market_mod.Encounter{}, res.sim.encounter);
 }
 
 test "a hold poke stills the tick's time, and the update set spends none" {

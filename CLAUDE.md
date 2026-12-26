@@ -36,8 +36,7 @@ It runs on two things built here rather than imported: an immediate-mode UI layo
 a Bevy-style sparse-set ECS. Those two are the project — the scope rule is **UI and AI,
 nothing else**.
 
-Today it plays Act I: a lone actor under scarcity, and a passing merchant for the first
-barter. No money. When the shelter stands the run crosses into Act II, which has no page of its
+Today it plays Act I: a lone actor under scarcity. No trade and no money. When the shelter stands the run crosses into Act II, which has no page of its
 own yet: the play page carries on; the demo build (`-Ddemo`) ends there instead.
 
 ## Where the knowledge lives
@@ -73,7 +72,7 @@ the theme's values, or `Resources`' contents. `src/ui_client/` binds it to this 
 `res.game.events` rather than calling a system, and read the outcome in the world next frame. The UI build holds `*const World`: a page or template reads components, resources and queries (`src/sim/queries/`) and writes events. No page holds a mutable world; the fixture harness seeds a run through events too (`RunBegin`, `DebugPoke`).
 
 ```
-src/sim/                     the simulation: state.zig and schedule.zig (the run's states and the systems each runs, in order), market.zig (the shapes of trade: the passerby's encounter and the quotes it posts), systems/ (the systems, the operations they carry out, and the run made into a save and back), queries/ (the reads systems and the UI share: each returns one answer, and none imports systems/), formats/ (the files the run reads and writes: roster.zig, the authored roster with its definitions and the spawn of what an agent owns; save_file.zig, the save file's shape and its read and write; config.zig, the game's knobs: the player's settings with the settings file, and the simulation's tuning), kernel/ (barebones shared utilities that import only `std`, third-party packages such as `sdl3`, and each other: the math, the file watch, the log, the font backend, the embedded assets)
+src/sim/                     the simulation: state.zig and schedule.zig (the run's states and the systems each runs, in order), systems/ (the systems, the operations they carry out, and the run made into a save and back), queries/ (the reads systems and the UI share: each returns one answer, and none imports systems/), formats/ (the files the run reads and writes: roster.zig, the authored roster with its definitions and the spawn of what an agent owns; save_file.zig, the save file's shape and its read and write; config.zig, the game's knobs: the player's settings with the settings file, and the simulation's tuning), kernel/ (barebones shared utilities that import only `std`, third-party packages such as `sdl3`, and each other: the math, the file watch, the log, the font backend, the embedded assets)
 src/sim/ecs.zig              the ECS instantiated over this game's components, tags, sim.Resources
 src/sim/res.zig              sim.Resources: what a system may reach, embedded in the host Resources (`src/host.zig`) as `game`
 src/ecs/                     the ECS engine — imports nothing from the game

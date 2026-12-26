@@ -12,7 +12,6 @@ const std = @import("std");
 const comp = @import("../components.zig");
 const tags = @import("../tags.zig");
 const res_mod = @import("../res.zig");
-const market_mod = @import("../market.zig");
 const logmod = @import("../kernel/log.zig");
 const GameState = @import("../state.zig").GameState;
 
@@ -26,13 +25,8 @@ pub const version: u32 = 6;
 /// passed over: a generator's run lives on its building (`GeneratorRun`). A version-2 or -3 file
 /// made in Act II does not parse, because it holds a water balance, which the game does not have,
 /// and a neighbour of the `carrier` trade, which `NeighboursSave` does not read; one made in Act I
-/// holds neither and loads. A file before version 5 keeps the hand axe among the passerby's wares
-/// (`v4_hand_axe`); a load passes over it.
+/// holds neither and loads.
 pub const oldest: u32 = 2;
-
-/// Where a file before version 5 kept the hand axe in the encounter's per-ware lists: the
-/// passerby no longer carries it, and the wares after it move up one.
-pub const v4_hand_axe: usize = 5;
 
 /// The largest file `read` accepts.
 pub const max_bytes: usize = 4 * 1024 * 1024;
@@ -57,7 +51,7 @@ const defined = .{ comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, c
 const excluded = .{comp.Holdings};
 
 /// The fields of `Sim` the save holds; `log` among them, as lines.
-const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "encounter", "population", "difficulty" };
+const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "population", "difficulty" };
 
 fn named(comptime T: type) bool {
     inline for (plain) |p| if (p[1] == T) return true;
@@ -186,9 +180,10 @@ pub const MerchantSave = struct {
 /// An older file's Exchange: a load passes over it, and a capture never writes it.
 pub const ExchangeSave = struct { standing: bool = false };
 
-/// The passerby's encounter, its per-ware arrays as lists in `market.Ware` order.
+/// An older file's passerby, its per-ware arrays as lists: a load passes over it, and a capture
+/// never writes it.
 pub const EncounterSave = struct {
-    phase: market_mod.Phase = .absent,
+    phase: enum { absent, approaching, present, departed } = .absent,
     id: u32 = 0,
     remaining: f32 = 0,
     stock: []const f32 = &.{},
@@ -203,10 +198,11 @@ pub const SimSave = struct {
     tutorial_done: bool,
     /// The Xoshiro256 state.
     prng: [4]u64,
-    encounter: EncounterSave,
     population: f32,
-    /// An older file's list of the buildings a run had announced within reach, its Coin Merchant
-    /// visit and its Exchange: a load passes over them, and a capture never writes them.
+    /// An older file's passerby, its list of the buildings a run had announced within reach, its
+    /// Coin Merchant visit and its Exchange: a load passes over them, and a capture never writes
+    /// them.
+    encounter: ?EncounterSave = null,
     reach_seen: ?[]const []const u8 = null,
     merchant: ?MerchantSave = null,
     exchange: ?ExchangeSave = null,

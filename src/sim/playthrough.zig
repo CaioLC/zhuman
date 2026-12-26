@@ -1,9 +1,8 @@
 //! A scripted Act I: the whole schedule ticked from a new run to the shelter, driven only by the
-//! events a page writes, under three policies, one per way of making a living (`Path`): the
-//! generalist, the fisher and the woodcutter. Deterministic, since the run's prng is seeded.
+//! events a page writes, under one policy. Deterministic, since the run's prng is seeded.
 //!
-//! The test measures rather than judges: it plays each path on every seed up to a cap of simulated
-//! days and prints the outcomes per path. It fails only when the script itself breaks.
+//! The test measures rather than judges: it plays the policy on every seed up to a cap of simulated
+//! days and prints the outcomes. It fails only when the script itself breaks.
 
 const std = @import("std");
 const ecs = @import("./ecs.zig");
@@ -17,9 +16,7 @@ const capital = @import("./queries/capital.zig");
 const holdings = @import("./queries/holdings.zig");
 const effects = @import("./queries/effects.zig");
 const generators = @import("./queries/generators.zig");
-const market = @import("./queries/market.zig");
 const res_mod = @import("./res.zig");
-const market_mod = @import("./market.zig");
 const dist = @import("./kernel/dist.zig");
 
 const World = ecs.World;
@@ -28,26 +25,6 @@ const Tag = ecs.Tag;
 const Resources = res_mod.Resources;
 const Catalog = roster.Catalog;
 const Recipe = roster.Recipe;
-
-/// A way of making a living in Act I.
-const Path = enum { generalist, fisher, woodcutter };
-
-/// A tool the passerby carries: its ware on the board and its good's tag.
-const Tool = struct { ware: market_mod.Ware, good: Tag };
-
-const rod = Tool{ .ware = .fish_hook, .good = .FishingRod };
-const net = Tool{ .ware = .fish_net, .good = .FishingNet };
-const hatchet = Tool{ .ware = .whetstone, .good = .Hatchet };
-const gloves = Tool{ .ware = .work_gloves, .good = .WorkGloves };
-
-/// The tools a path buys, in order.
-fn toolsOf(path: Path) []const Tool {
-    return switch (path) {
-        .generalist => &.{ rod, hatchet },
-        .fisher => &.{ rod, net },
-        .woodcutter => &.{ hatchet, gloves },
-    };
-}
 
 /// One step of the camp, by its recipe's id: a building to raise, or a good to make on the
 /// generator that runs its recipe (the Shack).
@@ -62,9 +39,9 @@ const Step = union(enum) {
     }
 };
 
-/// The steps every path takes, in order; the shelter follows once they are done. The first two
-/// are the cheapest camp, which brings the passerby; the shelter's gates ask for the leaf bed, the
-/// rope bag and the firepit.
+/// The steps the policy takes, in order; the shelter follows once they are done. The first two
+/// are the cheapest buildings; the shelter's gates ask for the leaf bed, the rope bag and the
+/// firepit.
 const build_order = [_]Step{
     .{ .build = "make_wire_snares" },
     .{ .build = "make_farm_bed" },
@@ -88,16 +65,9 @@ fn stepDone(w: *const World, e: Entity, cat: *const Catalog, s: Step) bool {
     };
 }
 
-/// The larder a path keeps before it works for materials: thin enough that it gathers food.
+/// The larder the policy keeps before it works for materials: thin enough that it gathers food.
 const food_floor: f32 = 8;
-/// The larder a woodcutter forages below between visits: it buys its food, and forages only
-/// when a visit is too far off.
-const bought_floor: f32 = 3;
-/// The days of eating a woodcutter buys ahead: a gap between visits and a margin for rot.
-const bought_days: f32 = 3;
-/// The larder above which a fisher stops fishing for sale: more than a visit takes rots first.
-const catch_cap: f32 = 40;
-/// What a path keeps above the shelter's larder and what a rest to its vigor eats, against
+/// What the policy keeps above the shelter's larder and what a rest to its vigor eats, against
 /// spoilage while it rests.
 const shelter_margin: f32 = 1.5;
 /// The vigor a policy keeps after paying for a piece of work.
@@ -117,19 +87,17 @@ fn push(res: *Resources, ev: anytype) void {
     _ = res.events.writer(@TypeOf(ev)).push(ev);
 }
 
-/// What the agent holds that the policies read.
+/// The tools the agent holds that the policy reads.
 const Kit = struct {
     rod: bool,
     net: bool,
     hatchet: bool,
-    gloves: bool,
 
     fn of(w: *const World, e: Entity, cat: *const Catalog) Kit {
         return .{
-            .rod = capital.owns(w, e, cat, rod.good),
-            .net = capital.owns(w, e, cat, net.good),
-            .hatchet = capital.owns(w, e, cat, hatchet.good),
-            .gloves = capital.owns(w, e, cat, gloves.good),
+            .rod = capital.owns(w, e, cat, .FishingRod),
+            .net = capital.owns(w, e, cat, .FishingNet),
+            .hatchet = capital.owns(w, e, cat, .Hatchet),
         };
     }
 
@@ -156,12 +124,9 @@ fn perEnergy(cat: *const Catalog, d: res_mod.Difficulty, verb: []const u8, compt
     return yield / terms.cost.energy;
 }
 
-/// The food a unit of energy brings the agent on `path` with `kit`: what it catches or gathers,
-/// or for a woodcutter what its wood buys at the passerby's asking rate.
-fn foodPerEnergy(cat: *const Catalog, cfg: *const res_mod.Config, d: res_mod.Difficulty, path: Path, kit: Kit) f32 {
-    const gathered = perEnergy(cat, d, if (kit.fishes()) "go_fish" else "forage", comp.Food);
-    if (path != .woodcutter or !kit.gloves) return gathered;
-    return @max(gathered, perEnergy(cat, d, "chop_wood", comp.Biomass) / cfg.food_ask);
+/// The food a unit of energy brings the agent with `kit`: what it catches or gathers.
+fn foodPerEnergy(cat: *const Catalog, d: res_mod.Difficulty, kit: Kit) f32 {
+    return perEnergy(cat, d, if (kit.fishes()) "go_fish" else "forage", comp.Food);
 }
 
 /// The ration at which one more unit of food stops paying for the energy it takes to get, for
@@ -175,18 +140,10 @@ fn rationFor(cfg: *const res_mod.Config, base_rate: f32, food_per_energy: f32) f
     return std.math.clamp(@log(slope_at_zero / price) / k, cfg.metabolism_rate_min, ration_cap);
 }
 
-/// The ration the passerby's satchel can feed between two visits, a fifth of it left to rot.
-fn suppliedRation(cfg: *const res_mod.Config, base_rate: f32) f32 {
-    const sched = market_mod.Schedule{};
-    const cycle = sched.gap_days + sched.approach_days + sched.linger_days + sched.depart_days;
-    const food_a_day = sched.satchel[@backingInt(market_mod.Ware.food)] * 0.8 / cycle;
-    return @max(cfg.metabolism_rate_min, food_a_day / base_rate);
-}
-
 /// One decision, between two ticks, written as the events a page writes. It asks the gates
 /// itself, `capital.quote` for the building it weighs, `generators.quote` for the Shack and
 /// `actions.quote` for a verb it begins, and reads the band from `Config.condition`.
-fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
+fn decide(w: *const World, res: *Resources, e: Entity) void {
     const cat = &res.catalog;
     const d = res.sim.difficulty;
     const vigor = w.get(e, comp.Vigor).?;
@@ -198,18 +155,13 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
 
     // Eat what the food's price supports; with next to nothing in the larder, the meagerest
     // ration starves slowest.
-    // The woodcutter's larder is bought once the gloves make wood cheap enough to live on; it
-    // eats no more than the passerby carries.
-    const buying = path == .woodcutter and kit.gloves;
-    const priced_ration = rationFor(&res.config, met.base_rate, foodPerEnergy(cat, &res.config, d, path, kit));
-    const ration = if (buying) @min(priced_ration, suppliedRation(&res.config, met.base_rate)) else priced_ration;
+    const ration = rationFor(&res.config, met.base_rate, foodPerEnergy(cat, d, kit));
     const rate: f32 = if (food < 0.5) res.config.metabolism_rate_min else ration;
     if (met.rate != rate) push(res, events.RationSet{ .agent = e, .rate = rate });
     const eats_a_day = met.base_rate * rate;
 
     // The next step: the first of the order not done, then the shelter. A step is a building to
-    // raise (`build`) or a good to make (`make`), each by its recipe, and `cost` is the materials
-    // it asks.
+    // raise (`build`) or a good to make (`make`), each by its recipe.
     var next: ?Step = null;
     for (build_order) |step| if (!stepDone(w, e, cat, step)) {
         next = step;
@@ -224,7 +176,6 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
         .make => step.recipe(cat),
         .build => null,
     } else null;
-    const cost: f32 = if (build) |r| effects.price(r, d).biomass else effects.terms(make.?, d).cost.biomass;
     const roofing = next == null;
     const roof = effects.price(shelter, d);
     // What the roof asks of the larder: what its build's hours eat, what a rest to the vigor its
@@ -232,93 +183,35 @@ fn decide(w: *const World, res: *Resources, e: Entity, path: Path) void {
     const rest_days = @max(0, roof.energy - vigor.v) / res.config.regen(rate);
     const roof_larder = (roof.hours / 24 + rest_days) * eats_a_day + shelter_margin;
 
-    // The next tool of the path not yet owned.
-    var next_tool: ?Tool = null;
-    for (toolsOf(path)) |tool| if (!capital.owns(w, e, cat, tool.good)) {
-        next_tool = tool;
-        break;
-    };
-
-    const enc = &res.sim.encounter;
-    if (market.dealable(enc)) {
-        // The tool, as soon as it can be paid for.
-        if (next_tool) |tool| {
-            const q = market.buy_quote(enc, &res.config, tool.ware);
-            if (market.takeable(&q, enc, food, biomass)) push(res, events.PasserbyTrade{ .agent = e, .quote = q, .lots = 1 });
-        }
-        switch (path) {
-            .generalist => {},
-            // The fisher sells what it holds above its own larder.
-            .fisher => if (kit.fishes()) {
-                const tool_keep: f32 = if (next_tool) |tool| market.tool_price(tool.ware).food * market.modifier(market_mod.passerby_swing) + 1 else 0;
-                const keep = @max(tool_keep, if (roofing) roof_larder + food_floor else food_floor);
-                const q = market.sell_quote(enc, &res.config, .food);
-                const spare = @floor(@max(0, food - keep));
-                const lots: u16 = @intFromFloat(@min(spare, @as(f32, @floatFromInt(q.stock))));
-                if (lots > 0) push(res, events.PasserbyTrade{ .agent = e, .quote = q, .lots = lots });
-            },
-            // The woodcutter buys the days of eating ahead, or the roof's larder out of what
-            // the roof itself leaves.
-            .woodcutter => if (buying) {
-                const want = if (roofing) roof_larder else eats_a_day * bought_days;
-                const q = market.buy_quote(enc, &res.config, .food);
-                const price = q.give.qtyOf(.biomass);
-                const short = @ceil(@max(0, want - food));
-                const purse = if (roofing) @max(0, biomass - roof.biomass) else biomass;
-                const lots: u16 = @intFromFloat(@min(short, @min(@floor(purse / price), @as(f32, @floatFromInt(q.stock)))));
-                if (lots > 0 and food < want - 1) push(res, events.PasserbyTrade{ .agent = e, .quote = q, .lots = lots });
-            },
-        }
-    }
-
-    // Once the camp stands, every material saves for the path's tools before anything else is
-    // built or made: a tool pays for itself sooner than a bed does.
-    const camp = capital.buildingsOwned(w, e, cat) >= (market_mod.Schedule{}).camp_kinds;
-    const saving = camp and next_tool != null;
     // The Shack makes the next good beside the body's work.
-    const resting = if (!saving and make != null) tend(w, res, e, make.?) else false;
+    const resting = if (make != null) tend(w, res, e, make.?) else false;
 
     if (w.has(e, comp.Busy)) return;
 
-    if (!saving) {
-        if (build) |r| if (capital.quote(w, e, cat, d, r)) |q| switch (q.standing) {
-            // The roof waits for its larder, which `for_shelter` below fills.
-            .ready => if (!roofing or food >= roof_larder) return push(res, events.ActionBegin{ .entity = e, .recipe = roster.id_of(r) }),
-            // The order is on hand and only the body is short: rest until it is not.
-            .energy => if (food >= food_floor) return,
-            else => {},
-        };
-        if (resting and food >= food_floor) return;
-    }
+    if (build) |r| if (capital.quote(w, e, cat, d, r)) |q| switch (q.standing) {
+        // The roof waits for its larder, which `for_shelter` below fills.
+        .ready => if (!roofing or food >= roof_larder) return push(res, events.ActionBegin{ .entity = e, .recipe = roster.id_of(r) }),
+        // The order is on hand and only the body is short: rest until it is not.
+        .energy => if (food >= food_floor) return,
+        else => {},
+    };
+    if (resting and food >= food_floor) return;
 
     // Food is fished while the bait can be paid, and foraged otherwise.
     const baited = kit.fishes() and biomass >= effects.terms(roster.find_recipe(cat, "go_fish").?, d).cost.biomass;
     const gather: []const u8 = if (baited) "go_fish" else "forage";
     const labor: []const u8 = if (kit.chops()) "chop_wood" else "scavenge";
-    // What the path does for materials: the fisher fishes for sale while the catch will sell.
-    const selling = path == .fisher and kit.fishes();
-    const work = if (selling and food < catch_cap) gather else labor;
-    // Saving for a tool, the larder holds the food the tool costs once its materials are in
-    // hand: held any sooner it only rots.
-    const dearest = market.modifier(market_mod.passerby_swing);
-    const tool_food: f32 = if (saving and biomass >= market.tool_price(next_tool.?.ware).biomass * dearest) market.tool_price(next_tool.?.ware).food * dearest + 1 else 0;
-    // A bought larder is gathered for only when a visit is too far off.
-    const floor: f32 = @max(tool_food, if (buying) bought_floor else food_floor);
     const for_shelter = roofing and biomass >= roof.biomass;
 
     // Rested work only: a weary body yields less, so it waits for the larder to restore it.
     if (band != .alive and food >= 0.5) return;
     if (for_shelter) {
-        // Materials in hand: fill the larder, then rest to the vigor the roof asks. A
-        // woodcutter splits the wood the shortfall will cost, and with that in hand forages.
+        // Materials in hand: fill the larder, then rest to the vigor the roof asks.
         if (food >= roof_larder) return; // resting
-        const paid_for = biomass >= roof.biomass + (roof_larder - food) * res.config.food_ask * dearest;
-        return begin(w, res, e, if (buying and !paid_for and food >= bought_floor) labor else gather);
+        return begin(w, res, e, gather);
     }
-    if (food < floor) return begin(w, res, e, gather);
-    // A woodcutter with its next build and its next larder paid for has wood enough: it forages.
-    if (buying and biomass >= cost + eats_a_day * bought_days * res.config.food_ask * dearest) return begin(w, res, e, gather);
-    begin(w, res, e, work);
+    if (food < food_floor) return begin(w, res, e, gather);
+    begin(w, res, e, labor);
 }
 
 /// Make the good recipe `r` yields on the generator that runs it, as the generator's tile and the
@@ -374,9 +267,9 @@ const Outcome = struct {
     kinds: u32,
 };
 
-/// Play Act I from a new run on `path`, the run's prng seeded with `seed`, until the shelter
-/// stands, the body dies, or `days` pass.
-fn play(path: Path, seed: u64, days: f32) !Outcome {
+/// Play Act I from a new run, the run's prng seeded with `seed`, until the shelter stands, the
+/// body dies, or `days` pass.
+fn play(seed: u64, days: f32) !Outcome {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = Resources{ .catalog = try roster.load(std.testing.allocator, roster.shipped, null) };
@@ -396,7 +289,7 @@ fn play(path: Path, seed: u64, days: f32) !Outcome {
     res.time.dt = spd / 400; // 3.6 in-game minutes a tick
     var out = Outcome{ .stood = null, .died = false, .day = 0, .vigor = 0, .food = 0, .materials = 0, .kinds = 0 };
     while (res.sim.elapsed < days * spd) {
-        decide(&w, &res, e, path);
+        decide(&w, &res, e);
         schedule.tick(&w, &res);
         if (!w.has(e, comp.Vigor)) {
             out.died = true;
@@ -417,13 +310,13 @@ fn play(path: Path, seed: u64, days: f32) !Outcome {
     return out;
 }
 
-/// The seeds every path is played on.
+/// The seeds the policy is played on.
 const seeds = [_]u64{ 0x5eed, 1, 2, 3, 4, 5, 6, 7 };
 /// The simulated days a run is played at most, far past any run that finishes, so a script
 /// that stalls ends instead of hanging. A run that reaches it is reported, not failed.
 const cap_days: f32 = 400;
 
-/// What a path's runs came to over the seeds.
+/// What the runs came to over the seeds.
 const Tally = struct {
     stood: u32 = 0,
     sum: f32 = 0,
@@ -448,9 +341,9 @@ const Tally = struct {
 
 const row_format = "{s:<11} {s:>5}  {s:>6} {s:>6} {s:>6}  {s:>4}  {s:<24} {s:>6}\n";
 
-/// One row of the table: the path, the runs that stood the shelter and the days they did, the
-/// deaths and their days, and the runs that reached the cap.
-fn printRow(path: Path, t: *const Tally) void {
+/// The table's row: the runs that stood the shelter and the days they did, the deaths and their
+/// days, and the runs that reached the cap.
+fn printRow(t: *const Tally) void {
     var cells: [6][8]u8 = undefined;
     const stood = std.fmt.bufPrint(&cells[0], "{d}/{d}", .{ t.stood, seeds.len }) catch unreachable;
     const mean = if (t.stood == 0) "-" else std.fmt.bufPrint(&cells[1], "{d:.1}", .{t.sum / @as(f32, @floatFromInt(t.stood))}) catch unreachable;
@@ -462,24 +355,22 @@ fn printRow(path: Path, t: *const Tally) void {
     var w = std.Io.Writer.fixed(&buf);
     for (t.death_days[0..t.died], 0..) |day, i| w.print("{s}{d:.1}", .{ if (i == 0) "" else " ", day }) catch break;
     const deaths = if (t.died == 0) "-" else w.buffered();
-    std.debug.print(row_format, .{ @tagName(path), stood, mean, min, max, died, deaths, capped });
+    std.debug.print(row_format, .{ "policy", stood, mean, min, max, died, deaths, capped });
 }
 
-test "each path plays Act I on every seed and reports the day it stands the shelter or dies" {
+test "the policy plays Act I on every seed and reports the day it stands the shelter or dies" {
     std.debug.print("\nAct I playthrough: {d} seeds, cap {d:.0} days\n", .{ seeds.len, cap_days });
-    std.debug.print(row_format, .{ "path", "stood", "mean", "min", "max", "died", "death days", "capped" });
-    for (std.enums.values(Path)) |path| {
-        var t: Tally = .{};
-        var outs: [seeds.len]Outcome = undefined;
-        for (seeds, &outs) |seed, *out| {
-            out.* = try play(path, seed, cap_days);
-            t.add(out.*);
-        }
-        printRow(path, &t);
-        for (seeds, outs) |seed, out| if (out.stood == null and !out.died) {
-            std.debug.print("  seed {d} reached the cap: vigor {d:.1} food {d:.1} materials {d:.1} kinds {d}\n", .{ seed, out.vigor, out.food, out.materials, out.kinds });
-        };
+    std.debug.print(row_format, .{ "", "stood", "mean", "min", "max", "died", "death days", "capped" });
+    var t: Tally = .{};
+    var outs: [seeds.len]Outcome = undefined;
+    for (seeds, &outs) |seed, *out| {
+        out.* = try play(seed, cap_days);
+        t.add(out.*);
     }
+    printRow(&t);
+    for (seeds, outs) |seed, out| if (out.stood == null and !out.died) {
+        std.debug.print("  seed {d} reached the cap: vigor {d:.1} food {d:.1} materials {d:.1} kinds {d}\n", .{ seed, out.vigor, out.food, out.materials, out.kinds });
+    };
 }
 
 test "the ration a policy eats rises with how cheaply its food comes" {

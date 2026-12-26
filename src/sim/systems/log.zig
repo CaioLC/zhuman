@@ -71,17 +71,6 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         sim.log.push(.good, std.mem.print(&buf, "{s} cycle collected.", .{name}) catch "A generator's cycle collected.");
     }
 
-    var traded = ev.reader(events.PasserbyTraded, .log);
-    while (traded.next()) |f| {
-        var buf: [96]u8 = undefined;
-        sim.log.push(.good, switch (f.direction) {
-            // A tool bought is an acquisition: its own line, the good's `copy`.
-            .buy => (if (f.acquired) |t| copyOf(cat, t) else null) orelse "You trade with the passerby.",
-            // The passerby pays in food or in materials, the word the player reads for biomass.
-            .sell => if (f.paid) |p| std.mem.print(&buf, "You sell to the passerby for {d:.1} {s}.", .{ p.qty, if (p.item == .food) "food" else "materials" }) catch "You sell." else "You sell to the passerby.",
-        });
-    }
-
     var ran_out = ev.reader(events.FoodRanOut, .log);
     while (ran_out.next()) |_| sim.log.push(.warn, "Your food has run out.");
 
@@ -127,12 +116,6 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         var buf: [64]u8 = undefined;
         sim.log.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{actions.goodName(f.good)}) catch "Something of yours broke.");
     }
-
-    var arrived = ev.reader(events.PasserbyArrived, .log);
-    while (arrived.next()) |_| sim.log.push(.good, "A passerby stops, and opens a satchel of odds and ends.");
-
-    var departed = ev.reader(events.PasserbyDeparted, .log);
-    while (departed.next()) |_| sim.log.push(.dim, "The passerby shoulders the satchel and moves on.");
 
     var died = ev.reader(events.Died, .log);
     while (died.next()) |_| sim.log.push(.danger, "You perished, cold and starved.");
@@ -330,32 +313,13 @@ test "cancelled work names its salvage, a build its building; a collected cycle 
     try expectLine(&rig, 0, .good, "A generator's cycle collected.");
 }
 
-test "the passerby's arrival and departure; a failed save or load says nothing" {
+test "a failed save or load says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
-    rig.emit(events.PasserbyArrived{});
-    rig.emit(events.PasserbyDeparted{});
     rig.emit(events.RunSaveFailure{ .slot = 0, .why = .write_failed });
     rig.emit(events.RunLoadFailure{ .slot = 1 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
-    try expectLine(&rig, 1, .good, "A passerby stops, and opens a satchel of odds and ends.");
-    try expectLine(&rig, 0, .dim, "The passerby shoulders the satchel and moves on.");
-}
-
-test "PasserbyTraded: a buy, and a sell naming the materials paid" {
-    var rig = try Rig.init();
-    defer rig.deinit();
-    rig.emit(events.PasserbyTraded{ .agent = 0, .direction = .buy, .biomass_moved = 4 });
-    rig.emit(events.PasserbyTraded{ .agent = 0, .direction = .sell, .biomass_moved = 5, .paid = .{ .item = .biomass, .qty = 5 } });
-    rig.emit(events.PasserbyTraded{ .agent = 0, .direction = .buy, .acquired = .Cookpot });
-    rig.emit(events.PasserbyTraded{ .agent = 0, .direction = .sell, .paid = .{ .item = .food, .qty = 2 } });
-    try rig.run();
-    try testing.expectEqual(@as(usize, 4), rig.res.sim.log.count);
-    try expectLine(&rig, 3, .good, "You trade with the passerby.");
-    try expectLine(&rig, 2, .good, "You sell to the passerby for 5.0 materials.");
-    try expectLine(&rig, 1, .good, roster.find_good(&rig.res.catalog, tags.Cookpot).?.copy.?);
-    try expectLine(&rig, 0, .good, "You sell to the passerby for 2.0 food.");
+    try testing.expectEqual(@as(usize, 0), rig.res.sim.log.count);
 }
 
 test "a broken good; GoodsChanged says nothing" {

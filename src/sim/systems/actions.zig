@@ -26,7 +26,6 @@ const res_mod = @import("../res.zig");
 const Resources = res_mod.Resources;
 const Band = res_mod.Band;
 const ledger_sys = @import("./ledger.zig");
-const Reason = @import("./refusal.zig").Reason;
 const stacks_sys = @import("./stacks.zig");
 
 const Receipt = @FieldType(events.ActionDone, "receipt");
@@ -167,10 +166,10 @@ pub fn finish(w: *World, e: Entity, res: *Resources, id: Id) void {
 /// choice), and free the body. The energy and every hour already spent are gone: this is an
 /// exit, not an undo. The refund is flat rather than prorated because the cost is charged in full
 /// at the begin and nothing draws it down over time. A recipe the roster no longer has salvages
-/// nothing. Emits `ActionCancelConfirmed` with what came back and returns null; on an idle body it
-/// changes nothing and returns `nothing_to_cancel`.
-fn abandon(w: *World, e: Entity, res: *Resources) ?Reason {
-    const doing = (w.get(e, comp.Busy) orelse return .nothing_to_cancel).doing;
+/// nothing. Emits `ActionCancelConfirmed` with what came back and returns true; on an idle body it
+/// changes nothing and returns false.
+fn abandon(w: *World, e: Entity, res: *Resources) bool {
+    const doing = (w.get(e, comp.Busy) orelse return false).doing;
     const cat = &res.catalog;
     const id = switch (doing) {
         inline else => |r| r,
@@ -185,7 +184,7 @@ fn abandon(w: *World, e: Entity, res: *Resources) ?Reason {
     w.remove(e, comp.Busy);
     if (ledger.hasGood(&refund)) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
     _ = res.events.writer(events.ActionCancelConfirmed).push(.{ .entity = e, .recipe = id, .refund = refund });
-    return null;
+    return true;
 }
 
 // ============================ Tests ==========================================
@@ -388,7 +387,7 @@ test "abandon salvages half a build's item lines, frees the body, and raises not
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Plank)); // the item line first
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // then the materials
 
-    try testing.expect(abandon(&w, e, &res) == null);
+    try testing.expect(abandon(&w, e, &res));
     try testing.expect(!w.has(e, comp.Busy)); // the body is free again
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .SawPit)); // and owns nothing for the trouble
     try testing.expectApproxEqAbs(4 * res.config.cancel_refund, holdings.amount(&w, e, .Plank), 1e-5);
@@ -407,14 +406,14 @@ test "abandon frees a body at labor and salvages its item lines; an idle body re
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const e = spawn_agent(&w, &res, 10, 0);
-    try testing.expectEqual(Reason.nothing_to_cancel, abandon(&w, e, &res).?); // nothing in progress
+    try testing.expect(!abandon(&w, e, &res)); // nothing in progress
     try testing.expect(only(&res, events.ActionCancelConfirmed) == null);
 
     stacks_sys.set(&w, cat, e, .Corn, 4);
     beginAs(&w, &res, e, "make_flour");
     try testing.expect(w.has(e, comp.Busy));
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Corn));
-    try testing.expect(abandon(&w, e, &res) == null);
+    try testing.expect(abandon(&w, e, &res));
     try testing.expect(!w.has(e, comp.Busy));
     try testing.expectApproxEqAbs(4 * res.config.cancel_refund, holdings.amount(&w, e, .Corn), 1e-5);
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Flour)); // nothing was made

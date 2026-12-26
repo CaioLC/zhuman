@@ -13,7 +13,6 @@
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
 const log = @import("./kernel/log.zig");
-const market = @import("./market.zig");
 const Band = @import("./res.zig").Band;
 const GameState = @import("./state.zig").GameState;
 const Id = @import("./kernel/text.zig").Id;
@@ -55,7 +54,7 @@ const Receipt = struct {
 };
 
 /// Every reader the simulation runs
-pub const ReaderId = enum { actions, generators, ration, barter, run, save, load, debug, reload, holdings, log };
+pub const ReaderId = enum { actions, generators, ration, run, save, load, debug, reload, holdings, log };
 
 // —— the run ——————————————————————————————————————————————————————————————————————
 
@@ -122,19 +121,6 @@ pub const BandCrossed = struct { agent: Entity, from: Band, to: Band };
 pub const FoodRanOut = struct { agent: Entity };
 pub const Died = struct { agent: Entity };
 
-// —— trade ————————————————————————————————————————————————————————————————————————
-
-pub const PasserbyTrade = struct { agent: Entity, quote: market.Quote, lots: u16 };
-pub const PasserbyTraded = struct {
-    agent: Entity,
-    direction: market.Direction,
-    biomass_moved: f32 = 0,
-    acquired: ?Tag = null,
-    paid: ?market.Line = null,
-};
-pub const PasserbyArrived = struct {};
-pub const PasserbyDeparted = struct {};
-
 // —— the developer's poke —————————————————————————————————————————————————————————
 
 /// The developer's door: a debug-only poke that sets one thing outright, applied by
@@ -143,10 +129,6 @@ pub const PasserbyDeparted = struct {};
 /// Never refused. A variant sets one thing of `agent`, or, where its doc says *the run*, the run as
 /// a whole (`Sim`, the state), and reads `agent` for nothing.
 pub const DebugPoke = struct {
-    /// Where `passerby` puts the passerby: away (a fresh encounter), or here on a visit with a
-    /// full satchel.
-    pub const Encounter = enum { absent, present };
-
     /// One line `log_line` appends to the run's log: `text[0..len]` in `tone`, stamped at in-game
     /// `day` (from 1) and `hour` of that day.
     pub const LogLine = struct {
@@ -194,8 +176,6 @@ pub const DebugPoke = struct {
         clear_log,
         /// The run: one line appended to its log.
         log_line: LogLine,
-        /// The run: the passerby away or here.
-        passerby: Encounter,
         /// The run: the settlement's population stand-in.
         population: f32,
         /// The run: state `state` requested, as a transition the next tick applies with its

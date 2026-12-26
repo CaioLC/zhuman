@@ -36,7 +36,6 @@ const Report = save_file.Report;
 const Tag = ecs.Tag;
 const plain = save_file.plain;
 const version = save_file.version;
-const v4_hand_axe = save_file.v4_hand_axe;
 
 /// Read `RunSave` and write the run to each slot asked for, answering each with `RunSaveSuccess`,
 /// or with `RunSaveFailure`: `cannot_save` when the run cannot be saved now (`queries/save.zig`'s
@@ -222,16 +221,6 @@ fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
         .elapsed = s.elapsed,
         .tutorial_done = s.tutorial_done,
         .prng = s.prng.s,
-        .encounter = .{
-            .phase = s.encounter.phase,
-            .id = s.encounter.id,
-            .remaining = s.encounter.remaining,
-            .stock = try arena.dupe(f32, &s.encounter.stock),
-            .visit = try arena.dupe(f32, &s.encounter.visit),
-            .sold = try arena.dupe(u16, &s.encounter.sold),
-            .bought = try arena.dupe(u16, &s.encounter.bought),
-            .level = try arena.dupe(i8, &s.encounter.level),
-        },
         .population = s.population,
         .log = .{ .pushed = s.log.pushed, .now = s.log.now, .lines = lines },
         .difficulty = s.difficulty,
@@ -252,7 +241,7 @@ fn apply(res: *Resources, w: *World, s: *const Save) Report {
         if (w.next_id >= ecs.MAX_ENTITIES) break;
         applyAgent(w, cat, a, &report);
     }
-    applySim(&res.sim, &s.sim, s.version);
+    applySim(&res.sim, &s.sim);
     // The run's difficulty is also the one asked for, so no day boundary moves it before the
     // host's setting follows the load.
     res.requested.difficulty = s.sim.difficulty;
@@ -327,30 +316,11 @@ fn applyHolding(w: *World, cat: *const roster.Catalog, holder: Entity, r: *const
     w.add(g, comp.GeneratorRun{ .attached = attached, .mode = run.mode, .progress = if (kept) run.progress else 0 });
 }
 
-/// A saved per-ware list into `dst`, in `market.Ware` order, passing over the place `skip`
-/// names; a ware the list is too short for keeps its value.
-fn wares(comptime T: type, dst: []T, src: []const T, skip: ?usize) void {
-    var j: usize = 0;
-    for (src, 0..) |v, i| {
-        if (skip == i) continue;
-        if (j == dst.len) break;
-        dst[j] = v;
-        j += 1;
-    }
-}
-
-fn applySim(sim: *Sim, s: *const SimSave, file_version: u32) void {
+fn applySim(sim: *Sim, s: *const SimSave) void {
     sim.reset();
     sim.elapsed = s.elapsed;
     sim.tutorial_done = s.tutorial_done;
     sim.prng.s = s.prng;
-    sim.encounter = .{ .phase = s.encounter.phase, .id = s.encounter.id, .remaining = s.encounter.remaining };
-    const skip: ?usize = if (file_version < 5) v4_hand_axe else null;
-    wares(f32, &sim.encounter.stock, s.encounter.stock, skip);
-    wares(f32, &sim.encounter.visit, s.encounter.visit, skip);
-    wares(u16, &sim.encounter.sold, s.encounter.sold, skip);
-    wares(u16, &sim.encounter.bought, s.encounter.bought, skip);
-    wares(i8, &sim.encounter.level, s.encounter.level, skip);
     sim.population = s.population;
     sim.difficulty = s.difficulty;
 
@@ -367,9 +337,6 @@ fn applySim(sim: *Sim, s: *const SimSave, file_version: u32) void {
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-const ration = @import("./ration.zig");
-const stacks_sys = @import("./stacks.zig");
-const market = @import("../queries/market.zig");
 const Id = @import("../kernel/text.zig").Id;
 const encode = save_file.encode;
 const decode = save_file.decode;
@@ -400,17 +367,16 @@ fn spawnPlayer(w: *World) Entity {
 }
 
 /// An Act I run with a little of everything: goods, one spent to zero, a generator with its run, a
-/// build in progress, a second entity with a tag, and a `Sim` with lines and a passerby.
+/// build in progress, a second entity with a tag, and a `Sim` with lines.
 fn seedRun(res: *Resources, w: *World) Entity {
     const cat = &res.catalog;
     const e = spawnPlayer(w);
-    stacks_sys.set(w, cat, e, .Sandals, 2);
-    stacks_sys.set(w, cat, e, .Berries, 6.5);
-    stacks_sys.set(w, cat, e, .Hatchet, 1);
-    stacks_sys.set(w, cat, e, .Hatchet, 0); // spent, kept at zero
-    stacks_sys.set(w, cat, e, .Shack, 1);
+    _ = roster.spawn_good(w, cat, tags.Sandals, e, 2);
+    _ = roster.spawn_good(w, cat, tags.Berries, e, 6.5);
+    _ = roster.spawn_good(w, cat, tags.Hatchet, e, 0); // spent, kept at zero
+    _ = roster.spawn_good(w, cat, tags.Shack, e, 1);
     w.add(holdings.find(w, e, .Shack).?, comp.GeneratorRun{ .attached = 1, .mode = .auto, .progress = 3.5 });
-    stacks_sys.set(w, cat, e, .FarmBed, 1);
+    _ = roster.spawn_good(w, cat, tags.FarmBed, e, 1);
     w.add(e, comp.Busy{ .doing = .{ .build = Id.of("make_root_cellar").? }, .total = 5, .remaining = 2.125 });
     w.get(e, comp.Vigor).?.v = 7.3;
 
@@ -420,7 +386,6 @@ fn seedRun(res: *Resources, w: *World) Entity {
     sim.elapsed = 1234.5;
     sim.tutorial_done = true;
     _ = res.random().int(u64);
-    sim.encounter = .{ .phase = .present, .id = 3, .remaining = 17.5, .stock = .{ 1, 2.5, 3, 4, 1, 1, 1 }, .visit = .{ -1, 2.5, 0, 1, 0, 0, -1 }, .sold = .{ 2, 0, 0, 0, 0, 0, 1 }, .bought = .{ 0, 3, 1, 0, 0, 0, 0 }, .level = .{ -2, 0, 4, 1, 0, -4, 0 } };
     sim.population = 61;
     sim.difficulty = .harsh;
     sim.log.now = 10;
@@ -465,7 +430,6 @@ fn expectSimsEqual(a: *Sim, b: *Sim) !void {
     try testing.expectEqual(a.elapsed, b.elapsed);
     try testing.expectEqual(a.tutorial_done, b.tutorial_done);
     try testing.expectEqual(a.prng.s, b.prng.s);
-    try testing.expect(std.meta.eql(a.encounter, b.encounter));
     try testing.expectEqual(a.population, b.population);
     try testing.expectEqual(a.difficulty, b.difficulty);
     try testing.expectEqual(a.log.pushed, b.log.pushed);
@@ -633,7 +597,7 @@ test "a version-3 file's labor in progress loads and goes on" {
     try testing.expect(w3.get(0, comp.Busy).?.isLabor("forage"));
 }
 
-test "a version-2 file's generator records are passed over; a capture writes none" {
+test "a version-2 file's generator records and its passerby are passed over; a capture writes neither" {
     var res = Resources{ .catalog = try shipped() };
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
@@ -653,13 +617,10 @@ test "a version-2 file's generator records are passed over; a capture writes non
     const old = try decode(a, try a.dupeSentinel(u8, src, 0));
     try testing.expectEqual(@as(u32, 0), apply(&res, &w, &old).dropped);
     try testing.expect(!w.has(0, comp.GeneratorRun));
-    // Its encounter, written before the net, gloves and cookpot, loads with them at zero.
-    try testing.expectEqual(@as(f32, 20), market.stockOf(&res.sim.encounter, .biomass));
-    try testing.expectEqual(@as(f32, 0), market.stockOf(&res.sim.encounter, .whetstone));
-    try testing.expectEqual(@as(f32, 0), market.stockOf(&res.sim.encounter, .cookpot));
 
     const text = try encode(a, &(try capture(a, &res, &w)));
     try testing.expect(std.mem.indexOf(u8, text, ".generators") == null);
+    try testing.expect(std.mem.indexOf(u8, text, "encounter") == null);
 }
 
 test "write then read through a directory; peek gives the act, the day and the people" {
@@ -785,7 +746,6 @@ test "after a load no handler reads an event written before it" {
     _ = res.events.writer(events.RationSet).push(.{ .agent = e, .rate = 2 });
     _ = res.events.writer(events.RunLoad).push(.{ .slot = 0 });
     ecs.run(&w, &res, load_run);
-    ecs.run(&w, &res, ration.ration);
     try testing.expect(w.has(e, tags.Player));
     try testing.expectEqual(rate, w.get(e, comp.Metabolism).?.rate);
     try testing.expectEqual(@as(usize, 0), res.events.len(events.RationSet));

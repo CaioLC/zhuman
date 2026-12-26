@@ -173,25 +173,12 @@ pub const Config = struct {
 
     // —— capital ——
     /// Share of cancelled work's item lines that comes back, labor's or a build's
-    /// (`actions.cancel`, `ledger_sys.refund`). Flat, not prorated by how far the work got: the
+    /// (`actions.cancel`). Flat, not prorated by how far the work got: the
     /// cost is paid in full at the begin and nothing draws it down over time, so a
     /// time-proportional refund would imply a consumption schedule the sim doesn't run. What it
     /// means is salvage. The stockpiles, the energy and the hours are gone: which goods paid a
     /// stockpile was the payment's choice, and nothing keeps which.
     cancel_refund: f32 = 0.5,
-
-    // —— trade ——
-    /// Materials a food costs to take from the passerby's board, at level 0. The two rates sit
-    /// either side of what bare hands make of an hour (about a material for a food), so an actor
-    /// good at one of the two gains by trading for the other.
-    food_ask: f32 = 1.2,
-    /// Materials a food fetches when given to the board, at level 0.
-    food_bid: f32 = 0.8,
-    /// The chance one traded lot is noticed; `queries.market.noticed` compounds it over a
-    /// visit's lots.
-    notice_per_lot: f32 = 0.3,
-    /// The chance a ware that did not move at all is repriced (`queries.market.reprice`).
-    notice_idle: f32 = 0.3,
 
     /// Which band a vigor fraction falls in. The single definition of the two
     /// thresholds: the band of a vigor is `condition(vigor.v / vigor.max)`.

@@ -10,8 +10,8 @@ The UI engine is [`ui/README.md`](ui/README.md) and its host binding is
 
 ## The model
 
-Act I is **one actor under scarcity** — Robinson Crusoe economics, plus a passing
-merchant for the first barter; no money. There is deliberately **no world and no space**:
+Act I is **one actor under scarcity** — Robinson Crusoe economics; no trade and no money.
+There is deliberately **no world and no space**:
 everything the player sees and does is UI.
 
 The resource model separates survival from accounting:
@@ -22,7 +22,7 @@ The resource model separates survival from accounting:
   fraction `v/max` also scales an action's output quality, so a tired actor produces less.
 - **Food** is a stockpile: the total over the goods an agent holds of each one's amount times
   what one unit counts for, its good's `comp.Food` (a berry counts 0.2), which labor yields and
-  builds, verbs, trades and the metabolism spend (*The interpreter*). Every food good held
+  builds, verbs and the metabolism spend (*The interpreter*). Every food good held
   rots, `Config.spoils_per_day` of it per in-game day (a tenth), the same rate for every good
   that counts toward food (`tick.update_food`), so 10 corn lose one a day and 3 corn 0.3. A
   run's player begins holding `run.start_food`, a handful of berries.
@@ -175,7 +175,7 @@ harness begins its run with `RunBegin`.
 
 **Resources.** `sim/res.zig` holds `sim.Resources { sim, config, time, requested, catalog, events }`:
 exactly what a system may reach. `sim: Sim` is the run (the clock, the log, the prng behind `random()`, the
-passerby, the population stand-in and the difficulty; `reset` starts a
+population stand-in and the difficulty; `reset` starts a
 fresh one), `config: Config` the tuning, `time: Time` this frame's real and simulation deltas,
 `requested: Requested` what the player has asked of the run (the difficulty, *Difficulty*),
 `catalog` the authored roster, `events` the event store (*Events*, below); `hours_to_secs`
@@ -184,7 +184,7 @@ a sim test builds `sim.Resources{}` whole. The host's `Resources` (`host.zig`) e
 field `game` beside its own: the platform, input, the UI registries, playback, menu, route,
 title, scene, fade, demo, settings, saves and view. The UI reads the simulation through `ctx.res.game.sim`,
 `ctx.res.game.config`, `ctx.res.game.catalog` directly and writes events through
-`ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a trade settled, the
+`ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a save written, the
 act ended) as an event, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
 re-exported by the library as `ha.sim`; a caller spells the folder (`ha.sim.systems.actions`,
 `ha.sim.kernel.dist`). `zig build test-sim` compiles the sim files and the `ecs` package with
@@ -265,13 +265,11 @@ events.
 | generators | `GeneratorToggle`, `GeneratorAttach`, `GeneratorCollect`, `GeneratorCollected` |
 | goods | `Deposit`, `GoodsChanged`, `GoodBroke` |
 | the body | `RationSet`, `BandCrossed`, `FoodRanOut`, `Died` |
-| trade | `PasserbyTrade`, `PasserbyTraded`, `PasserbyArrived`, `PasserbyDeparted` |
 | the developer's poke | `DebugPoke` |
 
 A **handler** is a system that reads an event and carries it out, calling the operation that
 does. An event that cannot be carried out changes nothing and is answered by no event: the
-quotes say beforehand whether one can (`queries/`), and an operation that refuses returns why
-(`systems/refusal.zig`'s `Reason`). A save and a load are the exception, since the host words
+quotes say beforehand whether one can (`queries/`). A save and a load are the exception, since the host words
 their failure: `RunSave{slot}` and `RunLoad{slot}` ask for the run written to a save slot and
 replaced with the one a slot holds (*Saves*); `RunSaveSuccess{slot}` and
 `RunLoadSuccess{slot, dropped}` say it was, `dropped` counting the records whose name or id the
@@ -285,7 +283,7 @@ its watch sees an `assets/roster/` file change (*Live reload*). The developer's 
 `DebugPoke` (`systems/debug.zig`), which sets one thing outright: a part of an agent (its vigor,
 its ration, its amount of a good or a building by tag, which only an agent takes, what one of
 its generators runs, the work in progress by recipe id), or a part of the run (its clock, log,
-passerby, population, its state, as a requested transition, or the tick's time, held still). Its
+population, its state, as a requested transition, or the tick's time, held still). Its
 log line carries the line's text, in a buffer as long as a log line may be: what the line says,
 not a name for a record.
 
@@ -303,12 +301,11 @@ handlers of frame N+1, and gone at the top of N+2; an event a system writes is r
 rest of its frame and the next.
 
 **Reader ids.** `ReaderId` names every reader the simulation runs: `actions` (`begin` and `cancel`),
-`generators`, `ration`, `barter`, `run` (`new_run`), `save` (`save_run`), `load` (`load_run`),
+`generators`, `ration`, `run` (`new_run`), `save` (`save_run`), `load` (`load_run`),
 `debug`, `reload`, `holdings`, `log`. The store keeps one cursor per event type per id, so a handler
 reading its event sees each one once. The UI reads events with a `u64` cursor it keeps
-itself, through `events.readerAt(T, &cursor)`: the trade dialog reads `PasserbyTraded` on
-`TradeState.heard`, and `build_ui` `ActEnded` on `CurtainState.heard`; the
-host reads `RunSaveSuccess`, `RunSaveFailure`, `RunLoadSuccess` and `RunLoadFailure` on
+itself, through `events.readerAt(T, &cursor)`: `build_ui` reads `ActEnded` on
+`CurtainState.heard`, and the host reads `RunSaveSuccess`, `RunSaveFailure`, `RunLoadSuccess` and `RunLoadFailure` on
 `SaveSlots.heard` (*Saves*).
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads the events that say
@@ -375,8 +372,7 @@ The `handle` sets:
 | State | Handlers, in order |
 |---|---|
 | `title`, `game_over` | `reload`, `holdings`, `new_run` |
-| `act_one` | `reload`, `holdings`, `begin`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `barter`, `new_run`, `poke`, `log` |
-| `act_two`, `act_three` | `reload`, `holdings`, `begin`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `new_run`, `poke`, `log` |
+| `act_one`, `act_two`, `act_three` | `reload`, `holdings`, `begin`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `new_run`, `poke`, `log` |
 
 | Handler | Reads | Does |
 |---|---|---|
@@ -390,7 +386,6 @@ The `handle` sets:
 | `generators.generators_attach` | `GeneratorAttach` | the recipe the agent's generator runs: another swaps in and starts the cycle again |
 | `generators.generators_collect` | `GeneratorCollect` | a ready cycle collected (`generators.quote`), `GeneratorCollected` |
 | `ration.ration` | `RationSet` | `Metabolism.rate`, clamped by `Config.clampMetabolism` |
-| `barter.barter` | `PasserbyTrade` | `barter.resolve`: both bundles move against the passerby, `PasserbyTraded` |
 | `run.new_run` | `RunBegin` | requests `act_one`; several in one tick are one request |
 | `debug.poke` | `DebugPoke` | sets what the poke names outright, the state as a requested transition; a poke at a missing agent or component changes nothing |
 
@@ -402,7 +397,6 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 | `tick.update_food` | ✓ | ✓ | ✓ | rots every food good held by `Config.spoils_per_day` of it per day, in proportion to what is held |
 | `tick.metabolize` | ✓ | ✓ | ✓ | eats the food held at the ration rate (`actions.pay`) and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down with no food at `starve_per_day × rate`; `FoodRanOut` once, on the frame the food runs out, and `BandCrossed` when the band moves |
 | `tick.resolve_busy` | ✓ | ✓ | ✓ | ticks work in progress at the body's pace (`Config.pace`) and dispatches its finish half at completion (`ActionDone`; work whose recipe is gone finishes as nothing), then drops the `Busy` |
-| `passerby.passerby` | ✓ | | | advances the passerby's clock (`passerby.tick`), `PasserbyArrived` / `PasserbyDeparted`; a departure rolls its price levels (`passerby.remember`) |
 | `generators.generators` | ✓ | ✓ | ✓ | matures every running generator not switched off by `dt`, and collects each `auto` one that is ready |
 | `tick.mark_dead` | ✓ | ✓ | ✓ | tags `Dead` at `vigor ≤ 0`, `Died` |
 | `tick.despawn_dead` | ✓ | ✓ | ✓ | reaps them |
@@ -476,7 +470,7 @@ generator runs has none: it is collected, not begun.
 - `finish` — draw each good of the output (**the spread is the risk**, there is no separate
   success roll) and land it (`ledger_sys.draw`), emit `ActionDone` with the receipt of what
   landed and the first good it brought that the agent held none of (`first_good`). A verb lost
-  mid-task — the rod sold while fishing, or the recipe dropped by a roster reload — finishes as
+  mid-task — the rod broken while fishing, or the recipe dropped by a roster reload — finishes as
   nothing: no yield and no event. A build finishes through `capital.finish`.
 
 `systems.resolve_busy` dispatches on the busy marker's tag.
@@ -488,7 +482,8 @@ difficulty (a verb's terms, a build's price; `ledger_sys.refund`), frees the bod
 hour already spent are gone: which goods paid a stockpile was the payment's choice, and nothing
 keeps it. No shipped building's recipe has item lines, so cancelling a shipped build gives
 nothing back. The refund is flat rather than prorated because the cost is charged in full at the
-begin and nothing draws it down over time. An idle body refuses it, with `nothing_to_cancel`.
+begin and nothing draws it down over time. An idle body has nothing to cancel, and `abandon`
+answers false.
 The affordability gates are asymmetric on purpose — **energy is strict** (vigor must stay
 above zero), **a stockpile or a good may be spent to exactly zero** (a `>=` gate would refuse
 every action that costs no materials at all).
@@ -498,8 +493,7 @@ every action that costs no materials at all).
 Every building goes through one path — `capital.quote`, `actions.begin`, `capital.finish` — and
 a build yields one unit. A building is raised by the recipe whose output yields it (`roster.raises`), which holds
 its cost and its gates, and a build is named by that recipe's id (`Busy.Doing.build`). A good is
-never built: a verb's yield makes it — the by-hand recipe Make spear makes the spear — and a
-trade moves it. What a good or a building does once owned is its `.effects`, which nothing reads
+never built: a verb's yield makes it — the by-hand recipe Make spear makes the spear. What a good or a building does once owned is its `.effects`, which nothing reads
 (*Effects*, below). What it opens is the other side: a verb whose gate names it is held while
 one unit is owned, so the firepit opens Burn charcoal and the spear opens Hunt (`capital.opens`).
 
@@ -512,7 +506,7 @@ firepit, the rope bag and the leaf bed; the gates read the same way a verb's do,
 `effects.firstUnmet`), `busy`, `energy`, `short` (a stockpile or a good of the price), `ready`.
 
 **Ownership moves through five doors.** `finish` adds the built building; a verb's yield adds a
-made good, and its cost takes the goods it spends; `acquire` adds a traded good,
+made good, and its cost takes the goods it spends; `acquire` adds whole units of a good,
 to an agent only; `release` takes whole units; `break_one` is `release` with `GoodBroke`. Each
 emits `GoodsChanged` when an amount moves. A gain lands through `systems/stacks.zig`'s `put`.
 
@@ -566,80 +560,6 @@ as `Resources.requested.difficulty`, which nothing acts on directly: `begin_run`
 run's from a new run's first breath, and `advance_clock` makes it the run's on the frame the
 clock enters a new day, so a change mid-run applies from the next day onward and paused time
 changes nothing. A save keeps it (*Saves*).
-
-## Passerby and barter (`sim/market.zig`, `sim/queries/market.zig`, `sim/queries/barter.zig`, `sim/systems/passerby.zig`, `sim/systems/barter.zig`)
-
-The shapes of trade are `sim/market.zig`, held on `Sim`: the passerby's encounter, the shapes a
-trade moves and the board's rates. What is read from them (the encounter's stock and levels, the board's prices and quotes, a
-quote's refusal) is `queries/market.zig`; both are `market` below. The passerby system advances
-the encounter, and `systems/barter.zig` resolves a trade, reading `queries/barter.zig` first.
-
-**The passerby is sim state, not UI.** `market.Encounter` lives on `Sim` as a clock-driven
-machine `absent → approaching → present → departed → absent`, ticked by the `passerby`
-system's `tick` off the
-sim clock (never a calendar day). Nobody comes to an actor with nothing: the system reads the
-building kinds the player has raised (`capital.buildingsOwned`) and passes them to `tick`,
-and an absent encounter stands still — its gap does not count down — while they are fewer than
-`Schedule.camp_kinds`. A run starts with no gap left, so the passerby is seen approaching the
-tick the camp stands; a visit already under way runs its course whatever the player loses, and
-after it the next gap runs in full once the camp is back. Each arrival bumps a monotonic `id` and refills a finite
-satchel of `Ware`s (`Schedule.satchel`): food and materials, enough to carry what an actor who
-makes only one of the two needs of the other between visits, and one each of the fishing rod
-(`fish_hook`), the hatchet (`whetstone`), the fishing net, the work gloves and the cookpot —
-goods no recipe makes in Act I. The satchel is finite both ways:
-whatever the passerby hands over — the food, materials or tool a buy receives, and the payment
-for a sell — comes out of it, whatever the player hands over goes into it, and it does not
-regenerate until the next visit. `market.dealable` is `phase == .present`, the only gate the UI
-reads, so hiding the strip cannot change whether a passerby is here.
-
-**One transfer grammar.** A `Line{item, qty}` and a fixed-cap `Bundle` express both sides of
-any deal; a `Quote` carries the offer's stable `id`, the encounter `rev` it was captured
-under, its `Direction`, give/receive bundles and remaining `stock` in lots. `market.refusal` is
-the single revalidation everyone shares, in precedence order: `departed`, then `stale` (the
-passerby changed), then `sold_out` (no stock, or the satchel cannot hand over the receive
-side), then `unaffordable`; every refusal has player-readable copy.
-
-**The board has a spread.** `market.buy_quote` and `market.sell_quote` are the passerby's
-offers, which the page lists and a scripted test takes alike. The passerby values a food at
-`Config.food_bid` materials when an agent gives food and at `Config.food_ask` when an agent
-takes it, from either tab, so a round trip loses a third. The two rates sit either side of what bare
-hands make of an hour, about a material for a food, so an actor good at making one of the two
-gains by trading for the other: that is what makes living by the rod or by the axe a way
-through the act beside making both (`sim/playthrough.zig` plays all three and reports the
-day each stands the shelter). A good costs food and materials (`market.tool_price`); the
-fishing net is offered only to the holder of the fishing rod, and the work gloves only to the
-holder of the hatchet (`market.prerequisite`, `barter.offered`), each absent otherwise.
-
-**Fixed in a visit, remembered between visits.** Within a visit every price is fixed and every
-lot finite both ways: the satchel bounds what the passerby hands over, and `market.wanted`
-bounds the lots of a ware it takes (food by the unit, materials by the lot of 3, one of each
-tool; `Encounter.sold` counts them). A sell pays the board's rate: a food `Config.food_bid` materials,
-3 materials the food they would cost, a good the materials of its price.
-Each ware carries a price level on `Encounter.level`, a tenth of the board's price a step
-(`market.modifier`), within `market.passerby_swing` steps either side: narrower than a
-level's own bound, `max_level`, so an actor who lives by selling the passerby one thing, visit after
-visit, is not priced out of doing it. Food's level is the one rate food and materials change
-hands at from either tab, and a tool's level scales its price and its sell-back alike, so the
-spread holds at every level. When the passerby leaves, the `passerby` system's `remember`
-rolls each level against the visit's tallies (`bought`, `sold`)
-through `market.reprice`: lots taken of a ware raise its level with chance `1 − 0.7^lots`, a
-ware no one took lowers it with chance 0.3; lots brought to the passerby lower it and a ware
-no one brought raises it, by the same chances. The tallies count lots whoever the agent was.
-
-**The receive side of a trade is not built.** The food and materials the passerby hands the
-agent land nowhere (`systems/barter.zig`; [`../docs/roadmap.md`](../docs/roadmap.md), ACT2-02).
-
-**`barter.resolve` is all-or-nothing.** The `barter` handler calls it for each `PasserbyTrade`
-event. It revalidates the quote, against the agent's food and materials as stockpiles
-(`holdings.total`), plus give-side ownership before touching anything, then moves both
-bundles: the give side paid from the agent's goods as a `roster.Cost` (`actions.pay`: food
-and materials across the goods that count toward them, a tool by its tag as an item line), a
-bought tool owned through `capital.acquire` (a repeat is stock), the satchel paid out and topped
-up, the lots counted on the passerby's tallies, and one `PasserbyTraded` emitted with the materials
-moved, the good a buy `acquired` (the log reads its `copy`) and what a sell was `paid`. A failed check mutates nothing
-and returns the `Reason` (`systems/refusal.zig`), a quote's `market.Refusal` mapped onto it by name.
-The market's shapes and reads stay world-free; `barter` is the only place
-a `Quote` meets an entity.
 
 ## The authored roster (`sim/formats/roster.zig`, `assets/roster/`)
 
@@ -719,7 +639,7 @@ scale, so the spread is the risk).
 Every good writes all four, `null` for an effect or a sentence it has none of, and its `attr`
 sets at least `good`: there a resource value says how much of that resource one unit counts
 for, a consumable carries `decay` and the `consumable` flag and a capital good `wear`. `copy`
-is one sentence in the player's words. A recipe's yield makes a good, and a trade moves it.
+is one sentence in the player's words. A recipe's yield makes a good.
 A building, a structure an agent raises, is a record of the same file and shape whose `attr` sets
 `building` where a good's sets `good`. The recipe that yields a building raises it and holds its
 cost and its gates (`make_root_cellar` yields one `RootCellar`); no recipe yields the Shack, and
@@ -836,8 +756,8 @@ own time, and its count of lines ever pushed.
 An older file's fields the run no longer has are read and passed over, never written: an
 agent's balances (`food` … `coin`) and what its goods gave its body (`granted`), its own verbs,
 its generator records, and, of the run, the neighbour book (`SimSave.neighbours`), the list of
-buildings announced within reach (`reach_seen`), the Coin Merchant's visit (`merchant`) and the
-Exchange (`exchange`); its buildings, kept apart
+buildings announced within reach (`reach_seen`), the passerby's visit (`encounter`), the Coin
+Merchant's visit (`merchant`) and the Exchange (`exchange`); its buildings, kept apart
 from its goods, are placed among them. A file of an older shape names its goods, its buildings
 and the building a build raises by the snake-case ids the roster had then
 (`fishing_rod`), which no tag carries, so it loads with none of them, each dropped and counted,
@@ -845,9 +765,7 @@ though its version is one `read` accepts.
 
 `version` guards the shape: `read` parses the version alone first and refuses one outside
 `oldest` (2) to `version` (6) (`error.UnknownVersion`); an older file made in Act II does not
-parse (`save_file.oldest` says why). The encounter's per-ware arrays are saved as lists in `market.Ware` order,
-so a ware appended to the end reads as zero from an older file; a file before version 5 keeps
-the hand axe among them, which a load passes over (`save_file.v4_hand_axe`). A write goes to a temporary file renamed over the slot
+parse (`save_file.oldest` says why). A write goes to a temporary file renamed over the slot
 (`std.Io.Dir.createFileAtomic`), so a failed write leaves the slot as it was.
 
 The slots are three files, `slot1.zon` to `slot3.zon` (`sim/res.zig`'s `saves`), in the saves
@@ -877,7 +795,7 @@ folder every slot is disabled and the game runs without saving.
 The player's settings and the simulation's tuning are in one file. `Settings` is the player's
 choices, kept between launches in the settings file below; `Difficulty` is one of them, and the type whose multipliers
 scale the terms. `Config` is the simulation's tuning: the day's length, the bands, the
-metabolism, the cancel refund and the passerby's rates, read through `Resources.config` and held
+metabolism and the cancel refund, read through `Resources.config` and held
 by no file.
 
 `Resources.settings` — difficulty, UI scale, brightness, text and window — are kept between
@@ -976,15 +894,14 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.market`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
 | `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
-| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, the passerby encounter, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Time`, `Requested`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here, and `Config` and `Difficulty` are re-exported from `formats/config.zig`; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
-| `market.zig` | the shapes of trade, held on `Sim` and read and written by the passerby and barter systems and queries: a trader's memory (its level bounds `max_level` and `passerby_swing`, the chances of a reprice, `Flow`); the passerby's encounter (`Phase`, `Ware`, `Encounter`, `Schedule`) and what a visit's clock did (`Event`); and the transfer grammar (`Item`, `Line`, `Bundle`, `Direction`, `Refusal`, `Quote`). Imports `std` |
+| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Time`, `Requested`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here, and `Config` and `Difficulty` are re-exported from `formats/config.zig`; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, with the `Const` forms; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the events, grouped by what they are about, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`RunSave`, `RunLoad` and what each answers) among them; and the private `Receipt`, the goods three events say moved |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame, which runs the run's save and load before the sets |
-| `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the events a page writes under three policies (a generalist, a fisher who sells food, a woodcutter who buys it), on several seeds up to a cap of 400 days, printing per path how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
+| `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the events a page writes under one policy, on several seeds up to a cap of 400 days, printing how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
 
 `sim/systems/` holds the systems the schedule runs, the operations they carry out (a verb or a build begun and finished, a payment, a deposit, the body's settling), and the run's save and load, which `tick` runs before the sets. An operation writes, and takes `*World` from the system that calls it; what it reads first, the gate it asks (`capital.quote`, `actions.quote`) and the ownership it checks (`capital.ownsMilestone`, `actions.holds`, …), is a query (`sim/queries/`, below).
 
@@ -994,32 +911,27 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `generators.zig` | the `GeneratorToggle`, `GeneratorAttach` and `GeneratorCollect` handlers, and the `generators` update system |
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, rebuilds every `Holdings` |
 | `ration.zig` | the `RationSet` handler |
-| `barter.zig` | the `PasserbyTrade` handler and what it calls, `resolve`: the atomic resolution of a quote against the world |
-| `passerby.zig` | the passerby's update system, the encounter's clock (`tick`) and its memory of a visit (`remember`) |
 | `run.zig` | the run's lifecycle: `spawn_player`, `new_run`, `begin_run` and `detect_death` |
 | `curtain.zig` | the act boundary: `detect_shelter` |
 | `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, `swap` putting each holding's new definition back on it, despawning one whose good is gone and stopping work on a recipe the new files lack |
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one thing outright for the template audit and fixture harnesses, a component of an agent or a part of the run, the state as a requested transition; a missing component changes nothing |
 | `log.zig` | the log system: the events that say what happened, each into its `Log` line |
-| `actions.zig` | the action handlers: `begin`, which pays for the work an `ActionBegin` names, a build or labor, and starts it, and `cancel`, which abandons the work in progress on an `ActionCancelRequest`; `pay`, a `roster.Cost` paid in place from what an agent holds (item lines first, then each stockpile through `ledger.zig`'s `spend`), which barter and the metabolism pay through too; `finish`, which draws and deposits labor's yield; and `abandon`, which gives up the work in progress, labor or a build, and salvages its item lines |
-| `refusal.zig` | `Reason`: why an operation refused, what `actions.abandon` and `barter.resolve` answer when they change nothing |
+| `actions.zig` | the action handlers: `begin`, which pays for the work an `ActionBegin` names, a build or labor, and starts it, and `cancel`, which abandons the work in progress on an `ActionCancelRequest`; `pay`, a `roster.Cost` paid in place from what an agent holds (item lines first, then each stockpile through `ledger.zig`'s `spend`), which the metabolism pays through too; `finish`, which draws and deposits labor's yield; and `abandon`, which gives up the work in progress, labor or a build, and salvages its item lines |
 | `capital.zig` | a build's completion (`finish`) and the doors of ownership (`acquire`, `release`, `break_one`), each emitting `GoodsChanged` when an amount moves (`goodsMoved`) |
 | `ledger.zig` | where a record's amounts move an agent's goods: `spend` a stockpile in place across the goods that count toward it (soonest-spoiling first and then the most per unit), for `actions.pay`; `refund` a cost's item lines; `draw` an `Output` |
 | `stacks.zig` | the writes of what an agent holds, one entity per good per holder (its tag and `comp.Owner`), spawned from its definition (`roster.spawn_good`) and kept at zero once spent: `put` and `set`, `despawnHeld` and `despawnWith` |
 | `save.zig` | the `RunSave` and `RunLoad` handlers, `save_run` and `load_run`, and the run and the `Save` shape of `save_file.zig` between them: `capture`, the world, `Sim` and the state as a `Save`, and `apply`, a `Save` as the run |
 
-`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, `market.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` an event carries, the `Refused.Reason` a refusal maps onto), the kernel and other queries, never a file under `systems/`.
+`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` an event carries), the kernel and other queries, never a file under `systems/`.
 
 | File | Holds |
 |---|---|
-| `market.zig` | the reads of `market.zig`'s shapes: a trader's price levels (`modifier`, `priced`, `noticed`, `reprice`); the encounter's `dealable`, `stockOf`, `soldOf`, `levelOf`, `wantsLeft` and `holds`; the board's prices and quotes (`prerequisite`, `tool_price`, `wanted`, `sell_value`, `sell_lot`, `paid_in`, `buy_quote`, `sell_quote`); and a quote's `refusal` and `takeable` against the encounter |
 | `effects.zig` | the interpreter: whether an agent holds a verb, read from its `holdings.Tally` (`held`), and its terms at the run's difficulty (`verb`, `terms`, answered as a `Verb { cost, output, yield }`), a build's price (`price`), and the gates (`gatePasses`, `gatesMet`, `firstUnmet`) |
 | `ledger.zig` | whether an agent can pay a `roster.Cost` at a scale, off its goods: a stockpile short (`short`), the first item line short, by tag (`shortGood`), or neither (`affords`); a cost's item lines as a receipt (`receiptOf`) and whether a receipt names a good (`hasGood`) |
 | `holdings.zig` | what an agent holds, read from its goods: `tally`, a `Tally` (an amount per tag, with `has` and `holds`, the gate rule), null for an entity that is no agent (no `comp.Holdings`); `find` and `amount` for one good; and `total`, a stockpile, the sum of each good's amount times what one unit counts for |
 | `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), the yield step of a condition band (`yield_factor`), and the text the log and the activity strip share (`doing_label`, `is_build`, `goodName`, `spentText`, `gatheredText`, `landed`) |
 | `capital.zig` | the reads of capital: the gate of a build, by its raising recipe (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`), and the first verb a good's tag opens (`opens`) |
 | `generators.zig` | the agent that holds a generator (`holderOf`), the recipe it runs (`running`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`) |
-| `barter.zig` | the reads of a passerby trade: the tag of the good a tool `Ware` stands for (`goodOf`), and whether the passerby offers a ware to an agent (`offered`) |
 | `save.zig` | whether the run can be saved now (`canSave`, which `save_run` asks): it is in an act, and no transition is pending |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std`, third-party packages and other kernel files, and nothing else of the simulation.
@@ -1039,7 +951,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `../kernel/dist.zig`, `../kernel/text.zig`, the components, the tags and `ecs.zig` |
 | `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for `Sim`, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
-| `config.zig` | the game's knobs: `Settings`, the player's choices, and `Difficulty`, one of them, with its multipliers; `Config`, the simulation's tuning, the passerby's rates among it; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` and `res.zig`'s `Band` |
+| `config.zig` | the game's knobs: `Settings`, the player's choices, and `Difficulty`, one of them, with its multipliers; `Config`, the simulation's tuning; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` and `res.zig`'s `Band` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
 
