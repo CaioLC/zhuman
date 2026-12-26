@@ -40,7 +40,7 @@ pub fn reload(w: *World, res: *Resources, changed: ecs.EventReader(events.Roster
 }
 
 /// `reload` from a given directory.
-pub fn reloadDir(io: std.Io, res: *Resources, w: *World, dir: std.Io.Dir) void {
+fn reloadDir(io: std.Io, res: *Resources, w: *World, dir: std.Io.Dir) void {
     var diag = roster.Diagnostics{};
     const next = roster.loadDir(res.catalog.arena.child_allocator, io, dir, &diag) catch |err| return refuse(res, err, &diag);
     swap(res, w, next);
@@ -60,7 +60,7 @@ fn refuse(res: *Resources, err: roster.Error, diag: *const roster.Diagnostics) v
 
 /// Install `next` as the catalog, putting each holding's new definition back on it and stopping
 /// work on a recipe `next` lacks, and free the catalog it replaces.
-pub fn swap(res: *Resources, w: *World, next: Catalog) void {
+fn swap(res: *Resources, w: *World, next: Catalog) void {
     var old = res.catalog;
     res.catalog = next;
     const cat = &res.catalog;
@@ -190,7 +190,6 @@ fn putBack(w: *World, e: Entity, was: *const GoodDef, now: *const GoodDef) void 
 
 const testing = std.testing;
 const holdings = @import("../queries/holdings.zig");
-const stacks_sys = @import("./stacks.zig");
 const Id = text.Id;
 
 const recipes_a =
@@ -237,9 +236,9 @@ fn rig(src: roster.Sources) !Resources {
 /// An agent holding three berries, a rod and a Shack running `make_net`, at work fishing.
 fn agent(w: *World, cat: *const Catalog) Entity {
     const e = w.spawn(.{ comp.Vigor{}, comp.Holdings{} });
-    stacks_sys.set(w, cat, e, .Berries, 3);
-    stacks_sys.set(w, cat, e, .FishingRod, 1);
-    stacks_sys.set(w, cat, e, .Shack, 1);
+    _ = roster.spawn_good(w, cat, tags.Berries, e, 3);
+    _ = roster.spawn_good(w, cat, tags.FishingRod, e, 1);
+    _ = roster.spawn_good(w, cat, tags.Shack, e, 1);
     w.add(holdings.find(w, e, .Shack).?, comp.GeneratorRun{ .attached = 1, .mode = .auto, .progress = 2 });
     w.add(e, comp.Busy{ .doing = .{ .labor = Id.of("go_fish").? }, .total = 1, .remaining = 1 });
     return e;

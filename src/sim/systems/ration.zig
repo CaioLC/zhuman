@@ -11,12 +11,12 @@ const res_mod = @import("../res.zig");
 const World = ecs.World;
 
 pub fn ration(
-    w: *World,
+    q: ecs.Query(.{comp.Metabolism}),
     cfg: *const res_mod.Config,
     ration_sets: ecs.EventReader(events.RationSet, .ration),
 ) void {
     while (ration_sets.next()) |it| {
-        const met = w.get(it.agent, comp.Metabolism) orelse continue;
+        const met = q.get(it.agent) orelse continue;
         met.rate = cfg.clampMetabolism(it.rate);
     }
 }

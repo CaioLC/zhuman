@@ -56,7 +56,7 @@ test "market: the view lists each good held, its amount, in the catalog's order 
     defer w.deinit();
 
     // Two hatchets, one pair of sandals and the snares, seeded through the debug door.
-    const e = ha.sim.systems.run.spawn_player(&w);
+    const e = w.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     const poker = res.game.events.writer(ha.sim.events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Hatchet, .count = 2 } } });
     _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Sandals, .count = 1 } } });

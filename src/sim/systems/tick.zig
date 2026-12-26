@@ -1,21 +1,20 @@
+//! The tick systems, in tick order: the clock, the spoiling of food, the metabolism, and the
+//! reaping of the dead. Each runs in every act's `update` set, so only while time passes.
+
 const std = @import("std");
 const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
 const ecs = @import("../ecs.zig");
 const res_mod = @import("../res.zig");
-const world = @import("../ecs.zig");
-const actions = @import("./actions.zig");
-const capital_sys = @import("./capital.zig");
-const ledger_sys = @import("./ledger.zig");
 const holdings = @import("../queries/holdings.zig");
 const roster = @import("../formats/roster.zig");
 const events = @import("../events.zig");
-const Id = @import("../kernel/text.zig").Id;
 const Resources = res_mod.Resources;
-const World = world.World;
-const Entity = world.Entity;
+const World = ecs.World;
+const Entity = ecs.Entity;
 const Query = ecs.Query;
 const With = ecs.With;
+const Maybe = ecs.Maybe;
 const EventWriter = ecs.EventWriter;
 const Band = res_mod.Band;
 
@@ -57,8 +56,8 @@ pub fn update_food(
 
 /// The metabolism loop: every agent with a `Metabolism` eats continuously from the food it
 /// holds — no eat action, eating happens regardless; the *rate* is the agent's standing choice
-/// (`Metabolism.rate`, a bounded scalar). It pays its ration as the `food` stockpile across the
-/// goods that count toward it (`actions.pay`: the soonest-spoiling first). While the food
+/// (`Metabolism.rate`, a bounded scalar). It eats its ration out of the food goods it holds
+/// (`eat`: the soonest-spoiling first). While the food
 /// feeds it the body regains vigor at `Config.regen(rate)` a day, clamped at `max`: a saturating
 /// curve, so eating more restores more by ever less; **no food starves vigor down** instead, at
 /// `starve_per_day × rate`: the drain is proportional to the ration missed, so a body kept on a
@@ -70,13 +69,13 @@ pub fn update_food(
 /// (`Band`). Runs after `update_food` (spoilage claims its share first) and before
 /// `mark_dead` (starving to 0 dies the same frame).
 pub fn metabolize(
-    w: *World,
-    cat: *const roster.Catalog,
+    w: *const World,
     time: *const res_mod.Time,
     cfg: *const res_mod.Config,
     ran_out: EventWriter(events.FoodRanOut),
     crossed: EventWriter(events.BandCrossed),
     q: Query(.{ Entity, comp.Vigor, comp.Metabolism }),
+    foods: Foods,
 ) void {
     const dt_days = time.dt / cfg.secs_per_day;
     var it = q.iter();
@@ -89,7 +88,7 @@ pub fn metabolize(
             const want = met.base_rate * cfg.clampMetabolism(met.rate) * dt_days;
             const eaten = @min(food, want);
             // Eating the last of it spends every food good to nothing, not to a rounding's crumb.
-            _ = actions.pay(w, e, cat, &.{ .food = if (eaten < food) eaten else std.math.inf(f32) }, 1);
+            eat(foods, e, if (eaten < food) eaten else std.math.inf(f32));
             // The ration sets the pace of recovery (`Config.regen`); food that runs out mid-tick
             // restores the share of the tick it fed.
             const fed = if (want > 0) eaten / want else 0;
@@ -105,46 +104,32 @@ pub fn metabolize(
     }
 }
 
-/// Tick every act in progress, at the pace the body's eating keeps (`Config.pace`: the hours a
-/// job is authored at are its hours at the normal ration, and a body with no metabolism works
-/// at that pace), and resolve the ones whose time is up: dispatch `doing`
-/// back to its completion half (deposit + receipt for labor, the building for a build) and
-/// drop the `Busy`. Collect-then-apply, like `despawn_dead`: finishing removes from the
-/// storage this query iterates. Runs after `metabolize` (the body pays its keep while
-/// working) and before `mark_dead` (a death this frame still forfeits nothing extra —
-/// the work either resolved just now or despawns with the agent).
-pub fn resolve_busy(
-    res: *Resources,
-    w: *World,
-    q: Query(.{ Entity, comp.Busy }),
-) void {
-    var done: [world.MAX_ENTITIES]Entity = undefined;
-    var n: usize = 0;
-    var it = q.iter();
-    while (it.next()) |entry| {
-        const e: Entity, const b: *comp.Busy = entry;
-        b.remaining -= res.time.dt * paceOf(w, &res.config, e);
-        if (b.remaining <= 0) {
-            done[n] = e;
-            n += 1;
-        }
-    }
-    for (done[0..n]) |e| {
-        const b = w.get(e, comp.Busy).?.*; // copy out before removing the slot
-        w.remove(e, comp.Busy);
-        switch (b.doing) {
-            // labor: draw, deposit, receipt
-            .labor => |id| actions.finish(w, e, res, id),
-            // capital: own the building, settle what it does, receipt
-            .build => |id| capital_sys.finish(w, e, res, id),
-        }
-    }
-}
+/// Every food good held, with what a unit of it counts for and how fast it spoils.
+const Foods = Query(.{ comp.Owner, comp.Food, Maybe(comp.Decay) });
 
-/// The pace agent `e` works at: its ration's, read off its metabolism and whether it holds food.
-fn paceOf(w: *const World, cfg: *const res_mod.Config, e: Entity) f32 {
-    const met = w.get(e, comp.Metabolism) orelse return 1;
-    return cfg.pace(met.rate, holdings.total(w, e, comp.Food) > 0);
+/// Eat `amount` of food out of the food goods `holder` holds, in place: the soonest-spoiling
+/// first (the highest `Decay`, one that does not decay last), then the most food per unit. It
+/// stops when no food is left.
+fn eat(foods: Foods, holder: Entity, amount: f32) void {
+    var left = amount;
+    while (left > 0) {
+        var best: ?struct { owner: *comp.Owner, per: f32, decay: f32 } = null;
+        var it = foods.iter();
+        while (it.next()) |entry| {
+            const owner: *comp.Owner, const food: *comp.Food, const spoils: ?*comp.Decay = entry;
+            if (owner.holder != holder or owner.amount <= 0 or food.v <= 0) continue;
+            const decay = if (spoils) |d| d.v else 0;
+            if (best) |b| if (decay < b.decay or (decay == b.decay and food.v <= b.per)) continue;
+            best = .{ .owner = owner, .per = food.v, .decay = decay };
+        }
+        const b = best orelse return;
+        if (b.owner.amount * b.per >= left) {
+            b.owner.amount -= left / b.per;
+            return;
+        }
+        left -= b.owner.amount * b.per;
+        b.owner.amount = 0;
+    }
 }
 
 /// Tag any actor whose `Vigor` has drained to zero as `Dead` — vigor `0` is death — and emit
@@ -165,22 +150,31 @@ pub fn mark_dead(
     }
 }
 
-/// Reap every entity tagged `Dead`, and the stacks it held. Collects ids first, then despawns:
-/// `despawn` swap-removes from the `Dead` storage this query iterates, so mutating mid-walk
-/// would shuffle the dense array and skip entities. Once the actor is gone, the UI
-/// (which queries it with `MaybeSingle`) shows the "start over" screen.
+/// Reap every entity tagged `Dead`, and the goods each held. Collects ids first, then despawns:
+/// `despawn` swap-removes from the storages these queries walk, so mutating mid-walk would
+/// shuffle a dense array and skip entities. Once the actor is gone, the UI (which queries it with
+/// `MaybeSingle`) shows the "start over" screen.
 pub fn despawn_dead(
     w: *World,
-    q: Query(.{ Entity, tag.Dead }),
+    dead: Query(.{ Entity, tag.Dead }),
+    goods: Query(.{ Entity, comp.Owner }),
 ) void {
-    var dead: [world.MAX_ENTITIES]Entity = undefined;
+    var gone: [ecs.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
-    var it = q.iter();
+    var it = dead.iter();
     while (it.next()) |entry| {
-        dead[n] = entry[0]; // entry = .{ Entity, *Dead }; we only need the id
+        gone[n] = entry[0]; // entry = .{ Entity, *Dead }; we only need the id
         n += 1;
     }
-    for (dead[0..n]) |e| @import("./stacks.zig").despawnWith(w, e);
+    var held = goods.iter();
+    while (held.next()) |entry| {
+        const e: Entity, const owner: *comp.Owner = entry;
+        if (n < gone.len and w.has(owner.holder, tag.Dead)) {
+            gone[n] = e;
+            n += 1;
+        }
+    }
+    for (gone[0..n]) |e| w.despawn(e);
 }
 
 // ============================ Tests ==========================================
@@ -207,48 +201,13 @@ fn larder() !roster.Catalog {
 /// An agent at `vigor` on `met`, holding `food` corn (`larder`'s, a food each).
 fn body(w: *World, cat: *const roster.Catalog, vigor: comp.Vigor, met: comp.Metabolism, food: f32) Entity {
     const e = w.spawn(.{ vigor, met, comp.Holdings{} });
-    @import("./stacks.zig").put(w, cat, e, .Corn, food);
+    if (food > 0) _ = roster.spawn_good(w, cat, tag.Corn, e, food);
     return e;
 }
 
 /// The food agent `e` holds.
 fn foodOf(w: *const World, e: Entity) f32 {
     return holdings.total(w, e, comp.Food);
-}
-
-/// Word the events the systems emitted, as the frame's log system does.
-fn logged(w: *World, res: *Resources) void {
-    ecs.run(w, res, @import("./log.zig").log);
-}
-
-test "resolve_busy ticks the work and resolves it exactly once, at completion" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = test_res(0);
-    res.catalog = try roster.load(std.testing.allocator, roster.shipped, null);
-    defer res.catalog.deinit();
-    res.time.dt = res_mod.hours_to_secs(2, res.config.secs_per_day); // 2h per tick
-    const forage = Id.of("forage").?; // 4h of work
-    const e = w.spawn(.{
-        comp.Vigor{ .v = 10, .max = 10 },
-        comp.Holdings{},
-        comp.Busy{ .doing = .{ .labor = forage }, .total = res_mod.hours_to_secs(4, res.config.secs_per_day), .remaining = res_mod.hours_to_secs(4, res.config.secs_per_day) },
-    });
-
-    ecs.run(&w, &res, resolve_busy); // 2h in — still working
-    logged(&w, &res);
-    try std.testing.expect(w.has(e, comp.Busy));
-    try std.testing.expectEqual(@as(usize, 0), res.sim.log.count);
-
-    ecs.run(&w, &res, resolve_busy); // 4h — done: deposit + receipt, Busy gone
-    logged(&w, &res);
-    try std.testing.expect(!w.has(e, comp.Busy));
-    try std.testing.expect(@import("../queries/holdings.zig").amount(&w, e, .Berries) >= 0);
-    try std.testing.expectEqual(@as(usize, 1), res.sim.log.count);
-
-    ecs.run(&w, &res, resolve_busy); // idle tick — nothing to resolve
-    logged(&w, &res);
-    try std.testing.expectEqual(@as(usize, 1), res.sim.log.count);
 }
 
 test "update_food rots a share of every food good held, not a flat amount, and nothing else" {
@@ -258,11 +217,10 @@ test "update_food rots a share of every food good held, not a flat amount, and n
     res.catalog = try larder();
     defer res.catalog.deinit();
     res.time.dt = res.config.secs_per_day / 1000; // a thousandth of a day
-    const put = @import("./stacks.zig").put;
     const e = w.spawn(.{comp.Holdings{}});
-    put(&w, &res.catalog, e, .Corn, 10);
-    put(&w, &res.catalog, e, .Fish, 3);
-    put(&w, &res.catalog, e, .Wood, 5);
+    _ = roster.spawn_good(&w, &res.catalog, tag.Corn, e, 10);
+    _ = roster.spawn_good(&w, &res.catalog, tag.Fish, e, 3);
+    _ = roster.spawn_good(&w, &res.catalog, tag.Wood, e, 5);
     for (0..1000) |_| ecs.run(&w, &res, update_food);
     // A tenth a day: 10 loses about one, 3 about 0.3 (compounding takes a hair less). Wood is no
     // food and keeps.
@@ -285,10 +243,10 @@ test "metabolize eats continuously, converting food to vigor (clamped at max)" {
     const e = body(&w, &res.catalog, .{ .v = 5, .max = 5 + res.config.regen(met.rate) * 0.15 }, met, eats * 1.5);
 
     ecs.run(&w, &res, metabolize);
-    logged(&w, &res);
     try std.testing.expectApproxEqAbs(eats * 0.5, foodOf(&w, e), 1e-5);
     try std.testing.expectApproxEqAbs(5 + res.config.regen(met.rate) / 10, w.get(e, comp.Vigor).?.v, 1e-4);
-    try std.testing.expectEqual(@as(usize, 0), res.sim.log.count); // nothing crossed
+    try std.testing.expectEqual(@as(usize, 0), res.events.len(events.BandCrossed)); // nothing crossed
+    try std.testing.expectEqual(@as(usize, 0), res.events.len(events.FoodRanOut));
 
     // The food covers half of the next tick: half its recovery, which reaches the ceiling.
     ecs.run(&w, &res, metabolize);
@@ -296,7 +254,7 @@ test "metabolize eats continuously, converting food to vigor (clamped at max)" {
     try std.testing.expectApproxEqAbs(w.get(e, comp.Vigor).?.max, w.get(e, comp.Vigor).?.v, 1e-4);
 
     // And a fed body at the ceiling stays there.
-    @import("./stacks.zig").set(&w, &res.catalog, e, .Corn, eats);
+    w.get(holdings.find(&w, e, .Corn).?, comp.Owner).?.amount = eats;
     ecs.run(&w, &res, metabolize);
     try std.testing.expectEqual(w.get(e, comp.Vigor).?.max, w.get(e, comp.Vigor).?.v);
 }
@@ -330,7 +288,7 @@ test "metabolize restores the share of a tick the food fed, and more food by eve
     try std.testing.expect(gain(&w, feast) - gain(&w, normal) < gain(&w, normal) - gain(&w, meager));
 }
 
-test "metabolize at feast eats the food to nothing and logs it running out" {
+test "metabolize at feast eats the food to nothing and says it ran out" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
@@ -339,17 +297,56 @@ test "metabolize at feast eats the food to nothing and logs it running out" {
     res.time.dt = res.config.secs_per_day;
     // Wants twice the normal day, finds one, in two goods.
     const e = body(&w, &res.catalog, .{ .v = 10, .max = 10 }, .{ .rate = 2.0 }, (comp.Metabolism{}).base_rate / 2);
-    @import("./stacks.zig").put(&w, &res.catalog, e, .Fish, (comp.Metabolism{}).base_rate / 2);
+    _ = roster.spawn_good(&w, &res.catalog, tag.Fish, e, (comp.Metabolism{}).base_rate / 2);
 
     ecs.run(&w, &res, metabolize);
-    logged(&w, &res);
     try std.testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Corn));
     try std.testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Fish));
     try std.testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v); // clamped at max
-    try std.testing.expectEqual(@as(usize, 1), res.sim.log.count); // "Your food has run out."
+    try std.testing.expectEqual(@as(usize, 1), res.events.len(events.FoodRanOut));
 }
 
-test "metabolize starves vigor down with no food, and its crossings log the thresholds" {
+test "metabolize eats the soonest-spoiling food first, then the most food per unit, and another's food never" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = test_res(0);
+    res.catalog = roster.Catalog.init(std.testing.allocator);
+    defer res.catalog.deinit();
+    try res.catalog.load_goods(
+        \\.{
+        \\    .{ .name = "Berries", .attr = .{ .good = true, .food = 0.2, .decay = 0.5 }, .effects = null, .copy = null },
+        \\    .{ .name = "Fish", .attr = .{ .good = true, .food = 1.0, .decay = 0.3 }, .effects = null, .copy = null },
+        \\    .{ .name = "Corn", .attr = .{ .good = true, .food = 0.5 }, .effects = null, .copy = null },
+        \\    .{ .name = "Flour", .attr = .{ .good = true, .food = 2.0 }, .effects = null, .copy = null },
+        \\}
+    , null);
+    const cat = &res.catalog;
+    res.time.dt = res.config.secs_per_day; // a day at the normal ration
+    const met = comp.Metabolism{ .rate = 1.0 };
+    const day = met.base_rate; // what the day eats
+    const e = w.spawn(.{ comp.Vigor{ .v = 5, .max = 10 }, met, comp.Holdings{} });
+    _ = roster.spawn_good(&w, cat, tag.Corn, e, 100);
+    _ = roster.spawn_good(&w, cat, tag.Flour, e, 100);
+    _ = roster.spawn_good(&w, cat, tag.Fish, e, 100);
+    _ = roster.spawn_good(&w, cat, tag.Berries, e, 1); // 0.2 food: the first to go, whole
+    const other = w.spawn(.{comp.Holdings{}});
+    _ = roster.spawn_good(&w, cat, tag.Berries, other, 7);
+
+    ecs.run(&w, &res, metabolize);
+    try std.testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Berries)); // spoils fastest
+    try std.testing.expectApproxEqAbs(100 - (day - 0.2), holdings.amount(&w, e, .Fish), 1e-4); // then the fish
+    try std.testing.expectEqual(@as(f32, 100), holdings.amount(&w, e, .Corn)); // what never spoils waits
+    try std.testing.expectEqual(@as(f32, 100), holdings.amount(&w, e, .Flour));
+    try std.testing.expectEqual(@as(f32, 7), holdings.amount(&w, other, .Berries));
+
+    // With nothing that spoils left, the most food per unit goes first: flour before corn.
+    w.get(holdings.find(&w, e, .Fish).?, comp.Owner).?.amount = 0;
+    ecs.run(&w, &res, metabolize);
+    try std.testing.expectApproxEqAbs(100 - day / 2.0, holdings.amount(&w, e, .Flour), 1e-4);
+    try std.testing.expectEqual(@as(f32, 100), holdings.amount(&w, e, .Corn));
+}
+
+test "metabolize starves vigor down with no food, and says each band it crosses" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
@@ -358,15 +355,16 @@ test "metabolize starves vigor down with no food, and its crossings log the thre
     res.time.dt = res.config.secs_per_day;
     const e = body(&w, &res.catalog, .{ .v = 5, .max = 10 }, .{ .rate = 1.0 }, 0);
 
-    ecs.run(&w, &res, metabolize); // 5 → 1 (starve 4/day at the normal ration): crosses weak (3.5) and starving (1.2)
-    logged(&w, &res);
+    ecs.run(&w, &res, metabolize); // 5 → 1 (starve 4/day at the normal ration): across weak (3.5) and starving (1.2)
     try std.testing.expectEqual(@as(f32, 1), w.get(e, comp.Vigor).?.v);
-    try std.testing.expectEqual(@as(usize, 2), res.sim.log.count);
+    var cursor: u64 = 0;
+    const crossed = res.events.readerAt(events.BandCrossed, &cursor);
+    try std.testing.expectEqual(events.BandCrossed{ .agent = e, .from = .alive, .to = .spent }, crossed.next().?);
+    try std.testing.expect(crossed.next() == null);
 
-    ecs.run(&w, &res, metabolize); // 1 → 0 (clamped), no re-logging — mark_dead's turn
-    logged(&w, &res);
+    ecs.run(&w, &res, metabolize); // 1 → 0 (clamped), the band unchanged — mark_dead's turn
     try std.testing.expectEqual(@as(f32, 0), w.get(e, comp.Vigor).?.v);
-    try std.testing.expectEqual(@as(usize, 2), res.sim.log.count);
+    try std.testing.expectEqual(@as(usize, 1), res.events.len(events.BandCrossed));
 }
 
 test "no food drains vigor in proportion to the ration: a feast starves faster than scraps" {
@@ -388,33 +386,25 @@ test "no food drains vigor in proportion to the ration: a feast starves faster t
     try std.testing.expectApproxEqAbs(10 - 2.0 * per_day, w.get(lavish, comp.Vigor).?.v, 1e-5);
 }
 
-test "resolve_busy works a job off at the pace the body's ration keeps" {
+test "mark_dead tags a body at vigor zero once, and despawn_dead reaps it with the goods it held" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
     res.catalog = try larder();
     defer res.catalog.deinit();
-    const total: f32 = 100;
-    res.time.dt = total / 2; // half the job at the normal pace
-    const job = comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = total, .remaining = total };
-    const put = @import("./stacks.zig").put;
-    const normal = w.spawn(.{ job, comp.Metabolism{ .rate = 1.0 } });
-    const meager = w.spawn(.{ job, comp.Metabolism{ .rate = res.config.metabolism_rate_min } });
-    const feast = w.spawn(.{ job, comp.Metabolism{ .rate = 2.0 } });
-    for ([_]Entity{ normal, meager, feast }) |fed| put(&w, &res.catalog, fed, .Corn, 50);
-    const unfed = w.spawn(.{ job, comp.Metabolism{ .rate = 2.0 } });
-    const bodiless = w.spawn(.{job}); // no metabolism: the normal pace
+    const cat = &res.catalog;
+    const dying = body(&w, cat, .{ .v = 0, .max = 10 }, .{}, 3);
+    const wood = roster.spawn_good(&w, cat, tag.Wood, dying, 2).?;
+    const living = body(&w, cat, .{ .v = 4, .max = 10 }, .{}, 5);
 
-    ecs.run(&w, &res, resolve_busy);
-    const left = struct {
-        fn of(wld: *World, e: Entity) f32 {
-            return wld.get(e, comp.Busy).?.remaining;
-        }
-    }.of;
-    try std.testing.expectApproxEqAbs(total / 2, left(&w, normal), 1e-3);
-    try std.testing.expectApproxEqAbs(total / 2, left(&w, bodiless), 1e-3);
-    const slowest = res.config.pace(res.config.metabolism_rate_min, true);
-    try std.testing.expectApproxEqAbs(total - total / 2 * slowest, left(&w, meager), 1e-3);
-    try std.testing.expectEqual(left(&w, meager), left(&w, unfed)); // a feast with nothing to eat is the slowest pace
-    try std.testing.expect(left(&w, feast) < left(&w, normal) and left(&w, normal) < left(&w, meager));
+    ecs.run(&w, &res, mark_dead);
+    ecs.run(&w, &res, mark_dead); // already tagged: said once
+    try std.testing.expect(w.has(dying, tag.Dead) and !w.has(living, tag.Dead));
+    try std.testing.expectEqual(@as(usize, 1), res.events.len(events.Died));
+
+    ecs.run(&w, &res, despawn_dead);
+    try std.testing.expect(!w.has(dying, comp.Vigor));
+    try std.testing.expect(!w.has(wood, comp.Owner)); // what it held went with it
+    try std.testing.expect(holdings.find(&w, dying, .Corn) == null);
+    try std.testing.expectEqual(@as(f32, 5), holdings.amount(&w, living, .Corn)); // another's goods stay
 }

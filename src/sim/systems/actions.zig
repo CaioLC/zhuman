@@ -1,5 +1,8 @@
-//! Actions: the `begin` and `cancel` handlers. `begin` pays for the work and starts it, `finish`
-//! draws and deposits its yield, and `abandon` gives up the work in progress
+//! Actions: an agent's work, from its beginning to its end. `begin` pays for the work an
+//! `ActionBegin` names and starts it, labor or a build; `cancel` gives it up on an
+//! `ActionCancelRequest`; `resolve_busy` works it off as time passes and finishes it. What the
+//! work yields and what a cancel salvages are `Deposit`s, which the `holdings` system lands at
+//! the start of the next tick.
 
 const std = @import("std");
 const testing = std.testing;
@@ -16,17 +19,16 @@ const Without = world.Without;
 const Tag = world.Tag;
 const events = @import("../events.zig");
 const roster = @import("../formats/roster.zig");
+const dist = @import("../kernel/dist.zig");
 const text = @import("../kernel/text.zig");
 const Id = text.Id;
 const actions = @import("../queries/actions.zig");
+const capital = @import("../queries/capital.zig");
 const effects = @import("../queries/effects.zig");
 const holdings = @import("../queries/holdings.zig");
-const ledger = @import("../queries/ledger.zig");
 const res_mod = @import("../res.zig");
 const Resources = res_mod.Resources;
 const Band = res_mod.Band;
-const ledger_sys = @import("./ledger.zig");
-const stacks_sys = @import("./stacks.zig");
 
 const Receipt = @FieldType(events.ActionDone, "receipt");
 
@@ -61,7 +63,7 @@ pub fn begin(
         const price = if (build) effects.price(r, sim.difficulty) else effects.terms(r, sim.difficulty).cost;
         const doing: comp.Busy.Doing = if (build) .{ .build = it.recipe } else .{ .labor = it.recipe };
         if (roster.generator_of(cat, r.id) != null or !gatesPass(w, e, cat, r) or
-            price.energy >= vigor.v or !ledger.affords(w, e, cat, &price, 1))
+            price.energy >= vigor.v or !holdings.affords(w, e, cat, &price, 1))
         {
             _ = write_action_err.push(.{ .entity = e, .recipe = it.recipe });
             continue;
@@ -72,9 +74,10 @@ pub fn begin(
         vigor.v -= price.energy;
         const weary = Band.wearied(Band.crossing(was, cfg.condition(vigor.v / vigor.max)));
         const paid = pay(w, e, cat, &price, 1);
-        if (ledger.hasGood(&paid)) _ = write_goods_changed.push(.{ .agent = e });
+        if (holdings.hasGood(&paid)) _ = write_goods_changed.push(.{ .agent = e });
 
-        // Start the work; its yield lands when `finish` resolves it, the recipe's hours later.
+        // Start the work; its yield is deposited when `resolve_busy` finishes it, the recipe's
+        // hours later.
         const total = res_mod.hours_to_secs(price.hours, cfg.secs_per_day);
         w.add(e, comp.Busy{ .doing = doing, .total = total, .remaining = total });
         if (player != null) {
@@ -99,9 +102,9 @@ fn gatesPass(w: *const World, e: Entity, cat: *const roster.Catalog, r: *const r
 
 /// Pay `cost` at `scale` from what agent `e` holds, in place, and return the goods it took: each
 /// item line first, so a stockpile cannot spend a good a line names, then each stockpile
-/// (`ledger_sys.spend`). The energy is the body's, paid by the caller, and the hours the clock's.
-/// The caller has checked `ledger.affords`. A line naming no good of the catalog is passed over.
-pub fn pay(w: *World, e: Entity, cat: *const roster.Catalog, cost: *const roster.Cost, scale: f32) Receipt {
+/// (`spend`). The energy is the body's, paid by `begin`, and the hours the clock's. `begin` has
+/// checked `holdings.affords`. A line naming no good of the catalog is passed over.
+fn pay(w: *World, e: Entity, cat: *const roster.Catalog, cost: *const roster.Cost, scale: f32) Receipt {
     var r = Receipt{};
     for (cost.items) |it| {
         const g = roster.find_good_named(cat, it.name) orelse continue;
@@ -115,76 +118,157 @@ pub fn pay(w: *World, e: Entity, cat: *const roster.Catalog, cost: *const roster
     inline for (@typeInfo(roster.Cost).@"struct".field_names) |field| {
         if (comptime (@FieldType(roster.Cost, field) != f32 or std.mem.eql(u8, field, "energy") or std.mem.eql(u8, field, "hours"))) continue;
         const n = @field(cost, field);
-        if (n > 0) ledger_sys.spend(w, e, cat, @field(comp, text.pascal(field)), n * scale, &r);
+        if (n > 0) spend(w, e, cat, @field(comp, text.pascal(field)), n * scale, &r);
     }
     return r;
 }
 
-/// Abandon the work in progress of each `ActionCancelRequest`'s agent (`abandon`).
+/// Spend `amount` of the stockpile `C` counts (`comp.Food` for food) across the goods `e` holds
+/// that carry it, in place: soonest-spoiling first (the highest `Decay`, one that does not decay
+/// last), then the most per unit. Each good it takes is a line of `r`. It stops when nothing that
+/// counts is left.
+fn spend(w: *World, e: Entity, cat: *const roster.Catalog, comptime C: type, amount: f32, r: *Receipt) void {
+    var left = amount;
+    while (left > 0) {
+        var best: ?struct { owner: *comp.Owner, per: f32, decay: f32, good: Tag } = null;
+        for (cat.goods) |*g| {
+            if (g.component(C) == null) continue;
+            const t = roster.tag_of(g);
+            const ge = holdings.find(w, e, t) orelse continue;
+            const owner = w.get(ge, comp.Owner).?;
+            const per = (w.get(ge, C) orelse continue).v;
+            if (owner.amount <= 0 or per <= 0) continue;
+            const decay = if (w.get(ge, comp.Decay)) |d| d.v else 0;
+            if (best) |b| if (decay < b.decay or (decay == b.decay and per <= b.per)) continue;
+            best = .{ .owner = owner, .per = per, .decay = decay, .good = t };
+        }
+        const b = best orelse return;
+        if (b.owner.amount * b.per >= left) {
+            const units = left / b.per;
+            b.owner.amount -= units;
+            r.add(b.good, units);
+            return;
+        }
+        r.add(b.good, b.owner.amount);
+        left -= b.owner.amount * b.per;
+        b.owner.amount = 0;
+    }
+}
+
+/// Give up the work in progress of each `ActionCancelRequest`'s agent, labor or a build: free the
+/// body, deposit `Config.cancel_refund` of the item lines of the recipe's cost at the run's
+/// difficulty now (a verb's terms, a build's price), and write `ActionCancelConfirmed` with what
+/// comes back. No stockpile comes back, since which goods paid it was the payment's choice, and
+/// the energy and every hour already spent are gone: this is an exit, not an undo. The refund is
+/// flat rather than prorated because the cost is charged in full at the begin and nothing draws
+/// it down over time. A recipe the roster no longer has salvages nothing, and an idle body is
+/// passed over.
 pub fn cancel(
     w: *World,
-    res: *Resources,
-    action_cancel_requests: world.EventReader(events.ActionCancelRequest, .actions),
+    q: Query(.{comp.Busy}),
+    cat: *const roster.Catalog,
+    cfg: *const res_mod.Config,
+    sim: *const res_mod.Sim,
+    read_action_cancel: world.EventReader(events.ActionCancelRequest, .actions),
+    write_action_cancelled: world.EventWriter(events.ActionCancelConfirmed),
+    write_deposit: world.EventWriter(events.Deposit),
+    write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    while (action_cancel_requests.next()) |it| _ = abandon(w, it.entity, res);
-}
-
-/// The **finish** half: draw each yield (the spread *is* the risk — no separate success roll),
-/// deposit, and emit `ActionDone` with the receipt; a good that lands is a `GoodsChanged`. A verb
-/// lost mid-task (the tool was sold while fishing, or a roster reload dropped the recipe) finishes
-/// as nothing: no yield and no event.
-pub fn finish(w: *World, e: Entity, res: *Resources, id: Id) void {
-    const cat = &res.catalog;
-    const r = roster.find_recipe(cat, id.slice());
-    const v = (if (r) |rec| actions.verbOf(w, e, cat, rec, res.sim.difficulty) else null) orelse return;
-    // Which of the goods the verb yields the agent held none of, so the first to land is news.
-    var none: [Receipt.capacity]?Tag = @splat(null);
-    for (v.output.items, 0..) |it, k| {
-        if (k == none.len) break;
-        const g = roster.find_good_named(cat, it.name) orelse continue;
-        const t = roster.tag_of(g);
-        if (holdings.amount(w, e, t) == 0) none[k] = t;
-    }
-    const receipt = ledger_sys.draw(w, e, cat, &v.output, v.yield, res.random(), 1, 1);
-    if (ledger.hasGood(&receipt)) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
-    var first_good: ?Tag = null;
-    for (none) |maybe| if (maybe) |t| if (holdings.amount(w, e, t) > 0) {
-        first_good = t;
-        break;
-    };
-    _ = res.events.writer(events.ActionDone).push(.{
-        .entity = e,
-        .doing = .{ .labor = id },
-        .receipt = receipt,
-        .first_good = first_good,
-    });
-}
-
-/// Abandon the work in progress, labor or a build: salvage `config.cancel_refund` of the item
-/// lines of the recipe's cost at the run's difficulty now (a verb's terms, a build's price;
-/// `ledger_sys.refund` gives no stockpile back, since which goods paid it was the payment's
-/// choice), and free the body. The energy and every hour already spent are gone: this is an
-/// exit, not an undo. The refund is flat rather than prorated because the cost is charged in full
-/// at the begin and nothing draws it down over time. A recipe the roster no longer has salvages
-/// nothing. Emits `ActionCancelConfirmed` with what came back and returns true; on an idle body it
-/// changes nothing and returns false.
-fn abandon(w: *World, e: Entity, res: *Resources) bool {
-    const doing = (w.get(e, comp.Busy) orelse return false).doing;
-    const cat = &res.catalog;
-    const id = switch (doing) {
-        inline else => |r| r,
-    };
-    const refund = if (roster.find_recipe(cat, id.slice())) |r| blk: {
-        const cost = switch (doing) {
-            .labor => effects.terms(r, res.sim.difficulty).cost,
-            .build => effects.price(r, res.sim.difficulty),
+    while (read_action_cancel.next()) |it| {
+        const e = it.entity;
+        const doing = (q.get(e) orelse continue).doing;
+        const id = switch (doing) {
+            inline else => |r| r,
         };
-        break :blk ledger_sys.refund(w, e, cat, &cost, res.config.cancel_refund);
-    } else Receipt{};
-    w.remove(e, comp.Busy);
-    if (ledger.hasGood(&refund)) _ = res.events.writer(events.GoodsChanged).push(.{ .agent = e });
-    _ = res.events.writer(events.ActionCancelConfirmed).push(.{ .entity = e, .recipe = id, .refund = refund });
-    return true;
+        const refund = if (roster.find_recipe(cat, id.slice())) |r| blk: {
+            const cost = switch (doing) {
+                .labor => effects.terms(r, sim.difficulty).cost,
+                .build => effects.price(r, sim.difficulty),
+            };
+            break :blk holdings.receiptOf(cat, &cost, cfg.cancel_refund);
+        } else Receipt{};
+        w.remove(e, comp.Busy);
+        for (refund.slice()) |line| _ = write_deposit.push(.{ .holder = e, .good = line.good, .amount = line.qty });
+        if (holdings.hasGood(&refund)) _ = write_goods_changed.push(.{ .agent = e });
+        _ = write_action_cancelled.push(.{ .entity = e, .recipe = id, .refund = refund });
+    }
+}
+
+/// Work off every work in progress, at the pace the body's eating keeps (`Config.pace`: the hours
+/// a job is authored at are its hours at the normal ration, and a body with no metabolism works
+/// at that pace), and finish the ones whose time is up: drop the `Busy`, deposit what the work
+/// yields and write `ActionDone` with the receipt. A good on its way is a `GoodsChanged`.
+///
+/// Labor draws each good of its output at the run's difficulty (the spread *is* the risk: no
+/// separate success roll), and names the first good the agent held none of. A build deposits one
+/// unit of the building its recipe raises and says how many the agent then owns. Work whose
+/// recipe is gone (a roster reload dropped it), labor the agent no longer holds the verb of, and
+/// a build whose recipe raises nothing finish as nothing: no deposit and no event.
+///
+/// Collect-then-apply: finishing removes from the storage this query walks. Runs after
+/// `metabolize` (the body pays its keep while working) and before `mark_dead`.
+pub fn resolve_busy(
+    w: *World,
+    q: Query(.{ Entity, comp.Busy, Maybe(comp.Metabolism) }),
+    cat: *const roster.Catalog,
+    cfg: *const res_mod.Config,
+    sim: *res_mod.Sim,
+    time: *const res_mod.Time,
+    write_action_done: world.EventWriter(events.ActionDone),
+    write_deposit: world.EventWriter(events.Deposit),
+    write_goods_changed: world.EventWriter(events.GoodsChanged),
+) void {
+    var done: [world.MAX_ENTITIES]Entity = undefined;
+    var n: usize = 0;
+    var it = q.iter();
+    while (it.next()) |entry| {
+        const e: Entity, const b: *comp.Busy, const met: ?*comp.Metabolism = entry;
+        const pace = if (met) |m| cfg.pace(m.rate, holdings.total(w, e, comp.Food) > 0) else 1;
+        b.remaining -= time.dt * pace;
+        if (b.remaining <= 0) {
+            done[n] = e;
+            n += 1;
+        }
+    }
+    for (done[0..n]) |e| {
+        const doing = w.get(e, comp.Busy).?.doing; // copied out before the slot goes
+        w.remove(e, comp.Busy);
+        const id = switch (doing) {
+            inline else => |named| named,
+        };
+        const r = roster.find_recipe(cat, id.slice()) orelse continue;
+        switch (doing) {
+            .labor => {
+                const v = actions.verbOf(w, e, cat, r, sim.difficulty) orelse continue;
+                var receipt = Receipt{};
+                var first_good: ?Tag = null;
+                for (v.output.items) |line| {
+                    const g = roster.find_good_named(cat, line.name) orelse continue;
+                    const t = roster.tag_of(g);
+                    const amount = dist.sample(line.draw.scaledBy(v.yield), sim.prng.random());
+                    receipt.add(t, amount);
+                    if (amount <= 0) continue;
+                    if (first_good == null and holdings.amount(w, e, t) == 0) first_good = t;
+                    _ = write_deposit.push(.{ .holder = e, .good = t, .amount = amount });
+                }
+                if (holdings.hasGood(&receipt)) _ = write_goods_changed.push(.{ .agent = e });
+                _ = write_action_done.push(.{ .entity = e, .doing = doing, .receipt = receipt, .first_good = first_good });
+            },
+            .build => {
+                const t = roster.tag_of(roster.raises(cat, r) orelse continue);
+                var receipt = Receipt{};
+                receipt.add(t, 1);
+                _ = write_deposit.push(.{ .holder = e, .good = t, .amount = 1 });
+                _ = write_action_done.push(.{
+                    .entity = e,
+                    .doing = doing,
+                    .receipt = receipt,
+                    .owned = capital.buildingCount(w, e, t) + 1, // the unit on its way among them
+                });
+                _ = write_goods_changed.push(.{ .agent = e });
+            },
+        }
+    }
 }
 
 // ============================ Tests ==========================================
@@ -198,6 +282,26 @@ fn only(res: *Resources, comptime T: type) ?T {
     return first;
 }
 
+/// The last live event of `T`, or null when there is none.
+fn last(res: *Resources, comptime T: type) ?T {
+    var cursor: u64 = 0;
+    const r = res.events.readerAt(T, &cursor);
+    var out: ?T = null;
+    while (r.next()) |ev| out = ev;
+    return out;
+}
+
+/// How much of the good tagged `good` the live `Deposit`s bring `holder`.
+fn deposited(res: *Resources, holder: Entity, good: Tag) f32 {
+    var cursor: u64 = 0;
+    const r = res.events.readerAt(events.Deposit, &cursor);
+    var sum: f32 = 0;
+    while (r.next()) |d| {
+        if (d.holder == holder and d.good == good) sum += d.amount;
+    }
+    return sum;
+}
+
 /// The simulation's resources with the shipped catalog. The prng is seeded fixed so a test's
 /// draws are reproducible. The caller deinits the catalog.
 fn test_res() !Resources {
@@ -207,15 +311,10 @@ fn test_res() !Resources {
     };
 }
 
-/// Word the events emitted so far, as the frame's log system does.
-fn logged(w: *World, res: *Resources) void {
-    world.run(w, res, @import("./log.zig").log);
-}
-
 /// The player, with `vigor` and `materials` of wood; Forage, which has no gate, is its.
 fn spawn_agent(w: *World, res: *Resources, vigor: f32, materials: f32) Entity {
-    const e = w.spawn(.{ comp.Vigor{ .v = vigor, .max = 10 }, comp.Holdings{}, tag.Player{} });
-    if (materials > 0) stacks_sys.put(w, &res.catalog, e, .Wood, materials);
+    const e = w.spawn(.{ comp.Vigor{ .v = vigor, .max = @max(vigor, 10) }, comp.Holdings{}, tag.Player{} });
+    if (materials > 0) _ = roster.spawn_good(w, &res.catalog, tag.Wood, e, materials);
     return e;
 }
 
@@ -225,7 +324,19 @@ fn beginAs(w: *World, res: *Resources, e: Entity, id: []const u8) void {
     world.run(w, res, begin);
 }
 
-test "begin pays upfront and starts the work silently; finish deposits and logs the one line" {
+/// Write `ActionCancelRequest` for agent `e`, and run the handler.
+fn cancelAs(w: *World, res: *Resources, e: Entity) void {
+    _ = res.events.writer(events.ActionCancelRequest).push(.{ .entity = e });
+    world.run(w, res, cancel);
+}
+
+/// Let every work in progress run out: one tick longer than any job.
+fn workOff(w: *World, res: *Resources) void {
+    res.time.dt = res.config.secs_per_day * 1000;
+    world.run(w, res, resolve_busy);
+}
+
+test "begin pays upfront and starts the work; done, its yield is deposited and ActionDone says what" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
@@ -234,29 +345,88 @@ test "begin pays upfront and starts the work silently; finish deposits and logs 
     const e = spawn_agent(&w, &res, 10, 0);
 
     beginAs(&w, &res, e, "forage");
-    logged(&w, &res);
 
     // Paid and busy — but nothing delivered yet.
     try testing.expectApproxEqAbs(@as(f32, 8.3), w.get(e, comp.Vigor).?.v, 1e-5); // 10 − 1.7 energy
     const b = w.get(e, comp.Busy).?;
     try testing.expect(b.isLabor("forage"));
     try testing.expectEqual(res_mod.hours_to_secs(4, res.config.secs_per_day), b.total); // Forage's 4h
-    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Berries)); // no deposit
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Deposit)); // no deposit
     try testing.expect(res.sim.tutorial_done); // a successful begin sets run-progression memory
+    const begun = only(&res, events.ActionBegun).?;
+    try testing.expectApproxEqAbs(@as(f32, 1.7), begun.energy, 1e-5);
+    try testing.expect(!begun.weary);
 
     // A second begin while busy must refuse, leaving no trace.
     beginAs(&w, &res, e, "forage");
     try testing.expect(only(&res, events.ActionError) != null);
     try testing.expectApproxEqAbs(@as(f32, 8.3), w.get(e, comp.Vigor).?.v, 1e-5); // unpaid
 
-    logged(&w, &res);
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count); // the payment, as the work begins
-    try testing.expectEqualStrings("You spent 1.7e.", res.sim.log.get(0).text());
-    finish(&w, e, &res, b.doing.labor);
-    logged(&w, &res);
-    try testing.expect(holdings.amount(&w, e, .Berries) >= 0); // yield deposited (≥ 0 draw)
-    try testing.expectEqual(@as(usize, 2), res.sim.log.count); // and the yield, as it finishes
-    try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You gathered "));
+    // Done: the body is free, and each good of the receipt is on its way to the holder.
+    workOff(&w, &res);
+    try testing.expect(!w.has(e, comp.Busy));
+    const done = only(&res, events.ActionDone).?;
+    try testing.expect(done.doing.labor.is("forage"));
+    try testing.expect(done.receipt.slice().len > 0);
+    for (done.receipt.slice()) |line| try testing.expectEqual(line.qty, deposited(&res, e, line.good));
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Berries)); // `holdings` lands it next tick
+}
+
+test "resolve_busy works a job off and finishes it exactly once, at completion" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    res.time.dt = res_mod.hours_to_secs(2, res.config.secs_per_day); // 2h per tick
+    const total = res_mod.hours_to_secs(4, res.config.secs_per_day); // 4h of work
+    const e = w.spawn(.{
+        comp.Vigor{ .v = 10, .max = 10 },
+        comp.Holdings{},
+        comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = total, .remaining = total },
+    });
+
+    world.run(&w, &res, resolve_busy); // 2h in — still working
+    try testing.expect(w.has(e, comp.Busy));
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.ActionDone));
+
+    world.run(&w, &res, resolve_busy); // 4h — done: the receipt, and the Busy gone
+    try testing.expect(!w.has(e, comp.Busy));
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.ActionDone));
+
+    world.run(&w, &res, resolve_busy); // idle tick — nothing to finish
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.ActionDone));
+}
+
+test "resolve_busy works a job off at the pace the body's ration keeps" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = Resources{ .catalog = roster.Catalog.init(std.testing.allocator) };
+    defer res.catalog.deinit();
+    try res.catalog.load_goods(
+        \\.{ .{ .name = "Corn", .attr = .{ .good = true, .food = 1.0 }, .effects = null, .copy = null } }
+    , null);
+    const total: f32 = 100;
+    res.time.dt = total / 2; // half the job at the normal pace
+    const job = comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = total, .remaining = total };
+    const normal = w.spawn(.{ job, comp.Metabolism{ .rate = 1.0 } });
+    const meager = w.spawn(.{ job, comp.Metabolism{ .rate = res.config.metabolism_rate_min } });
+    const feast = w.spawn(.{ job, comp.Metabolism{ .rate = 2.0 } });
+    for ([_]Entity{ normal, meager, feast }) |fed| _ = roster.spawn_good(&w, &res.catalog, tag.Corn, fed, 50);
+    const unfed = w.spawn(.{ job, comp.Metabolism{ .rate = 2.0 } });
+    const bodiless = w.spawn(.{job}); // no metabolism: the normal pace
+
+    world.run(&w, &res, resolve_busy);
+    const left = struct {
+        fn of(wld: *World, e: Entity) f32 {
+            return wld.get(e, comp.Busy).?.remaining;
+        }
+    }.of;
+    try testing.expectApproxEqAbs(total / 2, left(&w, normal), 1e-3);
+    try testing.expectApproxEqAbs(total / 2, left(&w, bodiless), 1e-3);
+    const slowest = res.config.pace(res.config.metabolism_rate_min, true);
+    try testing.expectApproxEqAbs(total - total / 2 * slowest, left(&w, meager), 1e-3);
+    try testing.expectEqual(left(&w, meager), left(&w, unfed)); // a feast with nothing to eat is the slowest pace
+    try testing.expect(left(&w, feast) < left(&w, normal) and left(&w, normal) < left(&w, meager));
 }
 
 test "quote: not held, then short, ready, energy, weary quality, busy" {
@@ -268,12 +438,12 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     const e = spawn_agent(&w, &res, 10, 0);
     const fish = roster.find_recipe(cat, "go_fish").?;
     try testing.expect(actions.quote(&w, e, cat, res.config, .temperate, fish) == null); // no rod
-    stacks_sys.set(&w, cat, e, .FishingRod, 1);
+    _ = roster.spawn_good(&w, cat, tag.FishingRod, e, 1);
     const q = actions.quote(&w, e, cat, res.config, .temperate, fish).?;
     try testing.expectEqual(actions.Standing.short, q.standing); // the bait
     try testing.expectEqual(@as(f32, 1.0), q.quality);
 
-    stacks_sys.put(&w, cat, e, .Wood, 0.2); // exactly the bait — spendable to 0
+    _ = roster.spawn_good(&w, cat, tag.Wood, e, 0.2); // exactly the bait — spendable to 0
     try testing.expect(actions.quote(&w, e, cat, res.config, .temperate, fish).?.ready());
     w.get(e, comp.Vigor).?.v = 3.0; // exactly the price — strict gate refuses
     try testing.expectEqual(actions.Standing.energy, actions.quote(&w, e, cat, res.config, .temperate, fish).?.standing);
@@ -283,7 +453,7 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     try testing.expectEqual(actions.Standing.busy, actions.quote(&w, e, cat, res.config, .temperate, fish).?.standing);
 }
 
-test "begin warns once when its own toll crosses into weakness" {
+test "begin says so when its own toll crosses into weakness" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
@@ -291,11 +461,8 @@ test "begin warns once when its own toll crosses into weakness" {
     const e = spawn_agent(&w, &res, 4, 0); // 40% — paying 1.7 lands at 23%, across the WEARY line
 
     beginAs(&w, &res, e, "forage");
-    logged(&w, &res);
     try testing.expectApproxEqAbs(@as(f32, 2.3), w.get(e, comp.Vigor).?.v, 1e-5); // 4 − 1.7
-    try testing.expectEqual(@as(usize, 2), res.sim.log.count); // the payment, then the weakness warning
-    try testing.expectEqualStrings("You spent 1.7e.", res.sim.log.get(1).text());
-    try testing.expectEqualStrings("You feel weak. Work will yield less.", res.sim.log.get(0).text());
+    try testing.expect(only(&res, events.ActionBegun).?.weary);
 }
 
 test "begin refuses when energy would hit zero, leaving no trace" {
@@ -306,32 +473,29 @@ test "begin refuses when energy would hit zero, leaving no trace" {
     const e = spawn_agent(&w, &res, 1.7, 0); // exactly the price — strict gate must refuse
 
     beginAs(&w, &res, e, "forage");
-    logged(&w, &res);
     try testing.expect(only(&res, events.ActionError) != null);
 
     try testing.expectApproxEqAbs(@as(f32, 1.7), w.get(e, comp.Vigor).?.v, 1e-5); // unpaid
     try testing.expect(!w.has(e, comp.Busy)); // no work started
-    try testing.expectEqual(@as(usize, 0), res.sim.log.count); // no lines
+    try testing.expect(only(&res, events.ActionBegun) == null);
     try testing.expect(!res.sim.tutorial_done); // a refused action records no progress
 }
 
-test "a stockpile is paid at begin in the goods that count toward it, and the line names them" {
+test "a stockpile is paid at begin in the goods that count toward it, and the receipt names them" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
     const e = spawn_agent(&w, &res, 10, 3);
-    stacks_sys.set(&w, &res.catalog, e, .FishingRod, 1);
+    _ = roster.spawn_good(&w, &res.catalog, tag.FishingRod, e, 1);
     beginAs(&w, &res, e, "go_fish");
-    logged(&w, &res);
     try testing.expectApproxEqAbs(@as(f32, 2.8), holdings.amount(&w, e, .Wood), 1e-5); // the bait
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expectEqualStrings("You spent 3.0e 0.2 Wood.", res.sim.log.get(0).text());
-    const b = w.get(e, comp.Busy).?.*;
-    finish(&w, e, &res, b.doing.labor);
-    logged(&w, &res);
-    try testing.expectEqual(@as(usize, 2), res.sim.log.count);
-    try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You gathered "));
+    const begun = only(&res, events.ActionBegun).?;
+    try testing.expectApproxEqAbs(@as(f32, 3.0), begun.energy, 1e-5);
+    try testing.expectEqual(@as(usize, 1), begun.paid.slice().len);
+    try testing.expectEqual(Tag.Wood, begun.paid.slice()[0].good);
+    try testing.expectApproxEqAbs(@as(f32, 0.2), begun.paid.slice()[0].qty, 1e-5);
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.GoodsChanged));
 }
 
 test "a verb lost mid-task finishes as nothing" {
@@ -341,10 +505,25 @@ test "a verb lost mid-task finishes as nothing" {
     defer res.catalog.deinit();
     const e = spawn_agent(&w, &res, 10, 0);
     // Never held the rod: the busy marker is stale, and finishing it must not crash.
-    finish(&w, e, &res, Id.of("go_fish").?);
-    logged(&w, &res);
+    w.add(e, comp.Busy{ .doing = .{ .labor = Id.of("go_fish").? }, .total = 1, .remaining = 0 });
+    world.run(&w, &res, resolve_busy);
+    try testing.expect(!w.has(e, comp.Busy));
     try testing.expect(only(&res, events.ActionDone) == null);
-    try testing.expectEqual(@as(usize, 0), res.sim.log.count);
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Deposit));
+}
+
+test "work whose recipe is gone finishes as nothing" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    const e = spawn_agent(&w, &res, 10, 0);
+    w.add(e, comp.Busy{ .doing = .{ .build = Id.of("make_nothing").? }, .total = 1, .remaining = 0 });
+    world.run(&w, &res, resolve_busy);
+    try testing.expect(!w.has(e, comp.Busy));
+    try testing.expect(only(&res, events.ActionDone) == null);
+    try testing.expect(only(&res, events.GoodsChanged) == null);
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Deposit));
 }
 
 /// Resources over a roster of a saw pit raised from wood and planks, and flour ground from corn.
@@ -373,25 +552,49 @@ fn cancel_res() !Resources {
     };
 }
 
-test "abandon salvages half a build's item lines, frees the body, and raises nothing" {
+test "labor deposits what its output draws, and names the first good the agent held none of" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try cancel_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const e = spawn_agent(&w, &res, 10, 0);
+    _ = roster.spawn_good(&w, cat, tag.Corn, e, 8);
+
+    beginAs(&w, &res, e, "make_flour");
+    workOff(&w, &res);
+    try testing.expectEqual(@as(f32, 5), deposited(&res, e, .Flour));
+    const done = last(&res, events.ActionDone).?;
+    try testing.expectEqual(Receipt.Line{ .good = .Flour, .qty = 5 }, done.receipt.slice()[0]);
+    try testing.expectEqual(@as(?Tag, .Flour), done.first_good);
+
+    // Holding flour already, the next batch is no news.
+    _ = roster.spawn_good(&w, cat, tag.Flour, e, 5); // as `holdings` lands the deposit
+    beginAs(&w, &res, e, "make_flour");
+    workOff(&w, &res);
+    try testing.expectEqual(@as(f32, 10), deposited(&res, e, .Flour));
+    try testing.expectEqual(@as(?Tag, null), last(&res, events.ActionDone).?.first_good);
+}
+
+test "cancel salvages half a build's item lines, frees the body, and raises nothing" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try cancel_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
     const e = spawn_agent(&w, &res, 10, 6);
-    stacks_sys.set(&w, cat, e, .Plank, 4);
+    _ = roster.spawn_good(&w, cat, tag.Plank, e, 4);
 
     beginAs(&w, &res, e, "make_saw_pit");
     try testing.expect(w.has(e, comp.Busy));
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Plank)); // the item line first
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // then the materials
 
-    try testing.expect(abandon(&w, e, &res));
+    cancelAs(&w, &res, e);
     try testing.expect(!w.has(e, comp.Busy)); // the body is free again
-    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .SawPit)); // and owns nothing for the trouble
-    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, holdings.amount(&w, e, .Plank), 1e-5);
-    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // a stockpile is not given back
+    try testing.expectEqual(@as(f32, 0), deposited(&res, e, .SawPit)); // and owns nothing for the trouble
+    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, deposited(&res, e, .Plank), 1e-5);
+    try testing.expectEqual(@as(f32, 0), deposited(&res, e, .Wood)); // a stockpile is not given back
     const back = only(&res, events.ActionCancelConfirmed).?;
     try testing.expect(back.recipe.is("make_saw_pit"));
     try testing.expectEqual(Tag.Plank, back.refund.slice()[0].good);
@@ -399,24 +602,26 @@ test "abandon salvages half a build's item lines, frees the body, and raises not
     try testing.expectEqual(@as(f32, 8), w.get(e, comp.Vigor).?.v);
 }
 
-test "abandon frees a body at labor and salvages its item lines; an idle body refuses" {
+test "cancel frees a body at labor and salvages its item lines; an idle body is passed over" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try cancel_res();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    const e = spawn_agent(&w, &res, 10, 0);
-    try testing.expect(!abandon(&w, e, &res)); // nothing in progress
+    const e = spawn_agent(&w, &res, 10, 5);
+    cancelAs(&w, &res, e); // nothing in progress
+    try testing.expectEqual(@as(f32, 5), holdings.amount(&w, e, .Wood));
     try testing.expect(only(&res, events.ActionCancelConfirmed) == null);
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Deposit));
 
-    stacks_sys.set(&w, cat, e, .Corn, 4);
+    _ = roster.spawn_good(&w, cat, tag.Corn, e, 4);
     beginAs(&w, &res, e, "make_flour");
     try testing.expect(w.has(e, comp.Busy));
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Corn));
-    try testing.expect(abandon(&w, e, &res));
+    cancelAs(&w, &res, e);
     try testing.expect(!w.has(e, comp.Busy));
-    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, holdings.amount(&w, e, .Corn), 1e-5);
-    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Flour)); // nothing was made
+    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, deposited(&res, e, .Corn), 1e-5);
+    try testing.expectEqual(@as(f32, 0), deposited(&res, e, .Flour)); // nothing was made
     try testing.expect(only(&res, events.ActionCancelConfirmed).?.recipe.is("make_flour"));
 }
 
@@ -482,22 +687,201 @@ test "the begin handler begins a build for a recipe that raises a building; the 
     try testing.expect(begun.doing.build.is(snares.slice()));
     try testing.expectEqual(order, begun.paid.total());
 
-    _ = res.events.writer(events.ActionCancelRequest).push(.{ .entity = e });
-    world.run(&w, &res, cancel);
+    cancelAs(&w, &res, e);
     try testing.expect(!w.has(e, comp.Busy));
     const back = only(&res, events.ActionCancelConfirmed).?;
     try testing.expect(back.recipe.is(snares.slice()));
     try testing.expectEqual(@as(usize, 0), back.refund.slice().len); // its cost names no goods to salvage
 }
 
-test "the cancel handler refuses on an idle body without mutating" {
+test "a build pays upfront and starts the work; done, it deposits the building and says how many are owned" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    const e = spawn_agent(&w, &res, 10, 5);
-    _ = res.events.writer(events.ActionCancelRequest).push(.{ .entity = e });
-    world.run(&w, &res, cancel);
-    try testing.expectEqual(@as(f32, 5), holdings.amount(&w, e, .Wood));
-    try testing.expect(only(&res, events.ActionCancelConfirmed) == null);
+    const cat = &res.catalog;
+    const price = roster.find_recipe(cat, "make_root_cellar").?.cost;
+    const e = spawn_agent(&w, &res, 20, price.biomass); // exactly the order — spendable to 0
+    _ = roster.spawn_good(&w, cat, tag.Shovel, e, 1); // its gate
+
+    beginAs(&w, &res, e, "make_root_cellar");
+
+    // Paid and busy — the cellar doesn't exist until the work completes.
+    try testing.expectEqual(20 - price.energy, w.get(e, comp.Vigor).?.v);
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // spent to 0, in wood
+    const b = w.get(e, comp.Busy).?.*;
+    try testing.expect(b.isBuild("make_root_cellar"));
+    try testing.expectEqual(res_mod.hours_to_secs(price.hours, res.config.secs_per_day), b.total);
+    const begun = only(&res, events.ActionBegun).?;
+    try testing.expect(begun.doing.build.is("make_root_cellar"));
+    try testing.expectEqual(Tag.Wood, begun.paid.slice()[0].good); // the receipt names the goods
+    try testing.expectEqual(price.biomass, begun.paid.total());
+    try testing.expectEqual(@as(usize, 0), res.events.len(events.Deposit));
+
+    workOff(&w, &res);
+    try testing.expect(!w.has(e, comp.Busy));
+    try testing.expectEqual(@as(f32, 1), deposited(&res, e, .RootCellar));
+    const done = only(&res, events.ActionDone).?;
+    try testing.expect(done.doing.build.is("make_root_cellar"));
+    try testing.expectEqual(Tag.RootCellar, done.receipt.slice()[0].good);
+    try testing.expectEqual(@as(u32, 1), done.owned);
+}
+
+test "a build is refused when unaffordable or busy, and a name the roster lacks; the quote says why" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const recipe = roster.find_recipe(cat, "make_wire_snares").?;
+    const order = recipe.cost.biomass;
+    const e = spawn_agent(&w, &res, 10, order - 1); // one material short
+
+    try testing.expectEqual(capital.Standing.short, capital.quote(&w, e, cat, .temperate, recipe).?.standing);
+    beginAs(&w, &res, e, "make_wire_snares");
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.ActionError));
+    try testing.expect(!w.has(e, comp.Busy)); // refused, no work started
+    try testing.expectEqual(@as(f32, 10), w.get(e, comp.Vigor).?.v); // unpaid
+    beginAs(&w, &res, e, "make_nothing");
+    try testing.expectEqual(@as(usize, 2), res.events.len(events.ActionError));
+
+    w.get(holdings.find(&w, e, .Wood).?, comp.Owner).?.amount = order + 3;
+    beginAs(&w, &res, e, "make_wire_snares"); // starts the build
+    try testing.expectEqual(@as(usize, 2), res.events.len(events.ActionError));
+    try testing.expectEqual(capital.Standing.busy, capital.quote(&w, e, cat, .temperate, recipe).?.standing);
+    beginAs(&w, &res, e, "make_wire_snares"); // must refuse, not double-pay
+    try testing.expectEqual(@as(usize, 3), res.events.len(events.ActionError));
+    try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Wood)); // paid once
+
+    workOff(&w, &res);
+    _ = roster.spawn_good(&w, cat, tag.WireSnares, e, 1); // as `holdings` lands the deposit
+    try testing.expectEqual(@as(u32, 1), capital.quote(&w, e, cat, .temperate, recipe).?.count); // owned, and still buildable
+    beginAs(&w, &res, e, "make_wire_snares"); // short of a second
+    try testing.expect(!w.has(e, comp.Busy));
+}
+
+test "a repeat build is stock: the count rises with each" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const e = spawn_agent(&w, &res, 10, roster.find_recipe(cat, "make_wire_snares").?.cost.biomass * 3);
+
+    beginAs(&w, &res, e, "make_wire_snares");
+    workOff(&w, &res);
+    try testing.expectEqual(@as(u32, 1), last(&res, events.ActionDone).?.owned);
+    _ = roster.spawn_good(&w, cat, tag.WireSnares, e, 1); // as `holdings` lands the deposit
+
+    beginAs(&w, &res, e, "make_wire_snares");
+    workOff(&w, &res);
+    try testing.expectEqual(@as(u32, 2), last(&res, events.ActionDone).?.owned);
+    try testing.expectEqual(@as(f32, 2), deposited(&res, e, .WireSnares));
+}
+
+test "the shelter waits on its gates; done, the Shelter is deposited" {
+    var w = try World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try test_res();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    const shelter = roster.find_recipe(cat, "make_shelter").?;
+    const e = spawn_agent(&w, &res, 13, shelter.cost.biomass + 80); // the price and 80 over
+    _ = roster.spawn_good(&w, cat, tag.Firepit, e, 1);
+    _ = roster.spawn_good(&w, cat, tag.LeafBed, e, 1);
+
+    // Its gate: without the rope bag the shelter needs it.
+    try testing.expectEqual(capital.Standing.needs, capital.quote(&w, e, cat, .temperate, shelter).?.standing);
+    try testing.expectEqualStrings("RopeBag", capital.firstUnmetGate(&w, e, cat, shelter).?);
+    beginAs(&w, &res, e, "make_shelter");
+    try testing.expect(only(&res, events.ActionError) != null);
+    try testing.expect(!w.has(e, comp.Busy));
+
+    _ = roster.spawn_good(&w, cat, tag.RopeBag, e, 1);
+    beginAs(&w, &res, e, "make_shelter");
+    try testing.expect(w.get(e, comp.Busy).?.isBuild("make_shelter"));
+    try testing.expectEqual(@as(f32, 13 - shelter.cost.energy), w.get(e, comp.Vigor).?.v);
+    try testing.expectEqual(@as(f32, 80), holdings.amount(&w, e, .Wood)); // what was over the price
+
+    workOff(&w, &res);
+    try testing.expectEqual(@as(f32, 1), deposited(&res, e, .Shelter));
+}
+
+/// A catalog of five goods: berries spoil fastest, fish slower, corn not at all, all food; wood
+/// and planks are materials.
+fn foods() !roster.Catalog {
+    var cat = roster.Catalog.init(testing.allocator);
+    errdefer cat.deinit();
+    try cat.load_goods(
+        \\.{
+        \\    .{ .name = "Berries", .attr = .{ .good = true, .food = 0.2, .decay = 0.5 }, .effects = null, .copy = null },
+        \\    .{ .name = "Fish", .attr = .{ .good = true, .food = 1.0, .decay = 0.3 }, .effects = null, .copy = null },
+        \\    .{ .name = "Corn", .attr = .{ .good = true, .food = 0.5 }, .effects = null, .copy = null },
+        \\    .{ .name = "Wood", .attr = .{ .good = true, .biomass = 1.0 }, .effects = null, .copy = null },
+        \\    .{ .name = "Plank", .attr = .{ .good = true, .biomass = 2.0 }, .effects = null, .copy = null },
+        \\}
+    , null);
+    return cat;
+}
+
+test "a stockpile is paid across its goods, soonest-spoiling first, then the most per unit, and the receipt names them" {
+    var cat = try foods();
+    defer cat.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    const e = w.spawn(.{comp.Holdings{}});
+    _ = roster.spawn_good(&w, &cat, tag.Berries, e, 10); // 2 food
+    _ = roster.spawn_good(&w, &cat, tag.Fish, e, 3); // 3 food
+    _ = roster.spawn_good(&w, &cat, tag.Corn, e, 4); // 2 food
+    try testing.expectApproxEqAbs(@as(f32, 7), holdings.total(&w, e, comp.Food), 1e-5);
+    try testing.expect(!holdings.short(&w, e, &cat, &.{ .food = 7 }, 1)); // spent to exactly zero
+    try testing.expect(holdings.short(&w, e, &cat, &.{ .food = 7.5 }, 1));
+
+    const r = pay(&w, e, &cat, &.{ .food = 4, .energy = 9, .hours = 3 }, 1); // energy and hours are not the goods'
+    try testing.expectEqual(@as(usize, 2), r.slice().len);
+    try testing.expectEqual(Tag.Berries, r.slice()[0].good);
+    try testing.expectApproxEqAbs(@as(f32, 10), r.slice()[0].qty, 1e-5); // all of them first
+    try testing.expectEqual(Tag.Fish, r.slice()[1].good);
+    try testing.expectApproxEqAbs(@as(f32, 2), r.slice()[1].qty, 1e-5); // then two fish
+    try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Berries)); // kept, at zero
+    try testing.expectApproxEqAbs(@as(f32, 1), holdings.amount(&w, e, .Fish), 1e-5);
+    try testing.expectEqual(@as(f32, 4), holdings.amount(&w, e, .Corn)); // never spoils: last
+    try testing.expectApproxEqAbs(@as(f32, 3), holdings.total(&w, e, comp.Food), 1e-5);
+}
+
+test "an equal spoil is paid from the most per unit first; a stockpile at scale" {
+    var cat = try foods();
+    defer cat.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    const e = w.spawn(.{comp.Holdings{}});
+    _ = roster.spawn_good(&w, &cat, tag.Wood, e, 3); // 3 materials
+    _ = roster.spawn_good(&w, &cat, tag.Plank, e, 2); // 4 materials
+    const r = pay(&w, e, &cat, &.{ .biomass = 6 }, 0.5); // 3 materials
+    try testing.expectEqual(@as(usize, 1), r.slice().len);
+    try testing.expectEqual(Tag.Plank, r.slice()[0].good);
+    try testing.expectApproxEqAbs(@as(f32, 1.5), r.slice()[0].qty, 1e-5);
+    try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Wood));
+}
+
+test "a cost's item lines are paid first, then its stockpile from what is left" {
+    var cat = try foods();
+    defer cat.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    const e = w.spawn(.{comp.Holdings{}});
+    _ = roster.spawn_good(&w, &cat, tag.Wood, e, 4);
+    const cost = roster.Cost{ .biomass = 1, .items = &.{.{ .name = "Plank", .n = 2 }} };
+    try testing.expectEqual(Tag.Plank, holdings.shortGood(&w, e, &cat, &cost, 1).?);
+    try testing.expect(!holdings.affords(&w, e, &cat, &cost, 1));
+    _ = roster.spawn_good(&w, &cat, tag.Plank, e, 3);
+    try testing.expect(holdings.affords(&w, e, &cat, &cost, 1));
+    // Three planks' worth of materials less the two the line takes, and the wood: not enough left over.
+    try testing.expect(holdings.short(&w, e, &cat, &.{ .biomass = 7.5, .items = &.{.{ .name = "Plank", .n = 2 }} }, 1));
+    const paid = pay(&w, e, &cat, &cost, 1);
+    try testing.expectEqual(Tag.Plank, paid.slice()[0].good); // the item line first
+    try testing.expectApproxEqAbs(@as(f32, 2), paid.slice()[0].qty, 1e-5);
+    try testing.expectEqual(Tag.Plank, paid.slice()[1].good); // then the material, the most per unit
+    try testing.expectApproxEqAbs(@as(f32, 0.5), paid.slice()[1].qty, 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 0.5), holdings.amount(&w, e, .Plank), 1e-5);
 }

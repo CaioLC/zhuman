@@ -3,7 +3,7 @@
 # covers the authoring tiers (`src/pages/` and the foundation compositions in `src/ui_client/`),
 # not the mechanism files beneath them.
 #
-# Six tiers. The first two split hard failures from an inventory, because an allowlist per
+# Seven tiers. The first two split hard failures from an inventory, because an allowlist per
 # call would be brittle:
 #
 #   1. Hard failures. Protocol knowledge that has one home now and no legitimate use in a
@@ -48,6 +48,13 @@
 #      in a test file (`*_test.zig`) and in a file's tests, the code after its `// ==== Tests`
 #      marker line (a file whose tests reach a system opens them with one). Any hit fails the
 #      check.
+#
+#   7. Systems coordinate through the schedule's order and through events, nowhere else. A file
+#      under `src/sim/systems/` imports no other file under `src/sim/systems/`, nor
+#      `schedule.zig`, which names them all, its tests included; every `pub fn` in one is a
+#      system `src/sim/schedule.zig` registers, so what a system shares with no one stays
+#      private to its file; and a file under `src/sim/queries/` imports no system. Any hit
+#      fails the check.
 #
 # Run from anywhere: `sh tools/boundary_check.sh`. Exit 0 when clean, 1 on a failure.
 
@@ -152,6 +159,29 @@ systems=$(awk '
 if [ -n "$systems" ]; then
     echo "boundary: a page or template names a system (the UI changes the simulation only by dispatching events):"
     echo "$systems"
+    status=1
+fi
+
+# Systems coordinate through the schedule and events (tier 7).
+crossed=$(grep -nE '@import\("(\./[^"]+|\.\./systems/[^"]+|\.\./schedule\.zig)"\)' src/sim/systems/*.zig | grep -vE '^[^:]+:[0-9]+:\s*//')
+if [ -n "$crossed" ]; then
+    echo "boundary: a system imports another system or the schedule (systems coordinate through the schedule's order and events):"
+    echo "$crossed"
+    status=1
+fi
+unscheduled=$(grep -noE '^pub fn [A-Za-z_0-9]+' src/sim/systems/*.zig | while IFS=: read -r file line decl; do
+    name=${decl#pub fn }
+    grep -qE "\.$name([^A-Za-z0-9_]|\$)" src/sim/schedule.zig || echo "$file:$line: pub fn $name"
+done)
+if [ -n "$unscheduled" ]; then
+    echo "boundary: a public function in a systems file that the schedule does not register (a helper is private to its file):"
+    echo "$unscheduled"
+    status=1
+fi
+reads=$(grep -rnE '@import\("[^"]*systems/[^"]+"\)' src/sim/queries --include='*.zig' | grep -vE '^[^:]+:[0-9]+:\s*//')
+if [ -n "$reads" ]; then
+    echo "boundary: a query imports a system (a query reads, and imports nothing under systems/):"
+    echo "$reads"
     status=1
 fi
 

@@ -65,9 +65,8 @@ const RecipeRig = struct {
         self.world = try World.init(testing.allocator);
         const cat = &self.res.game.catalog;
         const e = self.world.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
-        ha.sim.systems.stacks.set(&self.world, cat, e, .Shack, 1);
-        ha.sim.systems.stacks.set(&self.world, cat, e, .WireSnares, 1);
-        const shack = holdings.find(&self.world, e, .Shack).?;
+        const shack = roster.spawn_good(&self.world, cat, ha.sim.tag.Shack, e, 1).?;
+        _ = roster.spawn_good(&self.world, cat, ha.sim.tag.WireSnares, e, 1);
         self.world.add(shack, comp.GeneratorRun{ .attached = slotOf(cat, "make_rope_bag") });
         self.fx = .{ .world = &self.world, .e = e, .shack = shack };
     }

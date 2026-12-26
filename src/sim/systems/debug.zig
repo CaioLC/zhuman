@@ -11,7 +11,7 @@ const comp = @import("../components.zig");
 const tags = @import("../tags.zig");
 const roster = @import("../formats/roster.zig");
 const res_mod = @import("../res.zig");
-const stacks_sys = @import("./stacks.zig");
+const holdings = @import("../queries/holdings.zig");
 const States = @import("../state.zig").States;
 
 const World = ecs.World;
@@ -36,7 +36,13 @@ pub fn poke(
             met.rate = cfg.clampMetabolism(r);
         },
         .good => |g| if (w.has(it.agent, comp.Holdings)) {
-            stacks_sys.set(w, cat, it.agent, g.good, @floatFromInt(g.count));
+            // Its entity for the good, kept at zero once spent, or a new one from the definition.
+            const n: f32 = @floatFromInt(g.count);
+            if (holdings.find(w, it.agent, g.good)) |held| {
+                w.get(held, comp.Owner).?.amount = n;
+            } else if (n > 0) switch (g.good) {
+                inline else => |t| _ = roster.spawn_good(w, cat, ecs.TagType(t), it.agent, n),
+            };
         },
         .generator_mode => |g| if (generatorOf(w, it.agent, g.building) != null) {
             runOf(w, g.building).mode = g.mode;
@@ -96,7 +102,6 @@ fn dayStart(cfg: *const res_mod.Config, day: u32) f32 {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
-const holdings = @import("../queries/holdings.zig");
 const Id = @import("../kernel/text.zig").Id;
 
 fn shipped() !Catalog {
@@ -123,15 +128,19 @@ test "a poke sets the named component, the rate clamped into the band, and a gen
     try testing.expectEqual(res.config.metabolism_rate_max, w.get(e, comp.Metabolism).?.rate);
     try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Sandals));
     try testing.expectEqual(@as(f32, 1), holdings.amount(&w, e, .Shack)); // a building is a good
+    try testing.expect(w.has(holdings.find(&w, e, .Shack).?, tags.Building)); // spawned from its definition
     try testing.expectEqual(comp.GeneratorRun{ .attached = 1, .mode = .auto, .progress = 0 }, w.get(bed, comp.GeneratorRun).?.*);
     // Read once: a second run applies nothing again.
     w.get(e, comp.Vigor).?.v = 1;
     ecs.run(&w, &res, poke);
     try testing.expectEqual(@as(f32, 1), w.get(e, comp.Vigor).?.v);
-    // Back to none.
+    // Back to none, and a good held set to nothing stays its holder's entity, at zero.
+    const sandals = holdings.find(&w, e, .Sandals).?;
     _ = poker.push(.{ .agent = e, .what = .{ .attach = .{ .building = bed, .slot = null } } });
+    _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Sandals, .count = 0 } } });
     ecs.run(&w, &res, poke);
     try testing.expectEqual(@as(?u8, null), w.get(bed, comp.GeneratorRun).?.attached);
+    try testing.expectEqual(@as(f32, 0), w.get(sandals, comp.Owner).?.amount);
 }
 
 test "a poke at a missing agent or a missing component changes nothing" {
@@ -194,23 +203,6 @@ test "the run's pokes set the clock, the log, the population and the state" {
     // The state is a request the next tick applies.
     try testing.expect(res.states.in(.title));
     try testing.expectEqual(@as(?@TypeOf(res.states.current), .act_two), res.states.next);
-}
-
-test "a hold poke stills the tick's time, and the update set spends none" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = res_mod.Resources{ .states = .{ .current = .act_one } };
-    const e = w.spawn(.{ comp.Vigor{}, tags.Player{} });
-    // A frame's time, as the host sets it before the tick; the hold was written by the last build.
-    res.time.dt = 0.05;
-    _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .hold });
-    @import("../schedule.zig").tick(&w, &res);
-    try testing.expectEqual(@as(f32, 0), res.time.dt);
-    try testing.expectEqual(@as(f32, 0), res.sim.elapsed);
-    // Without one, the next tick spends its time.
-    res.time.dt = 0.05;
-    @import("../schedule.zig").tick(&w, &res);
-    try testing.expectEqual(@as(f32, 0.05), res.sim.elapsed);
 }
 
 test "a busy poke replaces the work in progress, the fraction left of its recipe's hours" {

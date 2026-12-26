@@ -4,9 +4,9 @@
 //! (`actions.goodName`), what one does by its definition's `copy`, and a build by the building
 //! its recipe raises. It reads the event types in the order the frame writes them (a load's,
 //! then a transition's, then the handlers', then the tick's in tick order), so one agent's lines
-//! land in the order they happened. An event no line describes (`GoodsChanged`, an upward
-//! `BandCrossed`, a build's beginning, `ActEnded`, whose curtain is the UI's, `RunSaveSuccess`,
-//! whose note is the menu's) is read and passed over.
+//! land in the order they happened. An event no line describes is not read: `GoodsChanged`,
+//! `ActEnded`, whose curtain is the UI's, and a save's outcome and a failed load, which the menu
+//! words. An upward `BandCrossed` and a build's beginning are read and say nothing.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -17,23 +17,34 @@ const res_mod = @import("../res.zig");
 const roster = @import("../formats/roster.zig");
 const Id = @import("../kernel/text.zig").Id;
 
-/// Run last in the frame, after every writer of an event it reads. The world is read for the
-/// recipe a collected generator ran.
-pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, ev: *ecs.Events) void {
+/// Run last in the frame, after every writer of an event it reads. The generators are read for
+/// the recipe a collected one ran.
+pub fn log(
+    sim: *res_mod.Sim,
+    cat: *const roster.Catalog,
+    generators: ecs.ConstQuery(.{comp.Generator}),
+    read_run_loaded: ecs.EventReader(events.RunLoadSuccess, .log),
+    read_run_started: ecs.EventReader(events.RunStarted, .log),
+    read_action_begun: ecs.EventReader(events.ActionBegun, .log),
+    read_action_cancelled: ecs.EventReader(events.ActionCancelConfirmed, .log),
+    read_generator_collected: ecs.EventReader(events.GeneratorCollected, .log),
+    read_food_ran_out: ecs.EventReader(events.FoodRanOut, .log),
+    read_band_crossed: ecs.EventReader(events.BandCrossed, .log),
+    read_action_done: ecs.EventReader(events.ActionDone, .log),
+    read_good_broke: ecs.EventReader(events.GoodBroke, .log),
+    read_died: ecs.EventReader(events.Died, .log),
+) void {
     // The slot loaded, then the records the roster no longer has.
-    var loaded = ev.reader(events.RunLoadSuccess, .log);
-    while (loaded.next()) |f| {
+    while (read_run_loaded.next()) |f| {
         var buf: [64]u8 = undefined;
         sim.log.push(.normal, std.mem.print(&buf, "Loaded slot {d}.", .{@as(u32, f.slot) + 1}) catch "Loaded.");
         if (f.dropped == 1) sim.log.push(.warn, "1 record in the save is gone from the roster.");
         if (f.dropped > 1) sim.log.push(.warn, std.mem.print(&buf, "{d} records in the save are gone from the roster.", .{f.dropped}) catch "Records in the save are gone from the roster.");
     }
 
-    var started = ev.reader(events.RunStarted, .log);
-    while (started.next()) |_| sim.log.push(.dim, res_mod.opening_line);
+    while (read_run_started.next()) |_| sim.log.push(.dim, res_mod.opening_line);
 
-    var begun = ev.reader(events.ActionBegun, .log);
-    while (begun.next()) |f| switch (f.doing) {
+    while (read_action_begun.next()) |f| switch (f.doing) {
         // Labor says what it paid as it begins, then warns when that toll wearies; what it
         // gathered is said when it finishes. A build begins silently.
         .labor => {
@@ -44,8 +55,7 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         .build => {},
     };
 
-    var cancelled = ev.reader(events.ActionCancelConfirmed, .log);
-    while (cancelled.next()) |f| {
+    while (read_action_cancelled.next()) |f| {
         var buf: [128]u8 = undefined;
         const lines = f.refund.slice();
         if (raised(cat, f.recipe)) |building| {
@@ -64,25 +74,21 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         }
     }
 
-    var collected = ev.reader(events.GeneratorCollected, .log);
-    while (collected.next()) |f| {
-        const name = recipeName(w, cat, f.building, f.slot) orelse "A generator's";
+    while (read_generator_collected.next()) |f| {
+        const name = recipeName(generators, cat, f.building, f.slot) orelse "A generator's";
         var buf: [120]u8 = undefined;
         sim.log.push(.good, std.mem.print(&buf, "{s} cycle collected.", .{name}) catch "A generator's cycle collected.");
     }
 
-    var ran_out = ev.reader(events.FoodRanOut, .log);
-    while (ran_out.next()) |_| sim.log.push(.warn, "Your food has run out.");
+    while (read_food_ran_out.next()) |_| sim.log.push(.warn, "Your food has run out.");
 
-    var crossed = ev.reader(events.BandCrossed, .log);
-    while (crossed.next()) |f| {
+    while (read_band_crossed.next()) |f| {
         // Only a fall reads as hunger; climbing back is silent.
         if (f.from == .alive and f.to != .alive) sim.log.push(.warn, "You feel weak with hunger.");
         if (f.from != .spent and f.to == .spent) sim.log.push(.danger, "You are starving.");
     }
 
-    var done = ev.reader(events.ActionDone, .log);
-    while (done.next()) |f| switch (f.doing) {
+    while (read_action_done.next()) |f| switch (f.doing) {
         .labor => {
             var buf: [192]u8 = undefined;
             sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.gatheredText(&buf, f.receipt));
@@ -111,33 +117,18 @@ pub fn log(w: *const ecs.World, sim: *res_mod.Sim, cat: *const roster.Catalog, e
         },
     };
 
-    var broke = ev.reader(events.GoodBroke, .log);
-    while (broke.next()) |f| {
+    while (read_good_broke.next()) |f| {
         var buf: [64]u8 = undefined;
         sim.log.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{actions.goodName(f.good)}) catch "Something of yours broke.");
     }
 
-    var died = ev.reader(events.Died, .log);
-    while (died.next()) |_| sim.log.push(.danger, "You perished, cold and starved.");
-
-    // Read and passed over: no line describes them.
-    var changed = ev.reader(events.GoodsChanged, .log);
-    while (changed.next()) |_| {}
-    var ended = ev.reader(events.ActEnded, .log);
-    while (ended.next()) |_| {}
-    var saved = ev.reader(events.RunSaveSuccess, .log);
-    while (saved.next()) |_| {}
-    var save_failed = ev.reader(events.RunSaveFailure, .log);
-    while (save_failed.next()) |_| {}
-    var load_failed = ev.reader(events.RunLoadFailure, .log);
-    while (load_failed.next()) |_| {}
+    while (read_died.next()) |_| sim.log.push(.danger, "You perished, cold and starved.");
 }
 
 /// The name of the recipe at `slot` of generator `building`, or null when the building or the
 /// recipe is gone.
-fn recipeName(w: *const ecs.World, cat: *const roster.Catalog, building: ecs.Entity, slot: u8) ?[]const u8 {
-    if (building >= ecs.MAX_ENTITIES) return null;
-    const gen = w.get(building, comp.Generator) orelse return null;
+fn recipeName(generators: ecs.ConstQuery(.{comp.Generator}), cat: *const roster.Catalog, building: ecs.Entity, slot: u8) ?[]const u8 {
+    const gen = generators.get(building) orelse return null;
     if (slot >= gen.v.len) return null;
     const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;
     return recipe.name;

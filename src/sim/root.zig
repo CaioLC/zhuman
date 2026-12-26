@@ -37,14 +37,10 @@ pub const systems = struct {
     pub const debug = @import("./systems/debug.zig");
     pub const log = @import("./systems/log.zig");
     pub const actions = @import("./systems/actions.zig");
-    pub const capital = @import("./systems/capital.zig");
-    pub const ledger = @import("./systems/ledger.zig");
-    pub const stacks = @import("./systems/stacks.zig");
 };
 
 pub const queries = struct {
     pub const effects = @import("./queries/effects.zig");
-    pub const ledger = @import("./queries/ledger.zig");
     pub const holdings = @import("./queries/holdings.zig");
     pub const actions = @import("./queries/actions.zig");
     pub const capital = @import("./queries/capital.zig");

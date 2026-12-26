@@ -1,11 +1,11 @@
-//! Holdings: the one point in a tick where goods are made. It runs first in every state's
-//! `handle` set, right after `reload`, so it runs every tick, paused or not, before any system
-//! reads what an agent holds.
+//! Holdings: the one point in a tick where goods are made. Second in every state's `handle` set,
+//! after `reload`, it runs every tick, paused or not, before any system reads what an agent holds.
 //!
 //! It lands the `Deposit`s written since it last ran, each onto the holder's entity for that
-//! good (spawned on first use), then rebuilds each agent's `Holdings` from the entities that
-//! hold something. A good spent to nothing stays at zero rather than despawning, because the
-//! engine does not reuse entity ids and respawning would spend one each time.
+//! good (spawned from its definition on first use), then rebuilds each agent's `Holdings` from
+//! the entities that hold something. A good spent to nothing stays at zero rather than
+//! despawning, because the engine does not reuse entity ids and respawning would spend one each
+//! time. What an agent holds is read in `queries/holdings.zig`.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -25,10 +25,24 @@ comptime {
 pub fn holdings(
     w: *World,
     cat: *const roster.Catalog,
-    deposits: ecs.EventReader(events.Deposit, .holdings),
+    read_deposit: ecs.EventReader(events.Deposit, .holdings),
+    agents: ecs.Query(.{comp.Holdings}),
+    goods: ecs.Query(.{ Entity, comp.Owner }),
 ) void {
-    while (deposits.next()) |d| land(w, cat, d);
-    rebuild(w);
+    while (read_deposit.next()) |d| land(w, cat, d);
+
+    // Every `Holdings`, from the owned entities that hold something.
+    var lists = agents.iter();
+    while (lists.next()) |h| h.len = 0;
+    var it = goods.iter();
+    while (it.next()) |entry| {
+        const e: Entity, const owner: *comp.Owner = entry;
+        if (owner.amount <= 0) continue;
+        const h = agents.get(owner.holder) orelse continue;
+        if (h.len == comp.Holdings.capacity) continue;
+        h.items[h.len] = e;
+        h.len += 1;
+    }
 }
 
 /// Add a deposit to the holder's entity for its good, or spawn that entity. A tag `goods.zon`
@@ -54,25 +68,6 @@ fn heldOf(w: *World, holder: Entity, comptime T: type) ?*comp.Owner {
     var it = q.iter();
     while (it.next()) |owner| if (owner.holder == holder) return owner;
     return null;
-}
-
-/// Every `Holdings`, from the owned entities that hold something.
-fn rebuild(w: *World) void {
-    {
-        var q: ecs.Query(.{comp.Holdings}) = .{ .world = w };
-        var it = q.iter();
-        while (it.next()) |h| h.len = 0;
-    }
-    var q: ecs.Query(.{ Entity, comp.Owner }) = .{ .world = w };
-    var it = q.iter();
-    while (it.next()) |entry| {
-        const e: Entity, const owner: *comp.Owner = entry;
-        if (owner.amount <= 0) continue;
-        const h = w.get(owner.holder, comp.Holdings) orelse continue;
-        if (h.len == comp.Holdings.capacity) continue;
-        h.items[h.len] = e;
-        h.len += 1;
-    }
 }
 
 // ============================ Tests ==========================================

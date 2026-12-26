@@ -1,4 +1,4 @@
-//! The reads of labor (`systems/actions.zig` holds `begin` and `finish`, what changes the
+//! The reads of labor (`systems/actions.zig` holds `begin` and `resolve_busy`, what changes the
 //! world): whether an agent holds a verb and on what terms (`holds`, `verbOf`), the one gate
 //! calculation (`quote`, answered as a `Quote` with a `Standing`), the yield step a condition
 //! band gives (`yield_factor`), and the text the log and the activity strip share: what the body
@@ -9,7 +9,6 @@ const std = @import("std");
 const comp = @import("../components.zig");
 const roster = @import("../formats/roster.zig");
 const effects = @import("./effects.zig");
-const ledger = @import("./ledger.zig");
 const holdings = @import("./holdings.zig");
 const res_mod = @import("../res.zig");
 const ecs = @import("../ecs.zig");
@@ -78,7 +77,7 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Confi
         q.standing = .busy; // one body, one act
     } else if (v.cost.energy >= vigor.v) {
         q.standing = .energy; // strict: spending vigor to exactly 0 is death
-    } else if (!ledger.affords(w, e, cat, &v.cost, 1)) {
+    } else if (!holdings.affords(w, e, cat, &v.cost, 1)) {
         q.standing = .short;
     }
     return q;

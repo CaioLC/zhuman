@@ -1,13 +1,16 @@
-//! The reads of what an agent holds
+//! The reads of what an agent holds, and whether it can pay a cost
 const std = @import("std");
 const comp = @import("../components.zig");
 const tags = @import("../tags.zig");
 const roster = @import("../formats/roster.zig");
+const text = @import("../kernel/text.zig");
 const ecs = @import("../ecs.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Tag = ecs.Tag;
+const Catalog = roster.Catalog;
+const Receipt = @FieldType(@import("../events.zig").ActionDone, "receipt");
 
 /// A holder's goods, buildings among them, an amount per tag; zero is not held.
 pub const Tally = struct {
@@ -71,4 +74,58 @@ pub fn total(w: *const World, holder: Entity, comptime C: type) f32 {
         if (owner.holder == holder) sum += owner.amount * per.v;
     }
     return sum;
+}
+
+/// Whether the agent cannot pay one of `cost`'s stockpiles at `scale`: each the total of the goods
+/// that count toward it (`food` is what `comp.Food` its goods carry), less what the item lines
+/// take of it, since those are paid first. The energy is the body's, the hours the clock's and the
+/// items `shortGood`'s. An amount may be spent to exactly zero.
+pub fn short(w: *const World, e: Entity, cat: *const Catalog, cost: *const roster.Cost, scale: f32) bool {
+    inline for (@typeInfo(roster.Cost).@"struct".field_names) |field| {
+        if (comptime (@FieldType(roster.Cost, field) != f32 or std.mem.eql(u8, field, "energy") or std.mem.eql(u8, field, "hours"))) continue;
+        const C = @field(comp, text.pascal(field));
+        const n = @field(cost, field);
+        if (n > 0) {
+            var left = total(w, e, C);
+            for (cost.items) |it| {
+                const g = roster.find_good_named(cat, it.name) orelse continue;
+                if (g.component(C)) |per| left -= it.n * scale * per.v;
+            }
+            if (left < n * scale) return true;
+        }
+    }
+    return false;
+}
+
+/// The first good among `cost`'s item lines at `scale` the agent holds too few of, or null when
+/// every one is held. A line naming no good of the catalog is passed over.
+pub fn shortGood(w: *const World, e: Entity, cat: *const Catalog, cost: *const roster.Cost, scale: f32) ?Tag {
+    for (cost.items) |it| {
+        const g = roster.find_good_named(cat, it.name) orelse continue;
+        const t = roster.tag_of(g);
+        if (amount(w, e, t) < it.n * scale) return t;
+    }
+    return null;
+}
+
+/// Whether the agent can pay all of `cost` at `scale`: every stockpile and every good.
+pub fn affords(w: *const World, e: Entity, cat: *const Catalog, cost: *const roster.Cost, scale: f32) bool {
+    return !short(w, e, cat, cost, scale) and shortGood(w, e, cat, cost, scale) == null;
+}
+
+/// `cost`'s item lines at `scale` as a receipt, in line order. Its stockpiles are no line of it:
+/// which goods pay one is the payment's (`systems/actions.zig`'s `pay`).
+pub fn receiptOf(cat: *const Catalog, cost: *const roster.Cost, scale: f32) Receipt {
+    var r = Receipt{};
+    for (cost.items) |it| {
+        const g = roster.find_good_named(cat, it.name) orelse continue;
+        r.add(roster.tag_of(g), it.n * scale);
+    }
+    return r;
+}
+
+/// Whether a receipt names a good: a deposit that may change what the agent can do.
+pub fn hasGood(r: *const Receipt) bool {
+    for (r.slice()) |d| if (d.qty > 0) return true;
+    return false;
 }

@@ -68,7 +68,7 @@ test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and b
 
     // A rested body holding what the Shelter's recipe gates on (the firepit, the rope bag and
     // the leaf bed) and its order, as wood, through the debug door.
-    const e = ha.sim.systems.run.spawn_player(&w);
+    const e = w.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     const shelter = roster.raised_by(cat, "Shelter").?;
     const order = ha.sim.queries.effects.price(shelter, res.game.sim.difficulty).biomass;
     const poker = res.game.events.writer(ha.sim.events.DebugPoke);

@@ -89,10 +89,10 @@ pub fn generators(
     sim: *const res_mod.Sim,
     time: *const res_mod.Time,
     collected: ecs.EventWriter(events.GeneratorCollected),
+    q: ecs.Query(.{ Entity, comp.Generator, comp.GeneratorRun }),
 ) void {
     var due: [ecs.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
-    var q: ecs.Query(.{ Entity, comp.Generator, comp.GeneratorRun }) = .{ .world = w };
     var it = q.iter();
     while (it.next()) |entry| {
         const building: Entity, const gen: *comp.Generator, const run: *comp.GeneratorRun = entry;

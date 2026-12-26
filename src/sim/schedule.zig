@@ -35,15 +35,15 @@ pub const schedule = engine.Schedule(GameState, .{
     .act_one = .{
         .on_enter = .{run.begin_run},
         .handle = .{ reload.reload, holdings.holdings, actions_sys.begin, actions_sys.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, run.new_run, debug.poke, log.log },
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
+        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
     },
     .act_two = .{
         .handle = act_two_handle,
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
+        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
     },
     .act_three = .{
         .handle = act_two_handle,
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, tick_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
+        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
     },
     .game_over = .{ .handle = .{ reload.reload, holdings.holdings, run.new_run } },
 });
@@ -119,10 +119,13 @@ test "new_run is in every state's handle set" {
     }
 }
 
-test "no handler is in an update set" {
+test "no handler is in an update set; the log, which closes each, is the one reader there" {
     inline for (states_list) |name| {
         const update = comptime schedule.setOf(@field(GameState, name), .update);
-        inline for (update) |sys| try testing.expect(comptime !readsEvents(sys));
+        inline for (update, 0..) |sys, i| {
+            if (i + 1 == update.len) continue; // `log`, last by the test above: it reads what the set wrote
+            try testing.expect(comptime !readsEvents(sys));
+        }
     }
     try testing.expect(comptime readsEvents(actions_sys.begin)); // the test can tell a handler
 }
@@ -357,4 +360,124 @@ test "a new run begins at the difficulty asked for; a change mid-run waits for t
     tick(&w, &res);
     try testing.expectEqual(Difficulty.temperate, res.sim.difficulty);
     try testing.expectEqual(authored, energy(&w, &res, e, forage));
+}
+
+test "a hold poke stills the tick's time, and the update set spends none" {
+    var w = try ecs.World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = Resources{ .states = .{ .current = .act_one } };
+    const e = w.spawn(.{ comp.Vigor{}, tag.Player{} });
+    // A frame's time, as the host sets it before the tick; the hold was written by the last build.
+    res.time.dt = 0.05;
+    _ = res.events.writer(events.DebugPoke).push(.{ .agent = e, .what = .hold });
+    tick(&w, &res);
+    try testing.expectEqual(@as(f32, 0), res.time.dt);
+    try testing.expectEqual(@as(f32, 0), res.sim.elapsed);
+    // Without one, the next tick spends its time.
+    res.time.dt = 0.05;
+    tick(&w, &res);
+    try testing.expectEqual(@as(f32, 0.05), res.sim.elapsed);
+}
+
+test "labor runs its course: begun by its event, done when its hours pass, its yield landed the tick after" {
+    var w = try ecs.World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try rig();
+    defer res.catalog.deinit();
+    const held = @import("./queries/holdings.zig");
+    newRun(&w, &res);
+    const e = player(&w);
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = Id.of("forage").? });
+    tick(&w, &res);
+    try testing.expect(w.get(e, comp.Busy).?.isLabor("forage"));
+
+    // Its hours pass in one long tick: the body is free, and what it gathered is on the way.
+    res.time.dt = res.config.secs_per_day;
+    tick(&w, &res);
+    try testing.expect(!w.has(e, comp.Busy));
+    var cursor: u64 = 0;
+    const done = res.events.readerAt(events.ActionDone, &cursor).next().?;
+    try testing.expect(done.doing.labor.is("forage"));
+    try testing.expect(std.mem.startsWith(u8, res.sim.log.get(0).text(), "You gathered "));
+
+    // The next tick's `holdings` lands it, paused or not.
+    res.time.dt = 0;
+    const before = held.amount(&w, e, .Berries);
+    tick(&w, &res);
+    try testing.expectApproxEqAbs(before + done.receipt.total(), held.amount(&w, e, .Berries), 1e-4);
+}
+
+test "a build runs its course: the Shelter lands the tick after it is done, and owning it ends Act I" {
+    var w = try ecs.World.init(std.testing.allocator);
+    defer w.deinit();
+    var res = try rig();
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    newRun(&w, &res);
+    const e = player(&w);
+    // What the shelter asks: its materials, the goods its gates keep, a rested body, and food for
+    // the days it takes.
+    const shelter = roster.find_recipe(cat, "make_shelter").?;
+    _ = roster.spawn_good(&w, cat, tag.Corn, e, 500).?;
+    _ = roster.spawn_good(&w, cat, tag.Wood, e, shelter.cost.biomass);
+    _ = roster.spawn_good(&w, cat, tag.Firepit, e, 1);
+    _ = roster.spawn_good(&w, cat, tag.RopeBag, e, 1);
+    _ = roster.spawn_good(&w, cat, tag.LeafBed, e, 1);
+    w.get(e, comp.Vigor).?.* = .{ .v = 20, .max = 20 };
+
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = Id.of("make_shelter").? });
+    tick(&w, &res);
+    try testing.expect(w.get(e, comp.Busy).?.isBuild("make_shelter"));
+
+    res.time.dt = res.config.secs_per_day / 4;
+    var ticks: usize = 0;
+    while (w.has(e, comp.Busy)) : (ticks += 1) {
+        try testing.expect(ticks < 400);
+        tick(&w, &res);
+    }
+    try testing.expectEqual(@as(?GameState, null), res.states.next); // done, and not owned yet
+
+    res.time.dt = 0.05;
+    tick(&w, &res); // `holdings` lands the Shelter, and `detect_shelter` asks for Act II
+    try testing.expectEqual(@as(?GameState, .act_two), res.states.next);
+    try testing.expectEqual(@as(usize, 1), res.events.len(events.ActEnded));
+    tick(&w, &res);
+    try testing.expect(res.states.in(.act_two));
+}
+
+test "a cancelled build's salvage lands the tick after the cancel" {
+    var w = try ecs.World.init(std.testing.allocator);
+    defer w.deinit();
+    var res: Resources = .{ .catalog = try roster.load(testing.allocator, .{
+        .goods =
+        \\.{
+        \\    .{ .name = "Berries", .attr = .{ .good = true, .food = 0.2 }, .effects = null, .copy = null },
+        \\    .{ .name = "Plank", .attr = .{ .good = true, .biomass = 2.0 }, .effects = null, .copy = null },
+        \\    .{ .name = "SawPit", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\}
+        ,
+        .recipes =
+        \\.{
+        \\    .{ .id = "make_saw_pit", .name = "Build saw pit", .cost = .{ .energy = 2.0, .hours = 8.0, .items = .{.{ .name = "Plank", .n = 4 }} },
+        \\       .gates = null, .output = .{ .items = .{.{ .name = "SawPit", .draw = .{ .fixed = 1.0 } }} } },
+        \\}
+        ,
+    }, null) };
+    defer res.catalog.deinit();
+    const held = @import("./queries/holdings.zig");
+    res.time.dt = 0; // paused throughout: the handle sets alone
+    newRun(&w, &res);
+    const e = player(&w);
+    _ = roster.spawn_good(&w, &res.catalog, tag.Plank, e, 4);
+
+    _ = res.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = Id.of("make_saw_pit").? });
+    tick(&w, &res);
+    try testing.expectEqual(@as(f32, 0), held.amount(&w, e, .Plank)); // the item line, paid
+    _ = res.events.writer(events.ActionCancelRequest).push(.{ .entity = e });
+    tick(&w, &res);
+    try testing.expect(!w.has(e, comp.Busy));
+    try testing.expectEqual(@as(f32, 0), held.amount(&w, e, .Plank)); // on the way
+    tick(&w, &res);
+    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, held.amount(&w, e, .Plank), 1e-5);
+    try testing.expectEqual(@as(f32, 0), held.amount(&w, e, .SawPit));
 }

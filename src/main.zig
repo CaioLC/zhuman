@@ -608,7 +608,7 @@ test "the host hears a save as the menu's note and the slot it filled, and a loa
     res.game.saves_dir = tmp.dir;
     res.game.gpa = testing.allocator;
 
-    const e = ha.sim.systems.run.spawn_player(&world);
+    const e = world.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     world.get(e, ha.sim.comp.Vigor).?.v = 6.5;
     res.game.states = .{ .current = .act_one };
     res.game.sim.elapsed = 45;
@@ -667,7 +667,7 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
     res.game.gpa = testing.allocator;
     var store: config.Store = .init(tmp.dir, res.settings);
 
-    _ = ha.sim.systems.run.spawn_player(&world);
+    _ = world.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     res.game.states = .{ .current = .act_one };
     res.game.sim.difficulty = .harsh;
     _ = res.game.events.writer(events.RunSave).push(.{ .slot = 0 });

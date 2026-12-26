@@ -14,7 +14,6 @@ const capital = ha.sim.queries.capital;
 const effects = ha.sim.queries.effects;
 const holdings = ha.sim.queries.holdings;
 const roster = ha.sim.formats.roster;
-const ledger = ha.sim.queries.ledger;
 const query = @import("../query.zig");
 const views = @import("../views.zig");
 const uic = ha.ui_client;
@@ -425,7 +424,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     // after its `busy` check, which a `busy` standing does not report.
     const busy = world.get(e, comp.Busy);
     const raising: ?*const comp.Busy = if (busy) |b| (if (b.isBuild(recipe.id)) b else null) else null;
-    const on_hand = price.energy < vigor.v and ledger.affords(world, e, cat, price, 1);
+    const on_hand = price.energy < vigor.v and holdings.affords(world, e, cat, price, 1);
     const state = milestoneStage(quote.standing, raising != null, on_hand);
     // While it is going up every requirement reads met and the order reads paid: the build
     // read its conditions at begin and paid its order then.
@@ -648,7 +647,6 @@ fn needsPhrase(buf: []u8, cat: *const roster.Catalog, id: []const u8) []const u8
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-const stacks_sys = ha.sim.systems.stacks;
 
 const act_one_test = Shelf{ .act = .act_one, .gates_hide = true, .subtitle = "" };
 
@@ -747,7 +745,7 @@ test "the authored total counts the act's recipes that raise a building, never t
 /// A body with `biomass` materials in wood, its stockpile's goods.
 fn actor(w: *World, cat: *const roster.Catalog, biomass: f32) Entity {
     const e = w.spawn(.{ comp.Vigor{}, comp.Metabolism{}, comp.Holdings{} });
-    stacks_sys.set(w, cat, e, .Wood, biomass / roster.find_good(cat, ha.sim.tag.Wood).?.component(comp.Biomass).?.v);
+    if (biomass > 0) _ = roster.spawn_good(w, cat, ha.sim.tag.Wood, e, biomass / roster.find_good(cat, ha.sim.tag.Wood).?.component(comp.Biomass).?.v);
     return e;
 }
 
@@ -759,7 +757,7 @@ test "sortEntries: STATE groups by state (ready, reach, owned, blocked) in eithe
     const e = actor(&w, &cat, 14);
     // Own the snares, and list the gated buildings too, so the shelf carries owned rows beside
     // ready, in-reach and gated ones: the STATE sort must group them, not interleave by reach.
-    stacks_sys.set(&w, &cat, e, .WireSnares, 1);
+    _ = roster.spawn_good(&w, &cat, ha.sim.tag.WireSnares, e, 1);
     const every = Shelf{ .act = .act_one, .subtitle = "" };
     const buf = try testing.allocator.alloc(Entry, cat.recipes.len);
     defer testing.allocator.free(buf);
@@ -813,7 +811,7 @@ test "Act I: the shelf lists the recipes whose gates pass; a gated one appears w
     for (fresh) |ent| try testing.expect(roster.raises(&cat, ent.q.recipe) != null); // every row raises a building
 
     // Hold a shovel: the cellar is listed (short, so dimmed), and the shelf grows by one.
-    stacks_sys.set(&w, &cat, e, .Shovel, 1);
+    _ = roster.spawn_good(&w, &cat, ha.sim.tag.Shovel, e, 1);
     try testing.expect(onShelf(&w, e, &cat, act_one_test, cellar));
     const after = collect(&w, e, &cat, .temperate, act_one_test, "", buf);
     try testing.expectEqual(fresh.len + 1, after.len);

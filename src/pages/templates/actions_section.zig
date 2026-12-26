@@ -542,7 +542,6 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
 // ============================ Tests =====================================================
 
 const testing = std.testing;
-const stacks_sys = ha.sim.systems.stacks;
 const act_one_test = Shelf{ .act = .act_one, .subtitle = "" };
 
 /// The most entries a test lists.
@@ -552,9 +551,9 @@ const max_entries = 256;
 /// the run grants, and the verbs with no gate.
 fn actor(w: *World, cat: *const roster.Catalog) Entity {
     const e = w.spawn(.{ comp.Vigor{ .v = 15, .max = 15 }, comp.Metabolism{}, comp.Holdings{} });
-    stacks_sys.set(w, cat, e, .Berries, 100); // 20 food
-    stacks_sys.set(w, cat, e, .Wood, 30); // 30 materials
-    stacks_sys.set(w, cat, e, .Shack, 1);
+    _ = roster.spawn_good(w, cat, ha.sim.tag.Berries, e, 100); // 20 food
+    _ = roster.spawn_good(w, cat, ha.sim.tag.Wood, e, 30); // 30 materials
+    _ = roster.spawn_good(w, cat, ha.sim.tag.Shack, e, 1);
     return e;
 }
 
@@ -564,7 +563,11 @@ fn equipAll(w: *World, e: Entity, cat: *const roster.Catalog) void {
         if (!act_one_test.holds(cat, r)) continue;
         const g = r.gates orelse continue;
         for ([_][]const []const u8{ g.all, g.any[0..@min(g.any.len, 1)] }) |list| for (list) |name| {
-            if (std.meta.stringToEnum(Tag, name)) |t| stacks_sys.set(w, cat, e, t, 1);
+            // One entity per good per holder: a good two gates name is spawned once.
+            const t = std.meta.stringToEnum(Tag, name) orelse continue;
+            if (holdings.find(w, e, t) == null) switch (t) {
+                inline else => |good| _ = roster.spawn_good(w, cat, ha.sim.ecs.TagType(good), e, 1),
+            };
         };
     }
 }
@@ -584,8 +587,8 @@ fn slotIn(cat: *const roster.Catalog, t: Tag, id: []const u8) u8 {
 /// Act I's three generators, in catalog order: the shack running Make rope bag switched off, a
 /// farm bed whose Tend garden is on and ready, and the snares on and accumulating.
 fn ownGenerators(w: *World, e: Entity, cat: *const roster.Catalog) void {
-    stacks_sys.set(w, cat, e, .FarmBed, 1);
-    stacks_sys.set(w, cat, e, .WireSnares, 1);
+    if (holdings.find(w, e, .FarmBed) == null) _ = roster.spawn_good(w, cat, ha.sim.tag.FarmBed, e, 1);
+    if (holdings.find(w, e, .WireSnares) == null) _ = roster.spawn_good(w, cat, ha.sim.tag.WireSnares, e, 1);
     w.add(buildingOf(w, e, .Shack), comp.GeneratorRun{ .attached = slotIn(cat, .Shack, "make_rope_bag") });
     w.add(buildingOf(w, e, .FarmBed), comp.GeneratorRun{ .mode = .on, .progress = 1e9 });
     w.add(buildingOf(w, e, .WireSnares), comp.GeneratorRun{ .mode = .on });
@@ -771,7 +774,7 @@ test "in: and out: match the verb's lines; state: its standing" {
     for (baited) |ent| try testing.expect(std.mem.find(u8, ent.ins(), "biomass") != null);
 
     // With no materials on hand, nothing that spends them can begin.
-    stacks_sys.set(&w, &cat, e, .Wood, 0);
+    w.get(holdings.find(&w, e, .Wood).?, comp.Owner).?.amount = 0;
     var none: [max_entries]Entry = undefined;
     const empty = heldAt(&w, e, &cat, .temperate, &none);
     try testing.expectEqual(@as(usize, 0), filtered(&work, empty, "in:biomass state:ready", .all).len);

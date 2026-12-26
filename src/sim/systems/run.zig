@@ -1,7 +1,7 @@
 //! The run's lifecycle: a `RunBegin` event requests Act I (`new_run`, in every state's `handle`
 //! set), entering Act I begins the run (`begin_run`, its `on_enter`), and a run with no player
 //! left requests the game-over state (`detect_death`, after `despawn_dead` in each act). The
-//! player's spawn lives here, so the world is empty until a run begins.
+//! player is spawned here, so the world is empty until a run begins.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -22,40 +22,50 @@ const LivingPlayer = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player)
 /// how much food a berry is).
 pub const start_food: struct { good: ecs.Tag, amount: f32 } = .{ .good = .Berries, .amount = 20 };
 
-fn spawn_agent(world: *World) Entity {
-    // Spawn from the components' field defaults rather than repeating literals — `Vigor{}` is
-    // rested at the ceiling, `Metabolism{}` eats continuously at the meagerest ration — so the
-    // starting state has exactly one source.
-    return world.spawn(.{
-        comp.Vigor{}, // rested at the ceiling (10/10)
-        comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
-        comp.Holdings{}, // the goods it holds, the buildings among them: none yet (`systems/holdings.zig`)
-    });
-}
-
-/// Spawn an agent at the spawn baselines and tag it `Player`; a verb with no gate is its from
-/// the first breath (`effects.held`).
-/// `begin_run` calls it; a test that needs the player without a run calls it directly.
-pub fn spawn_player(world: *World) Entity {
-    const e = spawn_agent(world);
-    world.add(e, tag.Player{});
-    return e;
-}
-
 /// Read `RunBegin` and request Act I. Several in one tick are one request; from Act I it is a
 /// restart.
 pub fn new_run(run_begins: ecs.EventReader(events.RunBegin, .run), states: *States) void {
     while (run_begins.next()) |_| states.set(.act_one);
 }
 
-/// Begin a fresh run, entering Act I: retire any living player (a settled actor is still alive
-/// at a restart, so spawning over them would leave two), spawn the new one and deposit its
-/// `start_food` (`holdings` lands it in the handle set that follows), reset `Sim` (the clock, the
-/// log; the prng carries over), make the difficulty the player has chosen the
-/// run's from its first breath, and emit `RunStarted`.
-pub fn begin_run(w: *World, sim: *res_mod.Sim, requested: *const res_mod.Requested, living: LivingPlayer, deposits: ecs.EventWriter(events.Deposit), started: ecs.EventWriter(events.RunStarted)) void {
-    if (living.get()) |entry| @import("./stacks.zig").despawnWith(w, entry[0]);
-    _ = deposits.push(.{ .holder = spawn_player(w), .good = start_food.good, .amount = start_food.amount });
+/// Begin a fresh run, entering Act I: retire any living player with the goods it held (a settled
+/// actor is still alive at a restart, so spawning over them would leave two), spawn the new one
+/// and deposit its `start_food` (`holdings` lands it in the handle set that follows), reset `Sim`
+/// (the clock, the log; the prng carries over), make the difficulty the player has chosen the
+/// run's from its first breath, and emit `RunStarted`. A verb with no gate is the player's from
+/// the first breath (`effects.held`).
+pub fn begin_run(
+    w: *World,
+    sim: *res_mod.Sim,
+    requested: *const res_mod.Requested,
+    living: LivingPlayer,
+    goods: ecs.Query(.{ Entity, comp.Owner }),
+    deposits: ecs.EventWriter(events.Deposit),
+    started: ecs.EventWriter(events.RunStarted),
+) void {
+    if (living.get()) |entry| {
+        // Collect, then despawn: a despawn swap-removes from the storage the query walks.
+        const old: Entity = entry[0];
+        var gone: [ecs.MAX_ENTITIES]Entity = undefined;
+        var n: usize = 0;
+        var it = goods.iter();
+        while (it.next()) |good| {
+            if (good[1].holder != old) continue;
+            gone[n] = good[0];
+            n += 1;
+        }
+        for (gone[0..n]) |e| w.despawn(e);
+        w.despawn(old);
+    }
+    // From the components' field defaults rather than repeated literals, so the starting state has
+    // exactly one source.
+    const player = w.spawn(.{
+        comp.Vigor{}, // rested at the ceiling (10/10)
+        comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
+        comp.Holdings{}, // the goods it holds, the buildings among them: none yet (`systems/holdings.zig`)
+        tag.Player{},
+    });
+    _ = deposits.push(.{ .holder = player, .good = start_food.good, .amount = start_food.amount });
     sim.reset();
     sim.difficulty = requested.difficulty;
     _ = started.push(.{});
@@ -92,13 +102,18 @@ test "begin_run retires the living player, spawns one with its start food, reset
     defer w.deinit();
     var res = res_mod.Resources{};
     res.events.update();
-    const old = spawn_player(&w);
+    const old = w.spawn(.{ comp.Vigor{}, tag.Player{} });
+    const kept = w.spawn(.{ comp.Owner{ .holder = old, .amount = 3 }, tag.Berries{} });
+    const stranger = w.spawn(.{comp.Holdings{}});
+    const theirs = w.spawn(.{ comp.Owner{ .holder = stranger, .amount = 2 }, tag.Berries{} });
     res.sim.elapsed = 99;
     const prng_before = res.sim.prng;
     var cursor: u64 = 0;
     ecs.run(&w, &res, begin_run);
 
     try testing.expect(!w.has(old, comp.Vigor));
+    try testing.expect(!w.has(kept, comp.Owner)); // what it held is retired with it
+    try testing.expect(w.has(theirs, comp.Owner)); // another's goods stay
     const now = (LivingPlayer{ .world = &w }).get().?;
     try testing.expect(now[0] != old);
     try testing.expectEqual(@as(f32, 0), res.sim.elapsed);
@@ -117,7 +132,7 @@ test "detect_death requests game over only when no player remains" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{ .states = .{ .current = .act_one } };
-    const e = spawn_player(&w);
+    const e = w.spawn(.{ comp.Vigor{}, tag.Player{} });
     ecs.run(&w, &res, detect_death);
     try testing.expectEqual(@as(?@TypeOf(res.states.current), null), res.states.next);
     w.despawn(e);
@@ -125,7 +140,7 @@ test "detect_death requests game over only when no player remains" {
     try testing.expectEqual(@as(?@TypeOf(res.states.current), .game_over), res.states.next);
 }
 
-test "the player holds every verb with no gate from the first breath, and no gated one" {
+test "the player a run begins with holds every verb with no gate from the first breath, and no gated one" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var cat = try roster.load(testing.allocator, .{
@@ -140,7 +155,9 @@ test "the player holds every verb with no gate from the first breath, and no gat
         ,
     }, null);
     defer cat.deinit();
-    const e = spawn_player(&w);
+    var res = res_mod.Resources{};
+    ecs.run(&w, &res, begin_run);
+    const e = (LivingPlayer{ .world = &w }).get().?[0];
     const h = holdings.tally(&w, e).?;
     try testing.expect(effects.held(&cat, &h, roster.find_recipe(&cat, "forage").?));
     try testing.expect(!effects.held(&cat, &h, roster.find_recipe(&cat, "fish").?));

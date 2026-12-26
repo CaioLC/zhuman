@@ -65,7 +65,7 @@ test "Act I MARKET is a focus view: the log steps aside, the Status rail collaps
     var w = try World.init(testing.allocator);
     defer w.deinit();
 
-    _ = ha.sim.systems.run.spawn_player(&w);
+    _ = w.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     // More lines than the log shows, so the log is a scroll stop the test can find by name.
     for (0..6) |_| res.game.sim.log.push(.normal, "You return with 3 food.");
     ha.sim.schedule.tick(&w, &res.game);

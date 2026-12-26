@@ -1,5 +1,5 @@
-//! The reads of capital (`systems/capital.zig` holds the build path and the doors of
-//! ownership): where a build stands, and what an agent owns.
+//! The reads of capital (`systems/actions.zig` begins and finishes a build): where a build
+//! stands, and what an agent owns.
 //!
 //! A building is a good whose `.attr` sets `Building`, raised by the recipe whose output yields
 //! it (`roster.raises`, `roster.raised_by`); that recipe holds its cost and its gates, so a build
@@ -15,7 +15,6 @@ const tags = @import("../tags.zig");
 const roster = @import("../formats/roster.zig");
 const text = @import("../kernel/text.zig");
 const effects = @import("./effects.zig");
-const ledger = @import("./ledger.zig");
 const holdings = @import("./holdings.zig");
 const ecs = @import("../ecs.zig");
 
@@ -79,7 +78,7 @@ pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, r: 
         q.standing = .busy;
     } else if (q.price.energy >= vigor.v) {
         q.standing = .energy;
-    } else if (!ledger.affords(w, e, cat, &q.price, 1)) {
+    } else if (!holdings.affords(w, e, cat, &q.price, 1)) {
         q.standing = .short;
     }
     return q;
@@ -174,7 +173,6 @@ pub fn opens(cat: *const Catalog, good: Tag) ?*const Recipe {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
-const stacks_sys = @import("../systems/stacks.zig");
 
 fn shipped() !Catalog {
     return roster.load(testing.allocator, roster.shipped, null);
@@ -199,12 +197,12 @@ test "a build is quoted by the recipe that raises it: needs, short, energy, busy
     try testing.expectEqualStrings("Shovel", firstUnmetGate(&w, e, &cat, cellar).?);
     try testing.expectEqual(@as(f32, 0), q.reach); // no materials
 
-    stacks_sys.set(&w, &cat, e, .Shovel, 1);
+    _ = roster.spawn_good(&w, &cat, tags.Shovel, e, 1);
     q = quote(&w, e, &cat, .temperate, cellar).?;
     try testing.expectEqual(Standing.short, q.standing);
-    stacks_sys.set(&w, &cat, e, .Wood, cellar.cost.biomass / 2);
+    const wood = roster.spawn_good(&w, &cat, tags.Wood, e, cellar.cost.biomass / 2).?;
     try testing.expectApproxEqAbs(@as(f32, 0.5), quote(&w, e, &cat, .temperate, cellar).?.reach, 1e-5);
-    stacks_sys.set(&w, &cat, e, .Wood, cellar.cost.biomass); // exactly the price: spendable to 0
+    w.get(wood, comp.Owner).?.amount = cellar.cost.biomass; // exactly the price: spendable to 0
     q = quote(&w, e, &cat, .temperate, cellar).?;
     try testing.expect(q.ready());
     try testing.expectEqual(@as(f32, 1), q.reach);
@@ -229,9 +227,9 @@ test "owning a building is holding its tag; the Shack stands for everyone and is
     try testing.expect(!owns(&w, e, &cat, .RootCellar));
     try testing.expectEqual(@as(u32, 0), buildingsOwned(&w, e, &cat));
 
-    stacks_sys.set(&w, &cat, e, .RootCellar, 2);
-    stacks_sys.set(&w, &cat, e, .FarmBed, 1);
-    stacks_sys.set(&w, &cat, e, .Wood, 5); // a good, not a building
+    _ = roster.spawn_good(&w, &cat, tags.RootCellar, e, 2);
+    _ = roster.spawn_good(&w, &cat, tags.FarmBed, e, 1);
+    _ = roster.spawn_good(&w, &cat, tags.Wood, e, 5); // a good, not a building
     try testing.expect(owns(&w, e, &cat, .RootCellar));
     try testing.expect(owns(&w, e, &cat, .Wood));
     try testing.expectEqual(@as(u32, 2), buildingCount(&w, e, .RootCellar));
@@ -251,11 +249,11 @@ test "the shelter ends Act I and is never listed; a gated building is listed onc
     try testing.expect(!listed(&w, e, &cat, cellar, .act_one)); // no shovel
     try testing.expect(listed(&w, e, &cat, roster.find_recipe(&cat, "make_farm_bed").?, .act_one)); // no gate
     try testing.expect(!listed(&w, e, &cat, roster.find_recipe(&cat, "make_farm_bed").?, .act_two));
-    stacks_sys.set(&w, &cat, e, .Shovel, 1);
+    _ = roster.spawn_good(&w, &cat, tags.Shovel, e, 1);
     try testing.expect(listed(&w, e, &cat, cellar, .act_one));
 
     try testing.expect(!ownsMilestone(&w, e, &cat, .act_one));
-    stacks_sys.set(&w, &cat, e, .Shelter, 1);
+    _ = roster.spawn_good(&w, &cat, tags.Shelter, e, 1);
     try testing.expect(ownsMilestone(&w, e, &cat, .act_one));
     try testing.expect(!ownsMilestone(&w, e, &cat, .act_two));
 }

@@ -200,8 +200,7 @@ const GenRig = struct {
     /// An agent owning one farm bed, on and its Tend garden cycle complete: ready to collect.
     fn gardener(self: *GenRig) GenFixture {
         const e = self.world.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
-        ha.sim.systems.stacks.set(&self.world, &self.res.game.catalog, e, .FarmBed, 1);
-        const bed = ha.sim.queries.holdings.find(&self.world, e, .FarmBed).?;
+        const bed = roster.spawn_good(&self.world, &self.res.game.catalog, ha.sim.tag.FarmBed, e, 1).?;
         self.world.add(bed, comp.GeneratorRun{ .mode = .on, .progress = 1e9 });
         return .{ .world = &self.world, .e = e, .building = bed };
     }

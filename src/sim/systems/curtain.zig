@@ -17,7 +17,7 @@ const Entity = ecs.Entity;
 /// Request Act II and emit `ActEnded{ .act_one }` once, the tick the player owns the Act I
 /// milestone. Only in Act I with no transition pending, so the request is made once.
 pub fn detect_shelter(
-    w: *World,
+    w: *const World,
     cat: *const roster.Catalog,
     states: *States,
     ended: ecs.EventWriter(events.ActEnded),
