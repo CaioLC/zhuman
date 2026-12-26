@@ -22,7 +22,7 @@ const close_size: f32 = 28;
 pub const Options = struct {
     id: []const u8,
     width: f32 = modal_mod.default_width,
-    /// The warn line over the title (`PASSERBY · 1.8 DAYS LEFT`, `PAUSED · ACT II · DAY 43`).
+    /// The warn line over the title (`PAUSED · ACT II · DAY 43`).
     kicker: []const u8,
     /// The dialog's title; also its accessible name.
     title: []const u8,

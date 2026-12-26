@@ -52,7 +52,7 @@ fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, w: *World, res: *ha.host.Resources
     try step(r, w, res, &.{});
 }
 
-test "Act I MARKET is a focus view: the strips and the log step aside, the Status rail collapsed on entry" {
+test "Act I MARKET is a focus view: the log steps aside, the Status rail collapsed on entry" {
     try ha.sdl.ttf.init();
     defer ha.sdl.ttf.quit();
     var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
@@ -80,14 +80,12 @@ test "Act I MARKET is a focus view: the strips and the log step aside, the Statu
     try step(&r, &w, &res, &.{.{ .resize = .{ .logical_w = 900, .logical_h = 820 } }});
     try step(&r, &w, &res, &.{});
 
-    // BUILD: the strips, the log and the expanded Status rail.
-    try testing.expect(control(&res, "TRADE \u{2192}") != null);
+    // BUILD: the log and the expanded Status rail.
     try testing.expect(control(&res, "Event log") != null);
     try testing.expect((control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
 
-    // MARKET: the strips and the log step aside and the Status rail collapses.
+    // MARKET: the log steps aside and the Status rail collapses.
     try clickNamed(&r, &ui, &w, &res, "MARKET");
-    try testing.expect(control(&res, "TRADE \u{2192}") == null);
     try testing.expect(control(&res, "Event log") == null);
     try testing.expect(!(control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
 

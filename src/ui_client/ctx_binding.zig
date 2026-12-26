@@ -389,22 +389,6 @@ pub const UiState = struct {
             }
         };
     };
-    /// A trade dialog's state, kept on a **stable** node (the market strip, built every frame)
-    /// so it survives the frame-arena rebuild and view switches. `mode` is the active tab (0 =
-    /// buy, 1 = sell); `selected` the chosen lot's id (0 = none), `lots` the slip's count, `page`
-    /// the ledger page. All default to the closed, nothing-chosen state.
-    pub const TradeState = struct {
-        mode: usize = 0,
-        open: bool = false,
-        selected: u32 = 0,
-        lots: u32 = 1,
-        page: u32 = 0,
-        /// The settlement's frame flag for the AFTER flash (cleared once read).
-        settled: bool = false,
-        /// The page's cursor into the trade events: a settlement is read back from the event
-        /// store, and `settled` set when it lands.
-        heard: u64 = 0,
-    };
     /// The recipe dialog's state, on the page's always-built owner: whether it is open and the
     /// generator, by its building's tag number (`@intFromEnum` of its `ecs.Tag`), it chooses a
     /// recipe for. Bitwise zero is closed.

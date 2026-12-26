@@ -18,7 +18,6 @@ const Catalog = roster.Catalog;
 const MarketState = uic.UiState.MarketState;
 
 const paginator_mod = @import("./paginator.zig");
-const book_mod = @import("./trade_book.zig");
 
 const pad_x: f32 = 15;
 const per_page: usize = 12;
@@ -38,6 +37,12 @@ pub fn inventory(a: std.mem.Allocator, cat: *const Catalog, world: *const World,
         try list.append(a, .{ .tag = t, .name = g.name, .amount = held.amount.get(t) });
     }
     return list.items;
+}
+
+/// A whole number without decimals, else one decimal (`11.6`, `8`).
+fn fmtNum(arena: std.mem.Allocator, n: f32) ![]const u8 {
+    if (@abs(n - @round(n)) < 0.05) return arena.print("{d:.0}", .{n});
+    return arena.print("{d:.1}", .{n});
 }
 
 fn hrule(parent: El, id: []const u8) !void {
@@ -60,7 +65,7 @@ fn row(parent: El, h: Held) !void {
         .flow = .{ .dir = .row, .main = .space_between, .cross = .center }, .gap = 10,
     }, .{style.pad_each(7, pad_x, 7, pad_x)});
     try r.label("name", h.name, .{Style{ .font = 13, .ink = .fg }});
-    try r.label("amount", try book_mod.fmtNum(parent.ctx.arena, h.amount), .{Style{ .font = 13, .ink = .acc }});
+    try r.label("amount", try fmtNum(parent.ctx.arena, h.amount), .{Style{ .font = 13, .ink = .acc }});
 }
 
 /// Build the MARKET view filling `parent` (whose height must be definite): what `e` holds, the

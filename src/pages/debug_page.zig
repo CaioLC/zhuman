@@ -59,9 +59,7 @@ const entries = [_][]const u8{
     "capital_row",
     "catalog_controls",
     "milestone_goal",
-    "market_strip",
     "activity_strip",
-    "trade_dialog",
     "menu_dialog",
     "curtain",
     "speed_stepper",
@@ -83,33 +81,29 @@ fn requestedEntry(res: *const ha.host.Resources) ?usize {
     return null;
 }
 
-/// Build the audit page. Returns its roots in draw order: the page, then the trade dialog's
-/// root while that entry is open.
+/// Build the audit page. Returns its roots in draw order: the page, then the overlay root of the
+/// entry under audit when it has one (the tooltip).
 pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
     const th = ctx.res.view.theme;
 
     const root = try el.root(ctx, "debug");
     root.set(.{ .anchor = .top_left, .flow = .{ .dir = .row } }, .{Style{ .fill_ink = .bg }});
 
-    // Selection lives on a stable node's TabsState (`active` = the entry index); the modal's
-    // open/closed lifecycle on a TradeState, so dismissing it reveals the audit index instead of
-    // rebuilding an always-open local state next frame. A pool pointer is valid only until a
-    // same-type acquire, and the template under audit may acquire either type (a tabs strip's
-    // TabsState), so neither pointer is held across `render_one`: read before, re-acquired after.
+    // Selection lives on a stable node's TabsState (`active` = the entry index). A pool pointer is
+    // valid only until a same-type acquire, and the template under audit may acquire one (a tabs
+    // strip's TabsState), so the pointer is not held across `render_one`: read before, re-acquired
+    // after.
     const active = blk: {
         const sel = root.state(uic.UiState.TabsState);
         if (ctx.frame == 1) {
             // `HA_DEBUG_PAGE=<entry>` opens on that entry (the capture script's way in).
             if (requestedEntry(ctx.res)) |i| {
                 sel.active = i;
-                const name = entries[i];
-                root.state(uic.UiState.TradeState).open = eq(name, "trade_dialog");
-                if (eq(name, "menu_dialog")) ctx.res.menu.show(&ctx.res.playback);
+                if (eq(entries[i], "menu_dialog")) ctx.res.menu.show(&ctx.res.playback);
             }
         }
-        const s = root.state(uic.UiState.TabsState); // re-derive: the TradeState acquire is another pool
-        if (s.active >= entries.len) s.active = 0;
-        break :blk s.active;
+        if (sel.active >= entries.len) sel.active = 0;
+        break :blk sel.active;
     };
 
     // --- the inspection stage: top-left, small, the selected template only ------------------
@@ -121,9 +115,8 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
     }, .{style.pad(16)});
     const stage = try stage_wrap.box("stage", .{ .flow = .{ .dir = .column }, .gap = 6 }, .{});
 
-    const overlay = try render_one(stage, world, entries[active], root.state(uic.UiState.TradeState));
+    const overlay = try render_one(stage, world, entries[active]);
     const sel = root.state(uic.UiState.TabsState);
-    const audit_trade = root.state(uic.UiState.TradeState);
 
     // --- the clickable index: a thin column anchored on the RIGHT --------------------------
     const index = try root.box("index", .{
@@ -136,7 +129,6 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
         // `selected` is current on the click frame.
         if (item.query().clicked) {
             sel.active = i;
-            audit_trade.open = eq(name, "trade_dialog");
             // The session menu is a host overlay (`withMenu`); opening it is the audit.
             if (eq(name, "menu_dialog")) ctx.res.menu.show(&ctx.res.playback);
         }
@@ -153,8 +145,8 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
 }
 
 /// Build exactly one template into `stage` with sample data. Returns an optional overlay root
-/// (only the trade dialog uses it). Everything else returns null.
-fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *uic.UiState.TradeState) !?*Node {
+/// (only the tooltip uses it). Everything else returns null.
+fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
     const ctx = stage.ctx;
     const th = ctx.res.view.theme;
     const player = ecs.ConstMaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
@@ -355,7 +347,7 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                 .stocks = &stocks,
                 .run = .{ .act_label = "Act I", .day = 19 },
             });
-            const workspace = try t.act_one_workspace(regions.body, world, a[0], "workspace", .{
+            _ = try t.act_one_workspace(regions.body, world, a[0], "workspace", .{
                 .status = try act_one_status.content(ctx, world, a[0]),
                 .surface = .{ .activity = .{
                     .state = .idle,
@@ -364,22 +356,15 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
                     .last = .idle,
                 } },
             });
-            if (workspace.surface.market_action) |m| if (m.consume(.clicked)) {
-                audit_trade.open = true;
-            };
 
             var feed: ha.sim.kernel.log.Log = .{};
             feed.push(.normal, try ctx.arena.print("You return with 4 {s}.", .{t.stockpile("biomass").word}));
             feed.push(.good, "The Root cellar slows what the larder loses.");
             feed.push(.normal, "You finish a second Hatchet. One is effect; one is stock.");
-            feed.push(.normal, "Someone is walking the shoreline. Their pack carries made goods.");
+            feed.push(.normal, "You set the snares along the stream.");
             if (regions.footer) |footer| {
                 try t.log_view(footer, "feed", &feed, 900 - 2 * tokens.pad_page, 4);
             }
-
-            // Match production's overlay lifecycle: the workspace owns placement of the TRADE
-            // action, while this page owns stable open state and renders the dialog last.
-            return auditTradeOverlay(ctx, audit_trade);
         } else {
             try stage.label("na", "(needs a live player)", .{});
         }
@@ -494,14 +479,9 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
             .explanation = words.waiting,
             .action = "HANDS BUSY",
         });
-    } else if (eq(name, "market_strip")) {
-        const demo = try stage.box("market_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children }, .{});
-        _ = try t.market_strip(demo, "ms", true);
     } else if (eq(name, "activity_strip")) {
         const demo = try stage.box("activity_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children }, .{});
         _ = try t.activity_strip(demo, "as", .idle, "no work in progress", "ready", .idle);
-    } else if (eq(name, "trade_dialog")) {
-        return auditTradeOverlay(ctx, audit_trade);
     } else if (eq(name, "menu_dialog")) {
         try stage.label("note", "The session menu opens over this page; reselect the entry to reopen it.", .{});
     } else if (eq(name, "curtain")) {
@@ -591,36 +571,6 @@ fn render_one(stage: El, world: *const World, name: []const u8, audit_trade: *ui
     return null;
 }
 
-/// Build the sample trade dialog used by both its standalone audit entry and the complete Act-I
-/// page. `audit_trade` lives on the debug root, so dismissal persists after the overlay disappears.
-fn auditTradeOverlay(ctx: *UiCtx, audit_trade: *uic.UiState.TradeState) !?*Node {
-    if (!audit_trade.open) return null;
-    // The prototype's Act I passerby, as numbers (`trade.html`'s `ACTS.i`).
-    const lots = [_]t.TradeLot{
-        .{ .id = 1, .mode = .buy, .lot = "Fishing rod \u{00d7}1", .effect = "you can fish", .price = &.{ .{ .key = "food", .n = 2 }, .{ .key = "materials", .n = 8 } }, .receive = &.{.{ .key = "fishing rod", .n = 1, .stock = false }}, .stock = 1, .consequence = "Fishing becomes available while you own it." },
-        .{ .id = 2, .mode = .buy, .lot = "Hand axe \u{00d7}1", .effect = "splitting wood costs less and yields more", .price = &.{ .{ .key = "food", .n = 6 }, .{ .key = "materials", .n = 40 } }, .receive = &.{.{ .key = "hand axe", .n = 1, .stock = false }}, .stock = 1 },
-        .{ .id = 3, .mode = .buy, .lot = "Preserved food \u{00d7}10", .effect = "keeps well", .price = &.{.{ .key = "materials", .n = 8 }}, .receive = &.{.{ .key = "food", .n = 10 }}, .stock = 2 },
-        .{ .id = 11, .mode = .sell, .lot = "Sandals \u{00d7}1", .effect = "", .price = &.{.{ .key = "sandals", .n = 1, .stock = false }}, .receive = &.{ .{ .key = "food", .n = 6 }, .{ .key = "materials", .n = 5 } }, .consequence = "A spare pair goes first; the pair you wear keeps its Forage margin." },
-        .{ .id = 12, .mode = .sell, .lot = "Hatchet \u{00d7}1", .effect = "", .price = &.{.{ .key = "hatchet", .n = 1, .stock = false }}, .receive = &.{ .{ .key = "food", .n = 9 }, .{ .key = "materials", .n = 8 } } },
-        .{ .id = 13, .mode = .sell, .lot = "Materials \u{00d7}10", .effect = "", .price = &.{.{ .key = "materials", .n = 10 }}, .receive = &.{.{ .key = "food", .n = 3 }} },
-    };
-    const balances = [_]t.TradeBalance{
-        .{ .key = "food", .held = 11.6 },
-        .{ .key = "materials", .held = 31 },
-        .{ .key = "fishing rod", .held = 0 },
-        .{ .key = "hand axe", .held = 0 },
-        .{ .key = "sandals", .held = 2 },
-        .{ .key = "hatchet", .held = 2 },
-    };
-    const book = t.TradeBook{ .lots = &lots, .balances = &balances, .notation = .{ .abbrev = &.{ .{ .key = "food", .letter = "fo" }, .{ .key = "materials", .letter = "ma" } } } };
-
-    const result = try t.trade_dialog(ctx, "trade", "1.8 DAYS LEFT", book, &.{}, audit_trade);
-    if (result.dismissed) {
-        audit_trade.open = false;
-        return null;
-    }
-    return result.root;
-}
 /// Debug-only sample state: one `DebugPoke`, which `systems/debug.zig` applies in the next tick
 /// before the derived writers run. An entry pushes its pokes every frame it renders (each is
 /// idempotent), so its first frame renders unpoked and every frame after renders the sample.

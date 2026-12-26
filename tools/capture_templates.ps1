@@ -3,8 +3,8 @@
 # Launches the built binary once per debug-page entry (`HA_DEBUG_PAGE=<entry>` opens on it),
 # waits for it to settle, captures the window with PrintWindow, crops away the title bar, the
 # frame and the right-hand template index, then trims the empty background around the template
-# (keeping a small margin), and writes `<OutDir>/<entry>.png`. Overlay entries (trade dialog,
-# merchant, menu, tooltip) keep the full stage, since they float over it.
+# (keeping a small margin), and writes `<OutDir>/<entry>.png`. Overlay entries (the menu)
+# keep the full stage, since they float over it.
 #
 # Usage (from the repo root, after `zig build`):
 #   pwsh -File tools/capture_templates.ps1                    # every entry
@@ -32,7 +32,7 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 # The entry names, read from the debug page's `entries` list (the one source of names).
 $entries = Select-String -Path "src/pages/debug_page.zig" -Pattern '^    "(\w+)",' | ForEach-Object { $_.Matches[0].Groups[1].Value }
 $names = if ($Only.Count -gt 0) { $Only } else { $entries }
-$overlays = @("trade_dialog", "menu_dialog")
+$overlays = @("menu_dialog")
 
 Add-Type @"
 using System;

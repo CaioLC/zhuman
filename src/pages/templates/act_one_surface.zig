@@ -1,7 +1,6 @@
 //! `act_one_surface` — Act I's content on the shared `act_surface`: the ACTIONS / BUILD views
-//! under the passerby and activity strips, and MARKET, a focus view (the strips step aside
-//! there). The surface owns the tabs, strips and per-view state; this file only says
-//! what Act I's three views are.
+//! under the activity strip, and MARKET, a focus view (the strip steps aside there). The surface
+//! owns the tabs, the strip and per-view state; this file only says what Act I's three views are.
 //!
 //! MARKET is `market_view`: an inventory of the goods the lone actor holds.
 
@@ -16,7 +15,6 @@ const El = el.El;
 
 const surface_mod = @import("./act_surface.zig");
 const scroll_view_mod = @import("./scroll_view.zig");
-const market_strip_mod = @import("./market_strip.zig");
 const actions_section_mod = @import("./actions_section.zig");
 const build_section_mod = @import("./build_section.zig");
 const market_view_mod = @import("./market_view.zig");
@@ -53,7 +51,6 @@ pub const build_shelf = build_section_mod.Shelf{
 pub const Activity = surface_mod.Activity;
 
 pub const Options = struct {
-    market_available: bool = true,
     activity: Activity,
     /// Open on this view (a `View`'s index) instead of the remembered one — a fixture's first
     /// frame. Null keeps the tabs' own selection.
@@ -67,25 +64,21 @@ pub const Options = struct {
 pub const Result = struct {
     el: El,
     active: usize,
-    /// Whether the active view is a focus view (MARKET): no strips, no log, the rail collapsed
-    /// on entry.
+    /// Whether the active view is a focus view (MARKET): no activity strip, no log, the rail
+    /// collapsed on entry.
     focus: bool,
-    /// The strip's trailing action, or null on a focus view.
-    market_action: ?El,
     /// The generator, by its building's tag number (`RecipeState.bi`), whose ACTIONS tile asked
     /// for the recipe dialog this frame.
     pick_recipe: ?u16 = null,
 };
 
-/// Compose Act I's work surface. The returned market control is the strip's trailing action and
-/// `pick_recipe` a generator tile's ask for its recipes; callers own eligibility and modal
-/// lifecycle.
+/// Compose Act I's work surface. `pick_recipe` is a generator tile's ask for its recipes; callers
+/// own the dialog's lifecycle.
 pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u8, opts: Options) !Result {
     const s = try surface_mod.act_surface(parent, id, .{
         .labels = &surface_mod.view_labels,
         .nav_name = "Act I surfaces",
         .focus_views = &surface_mod.focus_views,
-        .market_available = opts.market_available,
         .activity = opts.activity,
         .initial_view = opts.initial_view,
         .initial_query = opts.initial_query,
@@ -107,7 +100,7 @@ pub fn act_one_surface(parent: El, world: *const World, e: Entity, id: []const u
         },
         .market => try market(s, world, e),
     }
-    return .{ .el = s.el, .active = s.active, .focus = s.focus, .market_action = s.market_action, .pick_recipe = pick };
+    return .{ .el = s.el, .active = s.active, .focus = s.focus, .pick_recipe = pick };
 }
 
 /// MARKET: what the lone actor holds, its page kept on the surface's owner.

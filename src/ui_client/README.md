@@ -74,7 +74,7 @@ pub const Node  = ui.Node(RenderData);
   follows that same contract. The registry contains `TextState` (a bounded owned buffer + the px to render at — `update` copies a source in full or **refuses it as a whole** past `TextState.cap`, setting a
   `refused` flag and rendering nothing rather than a silently cut / mid-codepoint tail; a `wrap_width` of 0 keeps the fast single-line path, a positive value opts the node into constrained word-wrapped multiline via `features/wrap.zig` while an `overflow` cell clips/ellipsizes a fixed width and `tracking` sets device-px letter-spacing, and `orientation` rotates a single-line label 90° counter-clockwise at blit for the collapsed rail. It also **owns a cached GPU texture** (`tex` + `cache_key`): **every** accepted variant — single-line (tracked or not), wrapped, `.clip`, and `.ellipsis`, including the tracked combinations — rasterizes into **one composite white texture** the first time it is drawn, caches the uploaded composite keyed by every render-affecting input, and re-blits it — tinted at draw, so color is not a key dimension (nor is orientation, a final-blit transform) — instead of re-rasterizing every frame; no variant re-rasterizes on a cache hit. The composite is generated atomically (`renderComposite`) into a scoped render-target texture with the renderer's target/clip/draw-color/blend snapshotted and restored, so a failed generation caches nothing and retries; it declares `deinit` like `SvgState` so the eviction hook frees the texture exactly once), `ScrollState`,
   `TabsState`, `StepState`,
-  `TextInputState`, `GeometryState` and `SvgState`, plus the templates' logical states (`TabsState`, `DisclosureState`, `SliderState`, `RailState`, `CatalogState`, `TradeState`, `RecipeState`, `ModalState`). `GeometryState` is the one that carries
+  `TextInputState`, `GeometryState` and `SvgState`, plus the templates' logical states (`TabsState`, `DisclosureState`, `SliderState`, `RailState`, `CatalogState`, `RecipeState`, `ModalState`). `GeometryState` is the one that carries
   *variable-length* data — an indexed triangle mesh's vertices/indices — since `RenderData` holds a single payload
   per feature and coordinates don't fit in a tint; fixed capacity keeps them POD (a mesh too large for the cap is refused whole, so an over-budget shape draws nothing rather than a torn mesh). `SvgState` and `TextState` own a GPU texture, so they declare `deinit` and the cache's
   eviction hook frees it when the node disappears. The pure cache-key/decision/lifecycle logic for `TextState`'s texture lives SDL-free in `features/text_cache.zig` (with a deterministic fake backend), so hit/miss/invalidation/reset/prune/reuse/growth is unit-tested without a graphics context. Feature `State` types live *here*, not
@@ -479,26 +479,11 @@ grid drops from two columns to one at ≤440; a BUILD row hides its time column 
 effect column at ≤440, recomputing its width so the visible lanes stay aligned. The page grid
 is a single stacked column, so ≤760 stacking is inherent.
 
-**The trade dialog.** The Act I HUD opens `trade_dialog` as its own overlay root (drawn last,
-over the shell) when the Passerby strip's Hail is clicked and the `market.Encounter` is
-`present`. Its `TradeState` (mode + per-mode selection +
-an `open` lifecycle flag) rides on an always-built zero-size node of the page, so it survives the
-frame-arena rebuild and the MARKET focus view, which hides the strip; the dialog takes that state
-by pointer rather than owning it on the transient modal box.
-Offers are built in the page from live `market.Quote`s (buys from the passerby's satchel, sells
-from the diminishing schedule), and a confirmed offer is a `Barter` event: the handler resolves
-it at the top of the next frame, and the page sets `TradeState.settled` when it reads the
-`Traded` event back through the state's `heard` cursor.
-
-The dialog's body is a fixed height (`trade_dialog.body_h`, 410; stacked, `narrow_body_h` 460
-with a `narrow_slip_h` 250 slip under the ledger), so the dialog never resizes as the
-selection changes. `deal_slip` lays that height out as the heading, a content region that
-grows into what is left, and the call to action pinned below the region. The region is a
-`scroll_view` filling its parent (`height = 0`, `definite_parent`, so it keeps its own box on
-a stacked page too) with a reserved gutter of `scrollbar_w`: the slip gives that width out of
-its right padding, so the content keeps its 220px at rest and beside the track alike, and the
-track sits in the padding. Overflowing, the region is a focus stop and reveals a newly focused
-stepper inside it; the call to action stays where it is.
+**The recipe dialog.** The Act I HUD opens `recipe_dialog` as its own overlay root (drawn last,
+over the shell) when a generator tile asks for its recipes. Its `RecipeState` (an `open`
+lifecycle flag and the generator's building) rides on an always-built zero-size node of the
+page, so it survives the frame-arena rebuild and a switch to the MARKET focus view; the dialog
+takes that state by pointer rather than owning it on the transient modal box.
 
 **Resize without state loss.** Because the UI is immediate-mode — `build_ui`'s
 prologue recomputes `ViewMetrics` every frame and the tree is rebuilt from the arena — a
@@ -953,7 +938,7 @@ with no role is a compile error).
 | `worse`     | `danger` | a margin moved the bad way                                      |
 | `flat`      | `fg`     | a value at its baseline                                         |
 | `absent`    | `line2`  | an empty readout: no takers, a zero line, nothing you hold      |
-| `inactive`  | `dim`    | the name of a thing not engaged (an unposted good, a non-matching person, a strip while its merchant is away, a readout under a disabled control) |
+| `inactive`  | `dim`    | the name of a thing not engaged (an unposted good, a non-matching person, a readout under a disabled control) |
 | `refused`   | `line2`  | a term the counterparty refuses                                 |
 | `over`      | `danger` | past a limit: over budget, a negative balance after a deal      |
 | `low`       | `danger` | a threshold breached: food lasts under two days, food at 0      |
@@ -1032,8 +1017,7 @@ the state to its look, or to a struct of `Style`s when one state styles several 
 
 **What stays explicit.** A choice that mixes a control state with a game fact in one decision,
 picks a fill from a game fact (a verdict is glyph ink only), or follows geometry keeps the
-`if`: the market strip's TRADE label (it lifts while disabled), trade_dialog's lot ink (chosen
-or refused), the slider thumb's edge
+`if`: the slider thumb's edge
 while dragging, the scroll
 thumb (it sits beside its viewport, so a rule on it has no control to read on its own and
 reads an enclosing viewport when nested), and colours picked by index or geometry (the reach
@@ -1198,7 +1182,7 @@ The placement is pure geometry (`blitPlacement`), tested SDL-free. The collapsed
 
 `build_ui` returns `Trees` — a flat `[]const *Node` of independent root trees, laid out and
 drawn in order, and so is what every page returns: its roots in draw order, a dialog's root
-listed after the shell it covers (the trade dialog hands its root back in its result).
+listed after the shell it covers (`recipe_overlay` hands the recipe dialog's root back).
 `oneRoot` wraps a single-root page. `Node.collect`, the engine's flattening of a tuple-shaped
 return, is available but no page uses it.
 

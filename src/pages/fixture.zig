@@ -15,7 +15,6 @@ const comp = ha.sim.comp;
 const tag = ha.sim.tag;
 const uic = ha.ui_client;
 const ecs = ha.sim.ecs;
-const market = ha.sim.queries.market;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 const DebugPoke = ha.sim.events.DebugPoke;
@@ -58,8 +57,8 @@ pub const Balances = struct {
 };
 
 /// A named, fully deterministic fixture: the run's state, the logical window size (which drives the
-/// responsive width class through `view.compute`), the game clock in whole days, the passerby
-/// state, and the actor balances. Pure data — no window, font, or clock is read to build one.
+/// responsive width class through `view.compute`), the game clock in whole days, and the actor
+/// balances. Pure data — no window, font, or clock is read to build one.
 pub const Spec = struct {
     /// The catalog key, used by `HA_FIXTURE=<name>` and the dev index.
     name: []const u8,
@@ -88,9 +87,6 @@ pub const Spec = struct {
     /// The game clock, in whole in-game days. Fixes the header's day counter deterministically
     /// (the production page derives the day from `sim.elapsed`).
     day: u32 = 1,
-    /// The passerby's visit state this fixture seeds: `absent` leaves the market strip dormant;
-    /// `present` seeds a dealable encounter with a full satchel so the trade dialog can open.
-    encounter: DebugPoke.Encounter = .absent,
     /// The actor's exact holdings and vigor for this fixture.
     balances: Balances = .{},
     /// Event-log history, oldest first, each line stamped at its in-game day (from 1) and hour.
@@ -105,8 +101,6 @@ pub const Spec = struct {
     tab_presses: u8 = 0,
     /// Render under the reduced-motion policy, as `HA_REDUCED_MOTION=1` would.
     reduced_motion: bool = false,
-    /// Open on the first frame with the trade dialog showing (Act I needs `encounter = .present`).
-    trade_open: bool = false,
     /// Open on the first frame with the recipe dialog of the generator whose building's tag has
     /// this name (`Shack`).
     recipes_open: ?[]const u8 = null,
@@ -128,9 +122,6 @@ pub const Spec = struct {
     show_hidden: bool = false,
     /// Open the Shelter card's details on the first frame (Act I BUILD).
     milestone_open: bool = false,
-    /// The trade dialog's tab, applied on the frame after the first: a fresh open starts on BUY,
-    /// so the tab is set once the dialog has opened. 0 BUY, 1 SELL.
-    trade_mode: ?usize = null,
     /// A build in progress, half done, by its raising recipe's id.
     building: ?[]const u8 = null,
     /// A verb in progress, by its recipe's id, two thirds done: the running tile and its underbar.
@@ -184,7 +175,7 @@ const act_one_generators = [_]Owned{
 pub const catalog = [_]Spec{
     .{
         .name = "act_one_default",
-        .about = "Act I at the 900x820 reference: rested actor, empty stockpile, no passerby, the empty shack, the snares and an auto farm bed.",
+        .about = "Act I at the 900x820 reference: rested actor, empty stockpile, the empty shack, the snares and an auto farm bed.",
         .day = 1,
         .balances = .{ .goods = &act_one_generators },
     },
@@ -200,7 +191,7 @@ pub const catalog = [_]Spec{
             .of(11, 7.25, .normal, "You return with 4 materials."),
             .of(14, 16, .good, "The Root cellar slows what the larder loses."),
             .of(18, 11.75, .normal, "You finish a second Hatchet. One is effect; one is stock."),
-            .of(19, 0, .normal, "Someone is walking the shoreline. Their pack carries made goods."),
+            .of(19, 0, .normal, "You set the snares along the stream."),
         },
         .balances = .{
             .vigor = .{ .v = 14, .max = 15 },
@@ -246,22 +237,6 @@ pub const catalog = [_]Spec{
         },
     },
     .{
-        .name = "act_one_passerby",
-        .about = "Act I with a present passerby and a full satchel: the trade dialog can open.",
-        .day = 12,
-        .encounter = .present,
-        .balances = .{
-            .food = 12,
-            .biomass = 31,
-            .goods = &.{
-                .{ .good = .Sandals, .n = 2 },
-                .{ .good = .Hatchet, .n = 2 },
-                .{ .good = .FishingRod, .n = 1 },
-                .{ .good = .WireSnares, .n = 1 },
-            },
-        },
-    },
-    .{
         .name = "act_one_w760",
         .about = "Act I at the 760 width class: full-window stacked page grid.",
         .window_w = 760,
@@ -297,7 +272,6 @@ pub const catalog = [_]Spec{
         .about = "Act I at the reference window, UI scale 110%: framed at about 818 logical pixels wide.",
         .ui_scale = .p110,
         .day = 19,
-        .encounter = .present,
         .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
@@ -305,7 +279,6 @@ pub const catalog = [_]Spec{
         .about = "Act I at the reference window, UI scale 125%: the 760 class, stacked.",
         .ui_scale = .p125,
         .day = 19,
-        .encounter = .present,
         .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
     },
     .{
@@ -351,22 +324,6 @@ pub const catalog = [_]Spec{
         .day = 19,
         .rail_collapsed = true,
         .balances = .{ .food = 12, .biomass = 31, .goods = &verb_tools },
-    },
-    .{
-        .name = "act_one_trade",
-        .about = "Act I with the passerby's trade dialog open.",
-        .day = 12,
-        .encounter = .present,
-        .trade_open = true,
-        .balances = .{
-            .food = 12,
-            .biomass = 31,
-            .goods = &.{
-                .{ .good = .Sandals, .n = 2 },
-                .{ .good = .Hatchet, .n = 2 },
-                .{ .good = .FishingRod, .n = 1 },
-            },
-        },
     },
     .{
         .name = "act_one_menu",
@@ -463,7 +420,7 @@ pub const catalog = [_]Spec{
         .day = 19,
         .balances = act_one_market_balances,
     },
-    // --- Act I: query, building, Shelter, trade and working states ----------------------
+    // --- Act I: query, building, Shelter and working states ----------------------
     .{
         .name = "act_one_build_query",
         .about = "Act I BUILD searched for tools and sorted by time, quickest first.",
@@ -530,24 +487,6 @@ pub const catalog = [_]Spec{
         .view = 1,
         .building = "make_shelter",
         .balances = .{ .vigor = .{ .v = 15, .max = 15 }, .food = 16, .biomass = 10, .goods = &shelter_goods },
-    },
-    .{
-        .name = "act_one_trade_sell",
-        .about = "Act I with the passerby's trade dialog open on SELL.",
-        .day = 12,
-        .encounter = .present,
-        .trade_open = true,
-        .trade_mode = 1,
-        .balances = .{
-            .food = 12,
-            .biomass = 31,
-            .goods = &.{
-                .{ .good = .Sandals, .n = 2 },
-                .{ .good = .Hatchet, .n = 2 },
-                .{ .good = .FishingRod, .n = 1 },
-                .{ .good = .WireSnares, .n = 1 },
-            },
-        },
     },
     .{
         .name = "act_one_foraging",
@@ -619,7 +558,7 @@ fn write(game: *ha.sim.res.Resources, world: *const World, spec: Spec) void {
 }
 
 /// Push a spec's seed for the player, every frame, in the order it applies: the tick's time held
-/// still, the clock, the passerby, the log, the body, the stockpiles, the goods and the buildings
+/// still, the clock, the log, the body, the stockpiles, the goods and the buildings
 /// with what each generator runs, the work in progress, and last what is in reach after all that.
 /// A generator's mode and recipe name its building's entity, so they are pushed from the frame
 /// after its count lands.
@@ -632,10 +571,6 @@ fn seed(pokes: Pokes, game: *const ha.sim.res.Resources, world: *const World, sp
     // Clock: the start of the requested day, so the header's day counter is deterministic. The
     // production page derives `day = 1 + elapsed/secs_per_day`.
     pokes.push(.{ .day = spec.day });
-
-    // Encounter: `present` is dealable with a full satchel; `absent` is the dormant default. The
-    // visit `id` is fixed so a captured quote revalidates.
-    pokes.push(.{ .passerby = spec.encounter });
 
     // Log: replace the run's history with the fixture's, so a long feed is reproducible.
     if (spec.log.len > 0) {
@@ -751,7 +686,6 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
     };
     const opening: ?usize = if (first) spec.view else null;
     const collapsed: ?bool = if (first and spec.rail_collapsed) true else if (first and spec.rail_open) false else null;
-    const open_trade = first and spec.trade_open;
     if (first and spec.menu_open) {
         ctx.res.menu.show(&ctx.res.playback);
         ctx.res.menu.screen = spec.menu_screen;
@@ -762,12 +696,10 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
         .act_one, .act_two, .act_three => if (spec.curtain_open) try p_act_one_end(ctx) else try p_playgame(ctx, world, .{
             .initial_view = opening,
             .initial_collapsed = collapsed,
-            .open_trade = open_trade,
             .open_recipes = if (first) spec.recipes_open else null,
             .initial_query = if (first) spec.query else null,
             .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
             .milestone_open = first and spec.milestone_open,
-            .trade_mode = if (second) spec.trade_mode else null,
         }),
         .game_over => try p_gameover(ctx, world),
         .title => blk: {
@@ -947,17 +879,6 @@ test "the default fixture leaves the spawn baseline untouched" {
     // Only the three generators are named: no tool is owned.
     try testing.expectEqual(@as(f32, 1), holdings.amount(&rig.world, e, .Shack));
     try testing.expectEqual(@as(f32, 0), holdings.amount(&rig.world, e, .Sandals));
-    // No passerby.
-    try testing.expect(!market.dealable(&rig.res.sim.encounter));
-}
-
-test "the passerby fixture seeds a dealable encounter with a full satchel" {
-    var rig = try seedRig(find("act_one_passerby").?);
-    defer freeRig(&rig);
-    try testing.expect(market.dealable(&rig.res.sim.encounter));
-    const sched = ha.sim.market.Schedule{};
-    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.market.Ware.food)], market.stockOf(&rig.res.sim.encounter, .food));
-    try testing.expectEqual(sched.satchel[@backingInt(ha.sim.market.Ware.biomass)], market.stockOf(&rig.res.sim.encounter, .biomass));
 }
 
 test "the low-stock fixture reaches a danger-toned scarcity state" {

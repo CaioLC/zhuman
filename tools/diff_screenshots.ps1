@@ -15,13 +15,13 @@
 # over the window hovers whatever is under it (keep it off the window while capturing), and the
 # sim clock runs during the settle, so a log line the sim writes on its first ticks carries a
 # minute stamp that varies by a few minutes (act_one_oversized, act_one_scale110,
-# act_one_shelter_locked, act_one_trade, act_one_trade_sell; a 5x25 px box in the log).
+# act_one_shelter_locked; a 5x25 px box in the log).
 #
 # Usage (from the repo root; capture each side with capture_screenshots.ps1 -OutDir <dir>):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/diff_screenshots.ps1 -Base $env:TEMP\ha_base -Head $env:TEMP\ha_head
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/diff_screenshots.ps1 -Base $env:TEMP\ha_base -Head $env:TEMP\ha_head -Only act_one_default,title
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/diff_screenshots.ps1 -Base $env:TEMP\ha_base -Head $env:TEMP\ha_head -Out $env:TEMP\ha_diff -Tolerance 2
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/diff_screenshots.ps1 -Base $env:TEMP\ha_base -Head $env:TEMP\ha_head -Ignore act_one_trade,act_one_trade_sell
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools/diff_screenshots.ps1 -Base $env:TEMP\ha_base -Head $env:TEMP\ha_head -Ignore act_one_oversized,act_one_scale110
 
 param(
     [Parameter(Mandatory = $true)] [string] $Base,

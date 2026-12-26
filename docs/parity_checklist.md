@@ -11,10 +11,10 @@ platform font to measure text), so a screen is confirmed with a **window screens
 the prototype. Two pieces make that reproducible:
 
 - **Deterministic fixtures** — [`src/pages/fixture.zig`](../src/pages/fixture.zig). `HA_FIXTURE=<name>`
-  seeds one named screen state (fixed logical window size, game clock, catalogs, balances, passerby
-  state) and renders it through the **production page**. Because every value is fixed, a name yields
+  seeds one named screen state (fixed logical window size, game clock, catalogs, balances) and
+  renders it through the **production page**. Because every value is fixed, a name yields
   the same screen on every launch, which is what makes a screenshot diff meaningful. The catalog's
-  determinism (width class, clock, balances, encounter) is unit-tested SDL-free in that file.
+  determinism (width class, clock, balances) is unit-tested SDL-free in that file.
 - **The capture driver** — [`tools/capture_screenshots.ps1`](../tools/capture_screenshots.ps1).
   Launches the binary once per fixture, PrintWindow-captures the client area, and writes one PNG per
   fixture under `docs/screenshots/`. Run after `zig build`:
@@ -59,14 +59,12 @@ classes separately as listed below.
 | `act_one_default`   | Act I ACTIONS, reference 900×820 | `prototypes/act-i.html`, `legacy/act-i-final-actions.png` |
 | `act_one_working`   | Act I BUILD + the rail mid-run | `legacy/act-i-final-build.png`, `legacy/act-i-final-building.png` |
 | `act_one_low_stock` | low-stock / disabled states (danger tones) | `legacy/act-i-final-actions.png` |
-| `act_one_passerby`  | Passerby present; trade dialog openable | `legacy/trade-screen.png` |
 | `act_one_w760`      | narrow layout, 760 width class | `act-i.html` ≤760 media query |
 | `act_one_w560`      | narrow layout, 560 width class | `act-i.html` ≤560 media query |
 | `act_one_w440`      | narrow layout, 440 width class | `act-i.html` ≤440 media query |
 | `act_one_hidpi`     | reference width at 2× DPI | `act-i.html` (crispness, not layout) |
 | `act_one_actions_generators` | Act I ACTIONS with the GENERATORS kind toggle pressed: the owned generators alone | `act-i.html?kind=generator#actions` |
-| `act_one_market` | MARKET, a focus view: an inventory of the goods held, a name and an amount per row, paged; the strips and log aside, the Status rail collapsed | none: no prototype shows it |
-| `act_one_trade` | the trade dialog over the page | `act-i.html?modal=merchant` |
+| `act_one_market` | MARKET, a focus view: an inventory of the goods held, a name and an amount per row, paged; the activity strip and log aside, the Status rail collapsed | none: no prototype shows it |
 | `act_one_menu` / `menu_save` / `menu_settings` / `menu_quit` | the session menu and its screens | `menu.html`, `menu.html?screen=…` |
 | `act_one_focus` | focus-visible: three Tabs in | any page, keyboard focus |
 | `act_one_oversized` | the terminal capped and centred in a 1400×1000 window | `act-i.html` in a large window |
@@ -78,7 +76,6 @@ classes separately as listed below.
 | `act_one_shelter_locked` / `_unfunded` / `_ready` | the Shelter card's details open in each lifecycle state | `act-i.html` milestone card |
 | `act_one_shelter_busy` | the Shelter's inputs on hand, the hands on a Spear: `hands busy` / `HANDS BUSY` | `act-i.html?shelter=busy&shelteropen=1` |
 | `act_one_shelter_building` / `_building_closed` | the Shelter half built, details open and closed: accent rail, `building · 3.0d left`, `50%`, `■ BUILDING` with its underbar, the order `240 paid` | `act-i.html?shelter=building&shelteropen=1`, `act-i.html?shelter=building` |
-| `act_one_trade_sell` | the passerby dialog on SELL | `trade.html` SELL |
 | `title` / `title_settings` / `title_credits` | the title screen and its screens | `title.html`, `title.html?screen=…` |
 
 `tools/capture_prototypes.ps1` captures the prototype side of the same names in headless Edge at
@@ -108,8 +105,7 @@ focus-visible follows focus. The *visual* half (outline color/offset) is read fr
 ### Overflow
 Terminal/dialog clip correctly; scroll regions do not paint or hit outside; scrollbar gutter stable;
 long single-line cells ellipsize; multiline copy wraps; no hidden control becomes unreachable at
-narrow widths. Evidenced by the narrow captures (`act_one_w760/w560/w440`) and the
-passerby trade dialog (`act_one_passerby`) for clip/wrap. Scroll clip/hit behavior is additionally
+narrow widths. Evidenced by the narrow captures (`act_one_w760/w560/w440`) for clip/wrap. Scroll clip/hit behavior is additionally
 covered by `drag.zig`'s scroll-thumb tests and the replay driver's topmost-hit / wheel-target tests.
 
 ### Motion

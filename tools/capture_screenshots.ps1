@@ -12,7 +12,7 @@
 #
 # Usage (from the repo root, after `zig build`):
 #   pwsh -File tools/capture_screenshots.ps1                 # capture every fixture
-#   pwsh -File tools/capture_screenshots.ps1 -Only act_one_working,act_one_passerby
+#   pwsh -File tools/capture_screenshots.ps1 -Only act_one_working,act_one_collapsed
 #   pwsh -File tools/capture_screenshots.ps1 -SettleMs 4000  # longer settle for slow machines
 #
 # Requires: a built `zig-out/bin/human_action.exe`, Windows (PrintWindow is a Win32 call).
@@ -37,7 +37,6 @@ $matrix = [ordered]@{
     "gameover"          = "Game-over curtain"
     "act_one_end"       = "Act I curtain, first beat"
     "act_one_low_stock" = "QA-10 Act I low-stock / disabled states"
-    "act_one_passerby"  = "QA-10 Act I Passerby trade (dialog openable)"
     "act_one_w760"      = "QA-10 Act I narrow layout, 760 width class"
     "act_one_w560"      = "QA-10 Act I narrow layout, 560 width class"
     "act_one_w440"      = "QA-10 Act I narrow layout, 440 width class"
@@ -46,7 +45,6 @@ $matrix = [ordered]@{
     "act_one_scale125"  = "Act I at UI scale 125%, stacked"
     "act_one_actions_generators" = "Act I ACTIONS showing the generators alone"
     "act_one_collapsed" = "Act I Status rail collapsed"
-    "act_one_trade"     = "Act I passerby trade dialog open"
     "act_one_menu"      = "Session menu open"
     "act_one_focus" = "QA-13 focus-visible"
     "act_one_oversized" = "QA-13 terminal centred in an oversized window"
@@ -61,7 +59,6 @@ $matrix = [ordered]@{
     "act_one_shelter_busy" = "QA-10 Shelter waiting on busy hands"
     "act_one_shelter_building" = "QA-10 Shelter going up, details open"
     "act_one_shelter_building_closed" = "QA-10 Shelter going up, card closed"
-    "act_one_trade_sell" = "QA-10 Passerby SELL"
     "act_one_foraging" = "QA-10 Act I running action, underbar"
     "menu_save"         = "Session menu: save slots"
     "menu_settings"     = "Session menu: settings panel"

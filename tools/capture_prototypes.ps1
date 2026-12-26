@@ -3,12 +3,12 @@
 # Screenshots the HTML prototypes in headless Microsoft Edge, one PNG per named state, so each
 # can be set beside the matching fixture capture from `capture_screenshots.ps1` (same names
 # where a fixture exists). The states use the prototypes' review controls: the hash picks a
-# view, query parameters seed the rest (`?holdings=collapsed`, `?modal=merchant`, `?screen=`,
+# view, query parameters seed the rest (`?holdings=collapsed`, `?screen=`,
 # `?stall=1` for the market's inventory, which an act page passes on to its framed market).
 #
 # Usage (from the repo root):
 #   powershell -ExecutionPolicy Bypass -File tools/capture_prototypes.ps1
-#   powershell -ExecutionPolicy Bypass -File tools/capture_prototypes.ps1 -Only act_one_trade
+#   powershell -ExecutionPolicy Bypass -File tools/capture_prototypes.ps1 -Only act_one_collapsed
 #
 # Width and Height are logical CSS pixels. DeviceScaleFactor is the raster scale, so the defaults
 # produce 990x902 PNGs from a 900x820 logical viewport. Each run uses a temporary browser profile
@@ -44,7 +44,6 @@ $matrix = [ordered]@{
     "act_one_build"      = "act-i.html#build"
     "act_one_actions_generators" = "act-i.html?kind=generator#actions"
     "act_one_collapsed"  = "act-i.html?holdings=collapsed#actions"
-    "act_one_trade"      = "act-i.html?modal=merchant#actions"
     "act_one_shelter_busy" = "act-i.html?shelter=busy&shelteropen=1#build"
     "act_one_shelter_building" = "act-i.html?shelter=building&shelteropen=1#build"
     "act_one_shelter_building_closed" = "act-i.html?shelter=building#build"

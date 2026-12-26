@@ -29,7 +29,6 @@ const Interaction = UiCtx.Interaction;
 const action_tile = @import("./action_tile.zig");
 const button = @import("./button.zig");
 const capital_row = @import("./capital_row.zig");
-const deal_slip = @import("./deal_slip.zig");
 const generator_tile = @import("./generator_tile.zig");
 const menu_dialog = @import("./menu_dialog.zig");
 const menu_list = @import("./menu_list.zig");
@@ -40,7 +39,6 @@ const rail = @import("./rail.zig");
 const settings_panel = @import("./settings_panel.zig");
 const speed_controls = @import("./speed_controls.zig");
 const tabs = @import("./tabs.zig");
-const trade_dialog = @import("./trade_dialog.zig");
 const table = @import("./table.zig");
 const scroll_view = @import("./scroll_view.zig");
 
@@ -190,17 +188,6 @@ fn OldButton(comptime variant: button.Variant) type {
     };
 }
 
-// deal_slip.zig `action`: `lit = enabled and q.hot()`,
-//   line = if (!enabled) line else if (lit) acc else fg; ink = if (!enabled) line2 else if (lit) acc else fg
-fn oldCtaOutline(f: Facts, q: Interaction) Want {
-    const lit = f.enabled and q.hot();
-    return .{ .outline = if (!f.enabled) .line else if (lit) .acc else .fg };
-}
-fn oldCtaLabel(f: Facts, q: Interaction) Want {
-    const lit = f.enabled and q.hot();
-    return .{ .text = if (!f.enabled) .line2 else if (lit) .acc else .fg };
-}
-
 // generator_tile.zig mode corner: `.ink = ON good, AUTO fg, OFF dim, .on = hot → acc`.
 fn oldGeneratorMode(comptime rest: Role) OldFn {
     return struct {
@@ -272,13 +259,6 @@ fn oldChevron(f: Facts, q: Interaction) Want {
 // tabs.zig: `.ink = if (is_active) .fg else .dim, .on = hot → acc`.
 fn oldTab(f: Facts, q: Interaction) Want {
     return .{ .text = if (!q.disabled and q.hot()) .acc else if (f.on) .fg else .dim };
-}
-
-// trade_dialog.zig ledgerRow: `hot = q.hover_focus()`,
-//   fill = if (chosen or hot) panel else bg; outline = if (chosen) line2 else if (chosen or hot) panel else bg
-fn oldLedgerRow(f: Facts, q: Interaction) Want {
-    const hot = q.hover_focus();
-    return .{ .fill = if (f.on or hot) .panel else .bg, .outline = if (f.on) .line2 else if (f.on or hot) .panel else .bg };
 }
 
 // table.zig sort_header_cell: `.ink = if (shown != .none) .fg else .line2, .on = hot → acc`.
@@ -386,13 +366,11 @@ test "state rules: every button variant paints what its ternary did, in every st
     try std.testing.expectEqual(@as(usize, 8 * 24), n);
 }
 
-test "state rules: calls to action, steppers and page buttons" {
+test "state rules: steppers and page buttons" {
     var rig: Rig = undefined;
     try rig.setUp();
     defer rig.tearDown();
     const gated = Publish{ .gate = true };
-    _ = try rig.expectLook("deal_slip action outline", deal_slip.action_outline, .owner, gated, oldCtaOutline);
-    _ = try rig.expectLook("deal_slip action label", deal_slip.action_label, .child, gated, oldCtaLabel);
     _ = try rig.expectLook("paginator outline", paginator.page_outline, .owner, gated, oldStepOutline);
     _ = try rig.expectLook("paginator glyph", paginator.page_glyph, .child, gated, oldStepGlyph);
     _ = try rig.expectLook("stepper outline", quantity_stepper.step_outline, .owner, gated, oldStepOutline);
@@ -405,8 +383,6 @@ test "state rules: rows, menus and the rail" {
     try rig.setUp();
     defer rig.tearDown();
     const gated = Publish{ .gate = true };
-    const chosen = Publish{ .selected = true };
-    _ = try rig.expectLook("trade ledger row", trade_dialog.row_look, .owner, chosen, oldLedgerRow);
     _ = try rig.expectLook("menu slot row", menu_dialog.slot_look, .owner, gated, oldSlotRow);
     _ = try rig.expectLook("menu slot what", menu_dialog.slot_what, .child, gated, oldSlotWhat);
     _ = try rig.expectLook("menu slot verb", menu_dialog.slot_verb, .child, gated, oldSlotVerb);

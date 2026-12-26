@@ -633,8 +633,8 @@ orders give way first, each to its `min`; tracks of one order share in proportio
 **Hidden tracks** are 0 wide, drop one adjacent gap, and are skipped by implicit placement
 (a responsive column dropped at a width class).
 
-The trade dialog's narrow ledger uses implicit lines: its corner is `at_track(0, all_tracks)`,
-so it takes line 2 at full width under the lot and the price.
+A cell placed with `at_track(0, all_tracks)` uses implicit lines: it takes the next line at
+full width, under the cells placed before it.
 
 ### Five-pass frame profiling
 
