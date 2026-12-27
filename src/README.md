@@ -66,7 +66,7 @@ with no event, so a load and a developer's poke of the vigor say nothing; the ev
 cause, and the log words a fall the same whatever took the vigor.
 
 `eating.zig` is the slider's side of the PLAYER: `rate(value, range)` over a `0..100` slider, two
-exponential halves meeting at normal whose ends are the config's range (`Range.of`), its inverse
+exponential halves meeting at normal whose ends are the caller's `Range` (a ration's band, from `comp.Metabolism`), its inverse
 `valueFromRate`, and the policy word ladder (meager … lavish); it imports nothing and serves the
 template.
 
@@ -1002,11 +1002,11 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | File | Holds |
 |---|---|
 | `root.zig`, `act_one/`, `templates/` | the screens (`build_ui`, which routes on the state over a `*const World`; `play_game`, the play page every act shows; `gameover`; `act_one_end`, the curtain over a world already in Act II, opened on `ActEnded`), the fixture harness (`fixture.zig`: named screen states it reaches through events, `NewRun` and the `DebugPoke`s of its seed, rendering a state once the run has settled into it and holding the run's time still, so the state renders as it was set), and the template shelf |
-| `eating.zig` | the Eating Policy math: slider value ↔ rate within the config's `Range`, and the word ladder |
+| `eating.zig` | the Eating Policy math: slider value ↔ rate within the caller's `Range`, and the word ladder |
 | `query.zig` | the catalog query parser |
 | `palette.zig` | the game's palette: its `Theme`, a colour for each of the eleven roles with the window's ground among them, which `build_ui` installs on `ctx.inner.theme`, and the six resource hues, which only this file holds |
 | `tokens.zig` | the non-color design tokens, in logical px |
-| `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `comp.Condition`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
+| `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `comp.Condition`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
 
 Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports `ui_client/` or the engine `ui`. `sdl3` is imported by four files: `res.zig`, which names the device's handles, and `kernel/font.zig`, `kernel/assets.zig` and `kernel/input.zig`, which wrap it; `tools/boundary_check.sh` (tier 8) holds the rest to that. `sim/root.zig` names neither kernel file; the library root does. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
 

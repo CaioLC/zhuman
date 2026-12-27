@@ -244,7 +244,7 @@ const ActionRow = struct {
     }
 };
 
-/// Every entry of the shelf for agent `e` at config `cfg` and difficulty `d` (the run's): the
+/// Every entry of the shelf for agent `e` at the day's length and difficulty `d` (the run's): the
 /// verbs it holds, each with its answer (`actions.quote`), in authored order, then the generators
 /// it holds in authored order, each with where it stands (`generators.quote`), on the terms of the
 /// recipe it runs, or `empty` when it runs none. Pure over world and catalog.

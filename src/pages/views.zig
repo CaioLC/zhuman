@@ -4,7 +4,7 @@
 //! nothing in the simulation, whose systems and playthrough ask the queries themselves.
 //! `Outlook` is the body's projection at its ration; `labor`, `build` and `generator` are the
 //! queries' own answers (`actions.Quote`, `capital.Quote`, `generators.Quote`) at the run's
-//! config and difficulty, so a page need not spell those out.
+//! difficulty, so a page need not spell that out.
 //!
 //! A reader asks through `condition` (the agent's `comp.Condition`), `outlook`, `labor`, `build`
 //! and `generator`, each worked out on every ask from the simulation's resources, held `*const`.
@@ -70,7 +70,7 @@ pub const Outlook = struct {
         return out;
     }
 
-    /// The inputs, read from the agent's components and the config.
+    /// The inputs, read from the agent's components.
     pub const Inputs = struct {
         food: f32,
         vigor: f32,

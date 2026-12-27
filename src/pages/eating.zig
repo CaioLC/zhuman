@@ -18,7 +18,6 @@ const std = @import("std");
 pub const Range = struct {
     min: f32,
     max: f32,
-
 };
 
 /// The eating rate for a slider value in `0..100`: geometric from `band.min` to `1.0×` up to
