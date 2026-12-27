@@ -199,7 +199,7 @@ pub fn cancel(
 /// a build whose recipe raises nothing finish as nothing: no deposit and no event.
 ///
 /// Collect-then-apply: finishing removes from the storage this query walks. Runs after
-/// `metabolize` (the body pays its keep while working) and before `mark_dead`.
+/// `vigor` (the body pays its keep while working) and before `mark_dead`.
 pub fn resolve_busy(
     w: *World,
     q: QueryMut(.{ Entity, comp.Busy, Maybe(comp.Metabolism) }),

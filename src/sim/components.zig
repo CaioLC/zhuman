@@ -13,6 +13,10 @@ const Id = @import("./kernel/text.zig").Id;
 pub const Vigor = struct {
     v: f32 = 10,
     max: f32 = 10,
+    /// Vigor drained per day while the body holds no food, at the normal ration: about 2.5 days
+    /// from a full tank to death. The drain scales with `Metabolism.rate` (`systems/vigor.zig`),
+    /// so a meager ration starves slower than this and a lavish one faster.
+    starve_per_day: f32 = 4.0,
 };
 
 /// Points a good to an entity, with its ammount.
@@ -91,8 +95,9 @@ pub const Coin = struct {
     v: f32,
 };
 
-/// The rate a stack of a consumable decays at while held: its good's `decay`. A payment and the
-/// metabolism spend the soonest-spoiling good first by it; nothing makes a good decay (DEFER-02).
+/// The share of a held stack that decays per in-game day: its good's `decay`. The `decay` system
+/// takes it (`systems/decay.zig`), and a payment and a body's eating spend the soonest-spoiling
+/// good first by it.
 pub const Decay = struct {
     v: f32,
 };
@@ -195,7 +200,7 @@ pub const Busy = struct {
 };
 
 /// The continuous eating policy: an agent eats the food it holds every tick, regardless of
-/// action (see `systems.metabolize`); what the player controls is the rate. `rate` is a
+/// action (see `systems/vigor.zig`); what the player controls is the rate. `rate` is a
 /// scalar multiplier bounded by the `Config`'s band, `1.0` at normal: it scales `base_rate`
 /// continuously (ration = stretch the food and stay weak, feast = restore fast and burn the
 /// stock). `base_rate` is food/day at `rate = 1.0`. The `Config` owns the range/default and the

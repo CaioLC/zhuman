@@ -4,7 +4,7 @@
 //! A state's `handle` set runs every tick, paused or not; its `update` set runs only while time
 //! passes (`time.dt > 0`). `log` is last in both sets, after every writer of an event, so an
 //! event written while paused becomes its line in the same tick instead of expiring unread.
-//! `condition` runs after what takes vigor in each: the handlers, then `metabolize`.
+//! `condition` runs after what takes vigor in each: the handlers, then `vigor`.
 //!
 //! `save.save_run`, `save.list_slots` and `save.load_run` are in no set: `tick` runs them first in
 //! every state, because a load inside a set would leave the rest of that set running on the loaded
@@ -29,6 +29,8 @@ const run = @import("./systems/run.zig");
 const curtain = @import("./systems/curtain.zig");
 const log = @import("./systems/log.zig");
 const debug = @import("./systems/debug.zig");
+const decay = @import("./systems/decay.zig");
+const vigor = @import("./systems/vigor.zig");
 
 const act_two_handle = .{ reload.reload, holdings.holdings, actions_sys.begin, actions_sys.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, run.new_run, debug.poke, condition.condition, log.log };
 
@@ -38,15 +40,15 @@ pub const schedule = engine.Schedule(GameState, .{
     .act_one = .{
         .on_enter = .{run.begin_run},
         .handle = .{ reload.reload, holdings.holdings, actions_sys.begin, actions_sys.cancel, generators.generators_toggle, generators.generators_attach, generators.generators_collect, ration.ration, run.new_run, debug.poke, condition.condition, log.log },
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, condition.condition, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
+        .update = .{ tick_sys.advance_clock, decay.decay, vigor.vigor, condition.condition, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, curtain.detect_shelter, log.log },
     },
     .act_two = .{
         .handle = act_two_handle,
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, condition.condition, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
+        .update = .{ tick_sys.advance_clock, decay.decay, vigor.vigor, condition.condition, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
     },
     .act_three = .{
         .handle = act_two_handle,
-        .update = .{ tick_sys.advance_clock, tick_sys.update_food, tick_sys.metabolize, condition.condition, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
+        .update = .{ tick_sys.advance_clock, decay.decay, vigor.vigor, condition.condition, actions_sys.resolve_busy, generators.generators, tick_sys.mark_dead, tick_sys.despawn_dead, run.detect_death, log.log },
     },
     .game_over = .{ .handle = .{ reload.reload, holdings.holdings, run.new_run } },
 });
@@ -98,12 +100,12 @@ test "log is last in every act's handle set" {
     }
 }
 
-test "condition follows what takes vigor: the handlers in every act's handle set, metabolize in its update set" {
+test "condition follows what takes vigor: the handlers in every act's handle set, vigor in its update set" {
     inline for ([_]GameState{ .act_one, .act_two, .act_three }) |s| {
         const handle = comptime schedule.setOf(s, .handle);
         try testing.expectEqual(@as(?usize, handle.len - 2), comptime schedule.indexOf(s, .handle, condition.condition));
         const at = comptime schedule.indexOf(s, .update, condition.condition).?;
-        try testing.expectEqual(at, comptime schedule.indexOf(s, .update, tick_sys.metabolize).? + 1);
+        try testing.expectEqual(at, comptime schedule.indexOf(s, .update, vigor.vigor).? + 1);
         try testing.expect(at < comptime schedule.indexOf(s, .update, actions_sys.resolve_busy).?);
     }
 }

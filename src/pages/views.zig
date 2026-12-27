@@ -53,7 +53,7 @@ pub const Outlook = struct {
 
     /// Agent `e`'s outlook, or null when it has no vigor or metabolism. It reads the same terms
     /// the metabolism loop applies, the food held (`holdings.total`) and the rate made legal
-    /// through `Config.clampMetabolism` as `metabolize` makes it, so the projection cannot
+    /// through `Config.clampMetabolism` as the `vigor` system makes it, so the projection cannot
     /// disagree with what happens; `pace` is the body's on that ration (`Config.pace`).
     pub fn of(w: *const World, cfg: *const Config, e: Entity) ?Outlook {
         const vigor = w.get(e, comp.Vigor) orelse return null;
@@ -83,7 +83,7 @@ pub const Outlook = struct {
     };
 
     /// Project food days and recovery from the current state. Pure; mirrors the metabolism loop's
-    /// arithmetic (`metabolize`): consumption per day is `base_rate × rate`, and while the food
+    /// arithmetic (the `vigor` system): consumption per day is `base_rate × rate`, and while the food
     /// lasts the body regains `regen_per_day` (clamped at the ceiling).
     pub fn project(in: Inputs) Outlook {
         const per_day = @max(0, in.base_rate * in.rate); // food/day consumed

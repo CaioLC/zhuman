@@ -1,6 +1,6 @@
 //! The condition system: the one writer of `comp.Condition`. It sets each body's condition to
 //! what its vigor says against `Config`'s two thresholds and writes `ConditionChanged` when it
-//! moved. It runs after the handlers that spend vigor and again after `metabolize`, so every
+//! moved. It runs after the handlers that spend vigor and again after `vigor`, so every
 //! other reader takes the component rather than working the thresholds out again.
 
 const std = @import("std");

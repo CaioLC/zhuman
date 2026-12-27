@@ -1,6 +1,6 @@
 //! This game's world, the engine's `World` over `components.zig` and `tags.zig`, and the
 //! engine's system params bound to it and to `sim.Resources`, so a system
-//! spells `Query(.{ comp.Vigor, With(tag.Player) })` and `run(world, &res, metabolize)`. The
+//! spells `Query(.{ comp.Vigor, With(tag.Player) })` and `run(world, &res, vigor)`. The
 //! engine itself is the package `ecs` (`src/ecs/README.md`). `Events` is the engine's event store
 //! over `events.zig`, and `EventWriter(T)` / `EventReader(T, id)` are its system params.
 //!
