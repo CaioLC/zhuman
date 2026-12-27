@@ -224,7 +224,7 @@ pub fn ui_thanks(ctx: *uic.UiCtx) !uic.Trees {
     clock.* += ctx.res.time.real_dt;
 
     // The run is held from the tick the shelter went up, so `elapsed` is Act I's end.
-    const days = 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.config.secs_per_day));
+    const days = 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.time.secs_per_day));
     const cells = compose(clock.*, days);
     var links: [sky.len]t.SceneCellLink = undefined;
     const s = try t.scene(ctx, root_id, .{

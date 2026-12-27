@@ -148,7 +148,7 @@ pub fn build(w: *const World, res: *const Resources, e: Entity, r: *const roster
 /// (`generators.quote`): the recipe it runs, the standing and the cycle. Null when no agent holds
 /// it or it runs no recipe.
 pub fn generator(w: *const World, res: *const Resources, building: Entity) ?generators.Quote {
-    return generators.quote(w, &res.catalog, &res.config, res.settings.difficulty, building);
+    return generators.quote(w, &res.catalog, res.time.secs_per_day, res.settings.difficulty, building);
 }
 
 // ============================ Tests =====================================================

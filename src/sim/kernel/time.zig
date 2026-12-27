@@ -3,7 +3,7 @@
 
 const std = @import("std");
 
-/// In-game hours to game-seconds (a day is 24h mapped onto `Config.secs_per_day`). Action
+/// In-game hours to game-seconds (a day is 24h mapped onto `Time.secs_per_day`). Action
 /// durations are authored in hours (`Requires.hours`), human-readable on the tiles, and ticked
 /// in game-seconds (`Busy.remaining`).
 pub fn hours_to_secs(h: f32, secs_per_day: f32) f32 {
@@ -14,6 +14,9 @@ pub fn hours_to_secs(h: f32, secs_per_day: f32) f32 {
 /// clock, and the pace. `real_dt` drives host concerns such as roster watching and UI motion;
 /// `dt` is real time multiplied by `speed`, or zero while `paused`.
 pub const Time = struct {
+    /// Game-seconds per in-game day: the tempo every per-day rate (metabolism, starvation,
+    /// decay) is expressed against, and the day counter's divisor.
+    secs_per_day: f32 = 20,
     real_dt: f32 = 0,
     dt: f32 = 0,
     /// Seconds of game time elapsed this run, advanced while the actor lives (`advance_clock`).

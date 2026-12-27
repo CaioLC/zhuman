@@ -49,7 +49,7 @@ pub fn holderOf(w: *const World, building: Entity) ?Entity {
 /// no body, it runs no recipe, or it names a recipe the catalog does not have. The cycle and the
 /// energy are the recipe's terms at difficulty `d` (`effects.terms`). A generator without a
 /// `GeneratorRun` reads as a fresh one: `off`, nothing attached, no progress.
-pub fn quote(w: *const World, cat: *const roster.Catalog, cfg: *const res_mod.Config, d: res_mod.Difficulty, building: Entity) ?Quote {
+pub fn quote(w: *const World, cat: *const roster.Catalog, secs_per_day: f32, d: res_mod.Difficulty, building: Entity) ?Quote {
     const holder = holderOf(w, building) orelse return null;
     const gen = w.get(building, comp.Generator).?;
     const vigor = w.get(holder, comp.Vigor) orelse return null;
@@ -57,7 +57,7 @@ pub fn quote(w: *const World, cat: *const roster.Catalog, cfg: *const res_mod.Co
     const slot = gen.running(run) orelse return null;
     const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;
     const terms = effects.terms(recipe, d);
-    const total = hours_to_secs(terms.cost.hours, cfg.secs_per_day);
+    const total = hours_to_secs(terms.cost.hours, secs_per_day);
     var q = Quote{
         .slot = slot,
         .recipe = recipe,

@@ -394,7 +394,7 @@ test "a starving body's fall is said the tick it happens, before its work is wor
     while (it.next()) |owner| owner.amount = 0;
     w.get(e, comp.Vigor).?.v = 5;
     w.get(e, comp.Metabolism).?.rate = 1.0;
-    res.time.dt = res.config.secs_per_day;
+    res.time.dt = res.time.secs_per_day;
     tick(&w, &res);
     try testing.expectEqual(comp.Condition.spent, w.get(e, comp.Condition).?.*);
     try testing.expect(logHas(&res, "You feel weak. Work will yield less."));
@@ -447,7 +447,7 @@ test "labor runs its course: begun by its event, done when its hours pass, its y
     try testing.expect(w.get(e, comp.Busy).?.isLabor("forage"));
 
     // Its hours pass in one long tick: the body is free, and what it gathered is on the way.
-    res.time.dt = res.config.secs_per_day;
+    res.time.dt = res.time.secs_per_day;
     tick(&w, &res);
     try testing.expect(!w.has(e, comp.Busy));
     var cursor: u64 = 0;
@@ -484,7 +484,7 @@ test "a build runs its course: the Shelter lands the tick after it is done, and 
     tick(&w, &res);
     try testing.expect(w.get(e, comp.Busy).?.isBuild("make_shelter"));
 
-    res.time.dt = res.config.secs_per_day / 4;
+    res.time.dt = res.time.secs_per_day / 4;
     var ticks: usize = 0;
     while (w.has(e, comp.Busy)) : (ticks += 1) {
         try testing.expect(ticks < 400);

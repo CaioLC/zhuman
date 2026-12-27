@@ -31,7 +31,6 @@ const Time = res_mod.Time;
 const Log = res_mod.Log;
 const Random = res_mod.Random;
 const Settings = res_mod.Settings;
-const Config = res_mod.Config;
 const SaveSlots = res_mod.SaveSlots;
 const saves = save_file.saves;
 const Why = events.RunSaveFailure.Why;
@@ -101,11 +100,11 @@ fn writeRun(w: *const World, res: Saved, slot: u8) ?Why {
 /// allocator.
 pub fn list_slots(
     w: *const World,
-    res: ecs.Res(.{ Disk, Config }),
+    res: ecs.Res(.{ Disk, Time }),
     res_mut: ecs.ResMut(.{SaveSlots}),
     saved: ecs.EventReader(events.RunSaveSuccess, .slots),
 ) void {
-    const disk: *const Disk, const cfg: *const Config = res.get();
+    const disk: *const Disk, const time: *const Time = res.get();
     const list: *SaveSlots = res_mut.get();
     var stale = !list.listed;
     while (saved.next()) |_| stale = true;
@@ -119,7 +118,7 @@ pub fn list_slots(
             if (err != error.FileNotFound) std.log.warn("save {s}: {s}", .{ name, @errorName(err) });
             continue;
         };
-        slot.* = save_file.peek(host, dir, name, w.allocator, cfg) orelse {
+        slot.* = save_file.peek(host, dir, name, w.allocator, time.secs_per_day) orelse {
             std.log.warn("save {s} could not be read, or is of another version; the slot shows empty", .{name});
             continue;
         };
@@ -719,7 +718,7 @@ test "write then read through a directory; peek gives the act, the day and the p
     try expectRunsEqual(&res, &res2);
 
     // 1234.5 game-seconds at 20 a day is day 62; Act I is one person.
-    const got = save_file.peek(testing.io, tmp.dir, "slot1.zon", testing.allocator, &res.config).?;
+    const got = save_file.peek(testing.io, tmp.dir, "slot1.zon", testing.allocator, res.time.secs_per_day).?;
     try testing.expectEqual(save_file.Summary{ .act = 1, .day = 62, .people = 1 }, got);
 }
 

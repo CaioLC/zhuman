@@ -472,7 +472,7 @@ pub fn capital_row(
         .building => {
             const busy = world.get(e, comp.Busy).?;
             var bbuf: [20]u8 = undefined;
-            const left = busy.remaining / ctx.res.config.secs_per_day / pace;
+            const left = busy.remaining / ctx.res.time.secs_per_day / pace;
             const txt = std.mem.print(&bbuf, "{d:.1}d left", .{left}) catch "?";
             try meter(state_in, "meter", 1.0 - busy.remaining / busy.total, th.acc);
             try state_in.label("time", txt, .{ row_type, style.ink(.fg) });

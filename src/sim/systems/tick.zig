@@ -41,7 +41,7 @@ pub fn update_food(
     q: QueryMut(.{ comp.Owner, With(comp.Food) }),
 ) void {
     const time: *const res_mod.Time, const cfg: *const res_mod.Config = res.get();
-    const dt_days = time.dt / cfg.secs_per_day;
+    const dt_days = time.dt / time.secs_per_day;
     var it = q.iter();
     while (it.next()) |owner| owner.amount = @max(0, owner.amount - owner.amount * cfg.spoils_per_day * dt_days);
 }
@@ -67,7 +67,7 @@ pub fn metabolize(
     foods: Foods,
 ) void {
     const time: *const res_mod.Time, const cfg: *const res_mod.Config = res.get();
-    const dt_days = time.dt / cfg.secs_per_day;
+    const dt_days = time.dt / time.secs_per_day;
     var it = q.iter();
     while (it.next()) |entry| {
         const e: Entity, const vigor: *comp.Vigor, const met: *comp.Metabolism = entry;
@@ -203,7 +203,7 @@ test "update_food rots a share of every food good held, not a flat amount, and n
     var res = test_res(0);
     res.catalog = try larder();
     defer res.catalog.deinit();
-    res.time.dt = res.config.secs_per_day / 1000; // a thousandth of a day
+    res.time.dt = res.time.secs_per_day / 1000; // a thousandth of a day
     const e = w.spawn(.{comp.Holdings{}});
     _ = roster.spawn_good(&w, &res.catalog, tag.Corn, e, 10);
     _ = roster.spawn_good(&w, &res.catalog, tag.Fish, e, 3);
@@ -223,7 +223,7 @@ test "metabolize eats continuously, converting food to vigor (clamped at max)" {
     var res = test_res(0);
     res.catalog = try larder();
     defer res.catalog.deinit();
-    res.time.dt = res.config.secs_per_day / 10; // a tenth of a day
+    res.time.dt = res.time.secs_per_day / 10; // a tenth of a day
     const met = comp.Metabolism{ .rate = 1.0 }; // the normal ration
     const eats = met.base_rate * met.rate / 10; // what a tick eats
     // Room for a tick and a half of recovery.
@@ -252,7 +252,7 @@ test "metabolize restores the share of a tick the food fed, and more food by eve
     res.catalog = try larder();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    res.time.dt = res.config.secs_per_day / 4; // a quarter day
+    res.time.dt = res.time.secs_per_day / 4; // a quarter day
     const starved = comp.Vigor{ .v = 1, .max = 100 };
     // The normal ration finds a third of what it wants this tick: a third of the tick's recovery.
     const wants = (comp.Metabolism{}).base_rate / 4;
@@ -280,7 +280,7 @@ test "metabolize at feast eats the food to nothing and says it ran out" {
     var res = test_res(0);
     res.catalog = try larder();
     defer res.catalog.deinit();
-    res.time.dt = res.config.secs_per_day;
+    res.time.dt = res.time.secs_per_day;
     // Wants twice the normal day, finds one, in two goods.
     const e = body(&w, &res.catalog, .{ .v = 10, .max = 10 }, .{ .rate = 2.0 }, (comp.Metabolism{}).base_rate / 2);
     _ = roster.spawn_good(&w, &res.catalog, tag.Fish, e, (comp.Metabolism{}).base_rate / 2);
@@ -307,7 +307,7 @@ test "metabolize eats the soonest-spoiling food first, then the most food per un
         \\}
     , null);
     const cat = &res.catalog;
-    res.time.dt = res.config.secs_per_day; // a day at the normal ration
+    res.time.dt = res.time.secs_per_day; // a day at the normal ration
     const met = comp.Metabolism{ .rate = 1.0 };
     const day = met.base_rate; // what the day eats
     const e = w.spawn(.{ comp.Vigor{ .v = 5, .max = 10 }, met, comp.Holdings{} });
@@ -338,7 +338,7 @@ test "metabolize starves vigor down with no food, to nothing" {
     var res = test_res(0);
     res.catalog = try larder();
     defer res.catalog.deinit();
-    res.time.dt = res.config.secs_per_day;
+    res.time.dt = res.time.secs_per_day;
     const e = body(&w, &res.catalog, .{ .v = 5, .max = 10 }, .{ .rate = 1.0 }, 0);
 
     ecs.run(&w, &res, metabolize); // 5 → 1 (starve 4/day at the normal ration)
@@ -355,7 +355,7 @@ test "no food drains vigor in proportion to the ration: a feast starves faster t
     res.catalog = try larder();
     defer res.catalog.deinit();
     const cat = &res.catalog;
-    res.time.dt = res.config.secs_per_day; // one day
+    res.time.dt = res.time.secs_per_day; // one day
     const meager = body(&w, cat, .{ .v = 10, .max = 10 }, .{ .rate = 0.5 }, 0);
     const normal = body(&w, cat, .{ .v = 10, .max = 10 }, .{ .rate = 1.0 }, 0);
     const lavish = body(&w, cat, .{ .v = 10, .max = 10 }, .{ .rate = 2.0 }, 0);

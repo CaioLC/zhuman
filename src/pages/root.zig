@@ -168,7 +168,7 @@ fn session(ctx: *uic.UiCtx, world: *const World) t.MenuSession {
     };
     return .{
         .act = act,
-        .day = 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.config.secs_per_day)),
+        .day = 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.time.secs_per_day)),
         .people = living.count(),
     };
 }

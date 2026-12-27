@@ -59,12 +59,12 @@ pub fn poke(
                 .labor, .build => |named| named,
             };
             const r = roster.find_recipe(cat, id.slice()) orelse continue;
-            const total = hours_to_secs(r.cost.hours, cfg.secs_per_day);
+            const total = hours_to_secs(r.cost.hours, time.secs_per_day);
             if (w.has(it.agent, comp.Busy)) w.remove(it.agent, comp.Busy);
             w.add(it.agent, comp.Busy{ .doing = b.doing, .total = total, .remaining = total * b.left });
         },
         .day => |d| {
-            time.elapsed = dayStart(cfg, d);
+            time.elapsed = dayStart(time.secs_per_day, d);
             log.now = time.elapsed;
         },
         .clear_log => {
@@ -73,7 +73,7 @@ pub fn poke(
         },
         .log_line => |l| {
             const now = log.now;
-            log.now = dayStart(cfg, l.day) + hours_to_secs(l.hour, cfg.secs_per_day);
+            log.now = dayStart(time.secs_per_day, l.day) + hours_to_secs(l.hour, time.secs_per_day);
             log.push(l.tone, l.slice());
             log.now = now;
         },
@@ -97,8 +97,8 @@ fn runOf(w: *World, building: Entity) *comp.GeneratorRun {
 }
 
 /// Game-seconds at the start of in-game day `day`, counted from 1.
-fn dayStart(cfg: *const res_mod.Config, day: u32) f32 {
-    return @as(f32, @floatFromInt(day -| 1)) * cfg.secs_per_day;
+fn dayStart(secs_per_day: f32, day: u32) f32 {
+    return @as(f32, @floatFromInt(day -| 1)) * secs_per_day;
 }
 
 // ============================ Tests ==========================================
@@ -192,7 +192,7 @@ test "the run's pokes set the clock, the log and the state" {
     _ = poker.push(.{ .agent = e, .what = .{ .state = .act_two } });
     ecs.run(&w, &res, poke);
 
-    const spd = res.config.secs_per_day;
+    const spd = res.time.secs_per_day;
     try testing.expectEqual(3 * spd, res.time.elapsed);
     // The log holds the poked line alone, stamped at its own time; the clock is the day's.
     try testing.expectEqual(@as(usize, 1), res.log.count);
@@ -219,6 +219,6 @@ test "a busy poke replaces the work in progress, the fraction left of its recipe
     const b = w.get(e, comp.Busy).?;
     try testing.expectEqual(doing, b.doing);
     const hours = roster.find_recipe(&res.catalog, "make_root_cellar").?.cost.hours;
-    try testing.expectEqual(hours_to_secs(hours, res.config.secs_per_day), b.total);
+    try testing.expectEqual(hours_to_secs(hours, res.time.secs_per_day), b.total);
     try testing.expectEqual(b.total * 0.5, b.remaining);
 }

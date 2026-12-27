@@ -39,13 +39,13 @@ const Receipt = @FieldType(events.ActionDone, "receipt");
 pub fn begin(
     w: *World,
     q: QueryMut(.{ comp.Vigor, Maybe(tag.Player), With(comp.Holdings), Without(comp.Busy) }),
-    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Settings }),
+    res: Res(.{ roster.Catalog, res_mod.Time, res_mod.Settings }),
     read_action_begin: world.EventReader(events.ActionBegin, .actions),
     write_action_begun: world.EventWriter(events.ActionBegun),
     write_action_err: world.EventWriter(events.ActionError),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const settings: *const res_mod.Settings = res.get();
+    const cat: *const roster.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
     while (read_action_begin.next()) |it| {
         const e = it.entity;
         const vigor: *comp.Vigor, const player: ?*tag.Player = q.get(e) orelse {
@@ -74,7 +74,7 @@ pub fn begin(
 
         // Start the work; its yield is deposited when `resolve_busy` finishes it, the recipe's
         // hours later.
-        const total = hours_to_secs(price.hours, cfg.secs_per_day);
+        const total = hours_to_secs(price.hours, time.secs_per_day);
         w.add(e, comp.Busy{ .doing = doing, .total = total, .remaining = total });
         if (player != null) {
             _ = write_action_begun.push(.{
@@ -325,7 +325,7 @@ fn cancelAs(w: *World, res: *Resources, e: Entity) void {
 
 /// Let every work in progress run out: one tick longer than any job.
 fn workOff(w: *World, res: *Resources) void {
-    res.time.dt = res.config.secs_per_day * 1000;
+    res.time.dt = res.time.secs_per_day * 1000;
     world.run(w, res, resolve_busy);
 }
 
@@ -343,7 +343,7 @@ test "begin pays upfront and starts the work; done, its yield is deposited and A
     try testing.expectApproxEqAbs(@as(f32, 8.3), w.get(e, comp.Vigor).?.v, 1e-5); // 10 − 1.7 energy
     const b = w.get(e, comp.Busy).?;
     try testing.expect(b.isLabor("forage"));
-    try testing.expectEqual(hours_to_secs(4, res.config.secs_per_day), b.total); // Forage's 4h
+    try testing.expectEqual(hours_to_secs(4, res.time.secs_per_day), b.total); // Forage's 4h
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Deposit)); // no deposit
     const begun = only(&res, events.ActionBegun).?;
     try testing.expectApproxEqAbs(@as(f32, 1.7), begun.energy, 1e-5);
@@ -368,8 +368,8 @@ test "resolve_busy works a job off and finishes it exactly once, at completion" 
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    res.time.dt = hours_to_secs(2, res.config.secs_per_day); // 2h per tick
-    const total = hours_to_secs(4, res.config.secs_per_day); // 4h of work
+    res.time.dt = hours_to_secs(2, res.time.secs_per_day); // 2h per tick
+    const total = hours_to_secs(4, res.time.secs_per_day); // 4h of work
     const e = w.spawn(.{
         comp.Vigor{ .v = 10, .max = 10 },
         comp.Holdings{},
@@ -690,7 +690,7 @@ test "a build pays upfront and starts the work; done, it deposits the building a
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // spent to 0, in wood
     const b = w.get(e, comp.Busy).?.*;
     try testing.expect(b.isBuild("make_root_cellar"));
-    try testing.expectEqual(hours_to_secs(price.hours, res.config.secs_per_day), b.total);
+    try testing.expectEqual(hours_to_secs(price.hours, res.time.secs_per_day), b.total);
     const begun = only(&res, events.ActionBegun).?;
     try testing.expect(begun.doing.build.is("make_root_cellar"));
     try testing.expectEqual(Tag.Wood, begun.paid.slice()[0].good); // the receipt names the goods

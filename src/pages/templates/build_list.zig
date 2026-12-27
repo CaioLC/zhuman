@@ -484,7 +484,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
         li += 1;
     }
     // Raising, the bar reads the build's progress and time left, as the activity strip does.
-    const spd = ctx.res.config.secs_per_day;
+    const spd = ctx.res.time.secs_per_day;
     const progress: ?f32 = if (raising) |b| (if (b.total > 0) 1.0 - b.remaining / b.total else 1.0) else null;
     if (progress) |p| compact = std.mem.print(&compact_buf, "{d:.0}%", .{std.math.clamp(p, 0, 1) * 100}) catch "";
     // Locked names the first entry its gate still needs (`needs a RopeBag`), else counts the

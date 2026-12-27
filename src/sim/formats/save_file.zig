@@ -328,10 +328,10 @@ pub fn actOf(state: GameState) u8 {
     };
 }
 
-pub fn summary(s: *const Save, cfg: *const res_mod.Config) Summary {
+pub fn summary(s: *const Save, secs_per_day: f32) Summary {
     return .{
         .act = actOf(s.state),
-        .day = 1 + std.math.lossyCast(u32, s.sim.elapsed / cfg.secs_per_day),
+        .day = 1 + std.math.lossyCast(u32, s.sim.elapsed / secs_per_day),
         .people = people(s),
     };
 }
@@ -347,10 +347,10 @@ fn people(s: *const Save) u32 {
 }
 
 /// `read` then `summary`; null on any error.
-pub fn peek(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator, cfg: *const res_mod.Config) ?Summary {
+pub fn peek(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator, secs_per_day: f32) ?Summary {
     var loaded = read(io, dir, sub_path, gpa) catch return null;
     defer loaded.deinit();
-    return summary(&loaded.save, cfg);
+    return summary(&loaded.save, secs_per_day);
 }
 
 /// The slot list, a resource group (`Resources.saves`): what each slot's file holds. The
@@ -387,8 +387,8 @@ test "a file of another version is refused; garbage is a parse error" {
     try testing.expectError(error.UnknownVersion, read(testing.io, tmp.dir, "v99.zon", testing.allocator));
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "junk.zon", .data = "this is not a save" });
     try testing.expectError(error.ParseZon, read(testing.io, tmp.dir, "junk.zon", testing.allocator));
-    try testing.expect(peek(testing.io, tmp.dir, "junk.zon", testing.allocator, &.{}) == null);
-    try testing.expect(peek(testing.io, tmp.dir, "missing.zon", testing.allocator, &.{}) == null);
+    try testing.expect(peek(testing.io, tmp.dir, "junk.zon", testing.allocator, 20) == null);
+    try testing.expect(peek(testing.io, tmp.dir, "missing.zon", testing.allocator, 20) == null);
 }
 
 test "SaveSlots.latest is the filled slot with the latest day" {

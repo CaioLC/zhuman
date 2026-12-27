@@ -62,16 +62,16 @@ fn attach(w: *World, it: events.GeneratorAttach) void {
 
 pub fn generators_collect(
     w: *World,
-    res: ecs.Res(.{ roster.Catalog, res_mod.Config, res_mod.Settings }),
+    res: ecs.Res(.{ roster.Catalog, res_mod.Time, res_mod.Settings }),
     generator_collects: ecs.EventReader(events.GeneratorCollect, .generators),
     collected: ecs.EventWriter(events.GeneratorCollected),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const settings: *const res_mod.Settings = res.get();
+    const cat: *const roster.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
     while (generator_collects.next()) |it| {
         // The player's collection: only a ready cycle of the agent's own generator is collected.
         // It never creates or inspects `Busy`, so collecting does not interrupt other work.
         _ = generatorOf(w, it.agent, it.building) orelse continue;
-        const q = quote(w, cat, cfg, settings.difficulty, it.building) orelse continue;
+        const q = quote(w, cat, time.secs_per_day, settings.difficulty, it.building) orelse continue;
         if (q.ready()) collect(w, it.agent, it.building, q, collected);
     }
 }
@@ -83,11 +83,11 @@ pub fn generators_collect(
 /// since a collection writes beyond the iterated storages.
 pub fn generators(
     w: *World,
-    res: ecs.Res(.{ roster.Catalog, res_mod.Config, res_mod.Settings, res_mod.Time }),
+    res: ecs.Res(.{ roster.Catalog, res_mod.Settings, res_mod.Time }),
     collected: ecs.EventWriter(events.GeneratorCollected),
     q: ecs.QueryMut(.{ Entity, comp.Generator, comp.GeneratorRun }),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const settings: *const res_mod.Settings, const time: *const res_mod.Time = res.get();
+    const cat: *const roster.Catalog, const settings: *const res_mod.Settings, const time: *const res_mod.Time = res.get();
     var due: [ecs.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
     var it = q.iter();
@@ -96,7 +96,7 @@ pub fn generators(
         if (run.mode == .off or holderOf(w, building) == null) continue;
         const slot = gen.running(run.*) orelse continue;
         const recipe = roster.find_recipe(cat, gen.v[slot]) orelse continue;
-        const total = hours_to_secs(recipe.cost.hours, cfg.secs_per_day);
+        const total = hours_to_secs(recipe.cost.hours, time.secs_per_day);
         run.progress = @min(total, run.progress + time.dt);
         if (run.mode == .auto and run.progress >= total) {
             due[n] = building;
@@ -104,7 +104,7 @@ pub fn generators(
         }
     }
     for (due[0..n]) |building| {
-        const gq = quote(w, cat, cfg, settings.difficulty, building) orelse continue;
+        const gq = quote(w, cat, time.secs_per_day, settings.difficulty, building) orelse continue;
         if (gq.ready()) collect(w, holderOf(w, building).?, building, gq, collected);
     }
 }
@@ -175,7 +175,7 @@ const Rig = struct {
 
     /// The farm bed's cycle, in game-seconds.
     fn cycle(self: *const Rig) f32 {
-        return hours_to_secs(self.garden().cost.hours, self.res.config.secs_per_day);
+        return hours_to_secs(self.garden().cost.hours, self.res.time.secs_per_day);
     }
 
     fn runOf(self: *Rig, building: Entity) *comp.GeneratorRun {
@@ -208,12 +208,12 @@ test "a generator with one recipe runs it; one with several stands empty until o
     try rig.init();
     defer rig.deinit();
     const cat = &rig.res.catalog;
-    const cfg = &rig.res.config;
-    const bed = quote(&rig.w, cat, cfg, .temperate, rig.bed).?;
+    const spd = rig.res.time.secs_per_day;
+    const bed = quote(&rig.w, cat, spd, .temperate, rig.bed).?;
     try testing.expectEqualStrings("tend_garden", bed.recipe.id);
     try testing.expectEqual(Standing.off, bed.standing); // a fresh generator is off
     try testing.expectEqual(rig.cycle(), bed.total);
-    try testing.expect(quote(&rig.w, cat, cfg, .temperate, rig.shack) == null);
+    try testing.expect(quote(&rig.w, cat, spd, .temperate, rig.shack) == null);
     try testing.expect(!rig.w.has(rig.bed, comp.GeneratorRun)); // reading adds nothing
 }
 
@@ -251,7 +251,7 @@ test "a generator spent to zero, or held by no agent, is no one's: it stands now
     rig.toggle(rig.bed); // on
     rig.w.get(rig.bed, comp.Owner).?.amount = 0;
     try testing.expect(holderOf(&rig.w, rig.bed) == null);
-    try testing.expect(quote(&rig.w, cat, &rig.res.config, .temperate, rig.bed) == null);
+    try testing.expect(quote(&rig.w, cat, rig.res.time.secs_per_day, .temperate, rig.bed) == null);
     rig.advance(1);
     try testing.expectEqual(@as(f32, 0), rig.runOf(rig.bed).progress);
     rig.toggle(rig.bed); // no one's: the mode stays
@@ -269,7 +269,7 @@ test "attaching another recipe swaps it in and starts the cycle again; the mode 
     defer rig.deinit();
     const cat = &rig.res.catalog;
     rig.attachSlot(rig.shack, 1);
-    try testing.expectEqualStrings("make_rope_bag", quote(&rig.w, cat, &rig.res.config, .temperate, rig.shack).?.recipe.id);
+    try testing.expectEqualStrings("make_rope_bag", quote(&rig.w, cat, rig.res.time.secs_per_day, .temperate, rig.shack).?.recipe.id);
     rig.toggle(rig.shack);
     rig.advance(1);
     try testing.expectEqual(@as(f32, 1), rig.runOf(rig.shack).progress);
@@ -291,7 +291,7 @@ test "the update matures a running generator up to its cycle, and an off one kee
     defer rig.deinit();
     rig.toggle(rig.bed);
     rig.advance(rig.cycle() / 2);
-    try testing.expectEqual(Standing.charging, quote(&rig.w, &rig.res.catalog, &rig.res.config, .temperate, rig.bed).?.standing);
+    try testing.expectEqual(Standing.charging, quote(&rig.w, &rig.res.catalog, rig.res.time.secs_per_day, .temperate, rig.bed).?.standing);
     rig.advance(rig.cycle());
     try testing.expectEqual(rig.cycle(), rig.runOf(rig.bed).progress); // capped at the cycle
     try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.GeneratorCollected)); // `on` waits
@@ -332,7 +332,7 @@ test "an auto generator collects itself when ready, and waits while its holder c
     rig.w.get(rig.agent, comp.Vigor).?.v = rig.garden().cost.energy; // the energy would take vigor to zero
     rig.advance(rig.cycle());
     try testing.expectEqual(@as(usize, 0), rig.res.events.len(events.GeneratorCollected));
-    try testing.expectEqual(Standing.energy, quote(&rig.w, &rig.res.catalog, &rig.res.config, .temperate, rig.bed).?.standing);
+    try testing.expectEqual(Standing.energy, quote(&rig.w, &rig.res.catalog, rig.res.time.secs_per_day, .temperate, rig.bed).?.standing);
 
     rig.w.get(rig.agent, comp.Vigor).?.v = 10;
     rig.advance(0);

@@ -232,7 +232,7 @@ fn tend(w: *const World, res: *Resources, e: Entity, r: *const Recipe) bool {
         push(res, events.GeneratorAttach{ .agent = e, .building = building, .slot = slot });
     } else if (run.mode == .off) {
         push(res, events.GeneratorToggle{ .agent = e, .building = building });
-    } else if (generators.quote(w, cat, &res.config, res.settings.difficulty, building)) |q| switch (q.standing) {
+    } else if (generators.quote(w, cat, res.time.secs_per_day, res.settings.difficulty, building)) |q| switch (q.standing) {
         .ready => push(res, events.GeneratorCollect{ .agent = e, .building = building }),
         .energy => return true,
         .off, .charging => {},
@@ -285,7 +285,7 @@ fn play(seed: u64, days: f32) !Outcome {
     try std.testing.expect(res.states.in(.act_one));
     const e = player(&w).?;
 
-    const spd = res.config.secs_per_day;
+    const spd = res.time.secs_per_day;
     res.time.dt = spd / 400; // 3.6 in-game minutes a tick
     var out = Outcome{ .stood = null, .died = false, .day = 0, .vigor = 0, .food = 0, .materials = 0, .kinds = 0 };
     while (res.time.elapsed < days * spd) {

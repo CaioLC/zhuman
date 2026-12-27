@@ -815,7 +815,7 @@ test "the high-DPI fixture fixes the scale to 2x the base without changing logic
 test "seed pins the game clock to the start of the requested day" {
     var rig = try seedRig(find("act_one_working").?); // day 19
     defer freeRig(&rig);
-    const day = 1 + @as(u64, @intFromFloat(rig.res.time.elapsed / rig.res.config.secs_per_day));
+    const day = 1 + @as(u64, @intFromFloat(rig.res.time.elapsed / rig.res.time.secs_per_day));
     try testing.expectEqual(@as(u64, 19), day);
 }
 
@@ -935,7 +935,7 @@ test "every fixture settles by its first frame in its state, its stockpiles what
         };
         // Two frames of pokes stand at once; none was refused.
         try testing.expectEqual(@as(u32, 0), rig.res.events.dropped(DebugPoke));
-        try testing.expectEqual(spec.day, 1 + @as(u32, @intFromFloat(rig.res.time.elapsed / rig.res.config.secs_per_day)));
+        try testing.expectEqual(spec.day, 1 + @as(u32, @intFromFloat(rig.res.time.elapsed / rig.res.time.secs_per_day)));
     }
 }
 
@@ -951,7 +951,7 @@ test "a fixture's log is its history, each line at its day and hour, and the clo
     defer freeRig(&rig);
     const spec = find("act_one_working").?;
     const log = &rig.res.log;
-    const spd = rig.res.config.secs_per_day;
+    const spd = rig.res.time.secs_per_day;
     try testing.expectEqual(spec.log.len, log.count);
     try testing.expectEqual(@as(u64, spec.log.len), log.pushed);
     for (spec.log, 0..) |line, i| {
@@ -992,7 +992,7 @@ test "a fixture's work in progress stands at the fraction it names" {
 test "a fixture holds its run's time still: frames that pass time leave every seeded value as it was set" {
     var rig = try seedRig(find("act_one_shelter_building").?);
     defer freeRig(&rig);
-    const spd = rig.res.config.secs_per_day;
+    const spd = rig.res.time.secs_per_day;
     // The frames after the first, each giving the tick its time as the host does.
     for (0..3) |_| {
         rig.res.time.dt = 0.05;

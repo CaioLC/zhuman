@@ -108,7 +108,7 @@ pub fn act_page(ctx: *UiCtx, opts: Options) !ActPage {
 
 /// The run's day counter, from 1.
 pub fn day(ctx: *UiCtx) u64 {
-    return 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.config.secs_per_day));
+    return 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.time.secs_per_day));
 }
 
 /// The Vigor stock token, toned by the body's condition (`comp.Condition`) — the same
