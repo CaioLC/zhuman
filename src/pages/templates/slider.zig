@@ -52,13 +52,13 @@ pub const Slider = struct {
 /// input; assign it back to caller state. The visible control deliberately contains no text.
 pub fn slider(parent: El, opts: Options) !Slider {
     const ctx = parent.ctx;
-    const th = ctx.res.view.theme;
+    const th = ctx.inner.theme;
     const model = SliderModel{ .min = opts.min, .max = opts.max, .step = opts.step };
     var value = model.snap(opts.value);
 
     const control = try parent.box(opts.id, .{ .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = control_h } }, .{});
     const key = control.get().key;
-    ctx.res.commands.registerRange(key);
+    ctx.inner.commands.registerRange(key);
 
     // A pre-read: the keyboard commands and the press drive the value, and the value is what
     // the lifecycle publishes, so the read comes first and the lifecycle runs once the value
@@ -122,7 +122,7 @@ pub fn slider(parent: El, opts: Options) !Slider {
     }
 
     const fraction = model.toFraction(value);
-    const scale = ctx.res.view.scale;
+    const scale = ctx.inner.metrics.dpi_scale;
     const track_y = @round(uic.view.dp((control_h - track_h) / 2, scale));
 
     // Hard split at the current fraction: accent progress, line-2 remainder. The geometry is

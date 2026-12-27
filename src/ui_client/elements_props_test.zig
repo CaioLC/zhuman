@@ -19,15 +19,15 @@ const expectEqual = std.testing.expectEqual;
 const scales = [_]f32{ 1, 2 };
 
 const Rig = struct {
-    res: @import("../host.zig").Resources,
+    res: @import("../sim/res.zig").Resources,
     arena: std.heap.ArenaAllocator,
     ui: UiCtx,
 
     fn setUp(self: *Rig, scale: f32) void {
         self.res = replay.headlessResources();
-        self.res.view.scale = scale;
         self.arena = std.heap.ArenaAllocator.init(std.testing.allocator);
         self.ui = UiCtx.init(&self.res, std.testing.allocator, self.arena.allocator());
+        self.ui.inner.metrics.dpi_scale = scale;
     }
 
     fn tearDown(self: *Rig) void {

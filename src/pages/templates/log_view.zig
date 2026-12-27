@@ -43,7 +43,7 @@ fn timeStamp(buf: []u8, at: f32, secs_per_day: f32) []const u8 {
 /// message text lines up down the feed (falls back to a fixed width on a backend error).
 fn stamp_width(ctx: *UiCtx) f32 {
     const px = style.small.font.?;
-    const w, _ = ctx.res.platform.font.measure("D000 00:00", px) catch return 72;
+    const w, _ = ctx.res.font.measure("D000 00:00", px) catch return 72;
     return @floatFromInt(w); // logical, as `line_height` reads its measure
 }
 
@@ -52,7 +52,7 @@ fn stamp_width(ctx: *UiCtx) f32 {
 /// bottom-anchored footer region resolves (an anchored `fit_children` box would collapse).
 fn line_height(ctx: *UiCtx) f32 {
     const px = style.small.font.?;
-    _, const h = ctx.res.platform.font.measure("Ag", px) catch return 17;
+    _, const h = ctx.res.font.measure("Ag", px) catch return 17;
     return @max(17, @as(f32, @floatFromInt(h)));
 }
 
@@ -101,7 +101,7 @@ pub fn log_view(parent: El, id: []const u8, feed: *const Log, width: f32, lines:
         }, .{style.pad_each(0, footer_row_pad_x, 0, footer_row_pad_x)});
         // The game-time stamp — clipped at its track, so message text lines up down the feed.
         var sbuf: [24]u8 = undefined;
-        const stamp = timeStamp(&sbuf, entry.at, ctx.res.game.config.secs_per_day);
+        const stamp = timeStamp(&sbuf, entry.at, ctx.res.config.secs_per_day);
         try row.label_fit("at", stamp, .{ .cell_fill = .clip }, .{ style.small, style.muted });
         // The message — tone-colored; the newest line is emphasized, older lines dim a step
         // toward `dim` unless their tone already carries meaning. A free leaf in the `fr`

@@ -88,7 +88,7 @@ fn band(parent: El, id: []const u8, pad_y: f32) !El {
 }
 
 fn attractTop(parent: El, a: Attract) !void {
-    const th = parent.ctx.res.view.theme;
+    const th = parent.ctx.inner.theme;
     const top = try band(parent, "attract_top", 11);
     // `.start`, not `space_between`: the stocks grow into the rest, so the run context still
     // sits flush right, and a packed run keeps the 14px gap out of the stocks' share.
@@ -107,7 +107,7 @@ fn attractTop(parent: El, a: Attract) !void {
 }
 
 fn attractStrip(parent: El, a: Attract) !void {
-    const th = parent.ctx.res.view.theme;
+    const th = parent.ctx.inner.theme;
     const strip = try band(parent, "attract_strip", 7);
     strip.set(.{ .flow = .{ .dir = .row, .main = .start, .cross = .center } }, .{});
     const lead = try strip.box("lead", .{ .w = .grow, .h = .fit_children, .flow = .{ .dir = .row, .cross = .center }, .gap = 10 }, .{});
@@ -120,7 +120,7 @@ fn attractStrip(parent: El, a: Attract) !void {
 }
 
 fn attractFoot(parent: El, a: Attract) !void {
-    const th = parent.ctx.res.view.theme;
+    const th = parent.ctx.inner.theme;
     try hrule(parent, "foot_rule", th.line);
     const foot_band = try band(parent, "attract_foot", 10);
     const foot = try foot_band.box("lines", .{ .flow = .{ .dir = .column, .cross = .start }, .gap = 2 }, .{});
@@ -188,7 +188,7 @@ fn panelHead(parent: El, title: []const u8) !bool {
 }
 
 fn credits(parent: El) !void {
-    const th = parent.ctx.res.view.theme;
+    const th = parent.ctx.inner.theme;
     const wrap: f32 = 56 * 7.2;
     const copy = Style{ .font = 12, .ink = .dim };
     const col = try parent.box("credits", .{ .flow = .{ .dir = .column, .cross = .start }, .gap = 11 }, .{});
@@ -225,15 +225,17 @@ fn credits(parent: El) !void {
 
 /// `can_continue`: a save exists for Continue to load.
 pub fn title_screen(ctx: *uic.UiCtx, id: []const u8, a: Attract, can_continue: bool) !Result {
-    const th = ctx.res.view.theme;
+    const th = ctx.inner.theme;
     // `.title-screen`: `min(700px, 100vh)` high on a `line` hairline, and it never scrolls.
     const sh = try terminal_mod.terminal_with(ctx, id, .{ .max_h = 700, .scroll = false, .outline = th.line });
-    const screen = &ctx.res.title.screen;
+    // The title's own state, on its root: the one `TitleState` in its pool, so the pointer
+    // holds through the build.
+    const screen = &sh.root.state(uic.UiState.TitleState).screen;
     var action: Action = .none;
     var changed: settings_mod.Changed = .{};
 
     // The title is the screen's own Escape owner: Escape on settings or credits steps back.
-    ctx.res.commands.registerEscape(sh.root.get().key);
+    ctx.inner.commands.registerEscape(sh.root.get().key);
     if (sh.root.query().dismissed and screen.* != .menu) screen.* = .menu;
 
     const column = try sh.content.box("column", .{

@@ -5,29 +5,11 @@ const Theme = @import("./theme.zig").Theme;
 
 const log = std.log.scoped(.cursor);
 
-/// Host cursor vocabulary. Widgets request one during build; the last hovered control
-/// built wins, matching paint order without leaking cursor meaning into the generic UI.
-pub const Kind = enum {
-    default,
-    pointer,
-    text,
-    grab,
-    grabbing,
-    horizontal_resize,
-    not_allowed,
-};
-
-pub const State = struct {
-    requested: Kind = .default,
-
-    pub fn beginFrame(self: *State) void {
-        self.requested = .default;
-    }
-
-    pub fn request(self: *State, kind: Kind) void {
-        self.requested = kind;
-    }
-};
+const request = @import("../sim/kernel/cursor.zig");
+/// The cursor vocabulary and the frame's request (`sim/kernel/cursor.zig`, the resource group
+/// `Resources.cursor`); the art and the platform cursors for each kind are here.
+pub const Kind = request.Kind;
+pub const State = request.State;
 
 /// The drawn art `kind` shows.
 pub fn art(comptime kind: Kind) cursor_art.Art {
@@ -122,15 +104,6 @@ fn artSurface(comptime a: cursor_art.Art, comptime scale: usize, comptime theme:
 
 test {
     _ = cursor_art;
-}
-
-test "cursor requests reset to default and later hovered controls win" {
-    var state: State = .{};
-    state.request(.pointer);
-    state.request(.text);
-    try std.testing.expectEqual(Kind.text, state.requested);
-    state.beginFrame();
-    try std.testing.expectEqual(Kind.default, state.requested);
 }
 
 test "every kind has drawn art, its hotspot on the glyph" {

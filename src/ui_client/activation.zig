@@ -1,5 +1,5 @@
 const std = @import("std");
-const input = @import("input.zig");
+const input = @import("../sim/kernel/input.zig");
 
 const Point = input.Point;
 const PointerKind = input.PointerKind;

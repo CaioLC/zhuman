@@ -23,13 +23,13 @@ pub fn ui_gameover(ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     });
     const c = try t.curtain(regions.body, "c_div", .{
         .figure = t.fig_dead,
-        .figure_color = ctx.res.view.theme.danger,
+        .figure_color = ctx.inner.theme.danger,
         .line = "You perished, cold and starved.", // the only line on the screen
         .button = "Start over",
     });
     if (c.clicked) {
-        _ = ctx.res.game.events.writer(ha.sim.events.RunBegin).push(.{});
-        ctx.res.playback.paused = false;
+        _ = ctx.res.events.writer(ha.sim.events.RunBegin).push(.{});
+        ctx.res.time.paused = false;
     }
     return try uic.oneRoot(ctx.arena, regions.root.get());
 }

@@ -7,9 +7,9 @@
 //! The panel edits `Settings` in place and reports what changed; the caller applies a change
 //! the host owns (the window). The host reads UI scale, brightness and text from `Settings` each
 //! frame, so a drag of BRIGHTNESS lifts the screen live and a click on TEXT redraws every
-//! label. The host writes DIFFICULTY each frame as the simulation's request: a new run starts at
-//! it, and a run under way takes it at the next day boundary, when every verb's and build's
-//! costs and yields move by the multipliers its note names (`sim.Difficulty`).
+//! label. DIFFICULTY is the simulation's (`sim.Resources.settings`): a change applies at once,
+//! every verb's and build's costs and yields moving by the multipliers its note names
+//! (`sim.Difficulty`).
 
 const std = @import("std");
 const ha = @import("ha");

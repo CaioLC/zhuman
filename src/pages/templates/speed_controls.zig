@@ -1,6 +1,6 @@
 //! Compact right-side playback controls for the HUD: the `<< {speed} >>` stepper and the menu.
 //!
-//! State lives on `res.Playback`, not UI state, so it survives view changes. Speed persists across
+//! State lives on the simulation\'s `Time`, not UI state, so it survives view changes. Speed persists across
 //! fresh runs; pause (the stepper's lowest position) freezes the complete simulation stage while
 //! host input, roster watching, rendering and UI motion continue on real frame time.
 
@@ -11,14 +11,14 @@ const uic = ha.ui_client;
 const style = uic.style;
 const Style = style.Style;
 const El = uic.elements.El;
-const Playback = ha.host.Playback;
+const Time = ha.sim.Time;
 
 
 /// Open the session menu. The menu owns the temporary pause it introduces.
 pub fn menu_control(parent: El, id: []const u8) !El {
     const ctx = parent.ctx;
     const menu = try parent.div(id);
-    if (menu.query().clicked) ctx.res.menu.show(&ctx.res.playback);
+    if (menu.query().clicked) ctx.inner.session.menu.show(&ctx.res.time.paused);
     _ = menu.control(.{ .name = "Open menu", .role = .button, .ring = false });
     menu.set(.{ .w = .fit_children, .h = .fit_children }, .{});
     try menu.label("label", "MENU", .{ Style{ .font = 9, .tracking = 0.04, .ink = .dim, .on = &.{.{ .when = .hot, .ink = .acc }} }, style.pad_sym(4, 2) });
@@ -51,16 +51,16 @@ pub const readout_looks = std.EnumArray(Pace, Style).init(.{
 /// at 1× when clicked.
 pub fn speed_stepper(parent: El, id: []const u8) !El {
     const ctx = parent.ctx;
-    const pb = &ctx.res.playback;
+    const pb = &ctx.res.time;
     const box = try parent.box(id, .{ .flow = .{ .dir = .row, .cross = .center }, .gap = 2, .w = .fit_children, .h = .fit_children }, .{});
-    ctx.res.commands.registerRange(box.get().key);
+    ctx.inner.commands.registerRange(box.get().key);
 
     // Keyboard commands land on the focused range owner; apply them before publishing.
     const pre = box.query();
     if (pre.decrement or pre.page_decrement) pb.step(-1);
     if (pre.increment or pre.page_increment) pb.step(1);
     if (pre.minimum) pb.setLevel(0);
-    if (pre.maximum) pb.setLevel(Playback.max_level);
+    if (pre.maximum) pb.setLevel(Time.max_level);
 
     // Chevrons first: their clicks change the level the value cell and semantics then report.
     // Built in tree order, so lay out the slower chevron, value cell, then faster chevron.
@@ -68,7 +68,7 @@ pub fn speed_stepper(parent: El, id: []const u8) !El {
     const value_cell = try box.div("value");
     const faster = try box.div("faster");
     if (try chevron(slower, "<<", "Slower", pb.level() > 0)) pb.step(-1);
-    if (try chevron(faster, ">>", "Faster", pb.level() < Playback.max_level)) pb.step(1);
+    if (try chevron(faster, ">>", "Faster", pb.level() < Time.max_level)) pb.step(1);
     // The `PAUSE` readout is itself a pointer target: clicking it resumes at 1×.
     const resumed = value_cell.control(.{ .name = "Resume at 1× speed", .role = .button, .enabled = pb.level() == 0, .focusable = false });
     if (resumed.clicked) pb.setLevel(1);
@@ -103,7 +103,7 @@ fn chevron(box: El, glyph: []const u8, name: []const u8, enabled: bool) !bool {
 
 test "paceOf and readout_looks: pause reads warn, every speed fg" {
     try std.testing.expectEqual(Pace.paused, paceOf(0));
-    for (1..Playback.max_level + 1) |l| try std.testing.expectEqual(Pace.running, paceOf(@intCast(l)));
+    for (1..Time.max_level + 1) |l| try std.testing.expectEqual(Pace.running, paceOf(@intCast(l)));
     try std.testing.expectEqual(style.ThemeRole.warn, readout_looks.get(.paused).ink.?);
     try std.testing.expectEqual(style.ThemeRole.fg, readout_looks.get(.running).ink.?);
     try std.testing.expectEqual(@as(usize, 0), readout_looks.get(.paused).on.len);

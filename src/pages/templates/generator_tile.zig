@@ -54,7 +54,7 @@ fn reachLine(cat: *const roster.Catalog, gen: comp.Generator, buf: []u8) []const
 /// its own) and whether it asked for the recipe dialog. Null when `def` is no generator.
 pub fn generatorTile(parent: El, world: *const World, e: Entity, def: *const roster.GoodDef, building: Entity, q: ?generators.Quote, hide: action_tile.Hide) !?Generated {
     const ctx = parent.ctx;
-    const cat = &ctx.res.game.catalog;
+    const cat = &ctx.res.catalog;
     const gen = def.component(comp.Generator) orelse return null;
     const choosable = gen.v.len > 1;
 
@@ -66,7 +66,7 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, def: *const ros
         return .{ .tile = .{ .el = tile.el, .inner = tile.inner, .clicked = false, .hide_clicked = tile.hide_clicked }, .pick = tile.clicked };
     };
 
-    const terms = effects.terms(r.recipe, ctx.res.game.sim.difficulty);
+    const terms = effects.terms(r.recipe, ctx.res.settings.difficulty);
     var cost_buf: [64]u8 = undefined;
     var duration_buf: [12]u8 = undefined;
     var yield_buf: [48]u8 = undefined;
@@ -143,7 +143,7 @@ fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, buildi
     // A generator can always be paused or resumed. The flip and the lifecycle share this gate.
     const enabled = true;
     const flip = enabled and toggle.query().clicked;
-    if (flip) _ = ctx.res.game.events.writer(ha.sim.events.GeneratorToggle).push(.{ .agent = e, .building = building });
+    if (flip) _ = ctx.res.events.writer(ha.sim.events.GeneratorToggle).push(.{ .agent = e, .building = building });
     // A generator without a `GeneratorRun` is off (`comp.GeneratorRun`).
     const was: Mode = if (world.get(building, comp.GeneratorRun)) |run| run.mode else .off;
     const mode = if (flip) was.next() else was;
@@ -158,7 +158,7 @@ fn toggleAndCollect(tile: El, toggle: El, world: *const World, e: Entity, buildi
     _ = toggle.consume(.clicked);
     // The tile's lifecycle gated its own click on readiness (a disabled tile consumed it);
     // read it again now that the toggle has taken its click.
-    if (tile.query().clicked) _ = ctx.res.game.events.writer(ha.sim.events.GeneratorCollect).push(.{ .agent = e, .building = building });
+    if (tile.query().clicked) _ = ctx.res.events.writer(ha.sim.events.GeneratorCollect).push(.{ .agent = e, .building = building });
     return mode;
 }
 
@@ -175,7 +175,7 @@ const Node = uic.Node;
 const el = uic.elements;
 
 const GenRig = struct {
-    res: ha.host.Resources,
+    res: ha.sim.Resources,
     arena: std.heap.ArenaAllocator,
     ui: UiCtx,
     driver: uic.FrameDriver,
@@ -183,7 +183,7 @@ const GenRig = struct {
 
     fn setUp(self: *GenRig) !void {
         self.res = uic.replay.headlessResources();
-        self.res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
+        self.res.catalog = try roster.load(testing.allocator, roster.shipped, null);
         self.arena = std.heap.ArenaAllocator.init(testing.allocator);
         self.ui = UiCtx.init(&self.res, testing.allocator, self.arena.allocator());
         self.driver = uic.FrameDriver.init(&self.ui, &self.arena, testing.io, .none);
@@ -194,13 +194,13 @@ const GenRig = struct {
         self.world.deinit();
         self.ui.deinit();
         self.arena.deinit();
-        self.res.game.catalog.deinit();
+        self.res.catalog.deinit();
     }
 
     /// An agent owning one farm bed, on and its Tend garden cycle complete: ready to collect.
     fn gardener(self: *GenRig) GenFixture {
         const e = self.world.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
-        const bed = roster.spawn_good(&self.world, &self.res.game.catalog, ha.sim.tag.FarmBed, e, 1).?;
+        const bed = roster.spawn_good(&self.world, &self.res.catalog, ha.sim.tag.FarmBed, e, 1).?;
         self.world.add(bed, comp.GeneratorRun{ .mode = .on, .progress = 1e9 });
         return .{ .world = &self.world, .e = e, .building = bed };
     }
@@ -236,7 +236,7 @@ const GenFixture = struct {
     pub fn build(self: *GenFixture, ctx: *UiCtx) anyerror!uic.Trees {
         const root = try el.root(ctx, "root");
         const tile = try place(root, "tile", 0, 0, 300, 75);
-        const ready = views.generator(self.world, &ctx.res.game, self.building).?.ready();
+        const ready = views.generator(self.world, ctx.res, self.building).?.ready();
         self.tile_lifecycle_click = tile.control(.{ .enabled = ready, .name = "Garden bed", .role = .tile }).clicked;
         if (self.with_hide) {
             const corner = try place(tile, "hide", 240, 0, 60, 20);
@@ -250,9 +250,9 @@ const GenFixture = struct {
         self.toggle_key = toggle.get().key;
         // The next frame's handler stage, as the host runs it between builds, so a test reads
         // the world the next build sees.
-        ctx.res.game.events.update();
-        ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.generators.generators_toggle);
-        ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.generators.generators_collect);
+        ctx.res.events.update();
+        ha.sim.ecs.run(self.world, ctx.res, ha.sim.systems.generators.generators_toggle);
+        ha.sim.ecs.run(self.world, ctx.res, ha.sim.systems.generators.generators_collect);
         const out = try ctx.arena.alloc(*Node, 1);
         out[0] = root.get();
         return out;
@@ -330,7 +330,7 @@ test "generator: a click on the hide corner neither collects nor toggles" {
     try testing.expect(!fx.collected());
     try testing.expect(fx.mode() == .on and fx.shown == .on);
     try testing.expectEqual(@as(?u64, fx.hide_key), rig.ui.focusedKey());
-    const n = rig.res.semantics.find(fx.hide_key).?;
+    const n = rig.ui.inner.semantics.find(fx.hide_key).?;
     try testing.expectEqual(uic.SemanticRole.button, n.role);
     try testing.expectEqualStrings("Hide Garden bed", n.label.slice());
 
@@ -373,7 +373,7 @@ test "generator: the published name carries the mode the label shows on the togg
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(GenFixture, &fx));
     try r.idle(1);
     {
-        const n = rig.res.semantics.find(fx.toggle_key).?;
+        const n = rig.ui.inner.semantics.find(fx.toggle_key).?;
         try testing.expect(fx.shown == .on);
         try testing.expectEqual(uic.SemanticRole.button, n.role);
         try testing.expectEqualStrings("Garden bed generator \u{00B7} on", n.label.slice());
@@ -388,7 +388,7 @@ test "generator: the published name carries the mode the label shows on the togg
     };
     for (want) |w| {
         try genClick(&r, 270, 73);
-        const n = rig.res.semantics.find(fx.toggle_key).?;
+        const n = rig.ui.inner.semantics.find(fx.toggle_key).?;
         try testing.expect(fx.shown == w[0]);
         try testing.expectEqualStrings(w[1], n.label.slice());
         try testing.expect(!n.state.checked and !rig.ui.interactionOf(fx.toggle_key).checked);

@@ -10,7 +10,7 @@
 //! re-registers controls and ends the frame before the next command.
 
 const std = @import("std");
-const input = @import("input.zig");
+const input = @import("../sim/kernel/input.zig");
 const command = @import("command.zig");
 const route = @import("route.zig");
 const cb = @import("ctx_binding.zig");
@@ -70,13 +70,13 @@ pub const Scene = struct {
     /// `escape_owner`, when set, is registered as the Escape (dismiss) target this frame.
     pub fn frame(self: *Scene, controls: []const Control, escape_owner: ?u64) void {
         self.ctx.beginFrame();
-        self.ctx.res.commands.beginBuild();
+        self.ctx.inner.commands.beginBuild();
         for (controls) |c| {
             if (c.group) |g| self.ctx.registerRovingFocus(g, c.key, c.enabled) else self.ctx.registerFocus(c.key, c.enabled);
             self.stamp(c.key, c.rect);
         }
-        if (escape_owner) |e| self.ctx.res.commands.registerEscape(e);
-        self.ctx.res.commands.endBuild();
+        if (escape_owner) |e| self.ctx.inner.commands.registerEscape(e);
+        self.ctx.inner.commands.endBuild();
         self.ctx.endFrame();
         // The next frame's event stage will read this just-published order. Open the input frame
         // so a key can be scripted immediately.
@@ -131,7 +131,7 @@ pub const Scene = struct {
 // stamped and registered by hand, keyboard scripted, focus/activation/dismissal read back.
 
 const testing = std.testing;
-const Resources = @import("../host.zig").Resources;
+const Resources = @import("../sim/res.zig").Resources;
 const key_of = ui.key;
 
 const Rig = struct {
@@ -139,7 +139,7 @@ const Rig = struct {
     ctx: UiCtx,
 
     fn init(self: *Rig) void {
-        self.res = .{ .platform = undefined };
+        self.res = .{};
         self.ctx = UiCtx.init(&self.res, testing.allocator, undefined);
     }
 
@@ -218,11 +218,11 @@ test "QA-14 eating rate: arrow keys drive the focused slider as a range owner" {
     const eating = key_of(0, "eating_rate");
     // Register the slider as a range owner so arrow keys route to it (not roving focus).
     rig.ctx.beginFrame();
-    rig.ctx.res.commands.beginBuild();
+    rig.ctx.inner.commands.beginBuild();
     rig.ctx.registerFocus(eating, true);
     scene.stamp(eating, .{ .x = 0, .y = 0, .w = 100, .h = 20 });
-    rig.ctx.res.commands.registerRange(eating);
-    rig.ctx.res.commands.endBuild();
+    rig.ctx.inner.commands.registerRange(eating);
+    rig.ctx.inner.commands.endBuild();
     rig.ctx.endFrame();
     rig.ctx.beginFrame();
     scene.stamp(eating, .{ .x = 0, .y = 0, .w = 100, .h = 20 });
@@ -257,13 +257,13 @@ test "UIE-12 scroll keys reach the innermost scroll view around the focused cont
         }
     }.f;
     rig.ctx.beginFrame();
-    rig.ctx.res.commands.beginBuild();
+    rig.ctx.inner.commands.beginBuild();
     rig.ctx.registerFocus(page, true);
     rig.ctx.registerFocus(row, true);
     stampAll(&rig.ctx, page, log, row);
-    rig.ctx.res.commands.registerScroll(page);
-    rig.ctx.res.commands.registerScroll(log);
-    rig.ctx.res.commands.endBuild();
+    rig.ctx.inner.commands.registerScroll(page);
+    rig.ctx.inner.commands.registerScroll(log);
+    rig.ctx.inner.commands.endBuild();
     rig.ctx.endFrame();
     rig.ctx.beginFrame();
     stampAll(&rig.ctx, page, log, row);
@@ -297,15 +297,15 @@ test "QA-15 catalog keyboard journey: search focus, tab the catalog controls, ro
 
     // Register with the search field as the `/` shortcut target and a text owner.
     rig.ctx.beginFrame();
-    rig.ctx.res.commands.beginBuild();
+    rig.ctx.inner.commands.beginBuild();
     rig.ctx.registerFocus(search, true);
     rig.ctx.registerFocus(sort, true);
     rig.ctx.registerRovingFocus(nav, tab_actions, true);
     rig.ctx.registerRovingFocus(nav, tab_build, true);
     for ([_]u64{ search, sort, tab_actions, tab_build }) |k| scene.stamp(k, .{ .x = 0, .y = 0, .w = 10, .h = 10 });
     // `editorKeyOf` indirection: the field owns its model, so editor = field key.
-    rig.ctx.res.commands.registerText(search, search, true); // search_shortcut = true
-    rig.ctx.res.commands.endBuild();
+    rig.ctx.inner.commands.registerText(search, search, true); // search_shortcut = true
+    rig.ctx.inner.commands.endBuild();
     rig.ctx.endFrame();
     rig.ctx.beginFrame();
     for ([_]u64{ search, sort, tab_actions, tab_build }) |k| scene.stamp(k, .{ .x = 0, .y = 0, .w = 10, .h = 10 });

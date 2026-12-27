@@ -206,7 +206,7 @@ pub const El = struct {
     /// Spacing between this node's in-flow children, in **logical** px (scaled to
     /// device px by the frame scale). A `fit_children` parent grows to include the gaps.
     pub fn with_gap(self: El, g: f32) El {
-        self.node.layout.gap = view.dp(g, self.ctx.res.view.scale);
+        self.node.layout.gap = view.dp(g, self.ctx.inner.metrics.dpi_scale);
         return self;
     }
 
@@ -218,7 +218,7 @@ pub const El = struct {
     /// `with_gap` can't express (`.with_margin(0, 8)` under a heading). Ignored on an
     /// anchored node and on a track cell; there is no cross-axis margin (pad the parent).
     pub fn with_margin(self: El, before: f32, after: f32) El {
-        const s = self.ctx.res.view.scale;
+        const s = self.ctx.inner.metrics.dpi_scale;
         self.node.layout.margin_before = view.dp(before, s);
         self.node.layout.margin_after = view.dp(after, s);
         return self;
@@ -231,8 +231,8 @@ pub const El = struct {
     /// so only `.fixed` scales. Extents computed from **stamped geometry** (already device px)
     /// use `with_size_px` to avoid double-scaling.
     pub fn with_size(self: El, w: ui.SizeRule, h: ui.SizeRule) El {
-        self.node.size.w = scaleRule(w, self.ctx.res.view.scale);
-        self.node.size.h = scaleRule(h, self.ctx.res.view.scale);
+        self.node.size.w = scaleRule(w, self.ctx.inner.metrics.dpi_scale);
+        self.node.size.h = scaleRule(h, self.ctx.inner.metrics.dpi_scale);
         return self;
     }
 
@@ -246,8 +246,8 @@ pub const El = struct {
         if (props.anchor) |a| _ = self.with_layout(a);
         if (props.flow) |f| _ = self.with_flow(f);
         // `with_size` per axis, so a `Props` may set just one of them.
-        if (props.w) |w| self.node.size.w = scaleRule(w, self.ctx.res.view.scale);
-        if (props.h) |h| self.node.size.h = scaleRule(h, self.ctx.res.view.scale);
+        if (props.w) |w| self.node.size.w = scaleRule(w, self.ctx.inner.metrics.dpi_scale);
+        if (props.h) |h| self.node.size.h = scaleRule(h, self.ctx.inner.metrics.dpi_scale);
         _ = self.with_min(props.min.w, props.min.h);
         _ = self.with_max(props.max.w, props.max.h);
         _ = self.with_pct_less(props.pct_less.w, props.pct_less.h);
@@ -283,7 +283,7 @@ pub const El = struct {
     /// border-box rule (`pct_of_parent`, `grow`) takes its padding out of its share first, so
     /// a min can push the box past that share. A min above the max wins (`Size.min_*`).
     pub fn with_min(self: El, w: ?f32, h: ?f32) El {
-        const s = self.ctx.res.view.scale;
+        const s = self.ctx.inner.metrics.dpi_scale;
         if (w) |v| self.node.size.min_width = view.dp(v, s);
         if (h) |v| self.node.size.min_height = view.dp(v, s);
         return self;
@@ -295,7 +295,7 @@ pub const El = struct {
     /// CSS border-box max converts by subtracting the node's own padding. A min above the max
     /// still wins.
     pub fn with_max(self: El, w: ?f32, h: ?f32) El {
-        const s = self.ctx.res.view.scale;
+        const s = self.ctx.inner.metrics.dpi_scale;
         if (w) |v| self.node.size.max_width = view.dp(v, s);
         if (h) |v| self.node.size.max_height = view.dp(v, s);
         return self;
@@ -307,7 +307,7 @@ pub const El = struct {
     /// ends 8px short of the parent's content box; the node's own padding still comes out of
     /// what is left, and min/max still bound the content box. Other rules ignore it.
     pub fn with_pct_less(self: El, w: ?f32, h: ?f32) El {
-        const s = self.ctx.res.view.scale;
+        const s = self.ctx.inner.metrics.dpi_scale;
         if (w) |v| self.node.size.pct_less_width = view.dp(v, s);
         if (h) |v| self.node.size.pct_less_height = view.dp(v, s);
         return self;
@@ -369,7 +369,7 @@ pub const El = struct {
     /// — the way anything positioned by its own arithmetic (a radial board, a graph) reaches
     /// the screen.
     pub fn with_offset(self: El, dx: f32, dy: f32) El {
-        const s = self.ctx.res.view.scale;
+        const s = self.ctx.inner.metrics.dpi_scale;
         self.node.layout.offset_x = view.dp(dx, s);
         self.node.layout.offset_y = view.dp(dy, s);
         return self;
@@ -518,7 +518,7 @@ pub const El = struct {
     pub fn text_fit(self: El, id: []const u8, str: []const u8, fit: TextFit) !El {
         const fit_leaf = try self.text(id, str);
         const st = fit_leaf.node.state(self.ctx, cb.UiState.TextState);
-        const scale = self.ctx.res.view.scale;
+        const scale = self.ctx.inner.metrics.dpi_scale;
         switch (fit) {
             .free => st.fit = .free,
             .wrap => |max_w| st.fit = .{ .wrap = view.dp(max_w, scale) },
@@ -678,7 +678,7 @@ pub fn tracks(ctx: *UiCtx, spec: []const ui.Track, col_gap: f32) !*ui.TrackSet {
 /// `tracks` with a `row_gap` (logical px, scaled like `col_gap`) between the implicit lines of
 /// a participant whose cells don't fit on one line (CSS `gap: <row> <column>`).
 pub fn tracks_gaps(ctx: *UiCtx, spec: []const ui.Track, col_gap: f32, row_gap: f32) !*ui.TrackSet {
-    const s = ctx.res.view.scale;
+    const s = ctx.inner.metrics.dpi_scale;
     const a = ctx.arena;
     const scaled = try a.alloc(ui.Track, spec.len);
     for (spec, scaled) |t, *out| {
@@ -716,7 +716,7 @@ pub fn root(ctx: *UiCtx, id: []const u8) !El {
     // that text boxes already live in via `type.toDevice`), so the root is the drawable pixel
     // size (`metrics.px_w/px_h` = logical × DPI). At DPI 1 this equals the window coordinate
     // size; at high-DPI it fills the whole drawable crisply.
-    const m = ctx.res.view.metrics;
+    const m = ctx.inner.metrics;
     node.size = ui.features.Size.initFixed(m.px_w, m.px_h);
     return .{ .ctx = ctx, .node = node };
 }

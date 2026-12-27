@@ -3,7 +3,7 @@
 //! defaults when no palette is installed; this module is what makes the HUD look like
 //! this game rather than like a default toolkit.
 //!
-//! One palette, and `build_ui` installs it by assigning `theme` onto `res.view.theme`:
+//! One palette, and `build_ui` installs it by assigning `theme` onto `ctx.inner.theme`:
 //! a dim amber terminal — near-black grounds, warm greys for ink, an ochre accent, and
 //! `warn`/`danger` kept off that ramp so a severity still reads as a severity. Nothing else
 //! of it lives on `Resources`: a template that wants a colour outside the theme reads it here.

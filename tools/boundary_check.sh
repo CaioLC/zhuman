@@ -3,7 +3,7 @@
 # covers the authoring tiers (`src/pages/` and the foundation compositions in `src/ui_client/`),
 # not the mechanism files beneath them.
 #
-# Seven tiers. The first two split hard failures from an inventory, because an allowlist per
+# Eight tiers. The first two split hard failures from an inventory, because an allowlist per
 # call would be brittle:
 #
 #   1. Hard failures. Protocol knowledge that has one home now and no legitimate use in a
@@ -34,7 +34,7 @@
 #      no nodes. Any hit fails the check.
 #
 #   5. The UI build holds `*const World`. A page or template reads components and writes events
-#      (`ctx.res.game.events.writer(T)`); a component write is a system's. A `pub fn` under
+#      (`ctx.res.events.writer(T)`); a component write is a system's. A `pub fn` under
 #      `src/pages/` whose signature (from `pub fn` to the brace that opens its body) names a
 #      mutable world, `*World` not preceded by `const `, fails; the fixture harness is a page like
 #      any other and seeds the run through events (`DebugPoke`). A private test helper may hold
@@ -42,7 +42,7 @@
 #
 #   6. The UI changes the simulation only by dispatching events. A page or template reads
 #      components, resources, queries (`ha.sim.queries`) and the views, and asks for a change by
-#      writing an event (`ctx.res.game.events.writer(T)`); a system is the schedule's to run,
+#      writing an event (`ctx.res.events.writer(T)`); a system is the schedule's to run,
 #      and returns nothing for a page to read. A line of code under `src/pages/` that names
 #      `ha.sim.systems` (`sim.systems`, or an import of a file under `systems/`) fails, except
 #      in a test file (`*_test.zig`) and in a file's tests, the code after its `// ==== Tests`
@@ -55,6 +55,13 @@
 #      system `src/sim/schedule.zig` registers, so what a system shares with no one stays
 #      private to its file; and a file under `src/sim/queries/` imports no system. Any hit
 #      fails the check.
+#
+#   8. The simulation does not reach the UI. No file under `src/sim/` imports a file under
+#      `ui_client/` or the engine `ui`: what the UI works with that is its own is the UI
+#      context's, not a resource. `sdl3` is imported only by `res.zig`, which names the
+#      device's handles, and by `kernel/font.zig`, `kernel/assets.zig` and `kernel/input.zig`,
+#      which wrap it. And no system takes the whole `Resources`: its signature lists its groups
+#      in `Res` and `ResMut`. Any hit fails the check.
 #
 # Run from anywhere: `sh tools/boundary_check.sh`. Exit 0 when clean, 1 on a failure.
 
@@ -182,6 +189,25 @@ reads=$(grep -rnE '@import\("[^"]*systems/[^"]+"\)' src/sim/queries --include='*
 if [ -n "$reads" ]; then
     echo "boundary: a query imports a system (a query reads, and imports nothing under systems/):"
     echo "$reads"
+    status=1
+fi
+
+# The simulation does not reach the UI (tier 8).
+reaches=$(grep -rnE '@import\("([^"]*ui_client/[^"]*|ui|sdl3)"\)' src/sim --include='*.zig' | grep -vE '^[^:]+:[0-9]+:\s*//' | grep -vE '^src/sim/(res|kernel/(font|assets|input))\.zig:[0-9]+:.*"sdl3"')
+if [ -n "$reaches" ]; then
+    echo "boundary: a simulation file imports the UI, or SDL outside res.zig and the kernel files that wrap it:"
+    echo "$reaches"
+    status=1
+fi
+whole=$(for file in src/sim/systems/*.zig; do
+    awk -v file="$file" '
+        /^pub fn / { sig = ""; start = NR; open = 1 }
+        open { sig = sig $0; if ($0 ~ /\{[ \t\r]*$/) { if (sig ~ /[^A-Za-z0-9_]Resources[^A-Za-z0-9_]/) print file ":" start ": " sig; open = 0 } }
+    ' "$file"
+done)
+if [ -n "$whole" ]; then
+    echo "boundary: a system takes the whole Resources (a system lists its groups in Res and ResMut):"
+    echo "$whole"
     status=1
 fi
 

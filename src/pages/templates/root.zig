@@ -1,7 +1,7 @@
 //! The game's **template shelf** — heavy, pre-styled compositions built on the `ui_client`
-//! foundation (elements + style) and themed from `res.view.theme` (the palette `pages/palette.zig`
+//! foundation (elements + style) and themed from `ctx.inner.theme` (the palette `pages/palette.zig`
 //! installs). Like `ui_client/features/`, this barrel re-exports one module per template. It
-//! is game content (it reads `res.view.theme` art direction), so it lives under `pages/`, not
+//! is game content (it reads `ctx.inner.theme` art direction), so it lives under `pages/`, not
 //! on the `ha` library surface. Screen builders import it as `@import("./templates/root.zig")`.
 
 const button_mod = @import("./button.zig");
@@ -123,6 +123,8 @@ pub const dialog_frame = dialog_frame_mod.dialog_frame;
 pub const DialogFrame = dialog_frame_mod.Frame;
 pub const DialogFrameOptions = dialog_frame_mod.Options;
 pub const menu_dialog = menu_dialog_mod.menu_dialog;
+pub const menuState = menu_dialog_mod.state;
+pub const session_menu_id = menu_dialog_mod.session_id;
 pub const MenuSession = menu_dialog_mod.Session;
 pub const menu_list = @import("./menu_list.zig").menu_list;
 pub const MenuItem = @import("./menu_list.zig").Item;
@@ -196,6 +198,7 @@ test {
     _ = @import("./pointer_conflicts_test.zig");
     _ = @import("./state_rules_test.zig");
     _ = @import("./menu_dialog_test.zig");
+    _ = @import("./app_requests_test.zig");
     _ = @import("./web_link_test.zig");
     _ = @import("./milestone_goal_test.zig");
     _ = @import("./market_view_test.zig");

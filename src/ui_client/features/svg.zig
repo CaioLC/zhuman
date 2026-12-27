@@ -32,11 +32,11 @@ pub fn attach(ctx: *UiCtx, node: *Node, source: []const u8, px: f32) !void {
     const k = key_of(source, px);
     if (st.src_key != k) {
         st.deinit(); // free the previous rasterization (if any) before replacing it
-        st.tex = rasterize(ctx.res.platform.renderer.*, source) catch null;
+        st.tex = rasterize(ctx.res.renderer.*, source) catch null;
         st.src_key = k;
     }
     node.size = ui.features.Size.initContent(px, px);
-    node.render_data.svg = ctx.res.view.theme.fg;
+    node.render_data.svg = ctx.inner.theme.fg;
 }
 
 /// Blit the cached raster over the node's content box, tinted `c`.
@@ -49,7 +49,7 @@ pub fn draw(u: *UiCtx, node: *Node, c: cb.Color, opacity: f32) void {
     tex.setBlendMode(.blend) catch {};
     tex.setColorMod(col.r, col.g, col.b) catch {};
     tex.setAlphaMod(col.a) catch {};
-    u.res.platform.renderer.renderTexture(tex, null, paint.frect(r)) catch return;
+    u.res.renderer.renderTexture(tex, null, paint.frect(r)) catch return;
 }
 
 fn rasterize(renderer: sdl.render.Renderer, source: []const u8) !sdl.render.Texture {

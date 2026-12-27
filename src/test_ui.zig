@@ -5,7 +5,7 @@
 //! complete project `test` step. See `build.zig`'s `test-ui` step.
 //!
 //! Lives in `src/` (not `src/ui_client/`) so its module path covers `ui_client/` and
-//! `host.zig` — Zig forbids `@import`ing files above a module's root. The engine's own tests
+//! `sim/res.zig` — Zig forbids `@import`ing files above a module's root. The engine's own tests
 //! run from its package (`build.zig`), in this step and in `test`. Referencing
 //! `features/root.zig` runs the `comptime` conformance check over the feature `list`;
 //! `refAllDecls` then forces the concrete composition/feature/draw bodies to compile
@@ -22,7 +22,7 @@ const tooltip = @import("./ui_client/tooltip.zig");
 const control = @import("./ui_client/control.zig");
 const style = @import("./ui_client/style.zig");
 const elements = @import("./ui_client/elements.zig");
-const input = @import("./ui_client/input.zig");
+const input = @import("./sim/kernel/input.zig");
 const activation = @import("./ui_client/activation.zig");
 const command = @import("./ui_client/command.zig");
 const replay = @import("./ui_client/replay.zig");
@@ -41,6 +41,7 @@ const typography = @import("./ui_client/type.zig");
 const shadow = @import("./ui_client/shadow.zig");
 const tween = @import("./ui_client/tween.zig");
 const view = @import("./ui_client/view.zig");
+const screens = @import("./ui_client/screens.zig");
 const text_feature = @import("./ui_client/features/text.zig");
 const text_cache = @import("./ui_client/features/text_cache.zig");
 
@@ -62,8 +63,9 @@ test {
     _ = motion; // host-side reduced-motion policy: override parse/precedence/fallback + snap/phase gate tests
     _ = typography; // typography contract: roles/scale/tracking/transform pure tests
     _ = shadow; // shadow/backdrop composition: pure layer math tests
-    _ = tween; // host-layer tween registry: interp/interrupt/reduced-motion/keying tests
+    _ = tween; // the pooled tweens: interp/interrupt/reduced-motion/keying/pruning tests
     _ = view; // frame-local metrics: breakpoint classification + reference-fit/center/DPI tests
+    _ = screens; // the screens' pooled state: the fade, the menu and curtain holds, session and root-state lifetime
     _ = text_feature; // text feature state + tracking-aware advance/measure tests (pulls wrap.zig)
     _ = text_cache; // pure cache-key/decision/lifecycle seam + fake-backend counter tests (hit/miss/invalidate/failure/reset/prune/reuse/growth/deinit + catalog-filter perf)
     std.testing.refAllDecls(cb);

@@ -6,7 +6,7 @@
 //! then a transition's, then the handlers', then the tick's in tick order), so one agent's lines
 //! land in the order they happened. An event no line describes is not read: `GoodsChanged`,
 //! `ActEnded`, whose curtain is the UI's, and a save's outcome and a failed load, which the menu
-//! words. An upward `BandCrossed` and a build's beginning are read and say nothing.
+//! words. A `ConditionChanged` for the better and a build's beginning are read and say nothing.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -17,11 +17,14 @@ const res_mod = @import("../res.zig");
 const roster = @import("../formats/roster.zig");
 const Id = @import("../kernel/text.zig").Id;
 
+/// The line every run begins with: how `RunStarted` is worded.
+const opening_line = "You wake alone. Cold. Hungry.";
+
 /// Run last in the frame, after every writer of an event it reads. The generators are read for
 /// the recipe a collected one ran.
 pub fn log(
     res: ecs.Res(.{roster.Catalog}),
-    res_mut: ecs.ResMut(.{res_mod.Sim}),
+    res_mut: ecs.ResMut(.{res_mod.Log}),
     generators: ecs.Query(.{comp.Generator}),
     read_run_loaded: ecs.EventReader(events.RunLoadSuccess, .log),
     read_run_started: ecs.EventReader(events.RunStarted, .log),
@@ -29,30 +32,29 @@ pub fn log(
     read_action_cancelled: ecs.EventReader(events.ActionCancelConfirmed, .log),
     read_generator_collected: ecs.EventReader(events.GeneratorCollected, .log),
     read_food_ran_out: ecs.EventReader(events.FoodRanOut, .log),
-    read_band_crossed: ecs.EventReader(events.BandCrossed, .log),
+    read_condition_changed: ecs.EventReader(events.ConditionChanged, .log),
     read_action_done: ecs.EventReader(events.ActionDone, .log),
     read_good_broke: ecs.EventReader(events.GoodBroke, .log),
     read_died: ecs.EventReader(events.Died, .log),
 ) void {
     const cat: *const roster.Catalog = res.get();
-    const sim: *res_mod.Sim = res_mut.get();
+    const feed: *res_mod.Log = res_mut.get();
     // The slot loaded, then the records the roster no longer has.
     while (read_run_loaded.next()) |f| {
         var buf: [64]u8 = undefined;
-        sim.log.push(.normal, std.mem.print(&buf, "Loaded slot {d}.", .{@as(u32, f.slot) + 1}) catch "Loaded.");
-        if (f.dropped == 1) sim.log.push(.warn, "1 record in the save is gone from the roster.");
-        if (f.dropped > 1) sim.log.push(.warn, std.mem.print(&buf, "{d} records in the save are gone from the roster.", .{f.dropped}) catch "Records in the save are gone from the roster.");
+        feed.push(.normal, std.mem.print(&buf, "Loaded slot {d}.", .{@as(u32, f.slot) + 1}) catch "Loaded.");
+        if (f.dropped == 1) feed.push(.warn, "1 record in the save is gone from the roster.");
+        if (f.dropped > 1) feed.push(.warn, std.mem.print(&buf, "{d} records in the save are gone from the roster.", .{f.dropped}) catch "Records in the save are gone from the roster.");
     }
 
-    while (read_run_started.next()) |_| sim.log.push(.dim, res_mod.opening_line);
+    while (read_run_started.next()) |_| feed.push(.dim, opening_line);
 
     while (read_action_begun.next()) |f| switch (f.doing) {
-        // Labor says what it paid as it begins, then warns when that toll wearies; what it
-        // gathered is said when it finishes. A build begins silently.
+        // Labor says what it paid as it begins; what it gathered is said when it finishes. A
+        // build begins silently.
         .labor => {
             var buf: [192]u8 = undefined;
-            sim.log.push(.normal, actions.spentText(&buf, f.energy, f.paid));
-            if (f.weary) sim.log.push(.warn, "You feel weak. Work will yield less.");
+            feed.push(.normal, actions.spentText(&buf, f.energy, f.paid));
         },
         .build => {},
     };
@@ -62,44 +64,44 @@ pub fn log(
         const lines = f.refund.slice();
         if (raised(cat, f.recipe)) |building| {
             // A build names its building and what came back of it.
-            sim.log.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
+            feed.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
                 actions.goodName(roster.tag_of(building)),
                 f.refund.total(),
                 if (lines.len > 0) actions.goodName(lines[0].good) else "units",
             }) catch "You gave up on the build.");
         } else if (lines.len > 0) {
             // Labor says what came back of its item lines.
-            sim.log.push(.warn, std.mem.print(&buf, "You gave up on the work. Salvaged {d:.0} {s}.", .{ f.refund.total(), actions.goodName(lines[0].good) }) catch "You gave up on the work.");
+            feed.push(.warn, std.mem.print(&buf, "You gave up on the work. Salvaged {d:.0} {s}.", .{ f.refund.total(), actions.goodName(lines[0].good) }) catch "You gave up on the work.");
         } else {
             // Labor that paid no item line, or a recipe the roster no longer has (`actions.cancel`).
-            sim.log.push(.warn, "You gave up on the work.");
+            feed.push(.warn, "You gave up on the work.");
         }
     }
 
     while (read_generator_collected.next()) |f| {
         const name = recipeName(generators, cat, f.building, f.slot) orelse "A generator's";
         var buf: [120]u8 = undefined;
-        sim.log.push(.good, std.mem.print(&buf, "{s} cycle collected.", .{name}) catch "A generator's cycle collected.");
+        feed.push(.good, std.mem.print(&buf, "{s} cycle collected.", .{name}) catch "A generator's cycle collected.");
     }
 
-    while (read_food_ran_out.next()) |_| sim.log.push(.warn, "Your food has run out.");
+    while (read_food_ran_out.next()) |_| feed.push(.warn, "Your food has run out.");
 
-    while (read_band_crossed.next()) |f| {
-        // Only a fall reads as hunger; climbing back is silent.
-        if (f.from == .alive and f.to != .alive) sim.log.push(.warn, "You feel weak with hunger.");
-        if (f.from != .spent and f.to == .spent) sim.log.push(.danger, "You are starving.");
+    while (read_condition_changed.next()) |f| {
+        // Only a fall is said, whatever took the vigor; climbing back is silent.
+        if (f.from == .well and f.to != .well) feed.push(.warn, "You feel weak. Work will yield less.");
+        if (f.from != .spent and f.to == .spent) feed.push(.danger, "You are starving.");
     }
 
     while (read_action_done.next()) |f| switch (f.doing) {
         .labor => {
             var buf: [192]u8 = undefined;
-            sim.log.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.gatheredText(&buf, f.receipt));
+            feed.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.gatheredText(&buf, f.receipt));
             // The first unit of a good says what it is for, in the good's own words.
-            if (f.first_good) |t| if (copyOf(cat, t)) |copy| sim.log.push(.good, copy);
+            if (f.first_good) |t| if (copyOf(cat, t)) |copy| feed.push(.good, copy);
         },
         .build => |id| {
             const building = raised(cat, id) orelse {
-                sim.log.push(.good, "You built it.");
+                feed.push(.good, "You built it.");
                 continue;
             };
             const name = actions.goodName(roster.tag_of(building));
@@ -107,11 +109,11 @@ pub fn log(
             if (f.owned > units) {
                 // A repeat build is stock, not a second effect: count it and say so.
                 var buf: [80]u8 = undefined;
-                sim.log.push(.good, std.mem.print(&buf, "Another {s}. You have {d}.", .{ name, f.owned }) catch "You made another.");
+                feed.push(.good, std.mem.print(&buf, "Another {s}. You have {d}.", .{ name, f.owned }) catch "You made another.");
             } else {
                 // The building by name, then what it does.
                 var buf: [@import("../kernel/log.zig").max_len]u8 = undefined;
-                sim.log.push(.good, if (said(building)) |copy|
+                feed.push(.good, if (said(building)) |copy|
                     std.mem.print(&buf, "{s} built. {s}", .{ name, copy }) catch copy
                 else
                     std.mem.print(&buf, "{s} built.", .{name}) catch "You built it.");
@@ -121,10 +123,10 @@ pub fn log(
 
     while (read_good_broke.next()) |f| {
         var buf: [64]u8 = undefined;
-        sim.log.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{actions.goodName(f.good)}) catch "Something of yours broke.");
+        feed.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{actions.goodName(f.good)}) catch "Something of yours broke.");
     }
 
-    while (read_died.next()) |_| sim.log.push(.danger, "You perished, cold and starved.");
+    while (read_died.next()) |_| feed.push(.danger, "You perished, cold and starved.");
 }
 
 /// The name of the recipe at `slot` of generator `building`, or null when the building or the
@@ -191,45 +193,42 @@ const Rig = struct {
     }
 
     fn line(self: *const Rig, i: usize) []const u8 {
-        return self.res.sim.log.get(i).text();
+        return self.res.log.get(i).text();
     }
 };
 
-test "ActionBegun: labor says what it paid and warns when that wearies; a build says nothing" {
+test "ActionBegun: labor says what it paid; a build says nothing" {
     var rig = try Rig.init();
     defer rig.deinit();
     const forage = idOf("forage");
     var paid = Receipt{};
     paid.add(.Wood, 1);
-    rig.emit(events.ActionBegun{ .entity = 0, .doing = .{ .labor = forage }, .weary = true, .energy = 4, .paid = paid });
     rig.emit(events.ActionBegun{ .entity = 0, .doing = .{ .labor = forage }, .energy = 4, .paid = paid });
-    rig.emit(events.ActionBegun{ .entity = 0, .doing = .{ .build = idOf("make_root_cellar") }, .weary = true, .energy = 2 });
+    rig.emit(events.ActionBegun{ .entity = 0, .doing = .{ .build = idOf("make_root_cellar") }, .energy = 2 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
-    try expectLine(&rig, 2, .normal, "You spent 4.0e 1 Wood.");
-    try expectLine(&rig, 1, .warn, "You feel weak. Work will yield less.");
+    try testing.expectEqual(@as(usize, 1), rig.res.log.count);
     try expectLine(&rig, 0, .normal, "You spent 4.0e 1 Wood.");
     try rig.run(); // each event is worded once
-    try testing.expectEqual(@as(usize, 3), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 1), rig.res.log.count);
 }
 
 fn expectLine(rig: *const Rig, i: usize, tone: Tone, text: []const u8) !void {
     try testing.expectEqualStrings(text, rig.line(i));
-    try testing.expectEqual(tone, rig.res.sim.log.get(i).tone);
+    try testing.expectEqual(tone, rig.res.log.get(i).tone);
 }
 
-test "the body's events: food ran out, a fall in band, death; a climb is silent" {
+test "the body's events: food ran out, a fall in condition, death; a climb is silent" {
     var rig = try Rig.init();
     defer rig.deinit();
     rig.emit(events.FoodRanOut{ .agent = 0 });
-    rig.emit(events.BandCrossed{ .agent = 0, .from = .alive, .to = .spent });
-    rig.emit(events.BandCrossed{ .agent = 0, .from = .spent, .to = .alive });
-    rig.emit(events.BandCrossed{ .agent = 0, .from = .weary, .to = .spent });
+    rig.emit(events.ConditionChanged{ .agent = 0, .from = .well, .to = .spent });
+    rig.emit(events.ConditionChanged{ .agent = 0, .from = .spent, .to = .well });
+    rig.emit(events.ConditionChanged{ .agent = 0, .from = .weary, .to = .spent });
     rig.emit(events.Died{ .agent = 0 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 5), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 5), rig.res.log.count);
     try expectLine(&rig, 4, .warn, "Your food has run out.");
-    try expectLine(&rig, 3, .warn, "You feel weak with hunger.");
+    try expectLine(&rig, 3, .warn, "You feel weak. Work will yield less.");
     try expectLine(&rig, 2, .danger, "You are starving.");
     try expectLine(&rig, 1, .danger, "You are starving.");
     try expectLine(&rig, 0, .danger, "You perished, cold and starved.");
@@ -258,7 +257,7 @@ test "ActionDone: labor's line, a first good's copy, a miss, a first build, a re
     rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .build = idOf("make_root_cellar") }, .receipt = cellar, .owned = 1 });
     rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .build = idOf("make_wire_snares") }, .receipt = snares, .owned = 2 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 7), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 7), rig.res.log.count);
     try expectLine(&rig, 6, .normal, "You gathered 3 Berries and 2 Fish.");
     try expectLine(&rig, 5, .dim, "You gathered nothing.");
     try expectLine(&rig, 4, .normal, "You gathered 1 LeafBed.");
@@ -275,7 +274,7 @@ test "work whose recipe the roster no longer has is still worded" {
     rig.emit(events.ActionCancelConfirmed{ .entity = 0, .recipe = idOf("make_nothing") });
     rig.emit(events.ActionDone{ .entity = 0, .doing = .{ .build = idOf("make_nothing") }, .owned = 1 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 2), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 2), rig.res.log.count);
     try expectLine(&rig, 1, .warn, "You gave up on the work.");
     try expectLine(&rig, 0, .good, "You built it.");
 }
@@ -297,7 +296,7 @@ test "cancelled work names its salvage, a build its building; a collected cycle 
     rig.emit(events.GeneratorCollected{ .agent = 0, .building = bed, .slot = 0 });
     rig.emit(events.GeneratorCollected{ .agent = 0, .building = bed + 1, .slot = 0 }); // gone
     ecs.run(&w, &rig.res, log);
-    try testing.expectEqual(@as(usize, 6), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 6), rig.res.log.count);
     try expectLine(&rig, 5, .warn, "You gave up on the WireSnares. Salvaged 5 Wood.");
     try expectLine(&rig, 4, .warn, "You gave up on the WireSnares. Salvaged 0 units.");
     try expectLine(&rig, 3, .warn, "You gave up on the work.");
@@ -312,7 +311,7 @@ test "a failed save or load says nothing" {
     rig.emit(events.RunSaveFailure{ .slot = 0, .why = .write_failed });
     rig.emit(events.RunLoadFailure{ .slot = 1 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 0), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 0), rig.res.log.count);
 }
 
 test "a broken good; GoodsChanged says nothing" {
@@ -321,7 +320,7 @@ test "a broken good; GoodsChanged says nothing" {
     rig.emit(events.GoodBroke{ .agent = 0, .good = .Sandals });
     rig.emit(events.GoodsChanged{ .agent = 0 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 1), rig.res.log.count);
     try expectLine(&rig, 0, .warn, "Your Sandals broke.");
 }
 
@@ -333,7 +332,7 @@ test "RunLoadSuccess: the slot, then the records the roster no longer has; RunSa
     rig.emit(events.RunLoadSuccess{ .slot = 1, .dropped = 1 });
     rig.emit(events.RunLoadSuccess{ .slot = 2, .dropped = 3 });
     try rig.run();
-    try testing.expectEqual(@as(usize, 5), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 5), rig.res.log.count);
     try expectLine(&rig, 4, .normal, "Loaded slot 1.");
     try expectLine(&rig, 3, .normal, "Loaded slot 2.");
     try expectLine(&rig, 2, .warn, "1 record in the save is gone from the roster.");
@@ -347,6 +346,6 @@ test "RunStarted: the opening line, dim; ActEnded says nothing" {
     rig.emit(events.RunStarted{});
     rig.emit(events.ActEnded{ .act = .act_one });
     try rig.run();
-    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
+    try testing.expectEqual(@as(usize, 1), rig.res.log.count);
     try expectLine(&rig, 0, .dim, "You wake alone. Cold. Hungry.");
 }

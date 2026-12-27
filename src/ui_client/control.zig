@@ -106,7 +106,7 @@ pub fn control(ctx: *UiCtx, node: *Node, opts: Options) UiCtx.Interaction {
     for (opts.controls) |c| sem.relations.addControls(c);
     if (opts.roving_group) |g| sem.relations.addDescribedBy(g);
     sem.live = opts.live;
-    ctx.res.semantics.publish(sem);
+    ctx.inner.semantics.publish(sem);
 
     if (q.hovering) ctx.res.cursor.request(if (opts.enabled) opts.cursor else .not_allowed);
 
@@ -120,7 +120,7 @@ pub fn control(ctx: *UiCtx, node: *Node, opts: Options) UiCtx.Interaction {
 
 const std = @import("std");
 const testing = std.testing;
-const Resources = @import("../host.zig").Resources;
+const Resources = @import("../sim/res.zig").Resources;
 
 const Rig = struct {
     res: Resources,
@@ -128,11 +128,11 @@ const Rig = struct {
     ctx: UiCtx,
 
     fn init(self: *Rig) void {
-        self.res = .{ .platform = undefined };
+        self.res = .{};
         self.arena = std.heap.ArenaAllocator.init(testing.allocator);
         self.ctx = UiCtx.init(&self.res, testing.allocator, self.arena.allocator());
         self.ctx.beginFrame();
-        self.res.semantics.beginBuild();
+        self.ctx.inner.semantics.beginBuild();
     }
 
     fn deinit(self: *Rig) void {
@@ -178,9 +178,9 @@ test "an enabled click focuses the control and publishes its state and semantics
     try testing.expect(ctx.isFocused(btn.key));
     try testing.expectEqual(cursor.Kind.pointer, rig.res.cursor.requested);
 
-    rig.res.semantics.endBuild();
+    rig.ctx.inner.semantics.endBuild();
     var found = false;
-    for (rig.res.semantics.snapshot()) |n| {
+    for (rig.ctx.inner.semantics.snapshot()) |n| {
         if (n.key != btn.key) continue;
         found = true;
         try testing.expectEqual(semantics.Role.button, n.role);

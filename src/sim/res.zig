@@ -1,174 +1,124 @@
-//! `sim.Resources`
+//! `sim.Resources`: everything a system or a page reaches besides the world, one resource group
+//! per field. A system lists the groups it reads in `Res(.{...})` and the ones it writes in
+//! `ResMut(.{...})` (`ecs.zig`), by type, so each group is a struct type of its own. The
+//! simulation's groups are named here, with the device's handles, which are SDL's, and what
+//! the launch settled. What the UI works with that is its own is not here: it is the UI
+//! context's (`ui_client`'s `InnerState`), or one node's (the pools).
+
 const std = @import("std");
-const comp = @import("./components.zig");
-const logmod = @import("./kernel/log.zig");
-const rostermod = @import("./formats/roster.zig");
+const config = @import("./formats/config.zig");
+const roster = @import("./formats/roster.zig");
+const save_file = @import("./formats/save_file.zig");
 const Events = @import("./ecs.zig").Events;
 const States = @import("./state.zig").States;
-const config = @import("./formats/config.zig");
+const sdl = @import("sdl3");
+const Fonts = @import("./kernel/font.zig").Fonts;
 
-/// In-game hours to game-seconds (a day is 24h mapped onto `Config.secs_per_day`). Action
-/// durations are authored in hours (`Requires.hours`), human-readable on the tiles, and ticked
-/// in game-seconds (`Busy.remaining`).
-pub fn hours_to_secs(h: f32, secs_per_day: f32) f32 {
-    return h * secs_per_day / 24.0;
-}
+/// This frame's input, fed by the host's event loop (`kernel/input.zig`).
+pub const Input = @import("./kernel/input.zig").Input;
+/// The cursor the build asks for this frame, which the host applies (`kernel/cursor.zig`).
+pub const Cursor = @import("./kernel/cursor.zig").State;
 
-/// This frame's two timesteps, written by the host loop before systems run. `real_dt` drives
-/// host concerns such as roster watching and UI motion; `dt` is real time multiplied by the
-/// selected simulation speed, or zero while paused.
-pub const Time = struct {
-    real_dt: f32 = 0,
-    dt: f32 = 0,
-};
-
-/// How hard the land is (`formats/config.zig`, with the game's other knobs). The run's active
-/// difficulty is `Sim.difficulty`; `Requested.difficulty` is the one the player has chosen,
-/// which becomes active when a run begins and at each day boundary.
-pub const Difficulty = config.Difficulty;
-
-
-/// What the player has asked of the simulation, written by the host each frame from its
-/// settings before the tick. Nothing in the sim acts on it directly: `begin_run` and the day
-/// boundary (`advance_clock`) copy it into the run.
-pub const Requested = struct {
-    /// The difficulty chosen in the settings panel: active from a new run's first breath, and
-    /// in a run under way from the next day onward.
-    difficulty: Difficulty = .temperate,
-};
-
-/// How tired an agent is: rested, weary (labor yields `Config.weary_yield`), spent. The band of
-/// a vigor is its fraction against the two thresholds, `Config.condition(vigor.v / vigor.max)`.
-/// One vocabulary for the condition word, the vigor chip's tone, the "you feel weak" log lines
-/// and labor's yield step. Nothing remembers it: a crossing is the band before a change to the
-/// vigor against the band after, taken where the vigor changes. `metabolize` reports its own as
-/// `BandCrossed`; `actions.begin` carries its own on `ActionBegun.weary`, because the log words
-/// labor's toll ("You feel weak. Work will yield less.") apart from hunger ("You
-/// feel weak with hunger.").
-pub const Band = enum {
-    alive,
-    weary,
-    spent,
-
-    /// A band change: where the agent was and where it is now.
-    pub const Crossing = struct { from: Band, to: Band };
-
-    /// The crossing from `was` to `now`, or null when the band held.
-    pub fn crossing(was: Band, now: Band) ?Crossing {
-        if (was == now) return null;
-        return .{ .from = was, .to = now };
-    }
-
-    /// Whether a crossing is the first step out of `alive`: what `ActionBegun.weary` says.
-    pub fn wearied(c: ?Crossing) bool {
-        const step = c orelse return false;
-        return step.from == .alive and step.to != .alive;
-    }
-};
-
-/// The simulation's tuning (`formats/config.zig`), held as `Resources.config`.
+/// This frame's two timesteps and the run's clock (`kernel/time.zig`).
+pub const Time = @import("./kernel/time.zig").Time;
+/// The run's event feed, newest first, shown in the HUD log panel (`kernel/log.zig`).
+pub const Log = @import("./kernel/log.zig").Log;
+/// The simulation's one source of chance (`kernel/random.zig`).
+pub const Random = @import("./kernel/random.zig");
+/// The simulation's tuning (`formats/config.zig`).
 pub const Config = config.Config;
+/// The player's settings (`formats/config.zig`): the run's difficulty is `Settings.difficulty`.
+pub const Settings = config.Settings;
+pub const Difficulty = config.Difficulty;
+/// What each save slot's file holds (`formats/save_file.zig`).
+pub const SaveSlots = save_file.SaveSlots;
 
+/// The host's doors to the disk: its I/O, through which the `reload` system re-reads the roster's
+/// files and the save handlers write and read the saves, and the saves folder, which the host
+/// opens at launch. Both null in a rig built by hand, where nothing reloads or saves.
+pub const Io = struct {
+    io: ?std.Io = null,
+    saves_dir: ?std.Io.Dir = null,
+};
 
-/// The run: everything the simulation writes that isn't a component. `reset` starts a fresh
-/// one, clearing every field here, which is the point of the grouping.
-pub const Sim = struct {
-    /// Seconds of game time elapsed this run, advanced while the actor lives (see
-    /// `advance_clock`). Drives the day counter.
-    elapsed: f32 = 0,
-    /// Newest-first event feed shown in the HUD log panel; one feed for the run.
-    log: logmod.Log = .{},
-    /// The player has successfully begun at least one action this run. Set by
-    /// `actions.begin`; run-progression memory.
-    tutorial_done: bool = false,
-    /// The simulation's one source of chance: every uncertain outcome is rolled against this,
-    /// so every actor draws uncertainty from the same stream. Reached through
-    /// `Resources.random()`.
-    prng: std.Random.DefaultPrng = std.Random.DefaultPrng.init(0),
-    /// The settlement's population: a stand-in number (`docs/roadmap.md`). The Act II header and
-    /// a save's summary read it.
-    population: f32 = 48,
+/// The developer harnesses the environment asks for, read once at launch (`fromEnv`, in
+/// `main.zig`). `HA_FIXTURE` names a fixture to render instead of the game; `HA_DEBUG_PAGE` opens
+/// the template-audit page, on the entry it names if it names one. Under either, the player's
+/// settings file is neither read nor written.
+pub const Dev = struct {
+    /// The fixture `HA_FIXTURE` names, or null when it is unset or empty.
+    fixture: ?[]const u8 = null,
+    /// `HA_DEBUG_PAGE`'s value when it opens the page: set, and not empty, `0` or `false`.
+    debug_page: ?[]const u8 = null,
 
-    /// The difficulty this run's terms are computed at (`Difficulty`): set from
-    /// `Requested.difficulty` by `begin_run` and at each day boundary by `advance_clock`, and
-    /// kept by a save.
-    difficulty: Difficulty = .temperate,
+    pub fn fromEnv(environ: *const std.process.Environ.Map) Dev {
+        const fixture = environ.get("HA_FIXTURE") orelse "";
+        const debug = environ.get("HA_DEBUG_PAGE") orelse "";
+        const off = debug.len == 0 or std.mem.eql(u8, debug, "0") or std.ascii.eqlIgnoreCase(debug, "false");
+        return .{
+            .fixture = if (fixture.len > 0) fixture else null,
+            .debug_page = if (off) null else debug,
+        };
+    }
 
-    /// Begin a fresh run. The prng is carried over on purpose: rewinding it would make every
-    /// run replay the first one's luck.
-    pub fn reset(self: *Sim) void {
-        self.* = .{ .prng = self.prng };
+    /// Whether a harness runs instead of the game.
+    pub fn harness(self: Dev) bool {
+        return self.fixture != null or self.debug_page != null;
     }
 };
 
-/// The opening line every run begins with; the log words `RunStarted` as it.
-pub const opening_line = "You wake alone. Cold. Hungry.";
-
-/// Global data available to all game systems and UI
 pub const Resources = struct {
-    sim: Sim = .{},
-    config: Config = .{},
     time: Time = .{},
-    requested: Requested = .{},
-    catalog: rostermod.Catalog = rostermod.Catalog.empty,
-    /// The events (`events.zig`). Written through `events.writer(T)` or an
-    /// `EventWriter(T)` param, read by the handler and log systems with their stored cursors;
-    /// `update()` opens each frame.
+    log: Log = .{},
+    random: Random = .{},
+    config: Config = .{},
+    settings: Settings = .{},
+    catalog: roster.Catalog = roster.Catalog.empty,
+    io: Io = .{},
+    saves: SaveSlots = .{},
+    /// The events (`events.zig`): written and read through the `EventWriter` and `EventReader`
+    /// params; `update()` opens each frame.
     events: Events = .{},
     /// The run's state (`state.zig`): requested by the transition systems through `set`,
     /// applied by `schedule.tick`, read by the UI. Begins on the title.
     states: States = .{},
-    /// The host's I/O, through which the `reload` system re-reads the roster's files and the save
-    /// handlers write and read the saves; null in a rig built by hand, where nothing reloads or
-    /// saves.
-    io: ?std.Io = null,
-    /// The saves folder, which holds the files of `saves`; the host opens it at launch. Null when
-    /// the host has none, and in a rig built by hand: nothing saves.
-    saves_dir: ?std.Io.Dir = null,
-    /// The allocator a save or a load works in, the host's, set at launch; null in a rig built by
-    /// hand, where nothing saves.
-    gpa: ?std.mem.Allocator = null,
 
-    /// A `std.Random` over `sim.prng`: call `.float(f32)`, `.boolean()`, etc. on it.
-    pub fn random(self: *Resources) std.Random {
-        return self.sim.prng.random();
-    }
+    // The device and what the launch settled, set once at launch (`main.zig`'s `setup`). The
+    // handles are undefined in a rig built by hand, which has no window: such a rig builds no
+    // text, image or svg.
+
+    /// The multi-size monospace text backend (`kernel/font.zig`): measure and render at any point
+    /// size, one cached `ttf.Font` per size. Held by pointer, owned by `App`.
+    font: *Fonts = undefined,
+    renderer: *const sdl.render.Renderer = undefined,
+    window: sdl.video.Window = undefined,
+    /// The sprite sheet of capital-good icons (`assets.icons`, a 2×2 grid), decoded once at
+    /// launch; the UI samples cells from it by source rect (`ui_client.icon_sprite`).
+    icons: sdl.render.Texture = undefined,
+    /// A counter the host loop advances each time SDL reports the renderer's targets or device
+    /// reset or lost, when every uploaded texture is dead. The text cache keys on it, so a
+    /// texture uploaded under an older generation is never blitted, and a cached slot tells an
+    /// ordinary invalidation (free the old texture) from one after a reset (abandon the handle:
+    /// freeing it would be a double free). It saturates and never wraps.
+    renderer_generation: u32 = 0,
+    /// This build is the Act I demo (`zig build -Ddemo`): the Act I curtain leads to the
+    /// thank-you instead of to Act II.
+    demo: bool = false,
+    /// The developer harnesses asked for at launch.
+    dev: Dev = .{},
+    /// The process environment, owned by `main`'s `std.process.Init` and outliving every
+    /// frame; null (every variable unset) in a rig built by hand.
+    environ: ?*const std.process.Environ.Map = null,
+
+    /// The reduced-motion preference: off unless `HA_REDUCED_MOTION` asks for it, resolved once
+    /// at launch. Under it an optional transition snaps to its end state; functional progress,
+    /// state changes and focus cues stay visible.
+    reduced_motion: bool = false,
+
+    // What passes between the host loop and the UI each frame.
+
+    /// This frame's input, fed by the host's event loop.
+    input: Input = .{},
+    /// The cursor the build asks for this frame; the host applies it after the build.
+    cursor: Cursor = .{},
 };
-
-/// The save slots: `slot_count` files in the saves folder (`Resources.saves_dir`), one run each,
-/// as `save_file.zig` writes it. `systems/save.zig` writes and reads them (`RunSave`, `RunLoad`);
-/// the host lists what each holds.
-pub const saves = struct {
-    pub const slot_count = 3;
-
-    const files = [slot_count][]const u8{ "slot1.zon", "slot2.zon", "slot3.zon" };
-
-    /// The file of slot `i` in the saves folder.
-    pub fn slotFile(i: usize) []const u8 {
-        return files[i];
-    }
-};
-
-test "a band is the vigor fraction against the two thresholds, and a crossing a change of band" {
-    const cfg = Config{};
-    var vigor = comp.Vigor{ .v = 10, .max = 10 };
-    const rested = cfg.condition(vigor.v / vigor.max);
-    try std.testing.expectEqual(Band.alive, rested);
-    try std.testing.expect(Band.crossing(rested, rested) == null);
-    vigor.v = 3.4; // below the WEARY 35%
-    const weary = cfg.condition(vigor.v / vigor.max);
-    try std.testing.expectEqual(Band.Crossing{ .from = .alive, .to = .weary }, Band.crossing(rested, weary).?);
-    vigor.v = 1.0; // below the SPENT 12%
-    const spent = cfg.condition(vigor.v / vigor.max);
-    try std.testing.expectEqual(Band.Crossing{ .from = .weary, .to = .spent }, Band.crossing(weary, spent).?);
-    try std.testing.expectEqual(Band.Crossing{ .from = .spent, .to = .alive }, Band.crossing(spent, rested).?);
-}
-
-test "wearied is a fall out of alive, and nothing else" {
-    try std.testing.expect(Band.wearied(.{ .from = .alive, .to = .weary }));
-    try std.testing.expect(Band.wearied(.{ .from = .alive, .to = .spent }));
-    try std.testing.expect(!Band.wearied(.{ .from = .weary, .to = .spent }));
-    try std.testing.expect(!Band.wearied(.{ .from = .weary, .to = .alive }));
-    try std.testing.expect(!Band.wearied(null));
-}
-

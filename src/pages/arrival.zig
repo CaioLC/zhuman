@@ -104,12 +104,16 @@ fn figure(g: *Cells, who: Walker) void {
     g.stamp(pose, who.x - 1, actor_row, Ink.bright.id(), null);
 }
 
+/// The scene's root id. Its clock (`SceneState`) is on that root, so the scene plays from its
+/// first frame whenever it comes up, and no other scene is acquired while it builds.
+pub const root_id = "arrival";
+
 pub fn ui_arrival(ctx: *uic.UiCtx) !uic.Trees {
-    const clock = &ctx.res.scene.seconds;
-    clock.* += ctx.res.game.time.real_dt;
+    const clock = &uic.rootState(ctx, root_id, uic.UiState.SceneState).seconds;
+    clock.* += ctx.res.time.real_dt;
 
     const cells = compose(clock.*);
-    const s = try t.scene(ctx, "arrival", .{
+    const s = try t.scene(ctx, root_id, .{
         .cells = &cells,
         .caption = caption,
         .caption_s = clock.* - caption_s,
@@ -117,7 +121,7 @@ pub fn ui_arrival(ctx: *uic.UiCtx) !uic.Trees {
     });
     if (s.skip) clock.* = @max(clock.*, played_s);
     if (s.replay) clock.* = 0;
-    if (s.go) ctx.res.fade.to(.run);
+    if (s.go) ctx.inner.session.fade.to(.run);
     return try uic.oneRoot(ctx.arena, s.root);
 }
 

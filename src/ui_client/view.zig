@@ -1,6 +1,6 @@
 //! `view` — frame-local view metrics. Once per frame `build_ui`'s prologue computes a
 //! `ViewMetrics` from the window size, its drawable pixel size and the `900×820` design
-//! reference, and stores it on `Resources.View`: the logical→device scale, the logical viewport,
+//! reference, and stores it on the context (`ctx.inner.metrics`): the logical→device scale, the logical viewport,
 //! the centered terminal rect and the width class for the `760/560/440` branches.
 //!
 //! The DPI scale only sets crispness; layout is solved in logical window coordinates, and the
@@ -65,7 +65,7 @@ pub const ViewMetrics = struct {
     /// breakpoints apply in.
     logical_w: f32 = ref_w,
     logical_h: f32 = ref_h,
-    /// Device pixels per logical pixel (crispness factor). `View.scale` is set from this.
+    /// Device pixels per logical pixel (crispness factor). Every font size and authored dimension is multiplied by it.
     dpi_scale: f32 = 1,
     /// Device pixels per **window coordinate**: the factor a pointer coordinate takes into the
     /// layout's device-px space. The pixel density alone; equal to `dpi_scale` unless a UI

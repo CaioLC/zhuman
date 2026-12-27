@@ -122,9 +122,9 @@ pub fn build(b: *std.Build) void {
     });
     ui_test_mod.addImport("sdl3", sdl3.module("sdl3"));
     ui_test_mod.addImport("ui", ui_mod);
-    // `host.zig` embeds `sim/res.zig`, which carries the authored roster and the event store, and
-    // decodes the embedded images, and the UI tests compile `host.zig`, so the roster files, the
-    // asset files and the `ecs` package resolve here too.
+    // The UI context holds `sim/res.zig`'s `Resources`, which carries the authored roster and the
+    // event store, and `ui_client/platform.zig` decodes the embedded images, so the roster files,
+    // the asset files and the `ecs` package resolve here too.
     ui_test_mod.addImport("ecs", ecs_mod);
     embed(b, ui_test_mod, &roster_files);
     embed(b, ui_test_mod, &asset_files);
@@ -145,20 +145,25 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_ecs_tests.step);
     test_ui_step.dependOn(&run_ecs_tests.step);
 
-    // The simulation alone (`src/sim/root.zig`): the sim files and the `ecs` package, with no
-    // `sdl3`, no `ui` and no `ha`, so a sim file that reaches the host stops compiling here.
+    // The simulation's tests on their own (`src/test_sim.zig`): the sim files and the `ecs`
+    // package, without the pages or `main.zig`. `sim/res.zig` names the app's and the UI's
+    // resource groups, so `sdl3`, `ui` and the asset files resolve here too.
     // `test` does not depend on it: the same tests already run under `ha_mod`.
     const sim_test_mod = b.createModule(.{
-        .root_source_file = b.path("src/sim/root.zig"),
+        .root_source_file = b.path("src/test_sim.zig"),
         .target = target,
         .optimize = optimize,
     });
     sim_test_mod.addImport("ecs", ecs_mod);
+    sim_test_mod.addImport("sdl3", sdl3.module("sdl3"));
+    sim_test_mod.addImport("ui", ui_mod);
     embed(b, sim_test_mod, &roster_files);
-    const sim_tests = b.addTest(.{ .root_module = sim_test_mod, .use_llvm = true });
+    embed(b, sim_test_mod, &asset_files);
+    // Only the tests under `sim/`: the resource groups' files are compiled here and carry their own.
+    const sim_tests = b.addTest(.{ .root_module = sim_test_mod, .use_llvm = true, .filters = &.{"sim."} });
     const run_sim_tests = b.addRunArtifact(sim_tests);
 
-    const test_sim_step = b.step("test-sim", "Run the simulation's unit tests alone (src/ecs + the sim files, no UI host, no SDL)");
+    const test_sim_step = b.step("test-sim", "Run the simulation's unit tests on their own (src/ecs + the sim files, no pages)");
     test_sim_step.dependOn(&run_sim_tests.step);
     test_sim_step.dependOn(&run_ecs_tests.step);
 }

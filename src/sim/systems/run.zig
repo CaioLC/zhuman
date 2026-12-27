@@ -30,21 +30,19 @@ pub fn new_run(run_begins: ecs.EventReader(events.RunBegin, .run), res_mut: ecs.
 
 /// Begin a fresh run, entering Act I: retire any living player with the goods it held (a settled
 /// actor is still alive at a restart, so spawning over them would leave two), spawn the new one
-/// and deposit its `start_food` (`holdings` lands it in the handle set that follows), reset `Sim`
-/// (the clock, the log; the prng carries over), make the difficulty the player has chosen the
-/// run's from its first breath, and emit `RunStarted`. A verb with no gate is the player's from
-/// the first breath (`effects.held`).
+/// and deposit its `start_food` (`holdings` lands it in the handle set that follows), reset the
+/// run's clock and its log (the stream of chance carries over, so a run does not replay the last
+/// one's luck), and emit `RunStarted`. A verb with no gate is the player's from the first breath
+/// (`effects.held`).
 pub fn begin_run(
     w: *World,
-    res: ecs.Res(.{res_mod.Requested}),
-    res_mut: ecs.ResMut(.{res_mod.Sim}),
+    res_mut: ecs.ResMut(.{ res_mod.Time, res_mod.Log }),
     living: LivingPlayer,
     goods: ecs.Query(.{ Entity, comp.Owner }),
     deposits: ecs.EventWriter(events.Deposit),
     started: ecs.EventWriter(events.RunStarted),
 ) void {
-    const requested: *const res_mod.Requested = res.get();
-    const sim: *res_mod.Sim = res_mut.get();
+    const time: *res_mod.Time, const log: *res_mod.Log = res_mut.get();
     if (living.get()) |entry| {
         // Collect, then despawn: a despawn swap-removes from the storage the query walks.
         const old: Entity = entry[0];
@@ -63,13 +61,14 @@ pub fn begin_run(
     // exactly one source.
     const player = w.spawn(.{
         comp.Vigor{}, // rested at the ceiling (10/10)
+        comp.Condition.well, // what that vigor says (`systems/condition.zig` keeps it)
         comp.Metabolism{}, // eats continuously from the first breath (the meagerest ration)
         comp.Holdings{}, // the goods it holds, the buildings among them: none yet (`systems/holdings.zig`)
         tag.Player{},
     });
     _ = deposits.push(.{ .holder = player, .good = start_food.good, .amount = start_food.amount });
-    sim.reset();
-    sim.difficulty = requested.difficulty;
+    time.elapsed = 0;
+    log.* = .{};
     _ = started.push(.{});
 }
 
@@ -100,7 +99,7 @@ test "new_run requests Act I once for several events, and nothing without one" {
     try testing.expect(res.states.in(.title));
 }
 
-test "begin_run retires the living player, spawns one with its start food, resets Sim and emits RunStarted" {
+test "begin_run retires the living player, spawns one with its start food, resets the clock and the log and emits RunStarted" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{};
@@ -109,8 +108,10 @@ test "begin_run retires the living player, spawns one with its start food, reset
     const kept = w.spawn(.{ comp.Owner{ .holder = old, .amount = 3 }, tag.Berries{} });
     const stranger = w.spawn(.{comp.Holdings{}});
     const theirs = w.spawn(.{ comp.Owner{ .holder = stranger, .amount = 2 }, tag.Berries{} });
-    res.sim.elapsed = 99;
-    const prng_before = res.sim.prng;
+    res.time.elapsed = 99;
+    res.time.dt = 0.05;
+    res.log.push(.normal, "A line of the run before.");
+    const prng_before = res.random.prng;
     var cursor: u64 = 0;
     ecs.run(&w, &res, begin_run);
 
@@ -119,8 +120,11 @@ test "begin_run retires the living player, spawns one with its start food, reset
     try testing.expect(w.has(theirs, comp.Owner)); // another's goods stay
     const now = (LivingPlayer{ .world = &w }).get().?;
     try testing.expect(now[0] != old);
-    try testing.expectEqual(@as(f32, 0), res.sim.elapsed);
-    try testing.expectEqual(prng_before.s, res.sim.prng.s);
+    try testing.expectEqual(comp.Condition.well, w.get(now[0], comp.Condition).?.*);
+    try testing.expectEqual(@as(f32, 0), res.time.elapsed);
+    try testing.expectEqual(@as(f32, 0.05), res.time.dt); // the frame's step is the host's
+    try testing.expectEqual(@as(usize, 0), res.log.count);
+    try testing.expectEqual(prng_before.s, res.random.prng.s);
     try testing.expectEqual(@as(usize, 1), res.events.len(events.RunStarted));
     // Its food is on the way, for `holdings` to land.
     const r = res.events.readerAt(events.Deposit, &cursor);

@@ -30,7 +30,7 @@ const dash_gap: f32 = 4;
 /// Stroke the node's box per `o` (color + width + style), inward.
 pub fn draw(u: *UiCtx, node: *Node, o: cb.Outline, opacity: f32) void {
     const r = paint.full(node) orelse return;
-    const rnd = u.res.platform.renderer;
+    const rnd = u.res.renderer;
     const col = paint.applyOpacity(o.color, opacity); // subtree dimming
     rnd.setDrawColor(.{ .r = col.r, .g = col.g, .b = col.b, .a = col.a }) catch return;
 
@@ -38,7 +38,7 @@ pub fn draw(u: *UiCtx, node: *Node, o: cb.Outline, opacity: f32) void {
     // scale and its bars are placed on whole-pixel boundaries, so a 1px logical outline / focus
     // ring stays crisp at high-DPI instead of anti-aliasing into a fractional smear, and
     // adjacent columns don't shimmer; at DPI 1 it is identity.
-    const w = paint.hairline(o.width, u.res.view.scale);
+    const w = paint.hairline(o.width, u.inner.metrics.dpi_scale);
     // Snap the box edges to whole device pixels so the inward bars sit on pixel boundaries.
     const x0 = paint.snap(r.x);
     const y0 = paint.snap(r.y);

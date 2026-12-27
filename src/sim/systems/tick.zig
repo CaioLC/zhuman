@@ -19,29 +19,18 @@ const ResMut = ecs.ResMut;
 const With = ecs.With;
 const Maybe = ecs.Maybe;
 const EventWriter = ecs.EventWriter;
-const Band = res_mod.Band;
 
 /// Advance the run clock while the actor lives. Driven by the player's presence — with no
 /// player (dead) the clock freezes, so the game-over screen shows the day you died. With one
 /// player this bumps `elapsed` once for the frame it finds one.
-///
-/// It is also the day boundary: on the frame the clock enters a new day, the difficulty the
-/// player has asked for becomes the run's (`Sim.difficulty`), so a change in the settings
-/// applies from the next day onward and every system after this one sees the new terms.
 pub fn advance_clock(
-    res: Res(.{ res_mod.Time, res_mod.Config, res_mod.Requested }),
-    res_mut: ResMut(.{res_mod.Sim}),
+    res_mut: ResMut(.{ res_mod.Time, res_mod.Log }),
     q: Query(.{ comp.Vigor, With(tag.Player) }),
 ) void {
-    const time: *const res_mod.Time, const cfg: *const res_mod.Config, const requested: *const res_mod.Requested = res.get();
-    const sim: *res_mod.Sim = res_mut.get();
+    const time: *res_mod.Time, const log: *res_mod.Log = res_mut.get();
     var it = q.iter();
-    if (it.next() != null) {
-        const day = @floor(sim.elapsed / cfg.secs_per_day);
-        sim.elapsed += time.dt;
-        if (@floor(sim.elapsed / cfg.secs_per_day) != day) sim.difficulty = requested.difficulty;
-    }
-    sim.log.now = sim.elapsed; // lines pushed this frame carry the current game time
+    if (it.next() != null) time.elapsed += time.dt;
+    log.now = time.elapsed; // lines pushed this frame carry the current game time
 }
 
 /// Spoil every food good held by `Config.spoils_per_day` of it per in-game day, in proportion to
@@ -67,15 +56,13 @@ pub fn update_food(
 /// feast starves faster than one kept on scraps. This is the drain that makes `mark_dead` fire,
 /// and the clock pressure that makes every action intentional: ration and stay weak, feast and
 /// burn the stock.
-/// The food running out is an event once, on the frame it happens: `FoodRanOut`; so is a change
-/// of condition band, `BandCrossed`, the band before the tick's change against the band after
-/// (`Band`). Runs after `update_food` (spoilage claims its share first) and before
-/// `mark_dead` (starving to 0 dies the same frame).
+/// The food running out is an event once, on the frame it happens: `FoodRanOut`. Runs after
+/// `update_food` (spoilage claims its share first), before `condition` (which says what the
+/// change did to the body) and before `mark_dead` (starving to 0 dies the same frame).
 pub fn metabolize(
     w: *const World,
     res: Res(.{ res_mod.Time, res_mod.Config }),
     ran_out: EventWriter(events.FoodRanOut),
-    crossed: EventWriter(events.BandCrossed),
     q: QueryMut(.{ Entity, comp.Vigor, comp.Metabolism }),
     foods: Foods,
 ) void {
@@ -84,7 +71,6 @@ pub fn metabolize(
     var it = q.iter();
     while (it.next()) |entry| {
         const e: Entity, const vigor: *comp.Vigor, const met: *comp.Metabolism = entry;
-        const was = cfg.condition(vigor.v / vigor.max);
         const food = holdings.total(w, e, comp.Food);
 
         if (food > 0) {
@@ -102,8 +88,6 @@ pub fn metabolize(
             // Hunger is the ration missed: the appetite the policy sets is what the body lacks.
             vigor.v = @max(0, vigor.v - cfg.starve_per_day * cfg.clampMetabolism(met.rate) * dt_days);
         }
-
-        if (Band.crossing(was, cfg.condition(vigor.v / vigor.max))) |c| _ = crossed.push(.{ .agent = e, .from = c.from, .to = c.to });
     }
 }
 
@@ -248,7 +232,6 @@ test "metabolize eats continuously, converting food to vigor (clamped at max)" {
     ecs.run(&w, &res, metabolize);
     try std.testing.expectApproxEqAbs(eats * 0.5, foodOf(&w, e), 1e-5);
     try std.testing.expectApproxEqAbs(5 + res.config.regen(met.rate) / 10, w.get(e, comp.Vigor).?.v, 1e-4);
-    try std.testing.expectEqual(@as(usize, 0), res.events.len(events.BandCrossed)); // nothing crossed
     try std.testing.expectEqual(@as(usize, 0), res.events.len(events.FoodRanOut));
 
     // The food covers half of the next tick: half its recovery, which reaches the ceiling.
@@ -349,7 +332,7 @@ test "metabolize eats the soonest-spoiling food first, then the most food per un
     try std.testing.expectEqual(@as(f32, 100), holdings.amount(&w, e, .Corn));
 }
 
-test "metabolize starves vigor down with no food, and says each band it crosses" {
+test "metabolize starves vigor down with no food, to nothing" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = test_res(0);
@@ -358,16 +341,11 @@ test "metabolize starves vigor down with no food, and says each band it crosses"
     res.time.dt = res.config.secs_per_day;
     const e = body(&w, &res.catalog, .{ .v = 5, .max = 10 }, .{ .rate = 1.0 }, 0);
 
-    ecs.run(&w, &res, metabolize); // 5 → 1 (starve 4/day at the normal ration): across weak (3.5) and starving (1.2)
+    ecs.run(&w, &res, metabolize); // 5 → 1 (starve 4/day at the normal ration)
     try std.testing.expectEqual(@as(f32, 1), w.get(e, comp.Vigor).?.v);
-    var cursor: u64 = 0;
-    const crossed = res.events.readerAt(events.BandCrossed, &cursor);
-    try std.testing.expectEqual(events.BandCrossed{ .agent = e, .from = .alive, .to = .spent }, crossed.next().?);
-    try std.testing.expect(crossed.next() == null);
 
-    ecs.run(&w, &res, metabolize); // 1 → 0 (clamped), the band unchanged — mark_dead's turn
+    ecs.run(&w, &res, metabolize); // 1 → 0 (clamped) — mark_dead's turn
     try std.testing.expectEqual(@as(f32, 0), w.get(e, comp.Vigor).?.v);
-    try std.testing.expectEqual(@as(usize, 1), res.events.len(events.BandCrossed));
 }
 
 test "no food drains vigor in proportion to the ration: a feast starves faster than scraps" {

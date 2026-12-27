@@ -1,8 +1,4 @@
-//! Actions: an agent's work, from its beginning to its end. `begin` pays for the work an
-//! `ActionBegin` names and starts it, labor or a build; `cancel` gives it up on an
-//! `ActionCancelRequest`; `resolve_busy` works it off as time passes and finishes it. What the
-//! work yields and what a cancel salvages are `Deposit`s, which the `holdings` system lands at
-//! the start of the next tick.
+//! Actions: an agent's work
 
 const std = @import("std");
 const testing = std.testing;
@@ -31,7 +27,7 @@ const effects = @import("../queries/effects.zig");
 const holdings = @import("../queries/holdings.zig");
 const res_mod = @import("../res.zig");
 const Resources = res_mod.Resources;
-const Band = res_mod.Band;
+const hours_to_secs = @import("../kernel/time.zig").hours_to_secs;
 
 const Receipt = @FieldType(events.ActionDone, "receipt");
 
@@ -43,15 +39,13 @@ const Receipt = @FieldType(events.ActionDone, "receipt");
 pub fn begin(
     w: *World,
     q: QueryMut(.{ comp.Vigor, Maybe(tag.Player), With(comp.Holdings), Without(comp.Busy) }),
-    res: Res(.{ roster.Catalog, res_mod.Config }),
-    res_mut: ResMut(.{res_mod.Sim}),
+    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Settings }),
     read_action_begin: world.EventReader(events.ActionBegin, .actions),
     write_action_begun: world.EventWriter(events.ActionBegun),
     write_action_err: world.EventWriter(events.ActionError),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config = res.get();
-    const sim: *res_mod.Sim = res_mut.get();
+    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const settings: *const res_mod.Settings = res.get();
     while (read_action_begin.next()) |it| {
         const e = it.entity;
         const vigor: *comp.Vigor, const player: ?*tag.Player = q.get(e) orelse {
@@ -64,7 +58,7 @@ pub fn begin(
         };
         // A build is priced in whole units (`effects.price`), as the BUILD row shows it.
         const build = roster.raises(cat, r) != null;
-        const price = if (build) effects.price(r, sim.difficulty) else effects.terms(r, sim.difficulty).cost;
+        const price = if (build) effects.price(r, settings.difficulty) else effects.terms(r, settings.difficulty).cost;
         const doing: comp.Busy.Doing = if (build) .{ .build = it.recipe } else .{ .labor = it.recipe };
         if (roster.generator_of(cat, r.id) != null or !gatesPass(w, e, cat, r) or
             price.energy >= vigor.v or !holdings.affords(w, e, cat, &price, 1))
@@ -74,22 +68,18 @@ pub fn begin(
         }
 
         // Pay: the energy out of vigor, the stockpiles and item lines out of the goods held.
-        const was = cfg.condition(vigor.v / vigor.max);
         vigor.v -= price.energy;
-        const weary = Band.wearied(Band.crossing(was, cfg.condition(vigor.v / vigor.max)));
         const paid = pay(w, e, cat, &price, 1);
         if (holdings.hasGood(&paid)) _ = write_goods_changed.push(.{ .agent = e });
 
         // Start the work; its yield is deposited when `resolve_busy` finishes it, the recipe's
         // hours later.
-        const total = res_mod.hours_to_secs(price.hours, cfg.secs_per_day);
+        const total = hours_to_secs(price.hours, cfg.secs_per_day);
         w.add(e, comp.Busy{ .doing = doing, .total = total, .remaining = total });
         if (player != null) {
-            sim.tutorial_done = true;
             _ = write_action_begun.push(.{
                 .entity = e,
                 .doing = doing,
-                .weary = weary,
                 .energy = price.energy,
                 .paid = paid,
             });
@@ -170,13 +160,13 @@ fn spend(w: *World, e: Entity, cat: *const roster.Catalog, comptime C: type, amo
 pub fn cancel(
     w: *World,
     q: Query(.{comp.Busy}),
-    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Sim }),
+    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Settings }),
     read_action_cancel: world.EventReader(events.ActionCancelRequest, .actions),
     write_action_cancelled: world.EventWriter(events.ActionCancelConfirmed),
     write_deposit: world.EventWriter(events.Deposit),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const sim: *const res_mod.Sim = res.get();
+    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const settings: *const res_mod.Settings = res.get();
     while (read_action_cancel.next()) |it| {
         const e = it.entity;
         const doing = (q.get(e) orelse continue).doing;
@@ -185,8 +175,8 @@ pub fn cancel(
         };
         const refund = if (roster.find_recipe(cat, id.slice())) |r| blk: {
             const cost = switch (doing) {
-                .labor => effects.terms(r, sim.difficulty).cost,
-                .build => effects.price(r, sim.difficulty),
+                .labor => effects.terms(r, settings.difficulty).cost,
+                .build => effects.price(r, settings.difficulty),
             };
             break :blk holdings.receiptOf(cat, &cost, cfg.cancel_refund);
         } else Receipt{};
@@ -213,14 +203,14 @@ pub fn cancel(
 pub fn resolve_busy(
     w: *World,
     q: QueryMut(.{ Entity, comp.Busy, Maybe(comp.Metabolism) }),
-    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Time }),
-    res_mut: ResMut(.{res_mod.Sim}),
+    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Time, res_mod.Settings }),
+    res_mut: ResMut(.{res_mod.Random}),
     write_action_done: world.EventWriter(events.ActionDone),
     write_deposit: world.EventWriter(events.Deposit),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const time: *const res_mod.Time = res.get();
-    const sim: *res_mod.Sim = res_mut.get();
+    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
+    const chance: *res_mod.Random = res_mut.get();
     var done: [world.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
     var it = q.iter();
@@ -242,13 +232,13 @@ pub fn resolve_busy(
         const r = roster.find_recipe(cat, id.slice()) orelse continue;
         switch (doing) {
             .labor => {
-                const v = actions.verbOf(w, e, cat, r, sim.difficulty) orelse continue;
+                const v = actions.verbOf(w, e, cat, r, settings.difficulty) orelse continue;
                 var receipt = Receipt{};
                 var first_good: ?Tag = null;
                 for (v.output.items) |line| {
                     const g = roster.find_good_named(cat, line.name) orelse continue;
                     const t = roster.tag_of(g);
-                    const amount = dist.sample(line.draw.scaledBy(v.yield), sim.prng.random());
+                    const amount = dist.sample(line.draw.scaledBy(v.yield), chance.random());
                     receipt.add(t, amount);
                     if (amount <= 0) continue;
                     if (first_good == null and holdings.amount(w, e, t) == 0) first_good = t;
@@ -309,7 +299,7 @@ fn deposited(res: *Resources, holder: Entity, good: Tag) f32 {
 /// draws are reproducible. The caller deinits the catalog.
 fn test_res() !Resources {
     return .{
-        .sim = .{ .prng = std.Random.DefaultPrng.init(42) },
+        .random = .{ .prng = std.Random.DefaultPrng.init(42) },
         .catalog = try roster.load(testing.allocator, roster.shipped, null),
     };
 }
@@ -353,12 +343,10 @@ test "begin pays upfront and starts the work; done, its yield is deposited and A
     try testing.expectApproxEqAbs(@as(f32, 8.3), w.get(e, comp.Vigor).?.v, 1e-5); // 10 − 1.7 energy
     const b = w.get(e, comp.Busy).?;
     try testing.expect(b.isLabor("forage"));
-    try testing.expectEqual(res_mod.hours_to_secs(4, res.config.secs_per_day), b.total); // Forage's 4h
+    try testing.expectEqual(hours_to_secs(4, res.config.secs_per_day), b.total); // Forage's 4h
     try testing.expectEqual(@as(usize, 0), res.events.len(events.Deposit)); // no deposit
-    try testing.expect(res.sim.tutorial_done); // a successful begin sets run-progression memory
     const begun = only(&res, events.ActionBegun).?;
     try testing.expectApproxEqAbs(@as(f32, 1.7), begun.energy, 1e-5);
-    try testing.expect(!begun.weary);
 
     // A second begin while busy must refuse, leaving no trace.
     beginAs(&w, &res, e, "forage");
@@ -380,8 +368,8 @@ test "resolve_busy works a job off and finishes it exactly once, at completion" 
     defer w.deinit();
     var res = try test_res();
     defer res.catalog.deinit();
-    res.time.dt = res_mod.hours_to_secs(2, res.config.secs_per_day); // 2h per tick
-    const total = res_mod.hours_to_secs(4, res.config.secs_per_day); // 4h of work
+    res.time.dt = hours_to_secs(2, res.config.secs_per_day); // 2h per tick
+    const total = hours_to_secs(4, res.config.secs_per_day); // 4h of work
     const e = w.spawn(.{
         comp.Vigor{ .v = 10, .max = 10 },
         comp.Holdings{},
@@ -450,22 +438,11 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     try testing.expect(actions.quote(&w, e, cat, res.config, .temperate, fish).?.ready());
     w.get(e, comp.Vigor).?.v = 3.0; // exactly the price — strict gate refuses
     try testing.expectEqual(actions.Standing.energy, actions.quote(&w, e, cat, res.config, .temperate, fish).?.standing);
-    w.get(e, comp.Vigor).?.v = 3.4; // 34%: weary, so the quality drops a step
+    w.get(e, comp.Vigor).?.v = 3.4; // 34%: weary once `condition` has run, so the quality drops a step
+    w.add(e, comp.Condition.weary);
     try testing.expectEqual(res.config.weary_yield, actions.quote(&w, e, cat, res.config, .temperate, fish).?.quality);
     w.add(e, comp.Busy{ .doing = .{ .labor = roster.id_of(fish) }, .total = 1, .remaining = 1 });
     try testing.expectEqual(actions.Standing.busy, actions.quote(&w, e, cat, res.config, .temperate, fish).?.standing);
-}
-
-test "begin says so when its own toll crosses into weakness" {
-    var w = try World.init(std.testing.allocator);
-    defer w.deinit();
-    var res = try test_res();
-    defer res.catalog.deinit();
-    const e = spawn_agent(&w, &res, 4, 0); // 40% — paying 1.7 lands at 23%, across the WEARY line
-
-    beginAs(&w, &res, e, "forage");
-    try testing.expectApproxEqAbs(@as(f32, 2.3), w.get(e, comp.Vigor).?.v, 1e-5); // 4 − 1.7
-    try testing.expect(only(&res, events.ActionBegun).?.weary);
 }
 
 test "begin refuses when energy would hit zero, leaving no trace" {
@@ -481,7 +458,6 @@ test "begin refuses when energy would hit zero, leaving no trace" {
     try testing.expectApproxEqAbs(@as(f32, 1.7), w.get(e, comp.Vigor).?.v, 1e-5); // unpaid
     try testing.expect(!w.has(e, comp.Busy)); // no work started
     try testing.expect(only(&res, events.ActionBegun) == null);
-    try testing.expect(!res.sim.tutorial_done); // a refused action records no progress
 }
 
 test "a stockpile is paid at begin in the goods that count toward it, and the receipt names them" {
@@ -532,7 +508,7 @@ test "work whose recipe is gone finishes as nothing" {
 /// Resources over a roster of a saw pit raised from wood and planks, and flour ground from corn.
 fn cancel_res() !Resources {
     return .{
-        .sim = .{ .prng = std.Random.DefaultPrng.init(7) },
+        .random = .{ .prng = std.Random.DefaultPrng.init(7) },
         .catalog = try roster.load(testing.allocator, .{
             .goods =
             \\.{
@@ -714,7 +690,7 @@ test "a build pays upfront and starts the work; done, it deposits the building a
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Wood)); // spent to 0, in wood
     const b = w.get(e, comp.Busy).?.*;
     try testing.expect(b.isBuild("make_root_cellar"));
-    try testing.expectEqual(res_mod.hours_to_secs(price.hours, res.config.secs_per_day), b.total);
+    try testing.expectEqual(hours_to_secs(price.hours, res.config.secs_per_day), b.total);
     const begun = only(&res, events.ActionBegun).?;
     try testing.expect(begun.doing.build.is("make_root_cellar"));
     try testing.expectEqual(Tag.Wood, begun.paid.slice()[0].good); // the receipt names the goods

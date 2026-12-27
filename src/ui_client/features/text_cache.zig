@@ -33,7 +33,7 @@ const std = @import("std");
 ///   - `wrap_width` — constraint. Break spans are a *pure function* of already-keyed
 ///     inputs (content, width, px, tracking), so keying the width is sufficient.
 ///   - `smooth` — the rasterizer: anti-aliased coverage or one-bit glyphs
-///     (`View.text_smooth`), so a flip of the player's TEXT setting re-rasterizes every label.
+///     (`Settings.text`), so a flip of the player's TEXT setting re-rasterizes every label.
 ///   - `generation` — the renderer generation. A reset bumps it so a texture from
 ///     a dead renderer can never match and be blitted.
 /// Color is **absent by design** (tint-on-blit, see the module doc-comment).

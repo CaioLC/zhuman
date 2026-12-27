@@ -17,7 +17,7 @@ const Style = style.Style;
 
 /// Build the tooltip root holding one line of `text`. The caller positions it.
 pub fn tooltip(ctx: *UiCtx, id: []const u8, text: []const u8) !El {
-    const th = ctx.res.view.theme;
+    const th = ctx.inner.theme;
 
     // A parentless, content-sized root: `el.root` is the fullscreen anchor, so this one is
     // built directly. A root must place itself, hence the explicit anchor.
@@ -39,8 +39,8 @@ pub fn tooltip(ctx: *UiCtx, id: []const u8, text: []const u8) !El {
 /// px, like the layout. Returns the adjusted origin; if the box is larger than the terminal on
 /// an axis it pins to the near edge.
 pub fn clampToTerminal(ctx: *UiCtx, x: f32, y: f32, w: f32, h: f32) struct { x: f32, y: f32 } {
-    const m = ctx.res.view.metrics;
-    const scale = ctx.res.view.scale;
+    const m = ctx.inner.metrics;
+    const scale = ctx.inner.metrics.dpi_scale;
     // The terminal rect is logical; scale to device px to match the overlay's layout space.
     const tx = view.dp(m.terminal.x, scale);
     const ty = view.dp(m.terminal.y, scale);

@@ -4,7 +4,13 @@ const std = @import("std");
 const ui = @import("ui");
 const sdl = @import("sdl3");
 const theme = @import("./theme.zig");
-const Resources = @import("../host.zig").Resources;
+/// What the context holds as `res`: the simulation's resource groups, the app's and the UI's.
+pub const Resources = @import("../sim/res.zig").Resources;
+const screens = @import("./screens.zig");
+const verdict = @import("./verdict.zig");
+const view = @import("./view.zig");
+const semantics = @import("./semantics.zig");
+const command = @import("./command.zig");
 const editor = @import("./editor.zig");
 const Id = @import("../sim/kernel/text.zig").Id;
 
@@ -277,7 +283,7 @@ pub const UiState = struct {
         dragging: bool = false,
         drag_origin_y: f32 = 0,
         drag_origin_offset: f32 = 0,
-        drag_pointer_kind: @import("input.zig").PointerKind = .unknown,
+        drag_pointer_kind: @import("../sim/kernel/input.zig").PointerKind = .unknown,
         drag_pointer_id: ?u64 = null,
         drag_owner_key: ?u64 = null,
         /// The focused key the view last brought into view, so a newly focused child is
@@ -406,6 +412,15 @@ pub const UiState = struct {
     pub const ViewMemory = struct {
         last: ?usize = null,
     };
+    /// One key's functional transition (`tween.zig`): the rail's collapse, the workspace's gap,
+    /// the stock token's read overlay. Advanced where it is read, pruned with its node.
+    pub const TweenState = @import("./tween.zig").State;
+    /// What the open session menu shows, on the dialog's root.
+    pub const MenuState = screens.MenuState;
+    /// The title screen's sub-screen and attract clock, on the title's root.
+    pub const TitleState = screens.TitleState;
+    /// A scene's clock, on the scene's root.
+    pub const SceneState = screens.SceneState;
     /// The **range slider value math** — pure, stateless, no UI. The slider control
     /// owns *no domain math* ("no eating math"): it only produces a value in `[min, max]`
     /// snapped to `step`; the caller maps that to a rate. Both the pointer drag and the
@@ -456,7 +471,7 @@ pub const UiState = struct {
     /// caller owns it (the control owns no domain math); this is only the transient capture.
     pub const SliderState = struct {
         dragging: bool = false,
-        pointer_kind: @import("input.zig").PointerKind = .unknown,
+        pointer_kind: @import("../sim/kernel/input.zig").PointerKind = .unknown,
         pointer_id: ?u64 = null,
     };
     /// The BUILD list's sort and filter, keyed on a node that is built **every** frame —
@@ -726,8 +741,50 @@ pub fn publishControlState(ctx: *UiCtx, key: u64, state: ControlState) void {
     ctx.setFlag(key, .checked, state.checked);
 }
 
-/// Concrete UI context type, bound here where `ui` and `res` meet.
-pub const UiCtx = ui.Ctx(UiState, Interaction, Resources);
+/// The binding's own state, held by value in the context as `ctx.inner`: what the UI works
+/// with that is neither injected from outside (`Resources`) nor one node's (`UiState`). It lives
+/// and dies with the context, and every field has a default.
+pub const InnerState = struct {
+    /// The roles every widget paints from. `build_ui` installs the game's palette over the
+    /// foundation's neutral defaults.
+    theme: theme.Theme = .{},
+    /// The role each verdict paints with (`verdict.zig`). The foundation's table is the
+    /// default; a game replaces it the way it replaces `theme`.
+    verdicts: verdict.Roles = .{},
+    /// This frame's view metrics: the logical viewport, the drawable and DPI scale
+    /// (`dpi_scale`, the one logical→device factor every font size and authored dimension is
+    /// multiplied by), the centered terminal rect and the responsive width class. Computed once
+    /// per frame in `build_ui`'s prologue from the window's size and pixel density against the
+    /// `900×820` reference; the reference metrics until then.
+    metrics: view.ViewMetrics = .{},
+    /// The accessibility model: the double-buffered semantic snapshot the build publishes
+    /// in paint order and the accessibility bridge reads after end-frame.
+    semantics: semantics.SemanticRegistry = .{},
+    /// The command owners the build registers (Escape, a range, a grid), which the next
+    /// frame's event stage dispatches keyboard commands to. Begun and published by the frame
+    /// driver, like `semantics`.
+    commands: command.Registry = .{},
+    /// What decides which screen is built (`screens.zig`): the route, the fade, the curtain
+    /// and the session menu over the run.
+    session: screens.Session = .{},
+};
+
+/// Concrete UI context type, bound here where `ui`, `res` and `inner` meet.
+pub const UiCtx = ui.Ctx(UiState, Interaction, Resources, InnerState);
+
+/// The `T` state pooled on `key`, acquired for this frame: `Node.state` for a key whose node
+/// is not built yet, or that no node has. The slot is kept while something acquires it every
+/// frame. Do not hold the pointer across another acquire of a `T`.
+pub fn stateAt(ctx: *UiCtx, key: u64, comptime T: type) *T {
+    return ctx.pool(T).get(ctx.cache(key, T));
+}
+
+/// The `T` state on the root named `id`, the same slot `root.state(T)` reaches once the root is
+/// built: a root's key is its id's alone (`ui.key(0, id)`). A page reads it before it builds the
+/// root, and a rig seeds or reads it between frames.
+pub fn rootState(ctx: *UiCtx, id: []const u8, comptime T: type) *T {
+    return stateAt(ctx, ui.key(0, id), T);
+}
 
 /// Node Binding
 pub const icon_cell = 512.0;
@@ -748,11 +805,11 @@ pub const Outline = struct {
 };
 
 /// Name one cell of the shared icon sheet by grid (col, row). The single place that
-/// knows the sheet lives on `res.platform.icons` and how big a cell is — callers reference a
+/// knows the sheet lives on `res.icons` and how big a cell is — callers reference a
 /// cell, not a texture+rect, so the spritesheet isn't threaded through every icon.
 pub fn icon_sprite(res: *Resources, col: f32, row: f32) Sprite {
     return .{
-        .texture = res.platform.icons,
+        .texture = res.icons,
         .src = .{ .x = col * icon_cell, .y = row * icon_cell, .w = icon_cell, .h = icon_cell },
     };
 }

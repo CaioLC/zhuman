@@ -1,8 +1,9 @@
-//! `save` — the run's save and load: the handlers of `RunSave` and `RunLoad`, and the run made
-//! into the shape of its save file (`save_file.zig`) and back.
+//! `save` — the run's save and load: the handlers of `RunSave` and `RunLoad`, the run made into
+//! the shape of its save file (`save_file.zig`) and back, and the list of what each slot holds.
 //!
 //! `save_run` and `load_run` handle `RunSave` and `RunLoad`; `capture` and `apply` turn the run
-//! into a `Save` and back. They run in `tick`, before the schedule's sets.
+//! into a `Save` and back. `list_slots` reads the saves folder into `SaveSlots`. The three run in
+//! `tick`, before the schedule's sets.
 //!
 //! A load drops every event written before it, because those name entities of a run that is
 //! gone. A record naming a name or an id the roster no longer has is dropped and counted.
@@ -19,12 +20,21 @@ const save_file = @import("../formats/save_file.zig");
 const save = @import("../queries/save.zig");
 const holdings = @import("../queries/holdings.zig");
 const GameState = @import("../state.zig").GameState;
+const States = @import("../state.zig").States;
 
 const Allocator = std.mem.Allocator;
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
-const Sim = res_mod.Sim;
+const Catalog = roster.Catalog;
+const Io = res_mod.Io;
+const Time = res_mod.Time;
+const Log = res_mod.Log;
+const Random = res_mod.Random;
+const Settings = res_mod.Settings;
+const Config = res_mod.Config;
+const SaveSlots = res_mod.SaveSlots;
+const saves = save_file.saves;
 const Why = events.RunSaveFailure.Why;
 const Save = save_file.Save;
 const AgentSave = save_file.AgentSave;
@@ -43,7 +53,7 @@ const version = save_file.version;
 /// the file could not be written, the slot holding what it held.
 pub fn save_run(
     w: *const World,
-    res: *const Resources,
+    res: Saved,
     run_saves: ecs.EventReader(events.RunSave, .save),
     saved: ecs.EventWriter(events.RunSaveSuccess),
     failed: ecs.EventWriter(events.RunSaveFailure),
@@ -55,20 +65,58 @@ pub fn save_run(
     }
 }
 
-/// Capture the run and write it to slot `slot`: null once it is written, else why it was not.
-fn writeRun(w: *const World, res: *const Resources, slot: u8) ?Why {
-    const io = res.io orelse return .cannot_save;
-    const dir = res.saves_dir orelse return .cannot_save;
-    const gpa = res.gpa orelse return .cannot_save;
-    if (slot >= res_mod.saves.slot_count or !save.canSave(res)) return .cannot_save;
+/// What a save reads: the doors to the disk, the roster its goods are named against, and the
+/// resource groups the file holds.
+const Saved = ecs.Res(.{ Io, Catalog, States, Time, Log, Random, Settings });
+
+/// Capture the run and write it to slot `slot`: null once it is written, else why it was not. It
+/// works in the world's allocator.
+fn writeRun(w: *const World, res: Saved, slot: u8) ?Why {
+    const io: *const Io, const cat: *const Catalog, const states: *const States, const time: *const Time, const log: *const Log, const random: *const Random, const settings: *const Settings = res.get();
+    const host = io.io orelse return .cannot_save;
+    const dir = io.saves_dir orelse return .cannot_save;
+    if (slot >= saves.slot_count or !save.canSave(states)) return .cannot_save;
+    const gpa = w.allocator;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
-    const written = if (capture(arena.allocator(), res, w)) |s| save_file.write(io, dir, res_mod.saves.slotFile(slot), gpa, &s) else |err| err;
+    const written = if (capture(arena.allocator(), w, cat, states, time, log, random, settings)) |s| save_file.write(host, dir, saves.slotFile(slot), gpa, &s) else |err| err;
     written catch |err| {
         std.log.err("save to slot {d} failed: {s}", .{ slot + 1, @errorName(err) });
         return .write_failed;
     };
     return null;
+}
+
+/// Read what each slot's file holds into the slot list (`SaveSlots`): once, when there is a saves
+/// folder, and again after every `RunSaveSuccess`. A missing file is an empty slot; one that cannot
+/// be read, or holds another version, is an empty slot and a warning. It works in the world's
+/// allocator.
+pub fn list_slots(
+    w: *const World,
+    res: ecs.Res(.{ Io, Config }),
+    res_mut: ecs.ResMut(.{SaveSlots}),
+    saved: ecs.EventReader(events.RunSaveSuccess, .slots),
+) void {
+    const io: *const Io, const cfg: *const Config = res.get();
+    const list: *SaveSlots = res_mut.get();
+    var stale = !list.listed;
+    while (saved.next()) |_| stale = true;
+    if (!stale) return;
+    const host = io.io orelse return;
+    const dir = io.saves_dir orelse return;
+    for (&list.slots, 0..) |*slot, i| {
+        const name = saves.slotFile(i);
+        slot.* = null;
+        dir.access(host, name, .{}) catch |err| {
+            if (err != error.FileNotFound) std.log.warn("save {s}: {s}", .{ name, @errorName(err) });
+            continue;
+        };
+        slot.* = save_file.peek(host, dir, name, w.allocator, cfg) orelse {
+            std.log.warn("save {s} could not be read, or is of another version; the slot shows empty", .{name});
+            continue;
+        };
+    }
+    list.listed = true;
 }
 
 /// Read `RunLoad` and replace the run with the save in the slot asked for (the last, when several
@@ -77,36 +125,38 @@ fn writeRun(w: *const World, res: *const Resources, slot: u8) ?Why {
 /// (`time.dt`), so nothing after it reads the run that is gone and the run begins as it was saved.
 pub fn load_run(
     w: *World,
-    res: *Resources,
+    res: ecs.Res(.{ Io, Catalog }),
+    res_mut: ecs.ResMut(.{ States, Time, Log, Random, Settings, ecs.Events }),
     run_loads: ecs.EventReader(events.RunLoad, .load),
     loaded: ecs.EventWriter(events.RunLoadSuccess),
     failed: ecs.EventWriter(events.RunLoadFailure),
 ) void {
+    const io: *const Io, const cat: *const Catalog = res.get();
+    const states: *States, const time: *Time, const log: *Log, const random: *Random, const settings: *Settings, const store: *ecs.Events = res_mut.get();
     var asked: ?u8 = null;
     while (run_loads.next()) |it| asked = it.slot;
     const slot = asked orelse return;
-    var file = readSlot(res, slot) orelse {
+    var file = readSlot(io, w.allocator, slot) orelse {
         _ = failed.push(.{ .slot = slot });
         return;
     };
     defer file.deinit();
-    const report = apply(res, w, &file.save);
+    const report = apply(w, cat, states, time, log, random, settings, &file.save);
     // Opening the store twice expires every event written before now; a reader's cursor stays
     // valid by the store's own rule.
-    res.events.update();
-    res.events.update();
-    res.time.dt = 0;
+    store.update();
+    store.update();
+    time.dt = 0;
     _ = loaded.push(.{ .slot = slot, .dropped = report.dropped });
 }
 
 /// The save in slot `slot`, or null when there is none to read: no saves folder or no such slot,
 /// no file in it, or one that does not read as a save. The failure is logged.
-fn readSlot(res: *const Resources, slot: u8) ?save_file.Loaded {
-    const io = res.io orelse return null;
-    const dir = res.saves_dir orelse return null;
-    const gpa = res.gpa orelse return null;
-    if (slot >= res_mod.saves.slot_count) return null;
-    return save_file.read(io, dir, res_mod.saves.slotFile(slot), gpa) catch |err| {
+fn readSlot(io: *const Io, gpa: Allocator, slot: u8) ?save_file.Loaded {
+    const host = io.io orelse return null;
+    const dir = io.saves_dir orelse return null;
+    if (slot >= saves.slot_count) return null;
+    return save_file.read(host, dir, saves.slotFile(slot), gpa) catch |err| {
         if (err == error.FileNotFound) {
             std.log.warn("load from slot {d}: the slot holds no save", .{slot + 1});
         } else std.log.err("load from slot {d} failed: {s}", .{ slot + 1, @errorName(err) });
@@ -146,7 +196,7 @@ fn slotOf(gen: *const comp.Generator, id: []const u8) ?u8 {
 }
 
 /// The run as a `Save`, every string and slice allocated in `arena`.
-fn capture(arena: Allocator, res: *const Resources, w: *const World) !Save {
+fn capture(arena: Allocator, w: *const World, cat: *const Catalog, states: *const States, time: *const Time, log: *const Log, random: *const Random, settings: *const Settings) !Save {
     var agents: std.ArrayList(AgentSave) = .empty;
     var held: std.ArrayList(std.ArrayList(GoodSave)) = .empty;
     // Each entity's record, by its id, so a holding finds its holder's.
@@ -166,13 +216,13 @@ fn capture(arena: Allocator, res: *const Resources, w: *const World) !Save {
         if (owner.holder >= w.next_id) continue;
         const i = record[owner.holder] orelse continue;
         if (agents.items[i].goods == null) continue; // held by no agent
-        const def = definitionOf(w, &res.catalog, e) orelse continue;
+        const def = definitionOf(w, cat, e) orelse continue;
         try held.items[i].append(arena, .{ .id = @tagName(roster.tag_of(def)), .count = owner.amount, .run = try captureRun(arena, w, e) });
     }
     for (agents.items, held.items) |*a, list| {
         if (a.goods != null) a.goods = list.items;
     }
-    return .{ .version = version, .state = res.states.current, .sim = try captureSim(arena, res), .agents = agents.items };
+    return .{ .version = version, .state = states.current, .sim = try captureSim(arena, time, log, random, settings), .agents = agents.items };
 }
 
 /// One record, its holdings left to `capture`: an agent's `goods` is set empty here.
@@ -210,42 +260,37 @@ fn captureRun(arena: Allocator, w: *const World, e: Entity) !?RunSave {
     return out;
 }
 
-fn captureSim(arena: Allocator, res: *const Resources) !SimSave {
-    const s = &res.sim;
-    const lines = try arena.alloc(LineSave, s.log.count);
+/// The run's resources as the file holds them: the clock, the log's lines oldest first, the
+/// stream of chance and the difficulty.
+fn captureSim(arena: Allocator, time: *const Time, log: *const Log, random: *const Random, settings: *const Settings) !SimSave {
+    const lines = try arena.alloc(LineSave, log.count);
     for (lines, 0..) |*l, k| {
-        const entry = s.log.get(s.log.count - 1 - k);
+        const entry = log.get(log.count - 1 - k);
         l.* = .{ .text = try arena.dupe(u8, entry.text()), .tone = entry.tone, .at = entry.at, .refused = entry.refused };
     }
     return .{
-        .elapsed = s.elapsed,
-        .tutorial_done = s.tutorial_done,
-        .prng = s.prng.s,
-        .population = s.population,
-        .log = .{ .pushed = s.log.pushed, .now = s.log.now, .lines = lines },
-        .difficulty = s.difficulty,
+        .elapsed = time.elapsed,
+        .prng = random.prng.s,
+        .log = .{ .pushed = log.pushed, .now = log.now, .lines = lines },
+        .difficulty = settings.difficulty,
     };
 }
 
 /// Replace the run with `s`: empty the world and spawn each record afresh, resolving every name
-/// and id against the roster in `res.catalog`; rebuild `Sim`, its difficulty also the one
-/// requested, an older file's neighbour book, reach list, merchant and Exchange passed over; set
-/// the state. The state is written
-/// directly, never requested through `States.set`: a transition would run its `on_enter`, and
-/// entering Act I begins a new run.
-fn apply(res: *Resources, w: *World, s: *const Save) Report {
+/// and id against the roster `cat`; put back the clock, the log, the stream of chance and the
+/// difficulty, an older file's tutorial flag, population, neighbour book, reach list, merchant and
+/// Exchange passed over; set the state. The state is written directly, never requested through
+/// `States.set`: a transition would run its `on_enter`, and entering Act I begins a new run. A
+/// body's `Condition` is not in the file: the `condition` system gives it back from its vigor.
+fn apply(w: *World, cat: *const Catalog, states: *States, time: *Time, log: *Log, random: *Random, settings: *Settings, s: *const Save) Report {
     var report: Report = .{};
-    const cat = &res.catalog;
     w.clear();
     for (s.agents) |*a| {
         if (w.next_id >= ecs.MAX_ENTITIES) break;
         applyAgent(w, cat, a, &report);
     }
-    applySim(&res.sim, &s.sim);
-    // The run's difficulty is also the one asked for, so no day boundary moves it before the
-    // host's setting follows the load.
-    res.requested.difficulty = s.sim.difficulty;
-    res.states = .{ .current = s.state, .next = null };
+    applySim(time, log, random, settings, &s.sim);
+    states.* = .{ .current = s.state, .next = null };
     return report;
 }
 
@@ -316,22 +361,20 @@ fn applyHolding(w: *World, cat: *const roster.Catalog, holder: Entity, r: *const
     w.add(g, comp.GeneratorRun{ .attached = attached, .mode = run.mode, .progress = if (kept) run.progress else 0 });
 }
 
-fn applySim(sim: *Sim, s: *const SimSave) void {
-    sim.reset();
-    sim.elapsed = s.elapsed;
-    sim.tutorial_done = s.tutorial_done;
-    sim.prng.s = s.prng;
-    sim.population = s.population;
-    sim.difficulty = s.difficulty;
+fn applySim(time: *Time, log: *Log, random: *Random, settings: *Settings, s: *const SimSave) void {
+    time.elapsed = s.elapsed;
+    random.prng.s = s.prng;
+    settings.difficulty = s.difficulty;
 
     // Each line pushed back in order, at its own time, then flagged as it was.
+    log.* = .{};
     for (s.log.lines) |l| {
-        sim.log.now = l.at;
-        sim.log.push(l.tone, l.text);
-        sim.log.entries[(sim.log.head + logmod.capacity - 1) % logmod.capacity].refused = l.refused;
+        log.now = l.at;
+        log.push(l.tone, l.text);
+        log.entries[(log.head + logmod.capacity - 1) % logmod.capacity].refused = l.refused;
     }
-    sim.log.pushed = @max(s.log.pushed, sim.log.pushed);
-    sim.log.now = s.log.now;
+    log.pushed = @max(s.log.pushed, log.pushed);
+    log.now = s.log.now;
 }
 
 // ============================ Tests =====================================================
@@ -347,7 +390,7 @@ fn shipped() !roster.Catalog {
 
 /// Resources over the shipped roster that save to and load from `dir`, the store opened.
 fn keeping(dir: std.Io.Dir) !Resources {
-    var res = Resources{ .catalog = try shipped(), .io = testing.io, .saves_dir = dir, .gpa = testing.allocator };
+    var res = Resources{ .catalog = try shipped(), .io = .{ .io = testing.io, .saves_dir = dir } };
     res.events.update();
     return res;
 }
@@ -363,11 +406,21 @@ fn only(res: *const Resources, comptime T: type) !?T {
 
 /// A player as a run spawns one: rested, eating, holding nothing.
 fn spawnPlayer(w: *World) Entity {
-    return w.spawn(.{ comp.Vigor{}, comp.Metabolism{}, comp.Holdings{}, tags.Player{} });
+    return w.spawn(.{ comp.Vigor{}, comp.Condition.well, comp.Metabolism{}, comp.Holdings{}, tags.Player{} });
+}
+
+/// `capture` over the groups of `res`.
+fn captureOf(arena: Allocator, res: *const Resources, w: *const World) !Save {
+    return capture(arena, w, &res.catalog, &res.states, &res.time, &res.log, &res.random, &res.settings);
+}
+
+/// `apply` over the groups of `res`.
+fn applyTo(res: *Resources, w: *World, s: *const Save) Report {
+    return apply(w, &res.catalog, &res.states, &res.time, &res.log, &res.random, &res.settings, s);
 }
 
 /// An Act I run with a little of everything: goods, one spent to zero, a generator with its run, a
-/// build in progress, a second entity with a tag, and a `Sim` with lines.
+/// build in progress, a second entity with a tag, a clock, a stream drawn from, and a log with lines.
 fn seedRun(res: *Resources, w: *World) Entity {
     const cat = &res.catalog;
     const e = spawnPlayer(w);
@@ -382,33 +435,33 @@ fn seedRun(res: *Resources, w: *World) Entity {
 
     _ = w.spawn(.{ comp.Vigor{ .v = 1, .max = 3 }, tags.Dead{} });
 
-    const sim = &res.sim;
-    sim.elapsed = 1234.5;
-    sim.tutorial_done = true;
-    _ = res.random().int(u64);
-    sim.population = 61;
-    sim.difficulty = .harsh;
-    sim.log.now = 10;
-    sim.log.push(.normal, "You wake alone. Cold. Hungry.");
-    sim.log.now = 20.5;
-    sim.log.push(.good, "Shelter raised \u{2014} at last.");
+    res.time.elapsed = 1234.5;
+    _ = res.random.random().int(u64);
+    res.settings.difficulty = .harsh;
+    const log = &res.log;
+    log.now = 10;
+    log.push(.normal, "You wake alone. Cold. Hungry.");
+    log.now = 20.5;
+    log.push(.good, "Shelter raised \u{2014} at last.");
     var over: [logmod.max_len + 1]u8 = undefined;
     @memset(&over, 'x');
-    sim.log.push(.warn, &over);
-    sim.log.now = 30;
-    sim.log.push(.danger, "\"Quoted\" and \\ escaped.");
-    sim.log.now = 1234.5;
+    log.push(.warn, &over);
+    log.now = 30;
+    log.push(.danger, "\"Quoted\" and \\ escaped.");
+    log.now = 1234.5;
     res.states = .{ .current = .act_one };
     return e;
 }
 
 /// Every entity of `a` and `b` alike, component by component and tag by tag. A generator's list
-/// points into its own catalog, so it is compared by its ids; `Holdings` by what it lists.
+/// points into its own catalog, so it is compared by its ids; `Holdings` by what it lists. A
+/// `Condition` is passed over: a load leaves it to the `condition` system.
 fn expectWorldsEqual(a: *const World, b: *const World) !void {
     var e: Entity = 0;
     while (e < @max(a.next_id, b.next_id)) : (e += 1) {
         inline for (@typeInfo(comp).@"struct".decl_names) |name| {
             const T = @field(comp, name);
+            if (T == comp.Condition) continue;
             try testing.expectEqual(a.has(e, T), b.has(e, T));
             if (a.get(e, T)) |va| {
                 const vb = b.get(e, T).?;
@@ -426,12 +479,11 @@ fn expectWorldsEqual(a: *const World, b: *const World) !void {
     }
 }
 
-fn expectSimsEqual(a: *Sim, b: *Sim) !void {
-    try testing.expectEqual(a.elapsed, b.elapsed);
-    try testing.expectEqual(a.tutorial_done, b.tutorial_done);
-    try testing.expectEqual(a.prng.s, b.prng.s);
-    try testing.expectEqual(a.population, b.population);
-    try testing.expectEqual(a.difficulty, b.difficulty);
+/// The resource groups a save holds, alike in `a` and `b`.
+fn expectRunsEqual(a: *Resources, b: *Resources) !void {
+    try testing.expectEqual(a.time.elapsed, b.time.elapsed);
+    try testing.expectEqual(a.random.prng.s, b.random.prng.s);
+    try testing.expectEqual(a.settings.difficulty, b.settings.difficulty);
     try testing.expectEqual(a.log.pushed, b.log.pushed);
     try testing.expectEqual(a.log.now, b.log.now);
     try testing.expectEqual(a.log.head, b.log.head);
@@ -444,7 +496,7 @@ fn expectSimsEqual(a: *Sim, b: *Sim) !void {
         try testing.expectEqual(x.at, y.at);
         try testing.expectEqual(x.refused, y.refused);
     }
-    for (0..3) |_| try testing.expectEqual(a.prng.random().int(u64), b.prng.random().int(u64));
+    for (0..3) |_| try testing.expectEqual(a.random.random().int(u64), b.random.random().int(u64));
 }
 
 test "a run survives capture, ZON and apply exactly" {
@@ -457,7 +509,7 @@ test "a run survives capture, ZON and apply exactly" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const s = try capture(a, &res, &w);
+    const s = try captureOf(a, &res, &w);
     try testing.expectEqual(@as(usize, 2), s.agents.len); // the player and the dead; the goods under the player
     try testing.expectEqual(@as(usize, 5), s.agents[0].goods.?.len);
     try testing.expect(s.agents[1].goods == null); // no agent
@@ -474,35 +526,34 @@ test "a run survives capture, ZON and apply exactly" {
     defer w2.deinit();
     _ = spawnPlayer(&w2); // what the load replaces
     res2.states.set(.act_one);
-    const report = apply(&res2, &w2, &back);
+    const report = applyTo(&res2, &w2, &back);
     try testing.expectEqual(@as(u32, 0), report.dropped);
     try testing.expectEqual(w.next_id, w2.next_id);
     try expectWorldsEqual(&w, &w2);
-    try expectSimsEqual(&res.sim, &res2.sim);
+    try expectRunsEqual(&res, &res2);
     try testing.expectEqual(GameState.act_one, res2.states.current);
     try testing.expectEqual(@as(?GameState, null), res2.states.next);
 }
 
-test "the run's difficulty survives a save; a file written without it loads as temperate" {
+test "the run's difficulty survives a save and becomes the setting on a load; a file written without it loads as temperate" {
     var res = Resources{ .catalog = try shipped(), .states = .{ .current = .act_one } };
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
     defer w.deinit();
     _ = spawnPlayer(&w);
-    res.sim.difficulty = .barren;
+    res.settings.difficulty = .barren;
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const text = try encode(a, &(try capture(a, &res, &w)));
+    const text = try encode(a, &(try captureOf(a, &res, &w)));
     try testing.expect(std.mem.indexOf(u8, text, ".difficulty = .barren") != null);
     var res2 = Resources{ .catalog = try shipped() };
     defer res2.catalog.deinit();
     var w2 = try World.init(testing.allocator);
     defer w2.deinit();
-    _ = apply(&res2, &w2, &(try decode(a, try a.dupeSentinel(u8, text, 0))));
-    try testing.expectEqual(res_mod.Difficulty.barren, res2.sim.difficulty);
-    try testing.expectEqual(res_mod.Difficulty.barren, res2.requested.difficulty); // asked for too
+    _ = applyTo(&res2, &w2, &(try decode(a, try a.dupeSentinel(u8, text, 0))));
+    try testing.expectEqual(res_mod.Difficulty.barren, res2.settings.difficulty);
 
     // A version-3 file from before the field: the terms every run had then.
     const old =
@@ -510,12 +561,11 @@ test "the run's difficulty survives a save; a file written without it loads as t
         \\   .sim = .{ .elapsed = 0, .tutorial_done = false, .prng = .{ 1, 2, 3, 4 }, .reach_seen = .{}, .encounter = .{}, .merchant = .{}, .exchange = .{}, .population = 48, .neighbours = .{}, .log = .{} },
         \\   .agents = .{} }
     ;
-    _ = apply(&res2, &w2, &(try decode(a, try a.dupeSentinel(u8, old, 0))));
-    try testing.expectEqual(res_mod.Difficulty.temperate, res2.sim.difficulty);
-    try testing.expectEqual(res_mod.Difficulty.temperate, res2.requested.difficulty);
+    _ = applyTo(&res2, &w2, &(try decode(a, try a.dupeSentinel(u8, old, 0))));
+    try testing.expectEqual(res_mod.Difficulty.temperate, res2.settings.difficulty);
 }
 
-test "an older file's neighbour book, reach list, merchant and Exchange are passed over: the run loads, and a capture writes none" {
+test "an older file's tutorial flag, population, neighbour book, reach list, merchant and Exchange are passed over: the run loads, and a capture writes none" {
     var res = Resources{ .catalog = try shipped() };
     defer res.catalog.deinit();
     var w = try World.init(testing.allocator);
@@ -536,10 +586,10 @@ test "an older file's neighbour book, reach list, merchant and Exchange are pass
         \\       } },
         \\   .agents = .{} }
     ;
-    try testing.expectEqual(@as(u32, 0), apply(&res, &w, &(try decode(a, try a.dupeSentinel(u8, old, 0)))).dropped);
+    try testing.expectEqual(@as(u32, 0), applyTo(&res, &w, &(try decode(a, try a.dupeSentinel(u8, old, 0)))).dropped);
     try testing.expectEqual(GameState.act_two, res.states.current);
-    const text = try encode(a, &(try capture(a, &res, &w)));
-    for ([_][]const u8{ "neighbours", "reach_seen", "merchant", "exchange" }) |gone| try testing.expect(std.mem.indexOf(u8, text, gone) == null);
+    const text = try encode(a, &(try captureOf(a, &res, &w)));
+    for ([_][]const u8{ "tutorial_done", "population", "neighbours", "reach_seen", "merchant", "exchange" }) |gone| try testing.expect(std.mem.indexOf(u8, text, gone) == null);
 }
 
 test "an older file's balances and buildings load; a name or an id the roster no longer has is dropped and counted" {
@@ -566,7 +616,7 @@ test "an older file's balances and buildings load; a name or an id the roster no
         \\       .busy = .{ .doing = .{ .labor = "no_such_verb" }, .total = 1, .remaining = 1, .quality = 1 },
         \\   } } }
     ;
-    const report = apply(&res, &w, &(try decode(a, try a.dupeSentinel(u8, old, 0))));
+    const report = applyTo(&res, &w, &(try decode(a, try a.dupeSentinel(u8, old, 0))));
     // An older id for the sandals and the cellar, the Shack's recipe and the work; the balances,
     // the granted record, the verbs and the reach list are passed over.
     try testing.expectEqual(@as(u32, 4), report.dropped);
@@ -576,7 +626,7 @@ test "an older file's balances and buildings load; a name or an id the roster no
     const run = w.get(holdings.find(&w, 0, .Shack).?, comp.GeneratorRun).?;
     try testing.expectEqual(comp.GeneratorRun{ .attached = null, .mode = .on, .progress = 0 }, run.*);
     try testing.expect(!w.has(0, comp.Busy));
-    const text = try encode(a, &(try capture(a, &res, &w)));
+    const text = try encode(a, &(try captureOf(a, &res, &w)));
     for ([_][]const u8{ "granted", "biomass", "verbs", "buildings" }) |gone| try testing.expect(std.mem.indexOf(u8, text, gone) == null);
 }
 
@@ -593,7 +643,7 @@ test "a version-3 file's labor in progress loads and goes on" {
     ;
     var w3 = try World.init(testing.allocator);
     defer w3.deinit();
-    try testing.expectEqual(@as(u32, 0), apply(&res, &w3, &(try decode(a, try a.dupeSentinel(u8, old, 0)))).dropped);
+    try testing.expectEqual(@as(u32, 0), applyTo(&res, &w3, &(try decode(a, try a.dupeSentinel(u8, old, 0)))).dropped);
     try testing.expect(w3.get(0, comp.Busy).?.isLabor("forage"));
 }
 
@@ -615,10 +665,10 @@ test "a version-2 file's generator records and its passerby are passed over; a c
         \\   } } } }
     ;
     const old = try decode(a, try a.dupeSentinel(u8, src, 0));
-    try testing.expectEqual(@as(u32, 0), apply(&res, &w, &old).dropped);
+    try testing.expectEqual(@as(u32, 0), applyTo(&res, &w, &old).dropped);
     try testing.expect(!w.has(0, comp.GeneratorRun));
 
-    const text = try encode(a, &(try capture(a, &res, &w)));
+    const text = try encode(a, &(try captureOf(a, &res, &w)));
     try testing.expect(std.mem.indexOf(u8, text, ".generators") == null);
     try testing.expect(std.mem.indexOf(u8, text, "encounter") == null);
 }
@@ -633,7 +683,7 @@ test "write then read through a directory; peek gives the act, the day and the p
     defer tmp.cleanup();
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const s = try capture(arena.allocator(), &res, &w);
+    const s = try captureOf(arena.allocator(), &res, &w);
     try save_file.write(testing.io, tmp.dir, "slot1.zon", testing.allocator, &s);
     try save_file.write(testing.io, tmp.dir, "slot1.zon", testing.allocator, &s); // over an existing file
 
@@ -643,9 +693,9 @@ test "write then read through a directory; peek gives the act, the day and the p
     defer res2.catalog.deinit();
     var w2 = try World.init(testing.allocator);
     defer w2.deinit();
-    _ = apply(&res2, &w2, &loaded.save);
+    _ = applyTo(&res2, &w2, &loaded.save);
     try expectWorldsEqual(&w, &w2);
-    try expectSimsEqual(&res.sim, &res2.sim);
+    try expectRunsEqual(&res, &res2);
 
     // 1234.5 game-seconds at 20 a day is day 62; Act I is one person.
     const got = save_file.peek(testing.io, tmp.dir, "slot1.zon", testing.allocator, &res.config).?;
@@ -663,7 +713,7 @@ test "RunSave writes the slot it names, and RunLoad reads it back into an equal 
     _ = res.events.writer(events.RunSave).push(.{ .slot = 1 });
     ecs.run(&w, &res, save_run);
     try testing.expectEqual(@as(?events.RunSaveSuccess, .{ .slot = 1 }), try only(&res, events.RunSaveSuccess));
-    try tmp.dir.access(testing.io, res_mod.saves.slotFile(1), .{});
+    try tmp.dir.access(testing.io, saves.slotFile(1), .{});
 
     var res2 = try keeping(tmp.dir);
     defer res2.catalog.deinit();
@@ -675,7 +725,7 @@ test "RunSave writes the slot it names, and RunLoad reads it back into an equal 
     ecs.run(&w2, &res2, load_run);
     try testing.expectEqual(@as(?events.RunLoadSuccess, .{ .slot = 1, .dropped = 0 }), try only(&res2, events.RunLoadSuccess));
     try expectWorldsEqual(&w, &w2);
-    try expectSimsEqual(&res.sim, &res2.sim);
+    try expectRunsEqual(&res, &res2);
     try testing.expectEqual(GameState.act_one, res2.states.current);
     try testing.expectEqual(@as(?GameState, null), res2.states.next);
 }
@@ -702,7 +752,7 @@ test "a RunSave the run cannot take writes nothing and answers RunSaveFailure" {
     try testing.expectEqual(failed, failures.next().?);
     try testing.expectEqual(failed, failures.next().?);
     try testing.expectEqual(@as(usize, 0), res.events.len(events.RunSaveSuccess));
-    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, res_mod.saves.slotFile(0), .{}));
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, saves.slotFile(0), .{}));
 }
 
 test "a RunLoad of an empty slot answers RunLoadFailure and leaves the run as it was" {
@@ -722,7 +772,7 @@ test "a RunLoad of an empty slot answers RunLoadFailure and leaves the run as it
     try testing.expectEqual(@as(usize, 0), res.events.len(events.RunLoadSuccess));
     try testing.expectEqual(next_id, w.next_id);
     try testing.expectEqual(@as(f32, 7.3), w.get(e, comp.Vigor).?.v);
-    try testing.expectEqual(@as(f32, 1234.5), res.sim.elapsed);
+    try testing.expectEqual(@as(f32, 1234.5), res.time.elapsed);
     try testing.expectEqual(GameState.act_one, res.states.current);
     try testing.expectEqual(@as(f32, 0.05), res.time.dt);
     try testing.expectEqual(@as(usize, 1), res.events.len(events.RationSet)); // the run's events stand
@@ -752,4 +802,45 @@ test "after a load no handler reads an event written before it" {
     try testing.expectEqual(@as(usize, 0), res.events.len(events.RunSaveSuccess)); // an event from before goes too
     try testing.expectEqual(@as(usize, 1), res.events.len(events.RunLoadSuccess));
     try testing.expectEqual(@as(f32, 0), res.time.dt); // and the tick spends no time
+}
+
+test "list_slots reads the saves folder once, and again after a save" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var res = try keeping(tmp.dir);
+    defer res.catalog.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    _ = seedRun(&res, &w);
+
+    // An empty folder: read, and every slot empty.
+    ecs.run(&w, &res, list_slots);
+    try testing.expect(res.saves.listed);
+    for (res.saves.slots) |slot| try testing.expect(slot == null);
+    try testing.expectEqual(@as(?usize, null), res.saves.latest());
+
+    // A save is heard as its `RunSaveSuccess`: 1234.5 game-seconds at 20 a day is day 62.
+    _ = res.events.writer(events.RunSave).push(.{ .slot = 1 });
+    ecs.run(&w, &res, save_run);
+    ecs.run(&w, &res, list_slots);
+    try testing.expectEqual(@as(?save_file.Summary, .{ .act = 1, .day = 62, .people = 1 }), res.saves.slots[1]);
+    try testing.expect(res.saves.slots[0] == null);
+    try testing.expectEqual(@as(?usize, 1), res.saves.latest());
+
+    // With nothing saved since, the folder is not read again.
+    res.saves.slots[1] = null;
+    ecs.run(&w, &res, list_slots);
+    try testing.expect(res.saves.slots[1] == null);
+}
+
+test "list_slots leaves the list as it is with no saves folder" {
+    var res = Resources{ .catalog = try shipped() };
+    defer res.catalog.deinit();
+    var w = try World.init(testing.allocator);
+    defer w.deinit();
+    res.events.update();
+    res.saves.slots[0] = .{ .act = 1, .day = 2, .people = 1 };
+    ecs.run(&w, &res, list_slots);
+    try testing.expect(!res.saves.listed);
+    try testing.expect(res.saves.slots[0] != null);
 }

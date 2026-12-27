@@ -57,7 +57,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         const food = holdings.total(world, e, comp.Food);
         const materials = holdings.total(world, e, comp.Biomass);
         header_stocks = .{
-            t.vigorStock("VI", vigor, views.condition(world, &ctx.res.game, e)),
+            t.vigorStock("VI", vigor, views.condition(world, e)),
             .{ .abbrev = t.stockpile("food").abbrev, .full = t.stockpile("food").label, .value = food, .verdict = uic.style.verdict.when(food <= 0, .low) },
             .{ .abbrev = t.stockpile("biomass").abbrev, .full = t.stockpile("biomass").label, .value = materials },
         };
@@ -73,7 +73,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
                 .initial_query = opts.initial_query,
                 .initial_sort = opts.initial_sort,
                 .milestone_open = opts.milestone_open,
-                .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1),
+                .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (views.outlook(world, ctx.res, e)) |o| o.pace else 1),
             },
         });
 
@@ -83,7 +83,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
         // (drawn on top) while open.
         const recipes = dialog_owner.state(uic.UiState.RecipeState);
         if (workspace.surface.pick_recipe) |bi| recipes.* = .{ .open = true, .bi = bi };
-        if (opts.open_recipes) |name| if (ha.sim.formats.roster.find_good_named(&ctx.res.game.catalog, name)) |g| if (g.tag(tag.Building)) {
+        if (opts.open_recipes) |name| if (ha.sim.formats.roster.find_good_named(&ctx.res.catalog, name)) |g| if (g.tag(tag.Building)) {
             recipes.* = .{ .open = true, .bi = @intFromEnum(ha.sim.formats.roster.tag_of(g)) };
         };
         overlay = try t.recipe_overlay(ctx, world, e, recipes);
@@ -93,7 +93,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
     return page.finish(.{
         .stocks = header_stocks[0..header_stock_count],
         // Every act shows this page; the runline names the one the run is in.
-        .act_label = switch (ctx.res.game.states.current) {
+        .act_label = switch (ctx.res.states.current) {
             .act_two => "Act II",
             .act_three => "Act III",
             .title, .act_one, .game_over => "Act I",

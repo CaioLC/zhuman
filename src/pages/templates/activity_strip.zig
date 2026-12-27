@@ -2,7 +2,7 @@
 //! identity map keyed by its state: the `idle`/`working`/`building` glyph, the subject, metadata,
 //! and exact `dim`/`accent`/`warn` styling. The identity map is a pure table (unit-tested) whose
 //! semantic **tone** (a theme role) the render resolves against the theme. A state change is a
-//! **live announcement** (`ctx.res.announcements`), so a screen reader hears "Building shelter".
+//! **live announcement** (the `TextAnnounce` event), so a screen reader hears "Building shelter".
 //!
 //! A focus view suppresses the strip without losing state: the identity and subject live in the
 //! caller's sim state, not in the strip, so hiding it keeps their values for when it returns.
@@ -90,7 +90,7 @@ pub fn activity_strip(parent: El, id: []const u8, state: ActivityState, subject:
             .idle => unreachable,
         };
         const msg = std.mem.print(&buf, "{s} {s}", .{ verb, subject }) catch subject;
-        _ = ctx.res.announcements.announce(msg);
+        if (ha.sim.events.TextAnnounce.of(msg)) |ev| _ = ctx.res.events.writer(ha.sim.events.TextAnnounce).push(ev);
     }
     return state;
 }

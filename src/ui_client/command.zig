@@ -1,5 +1,5 @@
 const std = @import("std");
-const input = @import("input.zig");
+const input = @import("../sim/kernel/input.zig");
 
 pub const Command = enum {
     focus_next,

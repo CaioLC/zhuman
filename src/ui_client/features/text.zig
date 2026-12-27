@@ -228,10 +228,10 @@ fn orientMetrics(orientation: State.Orientation, upright: Metrics) Metrics {
 /// the font cannot measure it.
 pub fn labelWidth(ctx: *UiCtx, str: []const u8, logical_px: f32, tracking_em: f32) ?f32 {
     const typ = @import("../type.zig");
-    const scale = if (ctx.res.view.scale > 0) ctx.res.view.scale else 1;
+    const scale = if (ctx.inner.metrics.dpi_scale > 0) ctx.inner.metrics.dpi_scale else 1;
     const px = typ.toDevice(logical_px, scale);
     const tracking = typ.deviceTracking(tracking_em, px);
-    const font = ctx.res.platform.font.at(px) catch return null;
+    const font = ctx.res.font.at(px) catch return null;
     const w: f32 = if (tracking == 0) blk: {
         const tw, _ = font.getStringSize(str) catch return null;
         break :blk @floatFromInt(tw);
@@ -246,7 +246,7 @@ pub fn remeasure(ctx: *UiCtx, node: *Node) void {
     // the single-line width is the seed the layout's width pass reads, and the wrapped
     // height is written by `heightForWidth` once the width is solved.
     const upright: Metrics = if (st.fit != .fill and st.fit.wrapWidth() > 0) blk: {
-        const font = ctx.res.platform.font.at(st.px) catch return;
+        const font = ctx.res.font.at(st.px) catch return;
         const tw, const th, const baseline = measureWrapped(font, measured, st.fit.wrapWidth(), st.tracking);
         break :blk .{ .width = tw, .height = th, .baseline = baseline };
     } else if (st.fit.overflow() != .visible) blk: {
@@ -257,17 +257,17 @@ pub fn remeasure(ctx: *UiCtx, node: *Node) void {
         // like an ordinary label. The drawn glyphs are `draw`'s concern. A `.cell_fill` reserves
         // no width at all (CSS `min-width: 0`): its box is whatever the solve gives it, and the
         // solve's measurer records that width on the fit (`heightForWidth`).
-        _, const th, const baseline = ctx.res.platform.font.measureBaseline(measured, st.px) catch return;
+        _, const th, const baseline = ctx.res.font.measureBaseline(measured, st.px) catch return;
         const cell_w = cellBoxWidth(st.fit);
         break :blk .{ .width = cell_w, .height = @floatFromInt(th), .baseline = baseline };
     } else blk: {
         // Single-line, unconstrained. Height/baseline always come from the font; the width
         // is the tracking-aware advance when tracking is set and SDL's native width otherwise.
-        const tw, const th, const baseline = ctx.res.platform.font.measureBaseline(measured, st.px) catch return;
+        const tw, const th, const baseline = ctx.res.font.measureBaseline(measured, st.px) catch return;
         const w: f32 = if (st.tracking == 0)
             @floatFromInt(tw)
         else tracked: {
-            const font = ctx.res.platform.font.at(st.px) catch break :tracked @floatFromInt(tw);
+            const font = ctx.res.font.at(st.px) catch break :tracked @floatFromInt(tw);
             break :tracked trackedWidth(font, measured, st.tracking);
         };
         break :blk .{ .width = w, .height = @floatFromInt(th), .baseline = baseline };
@@ -313,7 +313,7 @@ pub fn heightForWidth(ctx: *UiCtx, node: *Node, w: f32) ?ui.Measured {
     const Fonts = struct {
         ctx: *UiCtx,
         fn wrapped(self: @This(), text: []const u8, px: f32, width: f32, tracking: f32) ?Metrics {
-            const font = self.ctx.res.platform.font.at(px) catch return null;
+            const font = self.ctx.res.font.at(px) catch return null;
             const tw, const th, const baseline = measureWrapped(font, text, width, tracking);
             return .{ .width = tw, .height = th, .baseline = baseline };
         }
@@ -378,7 +378,7 @@ pub fn attach(ctx: *UiCtx, node: *Node, text: []const u8) !void {
     // opens the font at the same device px a `style.body` leaf would; `style.apply` overrides
     // + re-measures for a heading/eyebrow. Tracking defaults to 0 (untracked fast path) until
     // a role fragment resolves it. See `ui_client/type.zig`.
-    st.px = @import("../type.zig").toDevice(style.default_font, ctx.res.view.scale);
+    st.px = @import("../type.zig").toDevice(style.default_font, ctx.inner.metrics.dpi_scale);
     var size = node.size;
     size.w = .content;
     size.h = .content;
@@ -386,7 +386,7 @@ pub fn attach(ctx: *UiCtx, node: *Node, text: []const u8) !void {
     // Measure from what the state will actually render, single-line or wrapped, via the one
     // shared routine `draw` also runs — so the content box always matches the drawn lines.
     remeasure(ctx, node);
-    node.render_data.text = ctx.res.view.theme.fg; // present ⟹ walk blits it; caller may recolor
+    node.render_data.text = ctx.inner.theme.fg; // present ⟹ walk blits it; caller may recolor
 }
 
 /// Blit the node's cached text in `c` over its content box. **Every** variant is cached as
@@ -422,7 +422,7 @@ pub fn draw(u: *UiCtx, node: *Node, c: cb.Color, opacity: f32) void {
     // solved width minus padding), and a cell solved under one px draws nothing.
     const r = (if (st.fit == .cell_fill) paint.resolvedContent(node) else paint.content(node)) orelse return;
     if (st.fit == .cell_fill and st.fit.cellWidth() <= 0) return;
-    const f = u.res.platform.font.at(st.px) catch return;
+    const f = u.res.font.at(st.px) catch return;
 
     // **All variants cached:** every accepted variant — normal, tracked, wrapped,
     // clip, ellipsis, and their tracked combinations — is rasterized into **one composite
@@ -448,8 +448,8 @@ fn cacheInputs(u: *UiCtx, st: *const State, fmt: []const u8) text_cache.Inputs {
         .overflow = @backingInt(st.fit.overflow()),
         .overflow_width = st.fit.cellWidth(),
         .wrap_width = st.fit.wrapWidth(),
-        .smooth = u.res.view.text_smooth,
-        .generation = u.res.platform.generation,
+        .smooth = (u.res.settings.text == .smooth),
+        .generation = u.res.renderer_generation,
     };
 }
 
@@ -632,7 +632,7 @@ fn planVariant(st: *const State, font: sdl.ttf.Font, text: []const u8, sink: *Pl
 /// The real compositor sink: stamps one white sub-span into whatever target is currently
 /// bound on the renderer. Each span's own surface is rasterized white — anti-aliased
 /// (`renderTextBlended`, 8-bit coverage in alpha, lifted by `liftCoverage`) when
-/// `View.text_smooth` is set, one-bit (`renderTextSolid`) otherwise; both report the same `getStringSize`, so the measure pass
+/// the TEXT setting is smooth, one-bit (`renderTextSolid`) otherwise; both report the same `getStringSize`, so the measure pass
 /// does not depend on the choice — and rendered at its composite-relative offset; a failed glyph frame is skipped silently and marks the plan
 /// incomplete so the caller can decide whether the composite is usable (it still is — a
 /// missing glyph is cosmetic, matching every text path's `catch return`).
@@ -643,13 +643,13 @@ const Compositor = struct {
         const self: *Compositor = @ptrCast(@alignCast(ctx));
         if (b.bytes.len == 0) return;
         const white: sdl.ttf.Color = .{ .r = 255, .g = 255, .b = 255, .a = 255 };
-        var surface = (if (self.u.res.view.text_smooth)
+        var surface = (if ((self.u.res.settings.text == .smooth))
             self.font.renderTextBlended(b.bytes, white)
         else
             self.font.renderTextSolid(b.bytes, white)) catch return;
         defer surface.deinit();
-        if (self.u.res.view.text_smooth) liftCoverage(surface);
-        const texture = self.u.res.platform.renderer.createTextureFromSurface(surface) catch return;
+        if ((self.u.res.settings.text == .smooth)) liftCoverage(surface);
+        const texture = self.u.res.renderer.createTextureFromSurface(surface) catch return;
         defer texture.deinit();
         // Composite the glyph's own alpha onto the transparent target: `.blend` keeps the
         // span's transparent margins transparent, and over the cleared target it leaves each
@@ -658,7 +658,7 @@ const Compositor = struct {
         texture.setBlendMode(.blend) catch {};
         const w, const h = self.font.getStringSize(b.bytes) catch return;
         const dst: ui.Rect = .{ .x = b.x, .y = b.y, .w = @floatFromInt(w), .h = @floatFromInt(h) };
-        self.u.res.platform.renderer.renderTexture(texture, null, paint.frect(dst)) catch return;
+        self.u.res.renderer.renderTexture(texture, null, paint.frect(dst)) catch return;
     }
     fn sink(self: *Compositor) Plan.Sink {
         return .{ .ctx = self, .emitFn = emit };
@@ -674,7 +674,7 @@ const Compositor = struct {
 /// stamping a span with `.blend` onto a transparent clear produces; `blitCached` blends it
 /// as premultiplied, so a partly covered edge pixel is weighted by its coverage once. A zero-area variant (empty fit / blank) yields `null` (nothing to cache/draw).
 fn renderComposite(u: *UiCtx, st: *const State, font: sdl.ttf.Font, text: []const u8) ?sdl.render.Texture {
-    const renderer = u.res.platform.renderer;
+    const renderer = u.res.renderer;
 
     // First pass: measure the composite bounds with a no-op sink (no SDL, no allocation).
     var noop_ctx: u8 = 0;
@@ -749,7 +749,7 @@ fn drawCached(u: *UiCtx, st: *State, font: sdl.ttf.Font, text: []const u8, c: cb
     if (clip_cell) |cell| {
         // `.clip`: scope the renderer clip to the prior clip ∩ the cell for the blit, then
         // restore the prior clip (never `null` — this leaf may sit inside an ancestor clip).
-        const renderer = u.res.platform.renderer;
+        const renderer = u.res.renderer;
         const prior_enabled = renderer.getClipEnabled();
         const reported_prior = renderer.getClipRect() catch return;
         const prior = effectiveClip(prior_enabled, reported_prior);
@@ -826,9 +826,9 @@ fn blitCached(u: *UiCtx, tex: sdl.render.Texture, c: cb.Color, box: ui.Rect, ori
     tex.setAlphaMod(c.a) catch {};
     const placement = blitPlacement(orientation, box, w, h);
     if (placement.clockwise_degrees) |angle| {
-        u.res.platform.renderer.renderTextureRotated(tex, null, paint.frect(placement.dst), angle, null, .{}) catch return;
+        u.res.renderer.renderTextureRotated(tex, null, paint.frect(placement.dst), angle, null, .{}) catch return;
     } else {
-        u.res.platform.renderer.renderTexture(tex, null, paint.frect(placement.dst)) catch return;
+        u.res.renderer.renderTexture(tex, null, paint.frect(placement.dst)) catch return;
     }
 }
 

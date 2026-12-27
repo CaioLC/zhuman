@@ -25,9 +25,9 @@ const Node = cb.Node;
 /// pass that temporarily changes it (the text compositor's render-target pass) snapshots and
 /// restores *this* baseline. Texture blits carry their own per-texture blend mode.
 pub fn draw_tree(u: *UiCtx, root: *Node) void {
-    u.res.platform.renderer.setDrawBlendMode(.blend) catch {};
+    u.res.renderer.setDrawBlendMode(.blend) catch {};
     draw_node(u, root, null, 1);
-    u.res.platform.renderer.setClipRect(null) catch {};
+    u.res.renderer.setClipRect(null) catch {};
 }
 
 /// Recursive pre-order paint (a parent draws under its children). `clip` is the
@@ -41,7 +41,7 @@ pub fn draw_tree(u: *UiCtx, root: *Node) void {
 /// outline — the z-order); each set aspect's optional payload is unwrapped and handed to its
 /// `draw` along with the effective opacity.
 fn draw_node(u: *UiCtx, node: *Node, clip: ?ui.Rect, opacity: f32) void {
-    u.res.platform.renderer.setClipRect(paint.irect(clip)) catch {};
+    u.res.renderer.setClipRect(paint.irect(clip)) catch {};
 
     const eff = opacity * node.render_data.opacity;
     inline for (feat.list) |F| {
@@ -67,11 +67,11 @@ fn draw_node(u: *UiCtx, node: *Node, clip: ?ui.Rect, opacity: f32) void {
 /// whose own chrome does not show focus.
 fn drawFocusRing(u: *UiCtx, node: *Node, clip: ?ui.Rect, opacity: f32) void {
     const box = paint.full(node) orelse return;
-    const scale = u.res.view.scale;
+    const scale = u.inner.metrics.dpi_scale;
     const r = paint.focusRing(box, clip, scale) orelse return;
-    const rnd = u.res.platform.renderer;
+    const rnd = u.res.renderer;
     rnd.setClipRect(paint.irect(clip)) catch {};
-    const col = paint.applyOpacity(u.res.view.theme.acc, opacity);
+    const col = paint.applyOpacity(u.inner.theme.acc, opacity);
     rnd.setDrawColor(.{ .r = col.r, .g = col.g, .b = col.b, .a = col.a }) catch return;
     const w = paint.hairline(1, scale);
     const x0 = paint.snap(r.x);

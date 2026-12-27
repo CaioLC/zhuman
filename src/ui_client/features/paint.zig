@@ -76,7 +76,7 @@ pub fn irect(r: ?ui.Rect) ?sdl.rect.IRect {
 // positions **shimmer** as their coverage shifts sub-pixel. The fix is to snap the hairline's
 // *position* to a whole device pixel and its *width* to a whole number of device px (≥ 1), so
 // every hairline is exactly N crisp pixels at a pixel boundary. At DPI 1 this is identity for
-// integer-authored widths; a fractional `View.scale` is what makes it load-bearing.
+// integer-authored widths; a fractional `metrics.dpi_scale` is what makes it load-bearing.
 // These are pure, testable, and shared by every feature that strokes a line.
 
 /// Snap a device-space coordinate to the nearest whole pixel — a hairline edge sits *on* a

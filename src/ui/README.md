@@ -19,7 +19,7 @@ and Zig idiomatic code.
 - **Mechanism vs policy.** The engine provides *mechanism* (store geometry, walk
   the tree, hit-test a point, flag a node). What that means — what a "click" is,
   what to do about it, where input comes from — is *policy* and lives in the host.
-  **The generic engine never reads the host's `Resources`.**
+  **The generic engine never reads what the host puts in `res` (here `sim.Resources`) or in `inner`.**
 
 ## Extraction boundary (this folder is the reusable part)
 
@@ -54,12 +54,15 @@ Node(comptime RenderData: type)                                           // the
 Colors are host-side too: the engine has no `Color` type. A payload on `RenderData` is
 whatever the host puts there (here, SDL's `pixels.Color`), carried opaquely.
 
-The host supplies, *one layer up* (`src/ui_client/` + `src/host.zig`): the
-concrete bindings `pub const UiCtx = ui.Ctx(UiState, Interaction, Resources)` and
+The host supplies, *one layer up* (`src/ui_client/`): the
+concrete bindings `pub const UiCtx = ui.Ctx(UiState, Interaction, Resources, InnerState)` and
 `pub const Node = ui.Node(RenderData)` (`ctx_binding.zig`), the `Interaction` type, the
 paint-feature registry + `attach` mixins (`features/`), the content elements and style
-fold (`elements.zig` / `style.zig`), the render walk (`draw.zig`), and `Resources` itself.
-`ui_client/` + `host.zig` are the template for how a host binds it. (The engine type is `Ctx`;
+fold (`elements.zig` / `style.zig`), the render walk (`draw.zig`), the `Resources` the
+context holds by pointer as `res` (what is injected from outside: `sim/res.zig`), and the
+`InnerState` it holds by value as `inner` (the binding's own state: the theme, the view
+metrics, its registries). The engine reads neither.
+`ui_client/` is the template for how a host binds it. (The engine type is `Ctx`;
 the host names its binding `UiCtx`.)
 
 **This folder is a package.** `build.zig` exposes one module, `ui`, rooted at `root.zig`, and
@@ -76,7 +79,7 @@ own siblings.
 |---|---|
 | `root.zig` | The barrel: re-exports everything, and owns the `stamp_rects` post-layout walk. |
 | `node.zig` | `Node` (the tree atom) + `Iterator` (zero-alloc pre-order walk) + `collect` (flatten a builder's return shape into the frame's root list). |
-| `ctx.zig` | `Ctx(StateNs, IntFlags, Res)` — per-frame builder state: pools, `*Res`, arena, frame counter, the interaction store (keyed slots + the frame's paint order + `mark`/`stampRect`), and `focused` (the key that owns keyboard text). |
+| `ctx.zig` | `Ctx(StateNs, IntFlags, Res, Inner)` — per-frame builder state: pools, `*Res` (injected), `Inner` by value (the host binding's own; a host with none passes `struct {}`), arena, frame counter, the interaction store (keyed slots + the frame's paint order + `mark`/`stampRect`), and `focused` (the key that owns keyboard text). |
 | `cache.zig` | `Pool(T)` slot-map (handles + free-list), `Pools(ns)` generator, `key`/`key_i` hashing. |
 | `geometry.zig` | `Rect` + pure `contains(x, y)`. Leaf, no deps. |
 | `features/size.zig` | `Size` + per-axis `SizeRule` — pure data: rules, padding, resolved box, host-measured `data_*`. |
@@ -87,7 +90,7 @@ own siblings.
 The host loop drives the engine in a fixed order (`src/main.zig`):
 
 ```
-1. poll events            → update Resources.input; host routes pointer edges in event order
+1. poll events            → update res.input; host routes pointer edges in event order
 2. ui.mark/markTarget     → hit-test last frame's paint order and flag the top target
 3. ui.beginFrame()        → frame += 1
 4. arena.reset()          → last frame's tree dies
@@ -746,7 +749,7 @@ measures; the *generic* engine code never does.
 - **Build is a world-mutating step at one fixed schedule slot.** Immediate mode
   reads input inline, so there is no `OnClick` + `dispatch_click` indirection.
   There is no command queue (it would reintroduce what immediate mode removes).
-- **Input lives in the host's `Resources`**, not in `Ui` — one source of truth
+- **Input lives in the host's resources (`res.input`)**, not in `Ui` — one source of truth
   shared by the UI and any ECS systems.
 - **Anchors + Layout Groups for macro composition; autolayout for interiors** is
   an additive, orthogonal track — not web-style layout.

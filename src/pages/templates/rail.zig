@@ -4,7 +4,7 @@
 //!
 //! The collapsed bit lives in a keyed `RailState` pool, so each rail id keeps its own collapse
 //! memory; a focus view's rail (MARKET) passes `force_collapsed`. The width eases toward its
-//! target through the host tween registry over `tokens.dur_rail_s`.
+//! target through its pooled tween over `tokens.dur_rail_s`.
 
 const std = @import("std");
 const ha = @import("ha");
@@ -85,8 +85,8 @@ pub fn rail(parent: El, opts: RailOptions) !Rail {
     // Width animates between the shared rail tokens. Clipping belongs to this width-bearing
     // container, so expanded content cannot leak across the shrinking rail during the tween.
     const target: f32 = if (st.collapsed) tokens.rail.collapsed else tokens.rail.expanded;
-    ctx.res.tween.retarget(box.get().key, target, tokens.dur_rail_s);
-    const w = ctx.res.tween.value(box.get().key, target);
+    uic.tween.retarget(ctx, box.get().key, target, tokens.dur_rail_s);
+    const w = uic.tween.value(ctx, box.get().key, target);
     // Stacked (≤760), the expanded rail spans the page above the surface.
     const stack = @import("./terminal.zig").stacked(ctx);
 
@@ -139,7 +139,7 @@ pub fn rail(parent: El, opts: RailOptions) !Rail {
 // ============================ Tests (SDL-free) =========================================
 // The rail's visual composition needs a live font (measured text), so it is verified in the
 // running app; the pure state→width policy is unit-tested here against the real token widths
-// and the tween registry — the same registry the rail drives at runtime.
+// and the tween — the same pooled tween the rail drives at runtime.
 
 const testing = std.testing;
 const tween = uic.tween;
@@ -164,31 +164,39 @@ test "rail toggle boxes mirror the prototype dimensions" {
 }
 
 test "rail width rides the tween between the token widths and lands on target" {
-    var reg: tween.Registry = .{};
+    var res: ha.sim.Resources = .{};
+    var u = uic.UiCtx.init(&res, testing.allocator, undefined);
+    defer u.deinit();
     const key: u64 = 0x5a11;
     const dur = tokens.dur_rail_s;
 
     // First appearance expanded: no animation, sits at the target.
-    reg.retarget(key, targetWidth(false), dur);
-    try testing.expectApproxEqAbs(@as(f32, 252), reg.value(key, targetWidth(false)), 1e-3);
+    u.beginFrame();
+    tween.retarget(&u, key, targetWidth(false), dur);
+    try testing.expectApproxEqAbs(@as(f32, 252), tween.value(&u, key, targetWidth(false)), 1e-3);
 
-    // Toggle to collapsed: rides from 252 toward 36 over the duration.
-    reg.retarget(key, targetWidth(true), dur);
-    reg.advance(dur / 2);
-    const mid = reg.value(key, targetWidth(true));
+    // Toggle to collapsed: rides from 252 toward 36 over the duration, half of it a frame.
+    tween.retarget(&u, key, targetWidth(true), dur);
+    res.time.real_dt = dur / 2;
+    u.endFrame();
+    u.beginFrame();
+    const mid = tween.value(&u, key, targetWidth(true));
     try testing.expect(mid < 252 and mid > 36); // mid-transition, between the two widths
-    reg.advance(dur / 2);
-    try testing.expectApproxEqAbs(@as(f32, 36), reg.value(key, targetWidth(true)), 1e-3); // landed
+    u.endFrame();
+    u.beginFrame();
+    try testing.expectApproxEqAbs(@as(f32, 36), tween.value(&u, key, targetWidth(true)), 1e-3); // landed
 }
 
 test "reduced motion snaps the rail width instantly (no transition)" {
-    var reg: tween.Registry = .{};
-    reg.setPolicy(.{ .reduced_motion = true });
+    var res: ha.sim.Resources = .{ .reduced_motion = true };
+    var u = uic.UiCtx.init(&res, testing.allocator, undefined);
+    defer u.deinit();
+    u.beginFrame();
     const key: u64 = 0x5a12;
-    reg.retarget(key, targetWidth(false), tokens.dur_rail_s);
-    reg.retarget(key, targetWidth(true), tokens.dur_rail_s);
-    // Snapped: already at collapsed with no advance.
-    try testing.expectApproxEqAbs(@as(f32, 36), reg.value(key, targetWidth(true)), 1e-3);
+    tween.retarget(&u, key, targetWidth(false), tokens.dur_rail_s);
+    tween.retarget(&u, key, targetWidth(true), tokens.dur_rail_s);
+    // Snapped: already at collapsed with no time passed.
+    try testing.expectApproxEqAbs(@as(f32, 36), tween.value(&u, key, targetWidth(true)), 1e-3);
 }
 
 test "distinct rails keep separate collapse memory; force_collapsed overrides only its key" {

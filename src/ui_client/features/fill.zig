@@ -15,6 +15,6 @@ pub const Payload = ?cb.Color;
 pub fn draw(u: *UiCtx, node: *Node, c: cb.Color, opacity: f32) void {
     const r = paint.full(node) orelse return;
     const col = paint.applyOpacity(c, opacity); // subtree dimming
-    u.res.platform.renderer.setDrawColor(.{ .r = col.r, .g = col.g, .b = col.b, .a = col.a }) catch return;
-    u.res.platform.renderer.renderFillRect(paint.frect(r)) catch return;
+    u.res.renderer.setDrawColor(.{ .r = col.r, .g = col.g, .b = col.b, .a = col.a }) catch return;
+    u.res.renderer.renderFillRect(paint.frect(r)) catch return;
 }

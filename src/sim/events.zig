@@ -1,7 +1,7 @@
 //! The simulation's events: the store's namespace (`ecs.Events(@This(), ReaderId)`, held on
 //! `sim.Resources.events`). Every public struct here is an event, plain fixed-size data: it names
 //! an agent by its entity, a good or a building by its tag (`ecs.Tag`), a recipe by its id held
-//! inline (`kernel/text.zig`'s `Id`), and an amount by number.
+//! inline (`kernel/text.zig`'s `Id`), an amount by number, and a web address by its bytes.
 //!
 //! A system writes an event through an `EventWriter(T)` param and reads one through an
 //! `EventReader(T, id)` param. The UI, the host and the developer's harnesses run outside the
@@ -13,7 +13,6 @@
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
 const log = @import("./kernel/log.zig");
-const Band = @import("./res.zig").Band;
 const GameState = @import("./state.zig").GameState;
 const Id = @import("./kernel/text.zig").Id;
 const Tag = @import("./ecs.zig").Tag;
@@ -54,7 +53,7 @@ const Receipt = struct {
 };
 
 /// Every reader the simulation runs
-pub const ReaderId = enum { actions, generators, ration, run, save, load, debug, reload, holdings, log };
+pub const ReaderId = enum { actions, generators, ration, run, save, slots, load, debug, reload, holdings, log };
 
 // —— the run ——————————————————————————————————————————————————————————————————————
 
@@ -82,7 +81,6 @@ pub const ActionCancelConfirmed = struct { entity: Entity, recipe: Id, refund: R
 pub const ActionBegun = struct {
     entity: Entity,
     doing: comp.Busy.Doing,
-    weary: bool = false,
     energy: f32 = 0,
     paid: Receipt = .{},
 };
@@ -117,9 +115,66 @@ pub const GoodBroke = struct { agent: Entity, good: Tag };
 // —— the body —————————————————————————————————————————————————————————————————————
 
 pub const RationSet = struct { agent: Entity, rate: f32 };
-pub const BandCrossed = struct { agent: Entity, from: Band, to: Band };
+/// `agent`'s condition moved, as the `condition` system found it: from where it was to where its
+/// vigor now puts it.
+pub const ConditionChanged = struct { agent: Entity, from: comp.Condition, to: comp.Condition };
 pub const FoodRanOut = struct { agent: Entity };
 pub const Died = struct { agent: Entity };
+
+// —— what the UI asks of the app ——————————————————————————————————————————————————
+
+/// The game should close: the title's Quit writes it. The host loop hears it and ends
+/// (`main.zig`); no system reads it.
+pub const AppQuit = struct {};
+
+/// A link asks for a web address to be opened in the system's browser
+/// (`pages/templates/web_link.zig`). The host loop hears it and opens the address (`main.zig`);
+/// no system reads it, and a page never opens one itself. The address is held inline,
+/// zero-terminated.
+pub const UrlOpen = struct {
+    /// The longest address one holds, in bytes.
+    pub const capacity = 127;
+
+    bytes: [capacity + 1]u8 = @splat(0),
+    len: u8 = 0,
+
+    /// The event for `address`, or null for one longer than `capacity`.
+    pub fn of(address: []const u8) ?UrlOpen {
+        if (address.len > capacity) return null;
+        var ev = UrlOpen{ .len = @intCast(address.len) };
+        @memcpy(ev.bytes[0..address.len], address);
+        return ev;
+    }
+
+    /// The address.
+    pub fn url(self: *const UrlOpen) [:0]const u8 {
+        return self.bytes[0..self.len :0];
+    }
+};
+
+/// A line the UI asks the screen reader to speak, politely (a new log line, the activity
+/// strip's change of state). The frame driver hears it after the build and queues it for the
+/// accessibility bridge (`ui_client/frame.zig`); no system reads it. The text is held inline.
+pub const TextAnnounce = struct {
+    /// The longest text one holds, in bytes: a log line's.
+    pub const capacity = log.max_len;
+
+    len: u16 = 0,
+    bytes: [capacity]u8 = @splat(0),
+
+    /// The event for `text`, or null for one longer than `capacity`.
+    pub fn of(text: []const u8) ?TextAnnounce {
+        if (text.len > capacity) return null;
+        var ev = TextAnnounce{ .len = @intCast(text.len) };
+        @memcpy(ev.bytes[0..text.len], text);
+        return ev;
+    }
+
+    /// What to speak.
+    pub fn slice(self: *const TextAnnounce) []const u8 {
+        return self.bytes[0..self.len];
+    }
+};
 
 // —— the developer's poke —————————————————————————————————————————————————————————
 
@@ -127,7 +182,7 @@ pub const Died = struct { agent: Entity };
 /// `systems/debug.zig`'s `poke`. The template audit harness (`pages/debug_page.zig`) samples a
 /// template through it and the fixture harness (`pages/fixture.zig`) seeds a whole screen state.
 /// Never refused. A variant sets one thing of `agent`, or, where its doc says *the run*, the run as
-/// a whole (`Sim`, the state), and reads `agent` for nothing.
+/// a whole (its clock, its log, the state), and reads `agent` for nothing.
 pub const DebugPoke = struct {
     /// One line `log_line` appends to the run's log: `text[0..len]` in `tone`, stamped at in-game
     /// `day` (from 1) and `hour` of that day.
@@ -168,7 +223,7 @@ pub const DebugPoke = struct {
         attach: struct { building: Entity, slot: ?u8 },
         /// The agent's body at work on `doing` at quality 1, the fraction `left` of it to do.
         busy: struct { doing: comp.Busy.Doing, left: f32 },
-        /// The run: its clock at the start of in-game day `day` (from 1), `Sim.elapsed` and the
+        /// The run: its clock at the start of in-game day `day` (from 1), `Time.elapsed` and the
         /// log's `now`.
         day: u32,
         /// The run: its log replaced by an empty one, the count of lines pushed with it, the
@@ -176,8 +231,6 @@ pub const DebugPoke = struct {
         clear_log,
         /// The run: one line appended to its log.
         log_line: LogLine,
-        /// The run: the settlement's population stand-in.
-        population: f32,
         /// The run: state `state` requested, as a transition the next tick applies with its
         /// `on_enter` set.
         state: GameState,
@@ -203,6 +256,16 @@ test "a receipt keeps its lines in order, sums them, and drops a line past its c
     try testing.expectEqual(@as(f32, 3.5), r.total());
     for (0..Receipt.capacity) |_| r.add(.Fish, 1);
     try testing.expectEqual(@as(u8, Receipt.capacity), r.len);
+}
+
+test "UrlOpen holds an address inline, zero-terminated, and refuses one too long" {
+    const ev = UrlOpen.of("https://0rwx.com/").?;
+    try testing.expectEqualStrings("https://0rwx.com/", ev.url());
+    try testing.expectEqual(@as(u8, 0), ev.url().ptr[ev.url().len]);
+    try testing.expect(std.meta.eql(ev, UrlOpen.of("https://0rwx.com/").?));
+    const long: [UrlOpen.capacity + 1]u8 = @splat('a');
+    try testing.expect(UrlOpen.of(&long) == null);
+    try testing.expectEqual(@as(usize, UrlOpen.capacity), UrlOpen.of(long[0..UrlOpen.capacity]).?.url().len);
 }
 
 test "two receipts with the same lines are equal" {

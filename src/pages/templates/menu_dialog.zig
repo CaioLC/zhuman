@@ -1,15 +1,15 @@
 //! `menu_dialog` — the session menu (`menu.html`) on the shared `dialog_frame`: the menu list
 //! (Continue, Save, Load, Settings, Quit to menu), the save and load slot list, the shared
 //! settings panel, and the quit and overwrite confirmations. Opening pauses the simulation
-//! (`MenuState.show`); Continue, × and Escape on the menu screen resume it. Escape on a
+//! (`MenuOpen.show`); Continue, × and Escape on the menu screen resume it. Escape on a
 //! sub-screen steps back: to the save list from the overwrite confirmation, to the menu from the
 //! rest. Quitting and saving over a filled slot are the destructive choices, so they are the two
 //! that confirm.
 //!
 //! A click on an empty save slot or a filled load slot asks for the save or the load, writing
 //! `RunSave` or `RunLoad`; a click on a filled save slot opens the overwrite confirmation, whose
-//! OVERWRITE asks for the save. The next tick carries it out, and the host, hearing its outcome,
-//! leaves the flash the menu screen shows. While the curtain is open no save is asked for: the
+//! OVERWRITE asks for the save. The next tick carries it out, and the page build, hearing its
+//! outcome, leaves the flash the menu screen shows. While the curtain is open no save is asked for: the
 //! flash says it cannot be made now. With no saves folder every slot is disabled and the footer
 //! says why.
 
@@ -19,9 +19,11 @@ const uic = ha.ui_client;
 const style = uic.style;
 const Style = style.Style;
 const El = uic.elements.El;
-const res_mod = ha.host;
-const Screen = res_mod.MenuScreen;
+const Resources = ha.sim.Resources;
+const MenuState = uic.screens.MenuState;
+const Screen = uic.screens.MenuScreen;
 const Summary = ha.sim.formats.save_file.Summary;
+const SaveSlots = ha.sim.formats.save_file.SaveSlots;
 
 const modal_mod = @import("./modal.zig");
 const frame_mod = @import("./dialog_frame.zig");
@@ -37,7 +39,7 @@ const settings_width: f32 = 540;
 /// The dialog's widths this frame: `min(620px, 100vw - 28px)`, its inner lane, and the settings
 /// panel's 540px held inside that lane.
 fn dims(ctx: *uic.UiCtx) struct { w: f32, inner: f32, settings: f32 } {
-    const w = @min(width, ctx.res.view.metrics.terminal.w - 28);
+    const w = @min(width, ctx.inner.metrics.terminal.w - 28);
     const inner = w - 2 * frame_mod.pad_x;
     return .{ .w = w, .inner = inner, .settings = @min(settings_width, inner) };
 }
@@ -84,18 +86,18 @@ fn title(screen: Screen) []const u8 {
     };
 }
 
-/// Whether there is a saves folder to save to and load from (`sim.Resources.saves_dir`).
-fn savesOpen(res: *const res_mod.Resources) bool {
-    return res.game.saves_dir != null;
+/// Whether there is a saves folder to save to and load from (`sim.Resources.io.saves_dir`).
+fn savesOpen(res: *const Resources) bool {
+    return res.io.saves_dir != null;
 }
 
-fn footerNote(menu: *const res_mod.MenuState, open: bool) []const u8 {
+fn footerNote(menu: *const MenuState, open: bool) []const u8 {
     const unavailable = "Saving is unavailable: the save folder could not be opened.";
     return switch (menu.screen) {
         .menu => menu.flash() orelse "Escape resumes. The simulation is frozen while this is open.",
         .save => if (!open) unavailable else "Saving writes the settlement as it stands at this moment.",
         .load => if (!open) unavailable else "Loading discards the settlement in progress.",
-        .settings => "Difficulty applies from the next day onward.",
+        .settings => "Difficulty applies at once.",
         .quit, .overwrite => "",
     };
 }
@@ -144,9 +146,9 @@ pub const slot_what = Style{ .ink = .fg, .on = &.{.{ .when = .disabled, .ink = .
 pub const slot_verb = Style{ .ink = .acc, .on = &.{.{ .when = .disabled, .ink = .line2 }} };
 
 /// The slot list. A click asks for the save or the load and returns to the menu screen, where the
-/// host's flash reports the outcome; a click on a filled slot while saving opens the overwrite
+/// flash reports the outcome; a click on a filled slot while saving opens the overwrite
 /// confirmation instead.
-fn slotsScreen(parent: El, menu: *res_mod.MenuState, saves: *const res_mod.SaveSlots, saving: bool) !void {
+fn slotsScreen(parent: El, menu: *MenuState, saves: *const SaveSlots, saving: bool) !void {
     if (try backHead(parent)) {
         menu.screen = .menu;
         return;
@@ -160,31 +162,30 @@ fn slotsScreen(parent: El, menu: *res_mod.MenuState, saves: *const res_mod.SaveS
             menu.screen = .overwrite;
             continue;
         }
-        ask(parent.ctx, saving, at);
+        ask(parent.ctx, menu, saving, at);
     }
 }
 
 /// Ask for a save to, or a load from, slot `at` and return to the menu screen. While the curtain
 /// is open no save is asked for, since the run behind it has crossed into the next act and is
 /// held still; the flash says it cannot be made now.
-fn ask(ctx: *uic.UiCtx, saving: bool, at: u8) void {
-    const menu = &ctx.res.menu;
+fn ask(ctx: *uic.UiCtx, menu: *MenuState, saving: bool, at: u8) void {
     menu.flash_len = 0;
     menu.overwrite_slot = null;
     menu.screen = .menu;
     if (!saving) {
-        _ = ctx.res.game.events.writer(ha.sim.events.RunLoad).push(.{ .slot = at });
-    } else if (ctx.res.curtain.open) {
-        menu.setFlash(res_mod.SaveSlots.cannot_save);
+        _ = ctx.res.events.writer(ha.sim.events.RunLoad).push(.{ .slot = at });
+    } else if (ctx.inner.session.curtain.open) {
+        menu.setFlash(MenuState.cannot_save);
     } else {
-        _ = ctx.res.game.events.writer(ha.sim.events.RunSave).push(.{ .slot = at });
+        _ = ctx.res.events.writer(ha.sim.events.RunSave).push(.{ .slot = at });
     }
 }
 
 /// The slot the overwrite screen asks about: `overwrite_slot` while it names a filled slot that
 /// can still be saved to, else null (the state has gone stale and the save list shows instead).
-fn overwriteSlot(res: *const res_mod.Resources) ?u8 {
-    const at = res.menu.overwrite_slot orelse return null;
+fn overwriteSlot(res: *const Resources, menu: *const MenuState) ?u8 {
+    const at = menu.overwrite_slot orelse return null;
     if (!savesOpen(res) or at >= res.saves.slots.len or res.saves.slots[at] == null) return null;
     return at;
 }
@@ -193,7 +194,7 @@ const OverwriteChoice = enum { none, overwrite, cancel };
 
 /// `Slot n holds <what it holds>.` over OVERWRITE and CANCEL. Slot `at` is filled
 /// (`overwriteSlot`).
-fn overwriteScreen(parent: El, saves: *const res_mod.SaveSlots, at: u8) !OverwriteChoice {
+fn overwriteScreen(parent: El, saves: *const SaveSlots, at: u8) !OverwriteChoice {
     const ctx = parent.ctx;
     const copy_style = Style{ .font = 12, .ink = .fg };
     const s = saves.slots[at].?;
@@ -214,7 +215,7 @@ fn overwriteScreen(parent: El, saves: *const res_mod.SaveSlots, at: u8) !Overwri
 
 const QuitChoice = enum { none, quit, save_first, cancel };
 
-fn quitScreen(parent: El, saves: *const res_mod.SaveSlots, session: Session) !QuitChoice {
+fn quitScreen(parent: El, saves: *const SaveSlots, session: Session) !QuitChoice {
     const ctx = parent.ctx;
     const copy_style = Style{ .font = 12, .ink = .fg };
 
@@ -240,9 +241,20 @@ fn quitScreen(parent: El, saves: *const res_mod.SaveSlots, session: Session) !Qu
     return .none;
 }
 
+/// The root id the router builds the session menu under (`pages/root.zig`'s `withMenu`).
+pub const session_id = "session_menu";
+
+/// The state of the menu whose root is `id`: its sub-screen, the slot its overwrite screen asks
+/// about, and its flash. It is on the dialog's root, so it is reachable before the dialog is
+/// built this frame and gone a frame after the dialog stops being built.
+pub fn state(ctx: *uic.UiCtx, id: []const u8) *MenuState {
+    return uic.rootState(ctx, id, uic.UiState.MenuState);
+}
+
 pub fn menu_dialog(ctx: *uic.UiCtx, id: []const u8, session: Session) !Result {
-    const menu = &ctx.res.menu;
-    const pending = overwriteSlot(ctx.res);
+    // The one `MenuState` in its pool, so the pointer holds through the build.
+    const menu = state(ctx, id);
+    const pending = overwriteSlot(ctx.res, menu);
     if (menu.screen == .overwrite and pending == null) menu.screen = .save;
     const shown = menu.screen;
     const frame = try frame_mod.dialog_frame(ctx, .{
@@ -300,7 +312,7 @@ pub fn menu_dialog(ctx: *uic.UiCtx, id: []const u8, session: Session) !Result {
             .none => {},
         },
         .overwrite => switch (try overwriteScreen(screen_box, &ctx.res.saves, pending.?)) {
-            .overwrite => ask(ctx, true, pending.?),
+            .overwrite => ask(ctx, menu, true, pending.?),
             .cancel => menu.screen = .save,
             .none => {},
         },
@@ -318,6 +330,9 @@ pub fn menu_dialog(ctx: *uic.UiCtx, id: []const u8, session: Session) !Result {
     if (outcome.back) menu.screen = if (shown == .overwrite) .save else .menu;
     // Escape on the menu screen closes the dialog: that is a resume, as the footer says.
     if (outcome.closed and !quit) resumed = true;
+    // The closing frame forgets what the menu showed, so one that reopens next frame opens on
+    // the menu screen with no note.
+    if (resumed or quit) menu.* = .{};
 
     return .{ .root = frame.modal.root, .resumed = resumed, .quit = quit, .changed = changed };
 }

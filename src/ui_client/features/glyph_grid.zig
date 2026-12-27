@@ -41,7 +41,7 @@ pub fn attach(ctx: *UiCtx, node: *Node, cells: *const Cells, palette: []const cb
     st.cells = cells.*;
     st.palette_len = @intCast(@min(palette.len, State.palette_cap));
     @memcpy(st.palette[0..st.palette_len], palette[0..st.palette_len]);
-    st.px = @import("../type.zig").toDevice(logical_px, ctx.res.view.scale);
+    st.px = @import("../type.zig").toDevice(logical_px, ctx.inner.metrics.dpi_scale);
 
     st.cell_w = advance(ctx, st.px);
     st.cell_h = st.px * line_em;
@@ -54,7 +54,7 @@ pub fn attach(ctx: *UiCtx, node: *Node, cells: *const Cells, palette: []const cb
 
 /// The font's advance at `px`, the width of a cell. Zero when the font cannot be had.
 fn advance(ctx: *UiCtx, px: f32) f32 {
-    const f = ctx.res.platform.font.at(px) catch return 0;
+    const f = ctx.res.font.at(px) catch return 0;
     const w, _ = f.getStringSize("M") catch return 0;
     return @floatFromInt(w);
 }
@@ -69,8 +69,8 @@ pub fn draw(u: *UiCtx, node: *Node, _: cb.GlyphGrid, opacity: f32) void {
     // The glyph textures belong to one size, one rasterizer and one renderer. A new size or
     // TEXT setting frees them; a renderer reset has already destroyed them, so they are
     // dropped unfreed.
-    const generation = u.res.platform.generation;
-    const smooth = u.res.view.text_smooth;
+    const generation = u.res.renderer_generation;
+    const smooth = (u.res.settings.text == .smooth);
     if (st.tex_generation != generation) {
         st.abandonGlyphs();
     } else if (st.tex_px != st.px or st.tex_smooth != smooth) {
@@ -80,7 +80,7 @@ pub fn draw(u: *UiCtx, node: *Node, _: cb.GlyphGrid, opacity: f32) void {
     st.tex_px = st.px;
     st.tex_smooth = smooth;
 
-    const f = u.res.platform.font.at(st.px) catch return;
+    const f = u.res.font.at(st.px) catch return;
     const x0 = @floor(r.x);
     const y0 = @floor(r.y);
     const cols: usize = st.cells.cols;
@@ -100,7 +100,7 @@ pub fn draw(u: *UiCtx, node: *Node, _: cb.GlyphGrid, opacity: f32) void {
             .w = g.w,
             .h = g.h,
         };
-        u.res.platform.renderer.renderTexture(tex, null, paint.frect(dst)) catch {};
+        u.res.renderer.renderTexture(tex, null, paint.frect(dst)) catch {};
     }
 }
 
@@ -120,7 +120,7 @@ fn glyph(u: *UiCtx, st: *State, f: sdl.ttf.Font, cp: u16) ?*State.Glyph {
     var surface = (if (st.tex_smooth) f.renderTextBlended(buf[0..n], white) else f.renderTextSolid(buf[0..n], white)) catch return g;
     defer surface.deinit();
     if (st.tex_smooth) text.liftCoverage(surface);
-    const tex = u.res.platform.renderer.createTextureFromSurface(surface) catch return g;
+    const tex = u.res.renderer.createTextureFromSurface(surface) catch return g;
     tex.setBlendMode(.blend) catch {};
     const w, const h = f.getStringSize(buf[0..n]) catch {
         tex.deinit();

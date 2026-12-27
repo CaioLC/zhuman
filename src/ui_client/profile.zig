@@ -201,9 +201,9 @@ pub const FrameCapture = struct {
         return .{ .timings = timings, .state = state };
     }
 
-    fn isEnabled(self: *FrameCapture, res: *const @import("../host.zig").Resources) bool {
+    fn isEnabled(self: *FrameCapture, res: *const @import("../sim/res.zig").Resources) bool {
         if (self.enabled) |on| return on;
-        const on = requestedFromEnv(res.env(env_var_name));
+        const on = requestedFromEnv(if (res.environ) |map| map.get(env_var_name) else null);
         self.enabled = on;
         return on;
     }

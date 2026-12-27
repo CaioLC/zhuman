@@ -1,12 +1,13 @@
 //! `save_file` — a saved run: the shape of its file, and the file written and read as ZON.
 //!
-//! A `Save` holds the world, `Sim` and the state as ZON, one `AgentSave` record per live entity
-//! that is no holding. Goods, buildings and work are saved by name or recipe id, so a save
-//! survives a roster edit.
+//! A `Save` holds the world, the run's resources (its clock, its log, the stream of chance, the
+//! difficulty) and the state as ZON, one `AgentSave` record per live entity that is no holding.
+//! Goods, buildings and work are saved by name or recipe id, so a save survives a roster edit.
 //!
-//! A component or `Sim` field this file does not name is a compile error, so neither is forgotten.
-//! File IO goes through the `std.Io.Dir` the caller passes; `systems/save.zig` makes the run a
-//! `Save` and a `Save` the run.
+//! A component or a resource group this file does not name is a compile error, so neither is
+//! forgotten. File IO goes through the `std.Io.Dir` the caller passes; `systems/save.zig` makes
+//! the run a `Save` and a `Save` the run. `saves` names the slots' files; `SaveSlots` is what each
+//! holds.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -16,7 +17,6 @@ const logmod = @import("../kernel/log.zig");
 const GameState = @import("../state.zig").GameState;
 
 const Allocator = std.mem.Allocator;
-const Sim = res_mod.Sim;
 
 /// The shape's version: what a capture writes.
 pub const version: u32 = 6;
@@ -47,11 +47,33 @@ const holding = .{ comp.Owner, comp.GeneratorRun };
 /// What a definition's `.attr` sets on a holding: not saved, and spawned again from the roster on
 /// load.
 const defined = .{ comp.Food, comp.Biomass, comp.Fiber, comp.Fuel, comp.Metal, comp.Minerals, comp.Coin, comp.Decay, comp.Wear, comp.Milestone, comp.WaterC, comp.Generator };
-/// Not saved: `Holdings` is rebuilt from the owned goods every tick (`systems/holdings.zig`).
-const excluded = .{comp.Holdings};
+/// Not saved: `Holdings` is rebuilt from the owned goods every tick (`systems/holdings.zig`), and
+/// `Condition` is what the vigor says (`systems/condition.zig`).
+const excluded = .{ comp.Holdings, comp.Condition };
 
-/// The fields of `Sim` the save holds; `log` among them, as lines.
-const sim_fields = .{ "elapsed", "log", "tutorial_done", "prng", "population", "difficulty" };
+/// The resource groups the save holds, in `SimSave` and `Save.state`: the clock of `time`, `log`
+/// as lines, `random`'s stream, the difficulty of `settings`, and the state `states` is in.
+const saved_groups = .{ "time", "log", "random", "settings", "states" };
+/// The ones it does not: the tuning and the roster are the build's, the doors to the disk the
+/// host's, the slot list what the saves folder holds, the events a frame's, and the rest the
+/// device's, the launch's and a frame's.
+const unsaved_groups = .{ "config", "catalog", "io", "saves", "events" } ++
+    .{ "font", "renderer", "window", "icons", "renderer_generation", "demo", "dev", "environ", "reduced_motion" } ++
+    .{ "input", "cursor" };
+
+/// The save slots: `slot_count` files in the saves folder (`Io.saves_dir`), one run each.
+/// `systems/save.zig` writes and reads them (`RunSave`, `RunLoad`) and lists what each holds
+/// (`SaveSlots`).
+pub const saves = struct {
+    pub const slot_count = 3;
+
+    const files = [slot_count][]const u8{ "slot1.zon", "slot2.zon", "slot3.zon" };
+
+    /// The file of slot `i` in the saves folder.
+    pub fn slotFile(i: usize) []const u8 {
+        return files[i];
+    }
+};
 
 fn named(comptime T: type) bool {
     inline for (plain) |p| if (p[1] == T) return true;
@@ -69,10 +91,12 @@ comptime {
     for (@typeInfo(tags).@"struct".decl_names) |name| {
         if (@sizeOf(@field(tags, name)) != 0) @compileError("the tag " ++ name ++ " carries data a save would lose");
     }
-    for (@typeInfo(Sim).@"struct".field_names) |name| {
+    // Every field's name against every group's, a character at a time.
+    @setEvalBranchQuota(20_000);
+    for (@typeInfo(res_mod.Resources).@"struct".field_names) |name| {
         var found = false;
-        for (sim_fields) |f| found = found or std.mem.eql(u8, f, name);
-        if (!found) @compileError("save_file.zig does not name the field Sim." ++ name);
+        for (saved_groups ++ unsaved_groups) |f| found = found or std.mem.eql(u8, f, name);
+        if (!found) @compileError("save_file.zig does not name the resource group Resources." ++ name ++ ": add it to saved_groups or unsaved_groups");
     }
 }
 
@@ -193,15 +217,16 @@ pub const EncounterSave = struct {
     level: []const i8 = &.{},
 };
 
+/// The run's resources: `Time.elapsed`, the stream of `Random`, the `Log` and the difficulty.
 pub const SimSave = struct {
     elapsed: f32,
-    tutorial_done: bool,
     /// The Xoshiro256 state.
     prng: [4]u64,
-    population: f32,
-    /// An older file's passerby, its list of the buildings a run had announced within reach, its
-    /// Coin Merchant visit and its Exchange: a load passes over them, and a capture never writes
-    /// them.
+    /// An older file's tutorial flag, its population stand-in, its passerby, its list of the
+    /// buildings a run had announced within reach, its Coin Merchant visit and its Exchange: a
+    /// load passes over them, and a capture never writes them.
+    tutorial_done: ?bool = null,
+    population: ?f32 = null,
     encounter: ?EncounterSave = null,
     reach_seen: ?[]const []const u8 = null,
     merchant: ?MerchantSave = null,
@@ -210,8 +235,8 @@ pub const SimSave = struct {
     /// never writes it.
     neighbours: ?NeighboursSave = null,
     log: LogSave,
-    /// The run's active difficulty; a file written before it loads as temperate, the terms
-    /// every run had then.
+    /// The run's difficulty; a file written before it loads as temperate, the terms every run
+    /// had then.
     difficulty: res_mod.Difficulty = .temperate,
 };
 
@@ -304,12 +329,21 @@ pub fn actOf(state: GameState) u8 {
 }
 
 pub fn summary(s: *const Save, cfg: *const res_mod.Config) Summary {
-    const act = actOf(s.state);
     return .{
-        .act = act,
+        .act = actOf(s.state),
         .day = 1 + std.math.lossyCast(u32, s.sim.elapsed / cfg.secs_per_day),
-        .people = if (act >= 2) std.math.lossyCast(u32, s.sim.population) else 1,
+        .people = people(s),
     };
+}
+
+/// How many people a save holds: its records that carry a vigor and are not dead, as
+/// `queries/agg.zig`'s `population` counts the world's.
+fn people(s: *const Save) u32 {
+    var n: u32 = 0;
+    for (s.agents) |a| {
+        if (a.vigor != null and std.mem.indexOfScalar(Tag, a.tags, .Dead) == null) n += 1;
+    }
+    return n;
 }
 
 /// `read` then `summary`; null on any error.
@@ -318,6 +352,29 @@ pub fn peek(io: std.Io, dir: std.Io.Dir, sub_path: []const u8, gpa: Allocator, c
     defer loaded.deinit();
     return summary(&loaded.save, cfg);
 }
+
+/// The slot list, a resource group (`Resources.saves`): what each slot's file holds. The
+/// `list_slots` system writes it from the saves folder (`systems/save.zig`); the UI reads it.
+pub const SaveSlots = struct {
+    /// What each slot's file holds, null for an empty slot.
+    slots: [saves.slot_count]?Summary = @splat(null),
+    /// Whether the saves folder has been read.
+    listed: bool = false,
+
+    /// The filled slot with the latest day, if any.
+    pub fn latest(self: *const SaveSlots) ?usize {
+        var best: ?usize = null;
+        var best_day: u32 = 0;
+        for (self.slots, 0..) |slot, i| {
+            const s = slot orelse continue;
+            if (best == null or s.day > best_day) {
+                best = i;
+                best_day = s.day;
+            }
+        }
+        return best;
+    }
+};
 
 // ============================ Tests =====================================================
 
@@ -332,4 +389,13 @@ test "a file of another version is refused; garbage is a parse error" {
     try testing.expectError(error.ParseZon, read(testing.io, tmp.dir, "junk.zon", testing.allocator));
     try testing.expect(peek(testing.io, tmp.dir, "junk.zon", testing.allocator, &.{}) == null);
     try testing.expect(peek(testing.io, tmp.dir, "missing.zon", testing.allocator, &.{}) == null);
+}
+
+test "SaveSlots.latest is the filled slot with the latest day" {
+    var list = SaveSlots{};
+    try testing.expectEqual(@as(?usize, null), list.latest());
+    list.slots[2] = .{ .act = 1, .day = 4, .people = 1 };
+    try testing.expectEqual(@as(?usize, 2), list.latest());
+    list.slots[0] = .{ .act = 2, .day = 9, .people = 3 };
+    try testing.expectEqual(@as(?usize, 0), list.latest());
 }

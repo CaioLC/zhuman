@@ -11,6 +11,9 @@ const cursor = @import("cursor.zig");
 const draw = @import("draw.zig");
 const measure = @import("measure.zig");
 const route = @import("route.zig");
+const a11y = @import("a11y.zig");
+const semantics = @import("semantics.zig");
+const TextAnnounce = @import("../sim/events.zig").TextAnnounce;
 const tree = @import("tree.zig");
 
 pub const UiCtx = cb.UiCtx;
@@ -47,6 +50,17 @@ pub const Driver = struct {
     router: route.Router,
     /// The host's I/O; its monotonic clock times the five passes.
     io: std.Io,
+    /// The accessibility bridge: after each frame it takes the semantic snapshot the build
+    /// published and the announcements queued for it, and hands them to its platform provider.
+    /// The default provider is the inert `NoopProvider`: there is no Windows UIA screen-reader
+    /// tree (`zig-sdl3` 0.2.3 exposes no `WM_GETOBJECT` hook), and the bridge's capability
+    /// report says so. A host with a real provider sets this field after `init`.
+    a11y: a11y.Bridge = a11y.Bridge.init(a11y.NoopProvider.instance()),
+    /// The bridge's inbox: the polite queue the heard `TextAnnounce` events go into, which
+    /// drops a line identical to the last and refuses one past its capacity.
+    announcements: semantics.AnnouncementChannel = .{},
+    /// The driver's cursor on `TextAnnounce`: past the last one it heard.
+    announces_heard: u64 = 0,
 
     pub fn init(ui_ctx: *UiCtx, arena: *std.heap.ArenaAllocator, io: std.Io, platform: route.Platform) Driver {
         return .{ .ui = ui_ctx, .arena = arena, .io = io, .router = route.Router.init(ui_ctx, platform) };
@@ -74,8 +88,8 @@ pub const Driver = struct {
         // Begin: open the frame and every per-build registry; last frame's tree dies here.
         u.beginFrame();
         res.cursor.beginFrame();
-        res.commands.beginBuild();
-        res.semantics.beginBuild();
+        u.inner.commands.beginBuild();
+        u.inner.semantics.beginBuild();
         _ = self.arena.reset(.retain_capacity);
 
         // Build.
@@ -98,7 +112,7 @@ pub const Driver = struct {
         sample.stamping = clock.now() -| stamp_start;
         // Geometry is re-stamped at the current size: the resize guard may lift.
         self.router.geometryStamped();
-        self.router.scale = res.view.scale;
+        self.router.scale = u.inner.metrics.dpi_scale;
 
         // Draw: trees in list order, so later ones (overlays) land on top.
         if (host.present) |present| {
@@ -111,16 +125,23 @@ pub const Driver = struct {
         if (host.present) |present| try present.show(host.user);
 
         // End: prune pools and slots, repair focus/capture, clear transient flags, then
-        // publish the command and semantic registries and let the accessibility bridge
-        // consume the just-published snapshot.
+        // publish the command and semantic registries, hear what the build asked the screen
+        // reader to say, and let the accessibility bridge consume the just-published snapshot.
         u.endFrame();
-        res.commands.endBuild();
-        res.semantics.endBuild();
-        res.a11y.poll(
-            res.semantics.snapshot(),
-            res.semantics.snapshotOverflow(),
-            res.semantics.snapshotFieldRefused(),
-            &res.announcements,
+        u.inner.commands.endBuild();
+        u.inner.semantics.endBuild();
+        self.hearAnnouncements();
+        self.a11y.poll(
+            u.inner.semantics.snapshot(),
+            u.inner.semantics.snapshotOverflow(),
+            u.inner.semantics.snapshotFieldRefused(),
+            &self.announcements,
         );
+    }
+
+    /// Queue the `TextAnnounce` events written since the last look for the bridge, in order.
+    pub fn hearAnnouncements(self: *Driver) void {
+        var heard = self.ui.res.events.readerAt(TextAnnounce, &self.announces_heard);
+        while (heard.next()) |ev| _ = self.announcements.announce(ev.slice());
     }
 };

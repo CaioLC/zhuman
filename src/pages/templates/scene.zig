@@ -110,7 +110,7 @@ pub const Scene = struct {
 };
 
 pub fn scene(ctx: *UiCtx, id: []const u8, opts: Options) !Scene {
-    const th = ctx.res.view.theme;
+    const th = ctx.inner.theme;
     const sh = try terminal_mod.terminal_with(ctx, id, .{ .max_h = screen_h, .scroll = false, .outline = th.line });
     sh.content.set(.{ .flow = .{ .dir = .column } }, .{});
 
@@ -125,7 +125,7 @@ pub fn scene(ctx: *UiCtx, id: []const u8, opts: Options) !Scene {
     for (opts.cell_links) |l| try cellLink(centre, &cells, l);
     // Indexed by `Ink`.
     const palette = [_]uic.Color{ th.bg, th.line, th.line2, th.dim, th.fg, th.acc, th.warn, th.danger };
-    const px = fitPx(ctx.res.view.metrics.terminal.w, opts.cells.cols);
+    const px = fitPx(ctx.inner.metrics.terminal.w, opts.cells.cols);
     _ = try centre.glyph_grid("grid", &cells, &palette, px, line_em);
     // Read after the links have consumed their clicks, so a click on one does not skip.
     const skip = stage.query().clicked;

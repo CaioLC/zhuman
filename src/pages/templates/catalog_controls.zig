@@ -114,7 +114,7 @@ pub fn sort_chips(parent: El, id: []const u8, name: []const u8, keys: []const So
         st.sort = out.sort;
         st.dir = out.dir;
     }
-    ctx.res.semantics.publish(uic.semantic.describeGroup(group, name, members[0..@min(keys.len, members.len)]));
+    ctx.inner.semantics.publish(uic.semantic.describeGroup(group, name, members[0..@min(keys.len, members.len)]));
     return out;
 }
 

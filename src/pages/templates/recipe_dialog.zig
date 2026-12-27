@@ -109,9 +109,9 @@ fn standing(a: std.mem.Allocator, running: bool, progress: f32) ![]const u8 {
 fn recipeRow(parent: El, world: *const World, e: Entity, set: *uic.TrackSet, rec: *const roster.Recipe, running: bool, progress: f32) !struct { clicked: bool, key: u64 } {
     const ctx = parent.ctx;
     const a = ctx.arena;
-    const cat = &ctx.res.game.catalog;
+    const cat = &ctx.res.catalog;
     const open = capital.gatesMet(world, e, cat, rec);
-    const verb = effects.terms(rec, ctx.res.game.sim.difficulty);
+    const verb = effects.terms(rec, ctx.res.settings.difficulty);
     const corner_text = if (open) try standing(a, running, progress) else "locked";
 
     const row = try parent.box(rec.id, .{
@@ -163,12 +163,12 @@ fn heldOf(world: *const World, e: Entity, cat: *const roster.Catalog, st: *const
 /// focused on the recipe running, else on the first.
 fn recipe_dialog_of(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity, held: Held) !Result {
     const a = ctx.arena;
-    const cat = &ctx.res.game.catalog;
-    const progress: f32 = if (views.generator(world, &ctx.res.game, held.building)) |q| views.cycleFraction(q) else 0;
+    const cat = &ctx.res.catalog;
+    const progress: f32 = if (views.generator(world, ctx.res, held.building)) |q| views.cycleFraction(q) else 0;
 
     const frame = try frame_mod.dialog_frame(ctx, .{
         .id = id,
-        .width = @min(width, ctx.res.view.metrics.terminal.w - 28),
+        .width = @min(width, ctx.inner.metrics.terminal.w - 28),
         .kicker = try a.print("GENERATOR \u{00B7} {s} \u{00B7} {d} RECIPES", .{ try std.ascii.allocUpperString(a, held.def.name), held.gen.v.len }),
         .title = try a.print("What should the {s} make?", .{held.def.name}),
     });
@@ -208,7 +208,7 @@ fn recipe_dialog_of(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity,
 /// recipes; null when it does not stand so. Opens focused on the recipe running, else on the
 /// first.
 pub fn recipe_dialog(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity, st: *const RecipeState) !?Result {
-    const held = heldOf(world, e, &ctx.res.game.catalog, st) orelse return null;
+    const held = heldOf(world, e, &ctx.res.catalog, st) orelse return null;
     return try recipe_dialog_of(ctx, id, world, e, held);
 }
 
@@ -218,13 +218,13 @@ pub fn recipe_dialog(ctx: *UiCtx, id: []const u8, world: *const World, e: Entity
 /// Returns the dialog's root while it stays open, for the page to list after its shell.
 pub fn recipe_overlay(ctx: *UiCtx, world: *const World, e: Entity, st: *RecipeState) !?*uic.Node {
     if (!st.open) return null;
-    const held = heldOf(world, e, &ctx.res.game.catalog, st) orelse {
+    const held = heldOf(world, e, &ctx.res.catalog, st) orelse {
         st.* = .{};
         return null;
     };
     const res = try recipe_dialog_of(ctx, "recipes", world, e, held);
     if (res.pick) |slot| if (held.running != slot) {
-        _ = ctx.res.game.events.writer(ha.sim.events.GeneratorAttach).push(.{ .agent = e, .building = held.building, .slot = slot });
+        _ = ctx.res.events.writer(ha.sim.events.GeneratorAttach).push(.{ .agent = e, .building = held.building, .slot = slot });
     };
     if (res.dismissed) st.* = .{};
     return if (st.open) res.root else null;

@@ -119,7 +119,7 @@ pub fn draw(u: *UiCtx, node: *Node, g: cb.Geometry, opacity: f32) void {
     // `renderGeometry` wants `[]const c_int` indices; our u16 fit, widened per call.
     var iout: [State.icap]c_int = undefined;
     for (idx, 0..) |ix, i| iout[i] = ix;
-    u.res.platform.renderer.renderGeometry(null, out[0..verts.len], iout[0..idx.len]) catch return;
+    u.res.renderer.renderGeometry(null, out[0..verts.len], iout[0..idx.len]) catch return;
 }
 
 // --- Conversions ------------------------------------------------------------------------

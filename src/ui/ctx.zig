@@ -1,9 +1,10 @@
 //! The UI context (`Ctx`): the per-frame builder state threaded through the UI.
 //!
-//! Holds the widget-state pools (persistent), a reference to the platform
-//! `Resources` (rendering + host `input`), and the per-frame arena (node tree).
+//! Holds the widget-state pools (persistent), a reference to what the host injects
+//! (`Res`: rendering + host `input`), the host binding's own state by value (`Inner`), and
+//! the per-frame arena (node tree).
 //! Parametrized over the state-type registry `StateNs`, the host interaction-flag
-//! type `IntFlags`, and the `Res` type so the generic `ui` module stays free of any
+//! type `IntFlags`, and the `Res` and `Inner` types so the generic `ui` module stays free of any
 //! game/platform imports — the concrete binding lives one layer up (`ui_client/ctx_binding.zig`).
 //! See `README.md` in this folder.
 
@@ -25,7 +26,7 @@ pub const HitTestFn = *const fn (rect: Rect, x: f32, y: f32) bool;
 /// neither the vocabulary nor the transient/latched policy. The host type must
 /// declare `pub const transient = [_][]const u8{ ... }` naming the fields the engine
 /// zeroes every frame (recomputed from input); fields not listed latch across frames.
-pub fn Ctx(comptime StateNs: type, comptime IntFlags: type, comptime Res: type) type {
+pub fn Ctx(comptime StateNs: type, comptime IntFlags: type, comptime Res: type, comptime Inner: type) type {
     const PoolsT = cache_mod.Pools(StateNs);
     const FlagEnum = std.meta.FieldEnum(IntFlags);
 
@@ -71,7 +72,12 @@ pub fn Ctx(comptime StateNs: type, comptime IntFlags: type, comptime Res: type) 
             hit_test_frame: u64 = 0,
         };
 
+        /// What the host injects from outside, held by pointer. The engine never reads it.
         res: *Res,
+        /// The host binding's own state, held by value: it lives and dies with the context.
+        /// `Inner` has a default for every field, so `init` leaves it at its defaults. The
+        /// engine never reads it; a host with nothing of its own passes `struct {}`.
+        inner: Inner = .{},
         gpa: std.mem.Allocator, // persistent — owns the pools
         arena: std.mem.Allocator, // per-frame — owns the node tree
         frame: u64,
@@ -492,7 +498,7 @@ const TestFlags = packed struct {
     active: bool = false,
     pub const transient = [_][]const u8{ "hovering", "pressed", "released", "wheel", "clicked" };
 };
-const TestCtx = Ctx(struct {}, TestFlags, u8);
+const TestCtx = Ctx(struct {}, TestFlags, u8, struct {});
 
 /// Give `k` a slot and stamp it at `r`, painted after everything stamped before it.
 fn tstamp(u: *TestCtx, k: u64, r: Rect, clip: ?Rect, parent: ?u64) void {

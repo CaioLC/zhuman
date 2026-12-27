@@ -44,8 +44,8 @@ const ShelterFixture = struct {
 };
 
 /// The published control named `name`, or null.
-fn controlNamed(res: *const ha.host.Resources, name: []const u8) ?uic.SemanticNode {
-    for (res.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
+fn controlNamed(ui: *const uic.UiCtx, name: []const u8) ?uic.SemanticNode {
+    for (ui.inner.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
     return null;
 }
 
@@ -59,10 +59,10 @@ test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and b
     var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
     defer fonts.deinit();
     var res = uic.replay.headlessResources();
-    res.platform.font = &fonts;
-    res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
-    defer res.game.catalog.deinit();
-    const cat = &res.game.catalog;
+    res.font = &fonts;
+    res.catalog = try roster.load(testing.allocator, roster.shipped, null);
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
     var w = try World.init(testing.allocator);
     defer w.deinit();
 
@@ -70,12 +70,12 @@ test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and b
     // the leaf bed) and its order, as wood, through the debug door.
     const e = w.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     const shelter = roster.raised_by(cat, "Shelter").?;
-    const order = ha.sim.queries.effects.price(shelter, res.game.sim.difficulty).biomass;
-    const poker = res.game.events.writer(ha.sim.events.DebugPoke);
+    const order = ha.sim.queries.effects.price(shelter, res.settings.difficulty).biomass;
+    const poker = res.events.writer(ha.sim.events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .vigor = .{ .v = 15, .max = 15 } } });
     for ([_]ha.sim.ecs.Tag{ .Firepit, .RopeBag, .LeafBed }) |good| _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = good, .count = 1 } } });
     _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Wood, .count = @as(u32, @intFromFloat(@ceil(order))) + 10 } } });
-    ha.sim.ecs.run(&w, &res.game, ha.sim.systems.debug.poke);
+    ha.sim.ecs.run(&w, &res, ha.sim.systems.debug.poke);
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -88,28 +88,28 @@ test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and b
     // The hands on a farm bed: everything is on hand, so the card waits on them, not on inputs.
     const bed = roster.id_of(roster.find_recipe(cat, "make_farm_bed").?);
     w.add(e, comp.Busy{ .doing = .{ .build = bed }, .total = 10, .remaining = 5 });
-    try testing.expectEqual(ha.sim.queries.capital.Standing.busy, views.build(&w, &res.game, e, shelter).?.standing);
+    try testing.expectEqual(ha.sim.queries.capital.Standing.busy, views.build(&w, &res, e, shelter).?.standing);
     try r.idle(2);
-    try testing.expect((controlNamed(&res, "HANDS BUSY") orelse return error.NoSuchControl).state.disabled);
+    try testing.expect((controlNamed(&ui, "HANDS BUSY") orelse return error.NoSuchControl).state.disabled);
 
     // Free hands: ready to build.
     w.remove(e, comp.Busy);
     try r.idle(1);
-    const build = controlNamed(&res, "BUILD SHELTER \u{2192}") orelse return error.NoSuchControl;
+    const build = controlNamed(&ui, "BUILD SHELTER \u{2192}") orelse return error.NoSuchControl;
     try testing.expect(!build.state.disabled);
     const rect = ui.rectOf(build.key) orelse return error.NotStamped;
     const x = rect.x + rect.w / 2;
     const y = rect.y + rect.h / 2;
     try click(&r, x, y);
-    try testing.expectEqual(@as(usize, 1), res.game.events.len(ha.sim.events.ActionBegin));
+    try testing.expectEqual(@as(usize, 1), res.events.len(ha.sim.events.ActionBegin));
 
     // The simulation begins the build: the order is paid, the energy spent, and the hands are
     // on it.
-    ha.sim.ecs.run(&w, &res.game, ha.sim.systems.actions.begin);
+    ha.sim.ecs.run(&w, &res, ha.sim.systems.actions.begin);
     try testing.expect(w.get(e, comp.Busy).?.isBuild(shelter.id));
     try r.idle(1);
-    try testing.expect(controlNamed(&res, "BUILD SHELTER \u{2192}") == null);
-    const building = controlNamed(&res, "\u{25A0} BUILDING") orelse return error.NoSuchControl;
+    try testing.expect(controlNamed(&ui, "BUILD SHELTER \u{2192}") == null);
+    const building = controlNamed(&ui, "\u{25A0} BUILDING") orelse return error.NoSuchControl;
     try testing.expect(building.state.disabled);
     try testing.expectEqualStrings("0%", building.value.slice());
 
@@ -118,7 +118,7 @@ test "the Shelter card: busy hands wait, a ready click writes ActionBegin, and b
     const busy = w.get(e, comp.Busy).?;
     busy.remaining = busy.total / 2;
     try r.idle(1);
-    try testing.expectEqualStrings("50%", (controlNamed(&res, "\u{25A0} BUILDING") orelse return error.NoSuchControl).value.slice());
+    try testing.expectEqualStrings("50%", (controlNamed(&ui, "\u{25A0} BUILDING") orelse return error.NoSuchControl).value.slice());
     try click(&r, x, y);
-    try testing.expectEqual(@as(usize, 1), res.game.events.len(ha.sim.events.ActionBegin));
+    try testing.expectEqual(@as(usize, 1), res.events.len(ha.sim.events.ActionBegin));
 }

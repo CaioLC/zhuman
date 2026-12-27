@@ -32,7 +32,7 @@ const expectEqual = std.testing.expectEqual;
 const scales = [_]f32{ 1, 1.5, 2 };
 
 const Rig = struct {
-    res: @import("../host.zig").Resources,
+    res: @import("../sim/res.zig").Resources,
     arena: std.heap.ArenaAllocator,
     ui: UiCtx,
     driver: frame_mod.Driver,
@@ -134,8 +134,8 @@ test "dpi: stamped boxes, padding and gaps are the logical ones times the scale"
         try r.frame(&.{.{ .resize = .{ .logical_w = 900, .logical_h = 820, .pixel_density = s } }});
         try r.idle(1);
 
-        try expectEqual(s, rig.res.view.scale);
-        try std.testing.expectApproxEqAbs(@as(f32, 900) * s, rig.res.view.metrics.px_w, 0.01);
+        try expectEqual(s, rig.ui.inner.metrics.dpi_scale);
+        try std.testing.expectApproxEqAbs(@as(f32, 900) * s, rig.ui.inner.metrics.px_w, 0.01);
         // A fixed size is the content box; the padding (12 across, 8 down) adds to it.
         try expectRect(scaled(.{ .x = 20, .y = 10, .w = 224, .h = 116 }, s), rig.ui.rectOf(panel_key));
         try expectRect(scaled(.{ .x = 32, .y = 18, .w = 40, .h = 30 }, s), rig.ui.rectOf(a_key));
@@ -156,7 +156,7 @@ test "dpi: a window-coordinate pointer hits the same control at every scale, and
         var r = replay.Replay.init(&rig.driver, replay.hostOf(Scene, &scene));
         try r.frame(&.{.{ .resize = .{ .logical_w = 900, .logical_h = 820, .pixel_density = s } }});
         try r.idle(1);
-        const m = rig.res.view.metrics;
+        const m = rig.ui.inner.metrics;
         try expectEqual(s, m.pointer_scale);
 
         // Inside a near its far corner: a click.
@@ -180,7 +180,7 @@ test "dpi: a clip crops hits at its scaled edge" {
         var r = replay.Replay.init(&rig.driver, replay.hostOf(Scene, &scene));
         try r.frame(&.{.{ .resize = .{ .logical_w = 900, .logical_h = 820, .pixel_density = s } }});
         try r.idle(1);
-        const m = rig.res.view.metrics;
+        const m = rig.ui.inner.metrics;
 
         // The inner control's visible part (330..360) takes the click.
         try click(&r, atWindow(m, 355, 20));
@@ -200,7 +200,7 @@ test "dpi: the drag threshold stays four logical px" {
         var r = replay.Replay.init(&rig.driver, replay.hostOf(Scene, &scene));
         try r.frame(&.{.{ .resize = .{ .logical_w = 900, .logical_h = 820, .pixel_density = s } }});
         try r.idle(1);
-        const m = rig.res.view.metrics;
+        const m = rig.ui.inner.metrics;
 
         const start = atWindow(m, 40, 25);
         try r.frame(&.{.{ .pointer_press = .{ .x = start.x, .y = start.y } }});

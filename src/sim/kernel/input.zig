@@ -1,3 +1,7 @@
+//! `Input`, the resource group of this frame's input: the pointer, the buttons, the keys and the
+//! text the host's event loop recorded since `beginFrame`. Allocator-free, with fixed capacities
+//! whose overflow flags make a refusal observable.
+
 const std = @import("std");
 const sdl = @import("sdl3");
 

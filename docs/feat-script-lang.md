@@ -202,7 +202,7 @@ runs. A fragment is one of:
 
 Colors are theme roles unless written with `rgb`. A verdict is glyph ink by what the value
 means, one of `met`, `unmet`, `gain`, `spent`, `better`, `worse`, `flat`, `absent`,
-`inactive`, `refused`, `over`, `low` and `attention`, mapped to a role by `res.view.verdicts`
+`inactive`, `refused`, `over`, `low` and `attention`, mapped to a role by `ctx.inner.verdicts`
 as a role is mapped to a color by the theme. `none` leaves the resting ink, so
 `ink=.fg verdict=if over then .over else none` paints `fg` unless over, and an active rule's
 ink replaces a verdict. The foundation's helpers that return one, `trade(after, before)` and
@@ -291,7 +291,7 @@ copies what it is given, as it does for Zig.
 
 ## Reading the game: `res` and `world`
 
-`res` is the host's `Resources`, and `world` the ECS world, exposed through descriptors the host
+`res` is the resources, `sim.Resources`, and `world` the ECS world, exposed through descriptors the host
 generates from their Zig types at compile time. A descriptor walks a type and records every field
 it can represent:
 
@@ -308,7 +308,7 @@ it can represent:
 | `union(enum)` | a record with `.tag` and the active field |
 
 A field it cannot represent is hidden, not refused: anything behind a pointer, an SDL handle, a
-function pointer, an allocator. So `res.platform` and `res.environ` do not exist to the script
+function pointer, an allocator. So `res.font`, `res.renderer` and `res.environ` do not exist to the script
 and nothing has to say so. A public method is callable when every parameter is representable; a
 method taking the world or the resources has them supplied.
 
@@ -558,7 +558,7 @@ script template a Zig page called.
 | `state Kind`, `@id.Kind` | `ctx.cache(key, Kind)` through the reflection table |
 | `for item in list { x[item.id] … }` | `El.item`/`boxi` keyed by the item's value |
 | a template name | the Zig template through its reflected signature, or the script template |
-| `res`, `world` | the descriptor over `Resources` and `World` |
+| `res`, `world` | the descriptor over `sim.Resources` and `World` |
 | `ha.m.f(…)` | the export's thunk |
 | `emit …` | marshal into the arena, queue, run after build |
 | `roots …` | the page's `Trees` |

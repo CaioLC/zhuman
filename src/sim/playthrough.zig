@@ -142,14 +142,14 @@ fn rationFor(cfg: *const res_mod.Config, base_rate: f32, food_per_energy: f32) f
 
 /// One decision, between two ticks, written as the events a page writes. It asks the gates
 /// itself, `capital.quote` for the building it weighs, `generators.quote` for the Shack and
-/// `actions.quote` for a verb it begins, and reads the band from `Config.condition`.
+/// `actions.quote` for a verb it begins, and reads the body's condition (`comp.Condition`).
 fn decide(w: *const World, res: *Resources, e: Entity) void {
     const cat = &res.catalog;
-    const d = res.sim.difficulty;
+    const d = res.settings.difficulty;
     const vigor = w.get(e, comp.Vigor).?;
     const food = holdings.total(w, e, comp.Food);
     const biomass = holdings.total(w, e, comp.Biomass);
-    const band = res.config.condition(vigor.v / vigor.max);
+    const band = actions.conditionOf(w, e);
     const met = w.get(e, comp.Metabolism).?;
     const kit = Kit.of(w, e, cat);
 
@@ -204,7 +204,7 @@ fn decide(w: *const World, res: *Resources, e: Entity) void {
     const for_shelter = roofing and biomass >= roof.biomass;
 
     // Rested work only: a weary body yields less, so it waits for the larder to restore it.
-    if (band != .alive and food >= 0.5) return;
+    if (band != .well and food >= 0.5) return;
     if (for_shelter) {
         // Materials in hand: fill the larder, then rest to the vigor the roof asks.
         if (food >= roof_larder) return; // resting
@@ -232,7 +232,7 @@ fn tend(w: *const World, res: *Resources, e: Entity, r: *const Recipe) bool {
         push(res, events.GeneratorAttach{ .agent = e, .building = building, .slot = slot });
     } else if (run.mode == .off) {
         push(res, events.GeneratorToggle{ .agent = e, .building = building });
-    } else if (generators.quote(w, cat, &res.config, res.sim.difficulty, building)) |q| switch (q.standing) {
+    } else if (generators.quote(w, cat, &res.config, res.settings.difficulty, building)) |q| switch (q.standing) {
         .ready => push(res, events.GeneratorCollect{ .agent = e, .building = building }),
         .energy => return true,
         .off, .charging => {},
@@ -244,7 +244,7 @@ fn tend(w: *const World, res: *Resources, e: Entity, r: *const Recipe) bool {
 /// lock a full yield (or the larder is empty, when foraging cannot wait).
 fn begin(w: *const World, res: *Resources, e: Entity, id: []const u8) void {
     const r = roster.find_recipe(&res.catalog, id).?;
-    const v = actions.quote(w, e, &res.catalog, res.config, res.sim.difficulty, r) orelse return;
+    const v = actions.quote(w, e, &res.catalog, res.config, res.settings.difficulty, r) orelse return;
     if (!v.ready()) return;
     const vigor = w.get(e, comp.Vigor).?;
     const starving = holdings.total(w, e, comp.Food) < 0.5;
@@ -274,7 +274,7 @@ fn play(seed: u64, days: f32) !Outcome {
     defer w.deinit();
     var res = Resources{ .catalog = try roster.load(std.testing.allocator, roster.shipped, null) };
     defer res.catalog.deinit();
-    res.sim.prng = std.Random.DefaultPrng.init(seed);
+    res.random.prng = std.Random.DefaultPrng.init(seed);
 
     // A new run, as the title's button writes it: the next tick enters Act I and spawns the
     // player at the spawn baselines (`run.begin_run`: its start food, 10 vigor, forage and
@@ -288,7 +288,7 @@ fn play(seed: u64, days: f32) !Outcome {
     const spd = res.config.secs_per_day;
     res.time.dt = spd / 400; // 3.6 in-game minutes a tick
     var out = Outcome{ .stood = null, .died = false, .day = 0, .vigor = 0, .food = 0, .materials = 0, .kinds = 0 };
-    while (res.sim.elapsed < days * spd) {
+    while (res.time.elapsed < days * spd) {
         decide(&w, &res, e);
         schedule.tick(&w, &res);
         if (!w.has(e, comp.Vigor)) {
@@ -296,11 +296,11 @@ fn play(seed: u64, days: f32) !Outcome {
             break;
         }
         if (capital.ownsMilestone(&w, e, &res.catalog, .act_one)) {
-            out.stood = res.sim.elapsed / spd;
+            out.stood = res.time.elapsed / spd;
             break;
         }
     }
-    out.day = res.sim.elapsed / spd;
+    out.day = res.time.elapsed / spd;
     if (!out.died) {
         out.vigor = w.get(e, comp.Vigor).?.v;
         out.food = holdings.total(&w, e, comp.Food);

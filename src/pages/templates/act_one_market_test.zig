@@ -27,20 +27,20 @@ const PageFixture = struct {
     }
 };
 
-fn control(res: *const ha.host.Resources, name: []const u8) ?uic.SemanticNode {
-    for (res.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
+fn control(ui: *const uic.UiCtx, name: []const u8) ?uic.SemanticNode {
+    for (ui.inner.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
     return null;
 }
 
 /// One frame of the page, then a tick of the simulation, as `main.zig` runs them.
-fn step(r: *uic.Replay, w: *World, res: *ha.host.Resources, events: []const uic.replay.Event) !void {
+fn step(r: *uic.Replay, w: *World, res: *ha.sim.Resources, events: []const uic.replay.Event) !void {
     try r.frame(events);
-    ha.sim.schedule.tick(w, &res.game);
+    ha.sim.schedule.tick(w, res);
 }
 
 /// Click the control named `name`, then let two frames apply and stamp what it changed.
-fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, w: *World, res: *ha.host.Resources, name: []const u8) !void {
-    const c = control(res, name) orelse {
+fn clickNamed(r: *uic.Replay, ui: *uic.UiCtx, w: *World, res: *ha.sim.Resources, name: []const u8) !void {
+    const c = control(ui, name) orelse {
         std.debug.print("no control named \"{s}\"\n", .{name});
         return error.NoSuchControl;
     };
@@ -58,17 +58,17 @@ test "Act I MARKET is a focus view: the log steps aside, the Status rail collaps
     var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
     defer fonts.deinit();
     var res = uic.replay.headlessResources();
-    res.platform.font = &fonts;
-    res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
-    defer res.game.catalog.deinit();
-    res.game.states = .{ .current = .act_one };
+    res.font = &fonts;
+    res.catalog = try roster.load(testing.allocator, roster.shipped, null);
+    defer res.catalog.deinit();
+    res.states = .{ .current = .act_one };
     var w = try World.init(testing.allocator);
     defer w.deinit();
 
     _ = w.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     // More lines than the log shows, so the log is a scroll stop the test can find by name.
-    for (0..6) |_| res.game.sim.log.push(.normal, "You return with 3 food.");
-    ha.sim.schedule.tick(&w, &res.game);
+    for (0..6) |_| res.log.push(.normal, "You return with 3 food.");
+    ha.sim.schedule.tick(&w, &res);
 
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -81,21 +81,21 @@ test "Act I MARKET is a focus view: the log steps aside, the Status rail collaps
     try step(&r, &w, &res, &.{});
 
     // BUILD: the log and the expanded Status rail.
-    try testing.expect(control(&res, "Event log") != null);
-    try testing.expect((control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
+    try testing.expect(control(&ui, "Event log") != null);
+    try testing.expect((control(&ui, "STATUS") orelse return error.NoSuchControl).state.expanded);
 
     // MARKET: the log steps aside and the Status rail collapses.
     try clickNamed(&r, &ui, &w, &res, "MARKET");
-    try testing.expect(control(&res, "Event log") == null);
-    try testing.expect(!(control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
+    try testing.expect(control(&ui, "Event log") == null);
+    try testing.expect(!(control(&ui, "STATUS") orelse return error.NoSuchControl).state.expanded);
 
     // Opened again there, it stays open; BUILD kept its own memory; MARKET collapses on the
     // next entry.
     try clickNamed(&r, &ui, &w, &res, "STATUS");
-    try testing.expect((control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
+    try testing.expect((control(&ui, "STATUS") orelse return error.NoSuchControl).state.expanded);
     try clickNamed(&r, &ui, &w, &res, "BUILD");
-    try testing.expect((control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
-    try testing.expect(control(&res, "Event log") != null);
+    try testing.expect((control(&ui, "STATUS") orelse return error.NoSuchControl).state.expanded);
+    try testing.expect(control(&ui, "Event log") != null);
     try clickNamed(&r, &ui, &w, &res, "MARKET");
-    try testing.expect(!(control(&res, "STATUS") orelse return error.NoSuchControl).state.expanded);
+    try testing.expect(!(control(&ui, "STATUS") orelse return error.NoSuchControl).state.expanded);
 }

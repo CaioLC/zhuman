@@ -31,8 +31,8 @@ const RecipeFixture = struct {
         const root = try recipe_overlay(ctx, self.world, self.e, &self.st);
         self.shown = root != null;
         // The next frame's handler stage, as the host runs it between builds.
-        ctx.res.game.events.update();
-        ha.sim.ecs.run(self.world, &ctx.res.game, ha.sim.systems.generators.generators_attach);
+        ctx.res.events.update();
+        ha.sim.ecs.run(self.world, ctx.res, ha.sim.systems.generators.generators_attach);
         const out = try ctx.arena.alloc(*uic.Node, if (root != null) 1 else 0);
         if (root) |r| out[0] = r;
         return out;
@@ -43,7 +43,7 @@ const RecipeRig = struct {
     fonts: ha.font.Fonts,
     surface: ha.sdl.surface.Surface,
     renderer: ha.sdl.render.Renderer,
-    res: ha.host.Resources,
+    res: ha.sim.Resources,
     arena: std.heap.ArenaAllocator,
     ui: uic.UiCtx,
     driver: uic.FrameDriver,
@@ -56,14 +56,14 @@ const RecipeRig = struct {
         self.surface = try ha.sdl.surface.Surface.init(16, 16, .packed_argb_8_8_8_8);
         self.renderer = try ha.sdl.render.Renderer.initSoftwareRenderer(self.surface);
         self.res = uic.replay.headlessResources();
-        self.res.platform.font = &self.fonts;
-        self.res.platform.renderer = &self.renderer;
-        self.res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
+        self.res.font = &self.fonts;
+        self.res.renderer = &self.renderer;
+        self.res.catalog = try roster.load(testing.allocator, roster.shipped, null);
         self.arena = std.heap.ArenaAllocator.init(testing.allocator);
         self.ui = uic.UiCtx.init(&self.res, testing.allocator, self.arena.allocator());
         self.driver = uic.FrameDriver.init(&self.ui, &self.arena, testing.io, .none);
         self.world = try World.init(testing.allocator);
-        const cat = &self.res.game.catalog;
+        const cat = &self.res.catalog;
         const e = self.world.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
         const shack = roster.spawn_good(&self.world, cat, ha.sim.tag.Shack, e, 1).?;
         _ = roster.spawn_good(&self.world, cat, ha.sim.tag.WireSnares, e, 1);
@@ -75,7 +75,7 @@ const RecipeRig = struct {
         self.world.deinit();
         self.ui.deinit();
         self.arena.deinit();
-        self.res.game.catalog.deinit();
+        self.res.catalog.deinit();
         self.renderer.deinit();
         self.surface.deinit();
         self.fonts.deinit();
@@ -89,7 +89,7 @@ const RecipeRig = struct {
     }
 
     fn node(self: *RecipeRig, name: []const u8) !uic.SemanticNode {
-        for (self.res.semantics.snapshot()) |n| {
+        for (self.ui.inner.semantics.snapshot()) |n| {
             if (std.mem.eql(u8, n.labelText(), name)) return n;
         }
         return error.NoSuchControl;
@@ -127,7 +127,7 @@ test "recipes: the dialog opens on the recipe running, one row per recipe the sh
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(RecipeFixture, &rig.fx));
     try rig.open(&r);
     try testing.expect(rig.fx.shown);
-    const cat = &rig.res.game.catalog;
+    const cat = &rig.res.catalog;
     for (roster.find_good(cat, ha.sim.tag.Shack).?.component(comp.Generator).?.v) |id| _ = try rig.node(roster.find_recipe(cat, id).?.name);
     const running = try rig.node("Make rope bag");
     try testing.expect(running.state.selected);
@@ -159,7 +159,7 @@ test "recipes: a click on the recipe running, or Escape, closes without a change
     try rig.open(&r);
     try rig.click(&r, "Make rope bag");
     try testing.expect(!rig.fx.st.open);
-    try testing.expectEqual(@as(usize, 0), rig.res.game.events.len(ha.sim.events.GeneratorAttach));
+    try testing.expectEqual(@as(usize, 0), rig.res.events.len(ha.sim.events.GeneratorAttach));
     try testing.expectEqualStrings("make_rope_bag", rig.attached());
 
     try rig.open(&r);

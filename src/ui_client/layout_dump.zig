@@ -49,7 +49,7 @@ pub fn writeFile(u: *UiCtx, trees: []const *Node, io: std.Io, path: []const u8) 
 
 /// Write the dump of `trees` to `w`.
 pub fn write(u: *UiCtx, trees: []const *Node, w: *std.Io.Writer) !void {
-    const scale = if (u.res.view.scale > 0) u.res.view.scale else 1;
+    const scale = if (u.inner.metrics.dpi_scale > 0) u.inner.metrics.dpi_scale else 1;
     try w.print("# layout dump: frame {}, scale {d}, {} roots; geometry in logical px\n", .{ u.frame, scale, trees.len });
     for (trees, 0..) |t, i| {
         try w.print("## root {}\n", .{i});
@@ -126,7 +126,7 @@ fn node(u: *UiCtx, n: *Node, clip: ?ui.Rect, depth: usize, scale: f32, w: *std.I
         if (f.disabled) try w.writeAll(" disabled");
         if (slot.value.pass_through) try w.writeAll(" pass");
     }
-    const sem = &u.res.semantics;
+    const sem = &u.inner.semantics;
     for (sem.building[0..sem.building_len]) |*s| if (s.key == n.key) {
         try w.print(" {s} \"{s}\"", .{ @tagName(s.role), s.labelText() });
         if (s.valueText()) |v| try w.print("={s}", .{v});

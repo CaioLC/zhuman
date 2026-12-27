@@ -65,7 +65,7 @@ pub const Style = struct {
 
     // —— Theme-relative ink ————————————————————————————————————————————————————————————
     // Each color slot has a *role* twin that names a `Theme` field instead of a concrete
-    // `Color`; `resolve` reads the live `ctx.res.view.theme` for it. A slot and its twin fold
+    // `Color`; `resolve` reads the live `ctx.inner.theme` for it. A slot and its twin fold
     // as one: whichever a later fragment sets wins, and a fragment that sets both resolves to
     // the role. So `Style{ .text = th.dim }` and `Style{ .ink = .dim }` paint the same
     // pixels.
@@ -79,7 +79,7 @@ pub const Style = struct {
     /// Border color by role — the twin of `outline_color` (and, like it, turns the border on).
     outline_ink: ?ThemeRole = null,
 
-    /// Glyph ink by **meaning**: a `Verdict` the live `ctx.res.view.verdicts` table maps to a
+    /// Glyph ink by **meaning**: a `Verdict` the live `ctx.inner.verdicts` table maps to a
     /// role. A third member of the glyph slot with `text` and `ink`: whichever a later fragment
     /// sets wins, and within one fragment a set verdict wins, so
     /// `Style{ .ink = .fg, .verdict = verdict.when(over, .over) }` paints fg unless over. A
@@ -136,7 +136,7 @@ pub const Verdict = verdict.Verdict;
 pub const debug: Style = .{ .outline_color = .{ .r = 255, .g = 0, .b = 0, .a = 255 } };
 
 // Every scalar below is authored at one reference resolution; the responsive scale factor
-// (`View.scale`) is applied at `apply` time through `type.toDevice` — the single
+// (`metrics.dpi_scale`) is applied at `apply` time through `type.toDevice` — the single
 // logical→device multiply point.
 
 // The prototype typography contract lives in `type.zig` (sizes/tracking/transform, all
@@ -222,7 +222,7 @@ pub const rule_fill: Style = .{ .fill_ink = .line };
 /// The color the live theme gives role `r`, for a site that needs a `Color` value rather
 /// than a style field (a mesh vertex, a helper that takes a color).
 pub fn roleColor(ctx: *UiCtx, r: ThemeRole) Color {
-    return theme.color(ctx.res.view.theme, r);
+    return theme.color(ctx.inner.theme, r);
 }
 
 /// The theme role of a tone enum declared outside this layer (the log's `Tone`, which a save
@@ -241,11 +241,11 @@ fn roleOfTone(comptime name: []const u8) ThemeRole {
         @compileError("tone `" ++ name ++ "` names no theme role");
 }
 
-/// The color the live view gives verdict `v`: its role in `ctx.res.view.verdicts`, then that
+/// The color the live view gives verdict `v`: its role in `ctx.inner.verdicts`, then that
 /// role's color in the theme. For a site that needs a `Color` (a tween's endpoint, a helper
 /// that takes a color); a style names the verdict in its `verdict` field instead.
 pub fn verdictColor(ctx: *UiCtx, v: Verdict) Color {
-    return roleColor(ctx, verdict.role(ctx.res.view.verdicts, v));
+    return roleColor(ctx, verdict.role(ctx.inner.verdicts, v));
 }
 
 // === Surfaces and state rules ===================================================
@@ -319,7 +319,7 @@ inline fn clearVerdict(out: *Style, comptime slot: anytype) void {
 ///
 /// The result is **concrete**: the collected rules are applied in order against the owner's
 /// interaction (`ruleOwner`), each active rule writing its set inks over the result, then a
-/// verdict resolves to its role through the live `ctx.res.view.verdicts` and every role twin
+/// verdict resolves to its role through the live `ctx.inner.verdicts` and every role twin
 /// to its color through the live theme. The returned `Style` carries only
 /// `text`/`tint`/`fill`/`outline_color` and an empty `on`. A spec with no roles, verdicts or
 /// rules never reads `ctx` or `node`.
@@ -336,12 +336,12 @@ pub fn resolve(ctx: *UiCtx, node: *Node, spec: anytype) Style {
     inline for (ink_slots) |slot| {
         if (comptime slot[2]) |vf| {
             if (@field(out, vf)) |v| {
-                @field(out, slot[1]) = verdict.role(ctx.res.view.verdicts, v);
+                @field(out, slot[1]) = verdict.role(ctx.inner.verdicts, v);
                 @field(out, vf) = null;
             }
         }
         if (@field(out, slot[1])) |r| {
-            @field(out, slot[0]) = theme.color(ctx.res.view.theme, r);
+            @field(out, slot[0]) = theme.color(ctx.inner.theme, r);
             @field(out, slot[1]) = null;
         }
     }
@@ -459,7 +459,7 @@ pub fn apply(ctx: *UiCtx, node: *Node, spec: anytype) void {
     // scaled here — it is scaled at draw by `paint.hairline`, so scaling it here
     // too would double-apply.
     if (s.padding) |p| {
-        const sc = ctx.res.view.scale;
+        const sc = ctx.inner.metrics.dpi_scale;
         node.size.padding = .{
             .up = view.dp(p.up, sc),
             .right = view.dp(p.right, sc),
@@ -467,7 +467,7 @@ pub fn apply(ctx: *UiCtx, node: *Node, spec: anytype) void {
             .left = view.dp(p.left, sc),
         };
     }
-    if (s.gap) |g| node.layout.gap = view.dp(g, ctx.res.view.scale);
+    if (s.gap) |g| node.layout.gap = view.dp(g, ctx.inner.metrics.dpi_scale);
 
     // Texture-content ink. A set `tint` recolors a present `svg` aspect (an icon
     // raster tinted at blit), routed through the same fragment fold as every other look — so
@@ -491,7 +491,7 @@ pub fn apply(ctx: *UiCtx, node: *Node, spec: anytype) void {
                 // byte length/offsets, so wrap/clip byte math is unaffected.
                 if (s.transform) |t| applyTransformInPlace(st, t);
                 // Size: logical → device through the single `type.toDevice` seam (frame scale).
-                if (s.font) |logical_px| st.px = typ.toDevice(logical_px, ctx.res.view.scale);
+                if (s.font) |logical_px| st.px = typ.toDevice(logical_px, ctx.inner.metrics.dpi_scale);
                 // Tracking: em → integer device-px delta at the (now-final) device size. Stored
                 // as POD device px so measure and draw add the identical gap between clusters.
                 if (s.tracking) |em| st.tracking = typ.deviceTracking(em, st.px);
@@ -543,10 +543,9 @@ test "apply: decorations + padding write; inert text style on a non-text node is
     defer arena.deinit();
     const node = try Node.create(arena.allocator(), "n");
 
-    // `apply` scales padding/gap by `ctx.res.view.scale`, so give it a real ctx with
+    // `apply` scales padding/gap by `ctx.inner.metrics.dpi_scale`, so give it a real ctx with
     // the default view (scale 1) rather than `undefined`.
-    var resources: @import("../host.zig").Resources = undefined;
-    resources.view = .{};
+    var resources: @import("../sim/res.zig").Resources = undefined;
     var ctx = cb.UiCtx.init(&resources, std.testing.allocator, arena.allocator());
     defer ctx.deinit();
 
@@ -684,30 +683,28 @@ test "apply: tint does not disturb text ink; text ink does not disturb svg tint"
 
 // ---- surfaces, theme-relative ink, role fragments, tones, state rules -------------
 
-// A test harness: an arena, a real ctx, and a theme installed on the view, so role inks
+// A test harness: an arena, a real ctx, and a theme installed on the context, so role inks
 // resolve against known colors and rules read published interaction bits.
 const KitFixture = struct {
     arena: std.heap.ArenaAllocator,
-    resources: @import("../host.zig").Resources,
+    resources: @import("../sim/res.zig").Resources,
     ctx: UiCtx,
 
     fn init() !*KitFixture {
         const f = try std.testing.allocator.create(KitFixture);
         f.arena = std.heap.ArenaAllocator.init(std.testing.allocator);
         f.resources = undefined;
-        f.resources.view = .{
-            .theme = .{
-                .fg = .{ .r = 1, .g = 1, .b = 1, .a = 255 },
-                .dim = .{ .r = 2, .g = 2, .b = 2, .a = 255 },
-                .acc = .{ .r = 3, .g = 3, .b = 3, .a = 255 },
-                .line = .{ .r = 4, .g = 4, .b = 4, .a = 255 },
-                .panel = .{ .r = 5, .g = 5, .b = 5, .a = 255 },
-                .good = .{ .r = 6, .g = 6, .b = 6, .a = 255 },
-                .warn = .{ .r = 7, .g = 7, .b = 7, .a = 255 },
-                .danger = .{ .r = 8, .g = 8, .b = 8, .a = 255 },
-            },
-        };
         f.ctx = UiCtx.init(&f.resources, std.testing.allocator, f.arena.allocator());
+        f.ctx.inner.theme = .{
+            .fg = .{ .r = 1, .g = 1, .b = 1, .a = 255 },
+            .dim = .{ .r = 2, .g = 2, .b = 2, .a = 255 },
+            .acc = .{ .r = 3, .g = 3, .b = 3, .a = 255 },
+            .line = .{ .r = 4, .g = 4, .b = 4, .a = 255 },
+            .panel = .{ .r = 5, .g = 5, .b = 5, .a = 255 },
+            .good = .{ .r = 6, .g = 6, .b = 6, .a = 255 },
+            .warn = .{ .r = 7, .g = 7, .b = 7, .a = 255 },
+            .danger = .{ .r = 8, .g = 8, .b = 8, .a = 255 },
+        };
         return f;
     }
     fn deinit(f: *KitFixture) void {
@@ -723,7 +720,7 @@ const KitFixture = struct {
 test "panel: a role fragment, the same pixels as the concrete panel literal" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const n = try f.node("p");
     const s = resolve(&f.ctx, n, panel);
     try std.testing.expectEqual(resolve(&f.ctx, n, Style{ .fill = th.panel, .outline_color = th.line, .outline_width = 1 }), s);
@@ -737,13 +734,13 @@ test "later fragment overrides one field of a surface (precedence)" {
     const n = try f.node("o");
     const s = resolve(&f.ctx, n, .{ panel, Style{ .fill = red } });
     try std.testing.expectEqual(red, s.fill.?);
-    try std.testing.expectEqual(f.resources.view.theme.line, s.outline_color.?);
+    try std.testing.expectEqual(f.ctx.inner.theme.line, s.outline_color.?);
 }
 
 test "ink: a role resolves to the live theme color, the same as the concrete literal" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const n = try f.node("ink");
     const by_role = resolve(&f.ctx, n, Style{ .ink = .dim, .fill_ink = .line, .outline_ink = .acc, .tint_ink = .good });
     const by_color = resolve(&f.ctx, n, Style{ .text = th.dim, .fill = th.line, .outline_color = th.acc, .tint = th.good });
@@ -756,7 +753,7 @@ test "ink: a role resolves to the live theme color, the same as the concrete lit
 test "ink: a slot and its role twin fold as one, last fragment wins either way" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const red: Color = .{ .r = 200, .g = 0, .b = 0, .a = 255 };
     const n = try f.node("twin");
     // role then color: the color wins.
@@ -779,7 +776,7 @@ test "ink: a spec without roles or rules never reads ctx" {
 test "role fragments set exactly the literal's fields" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const n = try f.node("roles");
     const eq = std.testing.expectEqual;
     try eq(resolve(&f.ctx, n, Style{ .font = 10, .tracking = 0.07, .text = th.dim }), resolve(&f.ctx, n, eyebrow_dim));
@@ -797,7 +794,7 @@ test "role fragments set exactly the literal's fields" {
 test "verdict: resolves through the view's table to the theme's color" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const n = try f.node("v");
     const eq = std.testing.expectEqual;
     inline for (@typeInfo(Verdict).@"enum".field_names) |name| {
@@ -813,7 +810,7 @@ test "verdict: resolves through the view's table to the theme's color" {
 test "verdict: folds with text and ink as one slot, last fragment wins, a null verdict is unset" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const red: Color = .{ .r = 200, .g = 0, .b = 0, .a = 255 };
     const n = try f.node("vf");
     const eq = std.testing.expectEqual;
@@ -839,7 +836,7 @@ test "verdict: folds with text and ink as one slot, last fragment wins, a null v
 test "verdict: an active state rule beats it, an inactive one leaves it" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const r = try HotRig.init(f, "vrule");
     const spec = Style{ .ink = .fg, .verdict = .inactive, .on = &.{.{ .when = .selected, .ink = .acc }} };
     try std.testing.expectEqual(th.dim, resolve(&f.ctx, r.child, spec).text.?);
@@ -853,10 +850,10 @@ test "verdict: an active state rule beats it, an inactive one leaves it" {
 test "verdict: replacing the view's table changes the resolved color" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const n = try f.node("vo");
     try std.testing.expectEqual(th.warn, resolve(&f.ctx, n, Style{ .verdict = .spent }).text.?);
-    f.resources.view.verdicts = .{ .spent = .danger };
+    f.ctx.inner.verdicts = .{ .spent = .danger };
     try std.testing.expectEqual(th.danger, resolve(&f.ctx, n, Style{ .verdict = .spent }).text.?);
     try std.testing.expectEqual(th.danger, verdictColor(&f.ctx, .spent));
     try std.testing.expectEqual(th.good, verdictColor(&f.ctx, .gain)); // the rest keep defaults
@@ -885,7 +882,7 @@ const HotRig = struct {
 test "rules: a hot rule resolves to the color each old ternary picked, for all three predicate forms" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const r = try HotRig.init(f, "row");
 
     const hot_spec = Style{ .ink = .dim, .on = &.{.{ .when = .hot, .ink = .acc }} };
@@ -913,7 +910,7 @@ test "rules: a hot rule resolves to the color each old ternary picked, for all t
 test "rules: the owner is the nearest control; a disabled owner does not lift on hot; fill lifts too" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const outer = try HotRig.init(f, "outer");
     // A nested control inside the outer row (a build row's +1 corner): its child reads it.
     const inner = try Node.create(f.arena.allocator(), "inner");
@@ -942,7 +939,7 @@ test "rules: the owner is the nearest control; a disabled owner does not lift on
 test "rules: two fragments' hot rules both apply, each to its own slot" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const r = try HotRig.init(f, "fw");
     const spec = .{ Style{ .ink = .dim, .on = &.{.{ .when = .hot, .ink = .acc }} }, Style{ .on = &.{.{ .when = .hot, .outline_ink = .line2 }} } };
     r.set(f, false, false, false);
@@ -966,7 +963,7 @@ test "Interaction.hot and hover_focus differ only for a press dragged off the co
 test "rules: applied in order, a later active rule wins its slot" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const r = try HotRig.init(f, "order");
     const sel_then_hot = Style{ .ink = .dim, .on = &.{ .{ .when = .selected, .ink = .fg }, .{ .when = .hot, .ink = .acc } } };
     const hot_then_sel = Style{ .ink = .dim, .on = &.{ .{ .when = .hot, .ink = .acc }, .{ .when = .selected, .ink = .fg } } };
@@ -987,7 +984,7 @@ test "rules: applied in order, a later active rule wins its slot" {
 test "rules: `on` appends across fragments while the other fields stay last-wins" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const r = try HotRig.init(f, "append");
     // The third fragment sets no rules and replaces the resting ink; both earlier rules stay.
     const spec = .{
@@ -1015,7 +1012,7 @@ test "rules: `on` appends across fragments while the other fields stay last-wins
 test "rules: a disabled owner holds only disabled, selected and checked" {
     const f = try KitFixture.init();
     defer f.deinit();
-    const th = f.resources.view.theme;
+    const th = f.ctx.inner.theme;
     const r = try HotRig.init(f, "dis");
     // Every pointer and focus bit on, plus selected and checked.
     r.set(f, true, true, true);

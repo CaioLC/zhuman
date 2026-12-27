@@ -215,15 +215,19 @@ fn tick(seconds: f32, per_second: f32) u32 {
     return @intFromFloat(@floor(@max(0, seconds) * per_second));
 }
 
-pub fn ui_thanks(ctx: *uic.UiCtx) !uic.Trees {
-    const clock = &ctx.res.scene.seconds;
-    clock.* += ctx.res.game.time.real_dt;
+/// The scene's root id. Its clock (`SceneState`) is on that root, so the scene plays from its
+/// first frame whenever it comes up, and no other scene is acquired while it builds.
+pub const root_id = "thanks";
 
-    // Playback is held from the tick the shelter went up, so `elapsed` is Act I's end.
-    const days = 1 + @as(u64, @intFromFloat(ctx.res.game.sim.elapsed / ctx.res.game.config.secs_per_day));
+pub fn ui_thanks(ctx: *uic.UiCtx) !uic.Trees {
+    const clock = &uic.rootState(ctx, root_id, uic.UiState.SceneState).seconds;
+    clock.* += ctx.res.time.real_dt;
+
+    // The run is held from the tick the shelter went up, so `elapsed` is Act I's end.
+    const days = 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.config.secs_per_day));
     const cells = compose(clock.*, days);
     var links: [sky.len]t.SceneCellLink = undefined;
-    const s = try t.scene(ctx, "thanks", .{
+    const s = try t.scene(ctx, root_id, .{
         .cells = &cells,
         .caption = caption,
         .caption_s = clock.* - caption_s,
@@ -233,7 +237,7 @@ pub fn ui_thanks(ctx: *uic.UiCtx) !uic.Trees {
     });
     if (s.skip) clock.* = @max(clock.*, played_s);
     if (s.replay) clock.* = 0;
-    if (s.go) ctx.res.fade.to(.title);
+    if (s.go) ctx.inner.session.fade.to(.title);
     return try uic.oneRoot(ctx.arena, s.root);
 }
 

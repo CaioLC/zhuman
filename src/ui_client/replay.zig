@@ -13,11 +13,11 @@
 const std = @import("std");
 const sdl = @import("sdl3");
 const cb = @import("ctx_binding.zig");
-const input_mod = @import("input.zig");
+const input_mod = @import("../sim/kernel/input.zig");
 const frame_mod = @import("frame.zig");
 const route = @import("route.zig");
 const view = @import("view.zig");
-const Resources = @import("../host.zig").Resources;
+const Resources = @import("../sim/res.zig").Resources;
 
 pub const UiCtx = cb.UiCtx;
 pub const Trees = frame_mod.Trees;
@@ -128,19 +128,18 @@ pub const Replay = struct {
             },
             .resize => |r| {
                 const m = view.compute(r.logical_w, r.logical_h, r.pixel_density);
-                res.view.metrics = m;
-                res.view.scale = m.dpi_scale;
+                self.driver.ui.inner.metrics = m;
                 router.geometryChanged();
             },
         }
     }
 };
 
-/// A `Resources` for a windowless run: every host registry at its default, the sim fresh,
-/// and `platform` left undefined because no renderer, font, or window exists. A headless
+/// A `Resources` for a windowless run: every registry at its default, the sim fresh, and the
+/// device's handles left undefined because no renderer, font, or window exists. A headless
 /// build must therefore not create text, image, or svg content.
 pub fn headlessResources() Resources {
-    return .{ .platform = undefined };
+    return .{};
 }
 
 /// A headless `frame_mod.Host` over a fixture whose type declares
@@ -357,7 +356,7 @@ test "replay: a resize makes geometry stale for one frame so no click lands on t
         .{ .pointer_release = .{ .x = 50, .y = 30 } },
     });
     try std.testing.expectEqual(@as(u32, 0), fx.clicks);
-    try std.testing.expectEqual(@as(f32, 1200), rig.res.view.metrics.px_w);
+    try std.testing.expectEqual(@as(f32, 1200), rig.ui.inner.metrics.px_w);
     // The frame re-stamped at the new size, so the guard lifted.
     try std.testing.expect(!rig.driver.router.geometry_stale);
 
@@ -440,7 +439,7 @@ const SearchFixture = struct {
         ui_ctx.registerFocus(field.node.key, true);
         // `editorKeyOf` indirection: a field owns its own editor model, so the editor key
         // is the field key; `search_shortcut = true` makes `/` focus it.
-        ui_ctx.res.commands.registerText(field.node.key, field.node.key, true);
+        ui_ctx.inner.commands.registerText(field.node.key, field.node.key, true);
         _ = field.query();
         const ed = field.node.state(ui_ctx, UiState.TextInputState);
         const t = ed.text();
@@ -529,13 +528,13 @@ const EscapeFixture = struct {
         const under = (try root.div("under"))
             .with_layout(.top_left)
             .with_size_px(.{ .fixed = 300 }, .{ .fixed = 300 });
-        ui_ctx.res.commands.registerEscape(under.node.key);
+        ui_ctx.inner.commands.registerEscape(under.node.key);
         if (under.query().dismissed) self.under_dismissed += 1;
         const over = (try root.div("over"))
             .with_layout(.top_left)
             .with_offset_px(50, 50)
             .with_size_px(.{ .fixed = 100 }, .{ .fixed = 100 });
-        ui_ctx.res.commands.registerEscape(over.node.key);
+        ui_ctx.inner.commands.registerEscape(over.node.key);
         if (over.query().dismissed) self.over_dismissed += 1;
         return roots(ui_ctx, root.get());
     }

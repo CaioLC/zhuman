@@ -11,7 +11,7 @@
 
 const std = @import("std");
 const cb = @import("ctx_binding.zig");
-const input_mod = @import("input.zig");
+const input_mod = @import("../sim/kernel/input.zig");
 const activation = @import("activation.zig");
 const command = @import("command.zig");
 
@@ -223,7 +223,7 @@ pub const Router = struct {
     /// only *drives* this model — every editing rule lives in `editor.zig`.
     pub fn focusedEditor(self: *Router) ?*TextInputState {
         const key = self.ui.focusedKey() orelse return null;
-        const editor_key = self.ui.res.commands.editorKeyOf(key) orelse return null;
+        const editor_key = self.ui.inner.commands.editorKeyOf(key) orelse return null;
         const idx = self.ui.cache(editor_key, TextInputState);
         return self.ui.pool(TextInputState).get(idx);
     }
@@ -234,7 +234,7 @@ pub const Router = struct {
     /// focused node.
     fn markFocusedRange(self: *Router, comptime flag: std.meta.FieldEnum(UiCtx.Interaction)) bool {
         const key = self.ui.focusedKey() orelse return false;
-        if (!self.ui.res.commands.isRangeOwner(key)) return false;
+        if (!self.ui.inner.commands.isRangeOwner(key)) return false;
         return self.ui.markKey(key, flag);
     }
 
@@ -243,7 +243,7 @@ pub const Router = struct {
     /// sits outside every scroll view.
     fn markFocusedScroll(self: *Router, comptime flag: std.meta.FieldEnum(UiCtx.Interaction)) bool {
         const key = self.ui.focusedKey() orelse return false;
-        const owners = self.ui.res.commands.scrollOwners();
+        const owners = self.ui.inner.commands.scrollOwners();
         var best: ?u64 = null;
         for (owners) |o| {
             if (o != key and !self.ui.isStampedDescendant(key, o)) continue;
@@ -260,7 +260,7 @@ pub const Router = struct {
     /// selection in two dimensions; false when focus is elsewhere.
     fn markFocusedGrid(self: *Router, comptime flag: std.meta.FieldEnum(UiCtx.Interaction)) bool {
         const key = self.ui.focusedKey() orelse return false;
-        if (!self.ui.res.commands.isGridOwner(key)) return false;
+        if (!self.ui.inner.commands.isGridOwner(key)) return false;
         return self.ui.markKey(key, flag);
     }
 
@@ -336,26 +336,26 @@ pub const Router = struct {
                 // cleared; last, the page's own owner receives it (the game opens its menu).
                 // Unhandled Escape never quits.
                 if (ui.focusedKey()) |key| {
-                    if (ui.res.commands.isTextOwner(key)) {
+                    if (ui.inner.commands.isTextOwner(key)) {
                         ui.clearFocus();
                         self.platform.stopTextInput();
                         return .{ .handled = true };
                     }
                 }
-                if (ui.res.commands.escapeTarget()) |target| return .{ .handled = ui.markKey(target, .dismissed) };
+                if (ui.inner.commands.escapeTarget()) |target| return .{ .handled = ui.markKey(target, .dismissed) };
                 if (ui.focusVisible()) {
                     ui.clearFocus();
                     return .{ .handled = true };
                 }
-                if (ui.res.commands.pageEscapeTarget() == null) return .{};
-                ui.res.commands.page_escaped = true;
+                if (ui.inner.commands.pageEscapeTarget() == null) return .{};
+                ui.inner.commands.page_escaped = true;
                 return .{ .handled = true };
             },
             .focus_search => {
                 // An open modal owns focus. Do not let `/` move focus to a catalog field
                 // behind its trap; consume the shortcut until the topmost Escape owner closes.
-                if (ui.res.commands.escapeTarget() != null) return .{ .handled = true, .suppress_text = true };
-                const target = ui.res.commands.searchTarget() orelse return .{};
+                if (ui.inner.commands.escapeTarget() != null) return .{ .handled = true, .suppress_text = true };
+                const target = ui.inner.commands.searchTarget() orelse return .{};
                 const handled = ui.requestFocus(target);
                 return .{ .handled = handled, .suppress_text = handled };
             },

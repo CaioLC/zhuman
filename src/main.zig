@@ -5,7 +5,7 @@ const ha = @import("ha");
 const ui_client = ha.ui_client;
 const sdl = ha.sdl;
 const pages = @import("./pages/root.zig");
-const Resources = ha.host.Resources;
+const Resources = ha.sim.Resources;
 const config = ha.sim.formats.config;
 
 // CONFIGS
@@ -61,7 +61,7 @@ fn syncMouseButtons(input: *ui_client.Input, state: sdl.mouse.ButtonFlags) void 
 /// seam before it reaches the input model or hit-testing. A UI scale changes the logical space,
 /// not this factor. At DPI 1 this is identity.
 fn pointerAt(app: *App, x: f32, y: f32) ui_client.InputPoint {
-    const s = app.resources.view.metrics.pointer_scale;
+    const s = app.ui.inner.metrics.pointer_scale;
     const k = if (s > 0) s else 1;
     return .{ .x = x * k, .y = y * k };
 }
@@ -160,9 +160,16 @@ const App = struct {
     /// The settings file and when to write it (`config.Store`); `setup` copies what it read
     /// into `resources.settings`.
     settings_file: config.Store = .{},
+    /// The game should close: the window's close button sets it, and so does an `AppQuit` the
+    /// loop hears. The loop ends on it.
+    quit: bool = false,
+    /// The loop's cursors on what the build asks of the app (`hearApp`): past the last `UrlOpen`
+    /// and the last `AppQuit` it heard.
+    urls_heard: u64 = 0,
+    quits_heard: u64 = 0,
     /// The developer harnesses the environment asks for, read once in `init`; `setup` copies
     /// them into `resources.dev`.
-    dev: ha.host.Dev = .{},
+    dev: ha.sim.res.Dev = .{},
     /// The saved window mode is fullscreen and not yet entered. It is entered after the first
     /// frame is presented, the way the settings panel enters it, because a window made
     /// fullscreen before it has presented leaves the screen frozen for seconds on Windows
@@ -174,7 +181,7 @@ const App = struct {
         try sdl.ttf.init();
         // The settings are read before the window exists, so it opens at their size and mode.
         const pref_dir = openPrefDir(process.io);
-        const dev = ha.host.Dev.fromEnv(process.environ_map);
+        const dev = ha.sim.res.Dev.fromEnv(process.environ_map);
         const settings_store = openSettings(process.io, process.gpa, dev, pref_dir);
         const settings = settings_store.written;
         // Sized to the BUILD panel, the tallest screen: five shelves of tiles, wide enough
@@ -238,7 +245,7 @@ const App = struct {
     /// Read the settings file from the preference folder. Under a developer harness
     /// (`HA_FIXTURE`, `HA_DEBUG_PAGE`) the player's file is neither read nor written: the
     /// harness renders at the defaults, and what it sets is not the player's choice.
-    fn openSettings(io: std.Io, gpa: std.mem.Allocator, dev: ha.host.Dev, pref_dir: ?std.Io.Dir) config.Store {
+    fn openSettings(io: std.Io, gpa: std.mem.Allocator, dev: ha.sim.res.Dev, pref_dir: ?std.Io.Dir) config.Store {
         if (dev.harness()) return .{};
         const dir = pref_dir orelse return .{};
         return .init(dir, config.read(io, dir, gpa));
@@ -247,13 +254,34 @@ const App = struct {
     fn setup(self: *App) !void {
         const allocator = self.gpa;
         self.font = try ha.font.Fonts.init(allocator, ha.assets.font, ui_client.style.default_font);
-        self.resources = try Resources.init(allocator, self.io, self.environ, &self.font, &self.renderer, self.window);
-        self.resources.settings = self.settings_file.written;
-        self.resources.dev = self.dev;
-        // Resolve the reduced-motion policy once here: on only when `HA_REDUCED_MOTION`
-        // asks for it. `build_ui` projects it onto `view.reduced_motion` each frame.
-        self.resources.motion = ui_client.resolveMotionFromEnv(self.environ);
-        self.resources.demo = @import("build_options").demo;
+        // A broken `assets/roster/` file does not stop the game: it starts on the shipped copy
+        // and says why.
+        const roster = ha.sim.formats.roster;
+        var diag = roster.Diagnostics{};
+        var catalog = roster.loadData(allocator, self.io, &diag) catch |err| blk: {
+            if (err == error.OutOfMemory) return err;
+            std.log.err("{s} did not load, starting on the shipped roster: {s}", .{ diag.file.path(), diag.message() });
+            break :blk try roster.load(allocator, roster.shipped, null);
+        };
+        errdefer catalog.deinit();
+        var seed: u64 = undefined;
+        self.io.random(std.mem.asBytes(&seed));
+        self.resources = .{
+            .random = .{ .prng = std.Random.DefaultPrng.init(seed) },
+            .catalog = catalog,
+            .io = .{ .io = self.io },
+            .settings = self.settings_file.written,
+            .font = &self.font,
+            .renderer = &self.renderer,
+            .window = self.window,
+            .icons = try ha.assets.texture(self.renderer, ha.assets.icons),
+            .demo = @import("build_options").demo,
+            .dev = self.dev,
+            .environ = self.environ,
+            // The reduced-motion policy is resolved once here: on only when `HA_REDUCED_MOTION`
+            // asks for it.
+            .reduced_motion = ui_client.resolveMotionFromEnv(self.environ).reduced_motion,
+        };
         // The world is empty until a `RunBegin` (the title's New game) or a load begins a run.
         self.world = try ha.sim.ecs.World.init(allocator);
         self.openSaves();
@@ -267,12 +295,11 @@ const App = struct {
         self.driver = ui_client.FrameDriver.init(&self.ui, &self.frame_arena, self.io, sdlPlatform(&self.window));
     }
 
-    /// Point the simulation's saves at the preference folder and read its slots. With no folder
-    /// `game.saves_dir` stays null; the game runs without saving.
+    /// Point the simulation's saves at the preference folder; the tick lists its slots
+    /// (`sim/systems/save.zig`'s `list_slots`). With no folder `io.saves_dir` stays null; the
+    /// game runs without saving.
     fn openSaves(self: *App) void {
-        const dir = self.pref_dir orelse return;
-        self.resources.game.saves_dir = dir;
-        self.resources.saves.refresh(&self.resources.game);
+        self.resources.io.saves_dir = self.pref_dir orelse return;
     }
 
     fn deinit(self: *App) void {
@@ -280,7 +307,8 @@ const App = struct {
         self.ui.deinit();
         self.frame_arena.deinit();
         self.world.deinit();
-        self.resources.deinit();
+        self.resources.icons.deinit();
+        self.resources.catalog.deinit();
         self.font.deinit();
         self.platform_cursors.deinit();
         self.renderer.deinit();
@@ -295,13 +323,13 @@ pub fn main(process: std.process.Init) !void {
     defer app.deinit();
     try app.setup();
 
-    while (!app.resources.menu.quit_requested) {
+    while (!app.quit) {
         // Event Stage
         const input = &app.resources.input;
         input.beginFrame();
         while (sdl.events.poll()) |event| {
             switch (event) {
-                .quit, .terminating => app.resources.menu.quit_requested = true,
+                .quit, .terminating => app.quit = true,
                 .key_down, .key_up => |key| if (key.key) |kc| {
                     const action: ui_client.KeyAction = if (!key.down)
                         .release
@@ -359,8 +387,8 @@ pub fn main(process: std.process.Init) !void {
                 .finger_down, .finger_up, .finger_motion => |finger| {
                     // Finger coordinates are normalized 0..1; map to the **device-px** viewport
                     // so touch lands in the same space as the layout/hit geometry.
-                    const width: f32 = app.resources.view.metrics.px_w;
-                    const height: f32 = app.resources.view.metrics.px_h;
+                    const width: f32 = app.ui.inner.metrics.px_w;
+                    const height: f32 = app.ui.inner.metrics.px_h;
                     const id: u64 = @intCast(finger.finger_id.value);
                     const position = ui_client.InputPoint{ .x = finger.x * width, .y = finger.y * height };
                     switch (event) {
@@ -401,7 +429,7 @@ pub fn main(process: std.process.Init) !void {
                 // handles, re-rasterizing under the new generation on the next draw. CPU-side
                 // ttf glyph caches (`font.zig`) are unaffected — only the uploaded textures die.
                 .render_targets_reset, .render_device_reset, .render_device_lost => {
-                    app.resources.platform.bumpGeneration();
+                    app.resources.renderer_generation +|= 1;
                 },
                 // The window resized. This frame's stamped rects are still the
                 // previous size's, so mark geometry stale — pointer activation is suppressed
@@ -423,31 +451,24 @@ pub fn main(process: std.process.Init) !void {
 
         // Update Stage
         // 1. this frame's timesteps. Host time always advances; simulation time takes the
-        // playback multiplier, zero while paused (the menu, the curtain, the stepper).
+        // speed, zero while paused (the menu, the curtain, the stepper).
         const real_dt = app.frame_capper.delay();
-        app.resources.game.time.real_dt = real_dt;
-        app.resources.game.time.dt = app.resources.playback.simulationDelta(real_dt);
-        // The difficulty the settings hold is the run's request: a new run starts at it, and a
-        // run under way takes it at the next day boundary (`advance_clock`).
-        app.resources.game.requested.difficulty = app.resources.settings.difficulty;
+        app.resources.time.begin(real_dt);
         // 2. a changed `assets/roster/` file is reported as `RosterChanged`, and the tick's first
         // system reloads the roster (`sim/systems/reload.zig`). The startup load read the files,
         // so the watch's first look only records them.
-        if (app.roster_watch.poll(app.io, real_dt)) _ = app.resources.game.events.writer(ha.sim.events.RosterChanged).push(.{});
-        // An address a link asked for opens in the system's browser.
-        applyOpenUrl(&app.resources);
-        // Host-layer UI transitions advance by real time and follow the reduced-motion policy
-        // (a transition started this frame snaps when reduced motion is on). Presentation only.
-        app.resources.tween.setPolicy(app.resources.motion);
-        app.resources.tween.advance(real_dt);
+        if (app.roster_watch.poll(app.io, real_dt)) _ = app.resources.events.writer(ha.sim.events.RosterChanged).push(.{});
+        // What the last build asked of the app, heard before the tick, which may drop it: an
+        // address a link asked for opens in the system's browser, and Quit ends the loop.
+        hearApp(&app);
+        if (app.quit) break;
         // 3. the simulation: the schedule's one tick (`sim/schedule.zig`). It opens the frame's
-        // events, carries out a save or a load the last build asked for, applies a pending
-        // transition, runs the state's handlers, and its update set while simulation time passes,
-        // so the events the last build wrote are in the world this frame's build reads.
-        ha.sim.schedule.tick(&app.world, &app.resources.game);
-        // 4. what a save or a load left for the host, heard as its events before the build reads
-        // the screen: the menu's note, the slots reread, and after a load the route and the pause.
-        hearSaves(&app.resources);
+        // events, carries out a save or a load the last build asked for and lists the save slots,
+        // applies a pending transition, runs the state's handlers, and its update set while
+        // simulation time passes,
+        // so the events the last build wrote are in the world this frame's build reads. What a
+        // save or a load left, the build hears first (`pages/root.zig`'s `hearSaves`).
+        ha.sim.schedule.tick(&app.world, &app.resources);
 
         // UI + Render Stage: the canonical per-frame UI lifecycle, run by the frame driver.
         // The host callbacks wrap page build, the cursor apply, the clear/present around the
@@ -466,52 +487,19 @@ pub fn main(process: std.process.Init) !void {
     app.settings_file.flush(app.io, app.gpa, app.resources.settings);
 }
 
-/// Open the address `open_url` holds in the system's default browser, and clear it. A failure
-/// is logged and the game goes on.
-fn applyOpenUrl(res: *Resources) void {
-    const url = res.open_url orelse return;
-    res.open_url = null;
-    sdl.openURL(url) catch |err| std.log.err("could not open {s}: {s} ({s})", .{ url, @errorName(err), sdl.errors.get() orelse "no reason given" });
-}
-
-// ---- Saves ------------------------------------------------------------------------------
-
-/// Hear what a save or a load the tick carried out left for the host (`sim/systems/save.zig`),
-/// with the host's own cursors (`SaveSlots.heard`). `RunSaveSuccess` leaves its note as the menu's
-/// flash and rereads the slots; `RunSaveFailure` and `RunLoadFailure` leave why. `RunLoadSuccess`,
-/// the world, `Sim` and the state already replaced and the load logged, sets the difficulty
-/// setting to the save's, routes to the game with the menu and the curtain closed and the
-/// simulation paused, and forgets the log lines already announced (the log's count came back from
-/// the file).
-fn hearSaves(res: *Resources) void {
+/// Hear what the last build asked of the app, as its events, with the app's own cursors.
+/// `UrlOpen` opens its address in the system's default browser; a failure is logged and the game
+/// goes on. `AppQuit` ends the loop.
+fn hearApp(app: *App) void {
     const events = ha.sim.events;
-    const store = &res.game.events;
-    var buf: [64]u8 = undefined;
-    var saved = store.readerAt(events.RunSaveSuccess, &res.saves.heard.saved);
-    while (saved.next()) |f| {
-        res.menu.setFlash(std.mem.print(&buf, "Saved to slot {d}.", .{@as(u32, f.slot) + 1}) catch "Saved.");
-        res.saves.refresh(&res.game);
+    const store = &app.resources.events;
+    var urls = store.readerAt(events.UrlOpen, &app.urls_heard);
+    while (urls.next()) |ev| {
+        const url = ev.url();
+        sdl.openURL(url) catch |err| std.log.err("could not open {s}: {s} ({s})", .{ url, @errorName(err), sdl.errors.get() orelse "no reason given" });
     }
-    var save_failed = store.readerAt(events.RunSaveFailure, &res.saves.heard.save_failed);
-    while (save_failed.next()) |f| res.menu.setFlash(switch (f.why) {
-        .write_failed => "Could not save.",
-        .cannot_save => ha.host.SaveSlots.cannot_save,
-    });
-    var load_failed = store.readerAt(events.RunLoadFailure, &res.saves.heard.load_failed);
-    while (load_failed.next()) |f| res.menu.setFlash(std.mem.print(&buf, "Could not load slot {d}.", .{@as(u32, f.slot) + 1}) catch "Could not load.");
-    var loaded = store.readerAt(events.RunLoadSuccess, &res.saves.heard.loaded);
-    while (loaded.next()) |_| {
-        // The run's difficulty is the save's; the settings panel shows it and asks for it.
-        res.settings.difficulty = res.game.sim.difficulty;
-        res.route = .game;
-        res.title = .{};
-        res.menu.open = false;
-        res.menu.screen = .menu;
-        res.menu.flash_len = 0;
-        res.curtain = .{ .heard = res.curtain.heard };
-        res.playback.paused = true;
-        res.log_heard = null;
-    }
+    var quits = store.readerAt(events.AppQuit, &app.quits_heard);
+    while (quits.next()) |_| app.quit = true;
 }
 
 // ---- Frame driver host: the SDL/game glue around `frame.Driver.step` ------------------
@@ -545,7 +533,7 @@ const FrameHost = struct {
     fn clearThunk(user: *anyopaque) anyerror!void {
         const self: *FrameHost = @ptrCast(@alignCast(user));
         // window — cleared to the theme's own background, not a fixed color
-        const bg = self.app.resources.view.theme.bg;
+        const bg = self.app.ui.inner.theme.bg;
         try self.app.renderer.setDrawColor(.{ .r = bg.r, .g = bg.g, .b = bg.b, .a = 255 });
         try self.app.renderer.clear();
     }
@@ -572,8 +560,8 @@ const FrameHost = struct {
         if (self.app.ui_capture.takeIfReady(600)) |report| report.log();
         // Development node/layout dump (`HA_LAYOUT_DUMP=<path>`): once, on the configured frame.
         const dump = ui_client.layout_dump;
-        if (self.app.resources.env(dump.env_path)) |path| {
-            if (path.len > 0 and self.app.layout_dump.fire(dump.frameFrom(self.app.resources.env(dump.env_frame)))) {
+        if (self.app.environ.get(dump.env_path)) |path| {
+            if (path.len > 0 and self.app.layout_dump.fire(dump.frameFrom(self.app.environ.get(dump.env_frame)))) {
                 if (dump.writeFile(ui_ctx, trees, self.app.io, path)) {
                     std.log.info("layout dump written to {s}", .{path});
                 } else |err| std.log.warn("layout dump to {s} failed: {s}", .{ path, @errorName(err) });
@@ -586,98 +574,4 @@ const FrameHost = struct {
 // root, so this block is what pulls their test declarations into `zig build test`.
 test {
     _ = pages;
-}
-
-/// One frame's simulation and what the host hears of it: the tick, then `hearSaves`.
-fn tickAndHear(world: *ha.sim.ecs.World, res: *Resources) void {
-    ha.sim.schedule.tick(world, &res.game);
-    hearSaves(res);
-}
-
-test "the host hears a save as the menu's note and the slot it filled, and a load as the game, paused" {
-    const testing = std.testing;
-    const events = ha.sim.events;
-    var res = ui_client.replay.headlessResources();
-    res.game.catalog = try ha.sim.formats.roster.load(testing.allocator, ha.sim.formats.roster.shipped, null);
-    defer res.game.catalog.deinit();
-    var world = try ha.sim.ecs.World.init(testing.allocator);
-    defer world.deinit();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    res.game.io = testing.io;
-    res.game.saves_dir = tmp.dir;
-    res.game.gpa = testing.allocator;
-
-    const e = world.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
-    world.get(e, ha.sim.comp.Vigor).?.v = 6.5;
-    res.game.states = .{ .current = .act_one };
-    res.game.sim.elapsed = 45;
-    res.menu.show(&res.playback);
-    _ = res.game.events.writer(events.RunSave).push(.{ .slot = 0 });
-    tickAndHear(&world, &res);
-    try tmp.dir.access(testing.io, "slot1.zon", .{});
-    try testing.expectEqualStrings("Saved to slot 1.", res.menu.flash().?);
-    try testing.expectEqual(@as(u32, 3), res.saves.slots[0].?.day);
-    try testing.expectEqual(@as(?usize, 0), res.saves.latest());
-
-    // A pending transition refuses the save.
-    res.game.states.set(.act_two);
-    _ = res.game.events.writer(events.RunSave).push(.{ .slot = 1 });
-    tickAndHear(&world, &res);
-    try testing.expectEqualStrings("Cannot save now.", res.menu.flash().?);
-    try testing.expect(res.saves.slots[1] == null);
-
-    // An empty slot does not load.
-    _ = res.game.events.writer(events.RunLoad).push(.{ .slot = 2 });
-    tickAndHear(&world, &res);
-    try testing.expectEqualStrings("Could not load slot 3.", res.menu.flash().?);
-
-    // The run moves on; the load puts it back, from the title.
-    world.get(e, ha.sim.comp.Vigor).?.v = 1;
-    res.game.states = .{ .current = .game_over };
-    res.route = .title;
-    res.menu.open = false;
-    res.playback.paused = false;
-    res.log_heard = 7;
-    _ = res.game.events.writer(events.ActionBegin).push(.{ .entity = e, .recipe = ha.sim.kernel.text.Id.of("forage").? }); // from the run that is gone
-    _ = res.game.events.writer(events.RunLoad).push(.{ .slot = 0 });
-    tickAndHear(&world, &res);
-    try testing.expectEqual(@as(usize, 0), res.game.events.len(events.ActionBegin));
-    try testing.expectEqual(ha.sim.GameState.act_one, res.game.states.current);
-    try testing.expectEqual(@as(f32, 6.5), world.get(0, ha.sim.comp.Vigor).?.v);
-    try testing.expectEqual(ha.host.Route.game, res.route);
-    try testing.expect(res.playback.paused);
-    try testing.expect(!res.menu.open);
-    try testing.expectEqual(@as(?u64, null), res.log_heard);
-    try testing.expectEqualStrings("Loaded slot 1.", res.game.sim.log.get(0).text());
-}
-
-test "a load sets the difficulty setting to the save's, and the settings file keeps it" {
-    const testing = std.testing;
-    const events = ha.sim.events;
-    var res = ui_client.replay.headlessResources();
-    res.game.catalog = try ha.sim.formats.roster.load(testing.allocator, ha.sim.formats.roster.shipped, null);
-    defer res.game.catalog.deinit();
-    var world = try ha.sim.ecs.World.init(testing.allocator);
-    defer world.deinit();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    res.game.io = testing.io;
-    res.game.saves_dir = tmp.dir;
-    res.game.gpa = testing.allocator;
-    var store: config.Store = .init(tmp.dir, res.settings);
-
-    _ = world.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
-    res.game.states = .{ .current = .act_one };
-    res.game.sim.difficulty = .harsh;
-    _ = res.game.events.writer(events.RunSave).push(.{ .slot = 0 });
-    tickAndHear(&world, &res);
-    res.game.sim.difficulty = .temperate;
-    try testing.expectEqual(config.Difficulty.temperate, res.settings.difficulty);
-
-    _ = res.game.events.writer(events.RunLoad).push(.{ .slot = 0 });
-    tickAndHear(&world, &res);
-    try testing.expectEqual(config.Difficulty.harsh, res.settings.difficulty);
-    store.flush(testing.io, testing.allocator, res.settings);
-    try testing.expectEqual(config.Difficulty.harsh, config.read(testing.io, tmp.dir, testing.allocator).difficulty);
 }

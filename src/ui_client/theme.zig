@@ -4,12 +4,12 @@
 //! **The roles are foundation; the values are art direction.** A UI layer needs a
 //! default ink or an unstyled text leaf would be invisible, so `Theme` carries a plain
 //! neutral palette and the content leaves paint from it. A game overrides those values
-//! (see `src/pages/palette.zig`) by assigning a whole `Theme` onto `res.view.theme`; nothing
+//! (see `src/pages/palette.zig`) by assigning a whole `Theme` onto `ctx.inner.theme`; nothing
 //! here knows those palettes exist.
 //!
 //! A **leaf module** on purpose — it imports only `sdl3`, never the engine or
-//! `ctx_binding`. That is what lets `host.zig` hold a `Theme` on `View` without an import
-//! cycle (`host.zig` → this → `sdl3`, and nothing points back).
+//! `ctx_binding`. That is what lets `ctx_binding.zig` hold a `Theme` on `InnerState` without an import
+//! cycle (`ctx_binding.zig` → this → `sdl3`, and nothing points back).
 
 const std = @import("std");
 const sdl3 = @import("sdl3");

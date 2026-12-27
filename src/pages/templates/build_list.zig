@@ -318,7 +318,7 @@ pub fn sortEntries(entries: []Entry, sort: Sort, dir: Direction) void {
 /// the table (header and rows) spans it less the scroll gutter.
 pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, shelf: Shelf, set: *uic.TrackSet, catalog_state: ?*uic.UiState.CatalogState, search_owner: ?El, scroll: ?*uic.UiState.ScrollState) !El {
     const ctx = parent.ctx;
-    const cat = &ctx.res.game.catalog;
+    const cat = &ctx.res.catalog;
 
     // The header and the rows (in the scroll view's content) share one set of column tracks;
     // the list is their common ancestor.
@@ -332,7 +332,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     const blank = controls.query_text.len == 0;
 
     const buf = try ctx.arena.alloc(Entry, cat.recipes.len);
-    const entries = collect(world, e, cat, ctx.res.game.sim.difficulty, shelf, controls.query_text, buf);
+    const entries = collect(world, e, cat, ctx.res.settings.difficulty, shelf, controls.query_text, buf);
 
     // --- summary + aligned, sortable table header ------------------------------------------
     // Built before sorting so a header click re-sorts this same frame.
@@ -383,15 +383,15 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     }
 
     // The pace the body works at, worked out once for every row.
-    const pace: f32 = if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1;
+    const pace: f32 = if (views.outlook(world, ctx.res, e)) |o| o.pace else 1;
     for (entries) |ent| {
         // Keyed by the recipe's id, not its sorted position, so a row's focus and state follow
         // the recipe through a re-sort or a filter change.
         const r = try capital_row(rows, world, e, set, ent.q, pace, ent.kind);
         // A ready/owned click writes `ActionBegin`; the cancel corner writes `ActionCancelRequest`, the
         // refund path. The lifecycle is the simulation's.
-        if (r.clicked_build) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(ent.q.recipe) });
-        if (r.clicked_cancel) _ = ctx.res.game.events.writer(ha.sim.events.ActionCancelRequest).push(.{ .entity = e });
+        if (r.clicked_build) _ = ctx.res.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(ent.q.recipe) });
+        if (r.clicked_cancel) _ = ctx.res.events.writer(ha.sim.events.ActionCancelRequest).push(.{ .entity = e });
     }
 
     // --- the milestone, pinned below and outside the filter ------------------------------
@@ -411,11 +411,11 @@ fn milestoneOf(cat: *const roster.Catalog, act: Act) ?*const roster.GoodDef {
 /// price; `words` is the act's copy.
 pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8, words: MilestoneCopy) !void {
     const ctx = parent.ctx;
-    const cat = &ctx.res.game.catalog;
+    const cat = &ctx.res.catalog;
     if (capital.ownsMilestone(world, e, cat, words.which)) return; // owning it raises the curtain — the act is over
     const def = milestoneOf(cat, words.which) orelse return;
     const recipe = roster.raised_by(cat, def.name) orelse return;
-    const quote = views.build(world, &ctx.res.game, e, recipe) orelse return;
+    const quote = views.build(world, ctx.res, e, recipe) orelse return;
     const price = &quote.price;
     const vigor = world.get(e, comp.Vigor).?;
 
@@ -431,7 +431,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const settled = state == .building;
 
     // The pace the body works at: the days a build takes and has left are its hours at it.
-    const pace: f32 = (if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1);
+    const pace: f32 = (if (views.outlook(world, ctx.res, e)) |o| o.pace else 1);
     var cbuf: [64]u8 = undefined;
     const cost_txt = costText(&cbuf, price, pace);
 
@@ -484,7 +484,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
         li += 1;
     }
     // Raising, the bar reads the build's progress and time left, as the activity strip does.
-    const spd = ctx.res.game.config.secs_per_day;
+    const spd = ctx.res.config.secs_per_day;
     const progress: ?f32 = if (raising) |b| (if (b.total > 0) 1.0 - b.remaining / b.total else 1.0) else null;
     if (progress) |p| compact = std.mem.print(&compact_buf, "{d:.0}%", .{std.math.clamp(p, 0, 1) * 100}) catch "";
     // Locked names the first entry its gate still needs (`needs a RopeBag`), else counts the
@@ -532,7 +532,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     });
     // Raising the milestone is the same begin lifecycle; the transition itself happens when
     // the build completes in the simulation (no UI-local shortcut).
-    if (m.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(recipe) });
+    if (m.clicked) _ = ctx.res.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(recipe) });
 }
 
 /// One price line of the milestone card: its `word` upper-cased, and `have/n`, or `n paid` once

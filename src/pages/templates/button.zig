@@ -2,7 +2,7 @@
 //! chrome. The exemplar for the shelf: a *template* is a game-specific (theme-aware)
 //! composition built entirely from the `ui_client` foundation — a content leaf
 //! (`el.text`) plus style/placement composed via the fluent `El` handle. It owns none of
-//! that machinery; it just arranges it and picks the colors from `res.view.theme` + interaction.
+//! that machinery; it just arranges it and picks the colors from `ctx.inner.theme` + interaction.
 //!
 //! The caller's `enabled` value is authoritative and is published as `.disabled`;
 //! chrome is dim when disabled, accent on hover/held, otherwise fg. Returns the outer

@@ -37,7 +37,7 @@ const Column = struct {
     hidden_at: ?uic.view.WidthClass = null,
 
     fn visible(self: Column, ctx: *UiCtx) bool {
-        return self.shownIn(ctx.res.view.metrics.width_class);
+        return self.shownIn(ctx.inner.metrics.width_class);
     }
 
     fn shownIn(self: Column, class: uic.view.WidthClass) bool {
@@ -193,7 +193,7 @@ fn extentOf(spec: []const uic.Track) Extent {
 
 /// The BUILD table's width bounds for the act's lane widths `lw` at this frame's width class.
 pub fn tableExtent(ctx: *UiCtx, lw: Widths) Extent {
-    const spec = trackSpec(lw, shownAt(ctx.res.view.metrics.width_class));
+    const spec = trackSpec(lw, shownAt(ctx.inner.metrics.width_class));
     return extentOf(&spec);
 }
 
@@ -201,7 +201,7 @@ pub fn tableExtent(ctx: *UiCtx, lw: Widths) Extent {
 /// The header and every row lay out by them (the caller declares the set on their common
 /// ancestor, `El.with_tracks`), and the engine solves them against each row's content box.
 pub fn tableTracks(ctx: *UiCtx, lw: Widths) !*uic.TrackSet {
-    const spec = trackSpec(lw, shownAt(ctx.res.view.metrics.width_class));
+    const spec = trackSpec(lw, shownAt(ctx.inner.metrics.width_class));
     return uic.tracks(ctx, &spec, row_gap);
 }
 
@@ -248,7 +248,7 @@ pub fn capital_header(parent: El, id: []const u8, set: *uic.TrackSet, sort: ?Hea
         }
     }
     if (nmembers > 0) {
-        ctx.res.semantics.publish(uic.semantic.describeGroup(group, "Sort by column", members[0..nmembers]));
+        ctx.inner.semantics.publish(uic.semantic.describeGroup(group, "Sort by column", members[0..nmembers]));
     }
     return .{ .el = header, .clicked = clicked };
 }
@@ -402,8 +402,8 @@ pub fn capital_row(
     kind: Kind,
 ) !Row {
     const ctx = parent.ctx;
-    const th = ctx.res.view.theme;
-    const cat = &ctx.res.game.catalog;
+    const th = ctx.inner.theme;
+    const cat = &ctx.res.catalog;
 
     const rec = q.recipe;
     const price = &q.price;
@@ -472,7 +472,7 @@ pub fn capital_row(
         .building => {
             const busy = world.get(e, comp.Busy).?;
             var bbuf: [20]u8 = undefined;
-            const left = busy.remaining / ctx.res.game.config.secs_per_day / pace;
+            const left = busy.remaining / ctx.res.config.secs_per_day / pace;
             const txt = std.mem.print(&bbuf, "{d:.1}d left", .{left}) catch "?";
             try meter(state_in, "meter", 1.0 - busy.remaining / busy.total, th.acc);
             try state_in.label("time", txt, .{ row_type, style.ink(.fg) });
@@ -522,7 +522,7 @@ pub fn capital_row(
     // known only once it is built, so the row's published node is updated in place with the
     // relation (same key, first-seen paint order preserved).
     if (cancel_key) |ck| {
-        ctx.res.semantics.publish(uic.semantic.describeTile(row_key, rec.name, hot, ctl.focused, &[_]u64{ck}));
+        ctx.inner.semantics.publish(uic.semantic.describeTile(row_key, rec.name, hot, ctl.focused, &[_]u64{ck}));
     }
 
     return .{
@@ -551,7 +551,7 @@ fn meter(parent: El, id: []const u8, frac: f32, color: Color) !void {
 /// segment takes `color`; an unlit one the inactive `line`.
 fn reach_meter(parent: El, id: []const u8, frac: f32, color: Color) !void {
     const ctx = parent.ctx;
-    const th = ctx.res.view.theme;
+    const th = ctx.inner.theme;
     const track = try parent.box(id, .{ .w = .{ .fixed = 34 }, .h = .{ .fixed = 4 }, .flow = .{ .dir = .row }, .gap = 2 }, .{});
     const lit_segments = reachSegments(frac);
     var s: usize = 0;

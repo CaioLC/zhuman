@@ -6,7 +6,7 @@
 //! queries' own answers (`actions.Quote`, `capital.Quote`, `generators.Quote`) at the run's
 //! config and difficulty, so a page need not spell those out.
 //!
-//! A reader asks through `condition` (the agent's band, `res.Band`), `outlook`, `labor`, `build`
+//! A reader asks through `condition` (the agent's `comp.Condition`), `outlook`, `labor`, `build`
 //! and `generator`, each worked out on every ask from the simulation's resources, held `*const`.
 //! A template that builds one tile or row per entry keeps the answer its driver listed the entry
 //! with rather than asking for it again per tile.
@@ -26,7 +26,6 @@ const Entity = ha.sim.ecs.Entity;
 const Catalog = roster.Catalog;
 const Config = res_mod.Config;
 const Resources = res_mod.Resources;
-const Band = res_mod.Band;
 
 /// The body's outlook at the current eating rate, from the vigor, the food held and the
 /// metabolism: how many days the food lasts, and whether and how fast the vigor recovers. The
@@ -119,10 +118,11 @@ pub fn cycleFraction(q: generators.Quote) f32 {
     return @min(@max(q.progress / q.total, 0), 1);
 }
 
-/// Agent `e`'s condition band (`res.Band`), or null when it has no vigor.
-pub fn condition(w: *const World, res: *const Resources, e: Entity) ?Band {
-    const vigor = w.get(e, comp.Vigor) orelse return null;
-    return res.config.condition(vigor.v / vigor.max);
+/// Agent `e`'s condition (`comp.Condition`, which the `condition` system keeps at what its vigor
+/// says), or null when it has no vigor.
+pub fn condition(w: *const World, e: Entity) ?comp.Condition {
+    if (!w.has(e, comp.Vigor)) return null;
+    return actions.conditionOf(w, e);
 }
 
 /// Agent `e`'s outlook at the run's config (`Outlook.of`).
@@ -134,21 +134,21 @@ pub fn outlook(w: *const World, res: *const Resources, e: Entity) ?Outlook {
 /// (`actions.quote`): its terms, its standing and the quality a begin would lock. Null when the
 /// agent does not hold it, or it is a generator's or a building's recipe.
 pub fn labor(w: *const World, res: *const Resources, e: Entity, r: *const roster.Recipe) ?actions.Quote {
-    return actions.quote(w, e, &res.catalog, res.config, res.sim.difficulty, r);
+    return actions.quote(w, e, &res.catalog, res.config, res.settings.difficulty, r);
 }
 
 /// What raising a building with recipe `r` would answer for agent `e` right now, at the run's
 /// difficulty (`capital.quote`): the building, the price, the units held, the standing and the
 /// reach. Null when `r` raises no building.
 pub fn build(w: *const World, res: *const Resources, e: Entity, r: *const roster.Recipe) ?capital.Quote {
-    return capital.quote(w, e, &res.catalog, res.sim.difficulty, r);
+    return capital.quote(w, e, &res.catalog, res.settings.difficulty, r);
 }
 
 /// Where generator `building` stands for its holder right now, at the run's difficulty
 /// (`generators.quote`): the recipe it runs, the standing and the cycle. Null when no agent holds
 /// it or it runs no recipe.
 pub fn generator(w: *const World, res: *const Resources, building: Entity) ?generators.Quote {
-    return generators.quote(w, &res.catalog, &res.config, res.sim.difficulty, building);
+    return generators.quote(w, &res.catalog, &res.config, res.settings.difficulty, building);
 }
 
 // ============================ Tests =====================================================
@@ -257,7 +257,7 @@ test "labor, build and generator are the queries' answers at the run's difficult
     defer w.deinit();
     var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null) };
     defer res.catalog.deinit();
-    res.sim.difficulty = .harsh;
+    res.settings.difficulty = .harsh;
     const cat = &res.catalog;
     const e = w.spawn(.{ comp.Vigor{ .v = 10, .max = 10 }, comp.Holdings{} });
     // The rod opens Fish, whose bait is short; the farm bed is a generator.

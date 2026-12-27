@@ -462,7 +462,7 @@ pub const Pane = struct { el: El, pick: ?u16 = null };
 /// scrolls it whole.
 pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u8, shelf: Shelf, catalog_state: ?*CatalogState, search_owner: ?El) !Pane {
     const ctx = parent.ctx;
-    const cat = &ctx.res.game.catalog;
+    const cat = &ctx.res.catalog;
 
     const section = try parent.box(id, .{
         .w = .{ .pct_of_parent = 1.0 },
@@ -473,10 +473,10 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
 
     // The pace the agent's body works at, worked out once for every tile; each entry keeps its
     // answer.
-    const pace: f32 = if (views.outlook(world, &ctx.res.game, e)) |o| o.pace else 1;
+    const pace: f32 = if (views.outlook(world, ctx.res, e)) |o| o.pace else 1;
     // The heading counts each kind the actor holds — the same set the summary counts against.
     const buf = try ctx.arena.alloc(Entry, cat.recipes.len + cat.goods.len);
-    const all = held(world, e, cat, ctx.res.game.config, ctx.res.game.sim.difficulty, shelf, buf);
+    const all = held(world, e, cat, ctx.res.config, ctx.res.settings.difficulty, shelf, buf);
     const heading = try browser.browser_heading_bare(section, "heading", "ACTIONS", shelf.subtitle);
     try kindToggles(heading.top, all, st);
 
@@ -504,7 +504,7 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
     sortEntries(shown, @enumFromInt(sorted.sort), sorted.dir);
     const hide: action_tile_mod.Hide = if (st.show_hidden) .hidden else .shown;
 
-    const compact = ctx.res.view.metrics.width_class.atMost(.w440);
+    const compact = ctx.inner.metrics.width_class.atMost(.w440);
     const grid = try browser.tile_lanes(section, "grid", compact, grid_gap);
     if (shown.len == 0) {
         const msg = if (total == 0)
@@ -527,7 +527,7 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
             } else null,
             .verb => |v| blk: {
                 const tl = try action_tile_mod.action_tile(lane, world, e, v.recipe, v.quote, pace, hide);
-                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(v.recipe) });
+                if (tl.clicked) _ = ctx.res.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = e, .recipe = roster.id_of(v.recipe) });
                 break :blk tl;
             },
         };

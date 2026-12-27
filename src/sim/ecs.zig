@@ -1,15 +1,15 @@
 //! This game's world, the engine's `World` over `components.zig` and `tags.zig`, and the
 //! engine's system params bound to it and to `sim.Resources`, so a system
-//! spells `Query(.{ comp.Vigor, With(tag.Player) })` and `run(world, &res.game, metabolize)`. The
+//! spells `Query(.{ comp.Vigor, With(tag.Player) })` and `run(world, &res, metabolize)`. The
 //! engine itself is the package `ecs` (`src/ecs/README.md`). `Events` is the engine's event store
 //! over `events.zig`, and `EventWriter(T)` / `EventReader(T, id)` are its system params.
 //!
 //! The plain word reads and the `Mut` form writes, so the form reached for first cannot write.
 //! `Query`, `Single` and `MaybeSingle` are over `*const World` and yield `*const T`; `QueryMut`,
-//! `SingleMut` and `MaybeSingleMut` are over `*World` and yield `*T`. `Res(.{ Sim, Config })`
-//! reads groups of `sim.Resources` and `ResMut(.{Sim})` writes them: a system lists the groups
-//! it reaches rather than taking the whole `*sim.Resources`. `run` takes the simulation's
-//! resources, not the host's, so no system can reach the renderer, the input or the view.
+//! `SingleMut` and `MaybeSingleMut` are over `*World` and yield `*T`. `Res(.{ Time, Config })`
+//! reads groups of `sim.Resources` and `ResMut(.{Time})` writes them: a system lists the groups
+//! it reaches rather than taking the whole `*sim.Resources`, so it reaches the renderer, the
+//! input or the view only by listing them, and none does (`tools/boundary_check.sh`, tier 8).
 
 const engine = @import("ecs");
 const Resources = @import("./res.zig").Resources;

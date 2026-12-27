@@ -29,7 +29,7 @@ pub const Shell = struct {
 /// Whether the page stacks (the full-window width classes, ≤760): the rail sits above the
 /// surface, every region takes its natural height, and the whole page scrolls as one.
 pub fn stacked(ctx: *UiCtx) bool {
-    return !ctx.res.view.metrics.framed();
+    return !ctx.inner.metrics.framed();
 }
 
 /// The height rule of a region that fills its parent when framed and takes its natural height
@@ -46,8 +46,8 @@ pub fn grow_h(ctx: *UiCtx) uic.SizeRule {
 
 /// The logical width a stacked page's regions span: the window less the page insets.
 pub fn stackedWidth(ctx: *UiCtx) f32 {
-    const pad: f32 = if (ctx.res.view.metrics.width_class.atMost(.w560)) tokens.pad_page_compact else tokens.pad_page;
-    return ctx.res.view.metrics.terminal.w - 2 * pad - @import("./scroll_view.zig").scrollbar_w;
+    const pad: f32 = if (ctx.inner.metrics.width_class.atMost(.w560)) tokens.pad_page_compact else tokens.pad_page;
+    return ctx.inner.metrics.terminal.w - 2 * pad - @import("./scroll_view.zig").scrollbar_w;
 }
 
 /// Build the terminal shell for this frame and return the inner content box to fill. `id`
@@ -70,10 +70,10 @@ pub fn terminal(ctx: *UiCtx, id: []const u8) !Shell {
 }
 
 pub fn terminal_with(ctx: *UiCtx, id: []const u8, opts: TerminalOptions) !Shell {
-    const m = ctx.res.view.metrics;
-    const th = ctx.res.view.theme;
+    const m = ctx.inner.metrics;
+    const th = ctx.inner.theme;
     const ground = th.ground;
-    const scale = ctx.res.view.scale;
+    const scale = ctx.inner.metrics.dpi_scale;
 
     const root = try el.root(ctx, id);
 

@@ -27,27 +27,33 @@ const GoodDef = roster.GoodDef;
 
 /// Once a `RosterChanged` arrived, however many did: re-read `assets/roster/` (the shipped
 /// files where it has none) and swap the result in, or keep the catalog and log why. Nothing
-/// reloads without the host's I/O (`Resources.io`).
-pub fn reload(w: *World, res: *Resources, changed: ecs.EventReader(events.RosterChanged, .reload)) void {
+/// reloads without the host's I/O (`Io.io`).
+pub fn reload(
+    w: *World,
+    res: ecs.Res(.{res_mod.Io}),
+    res_mut: ecs.ResMut(.{ Catalog, res_mod.Log }),
+    changed: ecs.EventReader(events.RosterChanged, .reload),
+) void {
     var any = false;
     while (changed.next()) |_| any = true;
     if (!any) return;
-    const io = res.io orelse return;
+    const io = res.get().io orelse return;
+    const cat: *Catalog, const log: *res_mod.Log = res_mut.get();
     var diag = roster.Diagnostics{};
-    const next = roster.loadData(res.catalog.arena.child_allocator, io, &diag) catch |err| return refuse(res, err, &diag);
-    swap(res, w, next);
-    res.sim.log.push(.dim, "The roster reloaded from assets/roster/.");
+    const next = roster.loadData(cat.arena.child_allocator, io, &diag) catch |err| return refuse(log, err, &diag);
+    swap(cat, log, w, next);
+    log.push(.dim, "The roster reloaded from assets/roster/.");
 }
 
 /// `reload` from a given directory.
-fn reloadDir(io: std.Io, res: *Resources, w: *World, dir: std.Io.Dir) void {
+fn reloadDir(io: std.Io, cat: *Catalog, log: *res_mod.Log, w: *World, dir: std.Io.Dir) void {
     var diag = roster.Diagnostics{};
-    const next = roster.loadDir(res.catalog.arena.child_allocator, io, dir, &diag) catch |err| return refuse(res, err, &diag);
-    swap(res, w, next);
-    res.sim.log.push(.dim, "The roster reloaded from assets/roster/.");
+    const next = roster.loadDir(cat.arena.child_allocator, io, dir, &diag) catch |err| return refuse(log, err, &diag);
+    swap(cat, log, w, next);
+    log.push(.dim, "The roster reloaded from assets/roster/.");
 }
 
-fn refuse(res: *Resources, err: roster.Error, diag: *const roster.Diagnostics) void {
+fn refuse(log: *res_mod.Log, err: roster.Error, diag: *const roster.Diagnostics) void {
     switch (err) {
         error.OutOfMemory => std.log.warn("roster reload: out of memory", .{}),
         error.Invalid => std.log.warn("roster reload: {s}: {s}", .{ diag.file.path(), diag.message() }),
@@ -55,15 +61,14 @@ fn refuse(res: *Resources, err: roster.Error, diag: *const roster.Diagnostics) v
     var buf: [96]u8 = undefined;
     const msg = std.mem.print(&buf, "The roster did not load ({s}); the old roster stays.", .{diag.file.path()}) catch
         "The roster did not load; the old roster stays.";
-    res.sim.log.push(.danger, msg);
+    log.push(.danger, msg);
 }
 
-/// Install `next` as the catalog, putting each holding's new definition back on it and stopping
-/// work on a recipe `next` lacks, and free the catalog it replaces.
-fn swap(res: *Resources, w: *World, next: Catalog) void {
-    var old = res.catalog;
-    res.catalog = next;
-    const cat = &res.catalog;
+/// Install `next` as the catalog `cat`, putting each holding's new definition back on it and
+/// stopping work on a recipe `next` lacks, and free the catalog it replaces.
+fn swap(cat: *Catalog, log: *res_mod.Log, w: *World, next: Catalog) void {
+    var old = cat.*;
+    cat.* = next;
 
     // Every holding against its new definition; one whose good is gone goes with it.
     {
@@ -99,7 +104,7 @@ fn swap(res: *Resources, w: *World, next: Catalog) void {
         }
         for (gone[0..n]) |e| {
             w.remove(e, comp.Busy);
-            res.sim.log.push(.warn, "The work in progress is gone from the roster.");
+            log.push(.warn, "The work in progress is gone from the roster.");
         }
     }
 
@@ -254,7 +259,7 @@ test "a swap puts each holding's new definition back in place, and keeps a gener
     const rod = holdings.find(&w, e, .FishingRod).?;
     const shack = holdings.find(&w, e, .Shack).?;
 
-    swap(&res, &w, try roster.load(testing.allocator, .{ .recipes = recipes_b, .goods = goods_b }, null));
+    swap(&res.catalog, &res.log, &w, try roster.load(testing.allocator, .{ .recipes = recipes_b, .goods = goods_b }, null));
     // The same entities, their amounts kept, each with what its new definition sets.
     try testing.expectEqual(berries, holdings.find(&w, e, .Berries).?);
     try testing.expectEqual(comp.Owner{ .holder = e, .amount = 3 }, w.get(berries, comp.Owner).?.*);
@@ -270,7 +275,7 @@ test "a swap puts each holding's new definition back in place, and keeps a gener
     try testing.expectEqual(comp.GeneratorRun{ .attached = 2, .mode = .auto, .progress = 2 }, w.get(shack, comp.GeneratorRun).?.*);
     try testing.expectEqualStrings("make_net", gen.v[2]);
     try testing.expect(w.get(e, comp.Busy).?.isLabor("go_fish"));
-    try testing.expectEqual(@as(usize, 0), res.sim.log.count);
+    try testing.expectEqual(@as(usize, 0), res.log.count);
 }
 
 test "a good the new files drop goes, a recipe a generator no longer lists comes off it, and work on a recipe they lack stops" {
@@ -283,7 +288,7 @@ test "a good the new files drop goes, a recipe a generator no longer lists comes
 
     // The rod is gone from the new goods, `make_net` from the Shack's list and fishing from the
     // recipes.
-    swap(&res, &w, try roster.load(testing.allocator, .{
+    swap(&res.catalog, &res.log, &w, try roster.load(testing.allocator, .{
         .recipes =
         \\.{
         \\    .{ .id = "forage", .name = "Forage", .cost = .{ .energy = 1.0, .hours = 1.0 }, .gates = null, .output = .{} },
@@ -301,11 +306,11 @@ test "a good the new files drop goes, a recipe a generator no longer lists comes
     try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Berries));
     try testing.expectEqual(comp.GeneratorRun{ .attached = null, .mode = .auto, .progress = 0 }, w.get(shack, comp.GeneratorRun).?.*);
     try testing.expect(!w.has(e, comp.Busy));
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expectEqualStrings("The work in progress is gone from the roster.", res.sim.log.get(0).text());
+    try testing.expectEqual(@as(usize, 1), res.log.count);
+    try testing.expectEqualStrings("The work in progress is gone from the roster.", res.log.get(0).text());
 
     // A building that runs nothing now keeps no run.
-    swap(&res, &w, try roster.load(testing.allocator, .{
+    swap(&res.catalog, &res.log, &w, try roster.load(testing.allocator, .{
         .recipes = recipes_a,
         .goods =
         \\.{ .{ .name = "Shack", .attr = .{ .building = true }, .effects = null, .copy = null } }
@@ -325,10 +330,10 @@ test "a bad file keeps the catalog and logs why" {
     defer tmp.cleanup();
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = ".{ .{ .id = \"Rod\" } }" });
 
-    reloadDir(testing.io, &res, &w, tmp.dir);
+    reloadDir(testing.io, &res.catalog, &res.log, &w, tmp.dir);
     try testing.expectEqual(@as(usize, 3), res.catalog.goods.len); // the old roster stays
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expect(std.mem.find(u8, res.sim.log.get(0).text(), "assets/roster/goods.zon") != null);
+    try testing.expectEqual(@as(usize, 1), res.log.count);
+    try testing.expect(std.mem.find(u8, res.log.get(0).text(), "assets/roster/goods.zon") != null);
 }
 
 test "a directory overrides the files it holds and falls back for the rest" {
@@ -343,7 +348,7 @@ test "a directory overrides the files it holds and falls back for the rest" {
     const goods = try std.mem.replaceOwned(u8, testing.allocator, roster.shipped.goods, "A roof of sorts, and a bench to make things on.", "A roof.");
     defer testing.allocator.free(goods);
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = goods });
-    reloadDir(testing.io, &res, &w, tmp.dir);
+    reloadDir(testing.io, &res.catalog, &res.log, &w, tmp.dir);
     try testing.expectEqualStrings("A roof.", roster.find_good(&res.catalog, tags.Shack).?.copy.?);
     try testing.expect(roster.find_recipe(&res.catalog, "chop_wood") != null); // from the shipped recipes
 }
@@ -351,16 +356,16 @@ test "a directory overrides the files it holds and falls back for the rest" {
 test "RosterChanged reloads the roster once however many arrived, and without one nothing reloads" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null), .io = testing.io };
+    var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null), .io = .{ .io = testing.io } };
     defer res.catalog.deinit();
     res.events.update();
     ecs.run(&w, &res, reload);
-    try testing.expectEqual(@as(usize, 0), res.sim.log.count); // no change, no reload
+    try testing.expectEqual(@as(usize, 0), res.log.count); // no change, no reload
     _ = res.events.writer(events.RosterChanged).push(.{});
     _ = res.events.writer(events.RosterChanged).push(.{});
     ecs.run(&w, &res, reload);
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expectEqualStrings("The roster reloaded from assets/roster/.", res.sim.log.get(0).text());
+    try testing.expectEqual(@as(usize, 1), res.log.count);
+    try testing.expectEqualStrings("The roster reloaded from assets/roster/.", res.log.get(0).text());
     ecs.run(&w, &res, reload); // each change is read once
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
+    try testing.expectEqual(@as(usize, 1), res.log.count);
 }

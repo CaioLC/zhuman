@@ -40,7 +40,7 @@ pub fn rule(parent: El, id: []const u8, width: f32) !void {
 /// Escape no dialog, text field or visible focus took first (`Registry.registerPageEscape`).
 /// True on the frame Escape reached it, so the caller can open the dialog it stands for.
 pub fn pageEscape(ctx: *UiCtx, root: *uic.Node) bool {
-    return ctx.res.commands.registerPageEscape(root.key);
+    return ctx.inner.commands.registerPageEscape(root.key);
 }
 
 /// What the caller tells the close step.

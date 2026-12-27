@@ -174,17 +174,17 @@ pub fn easeOut(t: f32) f32 {
 /// runs a linear clock 0→1 over the duration; the open amount eases out from where the overlay
 /// stood when the state last changed, so a reversal mid-way glides back from there.
 fn readProgress(box: El, reveal: bool) f32 {
-    const reg = &box.ctx.res.tween;
+    const ctx = box.ctx;
     const key = box.get().key;
     const mem = box.state(uic.UiState.RevealState);
     if (mem.shown != reveal) {
         const was: f32 = if (mem.shown) 1 else 0;
-        mem.from = mem.from + (was - mem.from) * easeOut(reg.value(key, 1));
+        mem.from = mem.from + (was - mem.from) * easeOut(uic.tween.value(ctx, key, 1));
         mem.shown = reveal;
-        reg.from(key, 0, 1, tokens.dur_stock_token_s);
+        uic.tween.from(ctx, key, 0, 1, tokens.dur_stock_token_s);
     }
-    const clock = reg.value(key, 1);
-    if (clock >= 1) reg.release(key);
+    const clock = uic.tween.value(ctx, key, 1);
+    if (clock >= 1) uic.tween.release(ctx, key);
     const target: f32 = if (reveal) 1 else 0;
     return mem.from + (target - mem.from) * easeOut(clock);
 }
@@ -270,7 +270,7 @@ fn line(parent: El, id: []const u8, count: usize, fill: anytype) !Line {
     // `pad` wider than its text on each side, as tall as the token, with its text on the token's
     // baseline.
     const line_geo = bar.prior_geometry();
-    const pad = uic.view.dp(read_pad, bar.ctx.res.view.scale);
+    const pad = uic.view.dp(read_pad, bar.ctx.inner.metrics.dpi_scale);
     for ([2]bool{ false, true }) |opening| {
         for (0..n) |i| {
             const open = out.open[i];
@@ -528,7 +528,7 @@ test "the overlay eases out over its duration and lands on its ends" {
 
 const replay_test = struct {
     const Rig = struct {
-        res: ha.host.Resources,
+        res: ha.sim.Resources,
         arena: std.heap.ArenaAllocator,
         ui: UiCtx,
         driver: uic.FrameDriver,
@@ -607,6 +607,13 @@ const replay_test = struct {
     fn hover(r: *uic.Replay, x: f32, y: f32) !void {
         try r.frame(&.{.{ .pointer_move = .{ .x = x, .y = y } }});
     }
+
+    /// One idle frame, `dt` real seconds after the last: the time a tween advances by.
+    fn pass(rig: *Rig, r: *uic.Replay, dt: f32) !void {
+        rig.res.time.real_dt = dt;
+        defer rig.res.time.real_dt = 0;
+        try r.idle(1);
+    }
 };
 
 test "stockline: reading a token moves no token; its overlay hides what it covers" {
@@ -624,13 +631,11 @@ test "stockline: reading a token moves no token; its overlay hides what it cover
     // Hover token 0: the overlay starts closed and opens over the tween's duration.
     try T.hover(&r, rest[0].x + 10, rest[0].y + 6);
     for (0..3) |i| try std.testing.expectEqual(@as(f32, 1), fx.tok_alpha[i]);
-    rig.res.tween.advance(tokens.dur_stock_token_s / 2);
-    try r.frame(&.{});
+    try T.pass(&rig, &r, tokens.dur_stock_token_s / 2);
     const half = fx.read_alpha[0] orelse return error.NoOverlay;
     try std.testing.expect(half > 0.5 and half < 1); // eased out: past halfway at half time
     try std.testing.expectApproxEqAbs(1 - half, fx.tok_alpha[1], 1e-6); // the covered fade with it
-    rig.res.tween.advance(1);
-    try r.idle(1);
+    try T.pass(&rig, &r, 1);
     try std.testing.expectEqual(@as(?f32, 1), fx.read_alpha[0]);
 
     // Its box runs -4..104: it hides the first separator and token 1, and lies over its own
@@ -646,8 +651,7 @@ test "stockline: reading a token moves no token; its overlay hides what it cover
 
     // The covered token is still hit at its resting box: the read passes to it.
     try T.hover(&r, rest[1].x + 10, rest[1].y + 6);
-    rig.res.tween.advance(1);
-    try r.idle(1);
+    try T.pass(&rig, &r, 1);
     try std.testing.expectEqual(@as(?f32, null), fx.read_alpha[0]);
     try std.testing.expectEqual(@as(?f32, 1), fx.read_alpha[1]);
     try std.testing.expectEqual(@as(f32, 1), fx.tok_alpha[0]);
@@ -657,8 +661,7 @@ test "stockline: reading a token moves no token; its overlay hides what it cover
 
     // Off the line: every overlay closes and every part paints as at rest.
     try T.hover(&r, 5, 5);
-    rig.res.tween.advance(1);
-    try r.idle(1);
+    try T.pass(&rig, &r, 1);
     for (0..3) |i| {
         try std.testing.expectEqual(@as(?f32, null), fx.read_alpha[i]);
         try std.testing.expectEqual(@as(f32, 1), fx.tok_alpha[i]);
@@ -677,8 +680,7 @@ test "stockline: a token near the line's end reads leftward, and wrapping moves 
     try r.idle(3);
     const rest = try fx.rects(&rig.ui);
     try T.hover(&r, rest[2].x + 10, rest[2].y + 6);
-    rig.res.tween.advance(1);
-    try r.idle(1);
+    try T.pass(&rig, &r, 1);
     // Flipped: the fill runs 60..168, hiding token 1 and the second separator, not the first
     // separator (49..53, 7px clear) nor token 0.
     try std.testing.expectEqual(@as(?f32, 1), fx.read_alpha[2]);
@@ -700,8 +702,7 @@ test "stockline: a token near the line's end reads leftward, and wrapping moves 
     const wrapped = try narrow.rects(&rig2.ui);
     try std.testing.expect(wrapped[2].y > wrapped[0].y);
     try T.hover(&r2, wrapped[2].x + 10, wrapped[2].y + 6);
-    rig2.res.tween.advance(1);
-    try r2.idle(1);
+    try T.pass(&rig2, &r2, 1);
     try std.testing.expectEqual(@as(?f32, 1), narrow.read_alpha[2]);
     try std.testing.expectEqual(@as(f32, 1), narrow.tok_alpha[0]);
     try std.testing.expectEqual(@as(f32, 1), narrow.tok_alpha[1]);
@@ -714,7 +715,7 @@ test "stockline: reduced motion opens and closes the overlay at once" {
     var rig: T.Rig = undefined;
     rig.setUp();
     defer rig.tearDown();
-    rig.res.tween.setPolicy(.{ .reduced_motion = true });
+    rig.res.reduced_motion = true;
     var fx = T.Fixture{ .width = 300 };
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(T.Fixture, &fx));
     try r.idle(3);

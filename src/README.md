@@ -51,18 +51,19 @@ missed, so the appetite the policy sets is also how fast the body starves. Becau
 take vigor to zero — **starvation is the only path to death**.
 
 **Starting values live on the components.** `Vigor` and `Metabolism` carry field defaults,
-`spawn_agent` spawns them default-valued, so the spawn and the defaults are one source: the
+`begin_run` spawns them default-valued, so the spawn and the defaults are one source: the
 ceiling a fresh agent starts at is `(comp.Vigor{}).max`. The food a run begins with is goods,
 `run.start_food`, which `begin_run` deposits.
 
-**The band is worked out where it is read, and never stored.** `sim.Band` (`res.zig`) is how
-tired an agent is, `alive`, `weary` or `spent`: the vigor fraction against the two thresholds,
-`Config.condition(vigor.v / vigor.max)`. Labor's yield step (`actions.yield_factor`) and the
-vigor chip's tone read it. A crossing is the band before a change to the vigor against the band
-after, taken where the vigor changes (`Band.crossing`). `metabolize` reports its own as
-`BandCrossed`; `actions.begin` carries its own on `ActionBegun.weary`
-(`Band.wearied`), because the log words labor's toll ("You feel weak. Work will yield less.")
-apart from hunger ("You feel weak with hunger."); a generator's collection reports none.
+**The condition is a component with one writer.** `comp.Condition` is how tired a body is,
+`well`, `weary` or `spent`: the vigor fraction against the two thresholds,
+`Config.condition(vigor.v / vigor.max)`. The `condition` system (`systems/condition.zig`) keeps
+it at that and writes `ConditionChanged{agent, from, to}` when it moves; it runs after the
+handlers, which spend vigor, and again after `metabolize`. Every other reader takes the
+component (`actions.conditionOf`): labor's yield step (`actions.yield_factor`), the vigor chip's
+tone and the condition word. A body that carries none is given one at what its vigor says,
+with no event, so a load and a developer's poke of the vigor say nothing; the event names no
+cause, and the log words a fall the same whatever took the vigor.
 
 `eating.zig` is the slider's side of the PLAYER: `rate(value, range)` over a `0..100` slider, two
 exponential halves meeting at normal whose ends are the config's range (`Range.of`), its inverse
@@ -73,7 +74,8 @@ That yields the two praxeological margins the game is about: *labor vs. leisure*
 spends vigor, which refills only through eating, whose rate is a standing choice) and *now vs.
 later* (act for food and materials now, or spend materials and hours on capital).
 
-Death is total: a new run (`begin_run`) wipes everything accumulated (`Sim.reset`).
+Death is total: a new run (`begin_run`) wipes everything accumulated: the world's player and its
+goods, the clock and the log.
 
 The decision is split **`decide → act`**. The player is the only decider; AI deciders are
 in [`../docs/roadmap.md`](../docs/roadmap.md).
@@ -86,7 +88,8 @@ hidden, grows it to the UI scale the settings hold, and shows it, so the first f
 at it; a saved fullscreen is entered after that first frame, as the settings panel enters it,
 because a window made fullscreen before it has presented leaves the screen frozen for seconds
 on Windows. `App.setup` runs once after
-`App` is stable on the stack — font, `Resources` (their `settings` the ones read), the ECS
+`App` is stable on the stack — font, `sim.Resources` (its `settings` the ones read, with the
+device's handles and what the launch settled), the ECS
 `World` (its storages allocated from
 the app's allocator, empty until a `RunBegin` or a load begins a run), the saves folder (see
 *Saves*), the per-frame arena, and the `UiCtx` (safe here because internal pointers are
@@ -112,17 +115,17 @@ Each frame:
    only SDL quit/terminating exits the process.
 2. **Mark** — `ui.mark(.hovering, …)` hit-tests *last* frame's stamped rects by iterating the
    interaction slot pool. No tree walk.
-3. **Update** — host `real_dt` advances roster watching and the tween registry, then a web
-   address a link asked for (`res.open_url`) is opened in the system's browser with
-   `SDL_OpenURL`, a failure logged and the game going on. `Playback` derives simulation
-   `time.dt` at pause/1×/2×/3×, and the difficulty setting is written as the run's request
-   (`game.requested`, see *Difficulty*). Then one call,
-   `sim.schedule.tick(&world, &res.game)`, runs the simulation (see *The states and the
-   schedule*), a save or a load the last build asked for among it, and the host hears what a
-   save or a load left for it (`hearSaves`, see *Saves*).
+3. **Update** — `Time.begin(real_dt)` sets the frame's two timesteps, the simulation's at
+   pause/1×/2×/3× (`Time.speed`, `Time.paused`). Host `real_dt` advances roster watching.
+   What the last build asked of the app is heard as its events, on the
+   loop's own cursors: a `UrlOpen` is opened in the system's browser with `SDL_OpenURL`, a
+   failure logged and the game going on, and an `AppQuit` ends the loop. Then one
+   call, `sim.schedule.tick(&world, &res)`, runs the simulation (see *The states and the
+   schedule*), a save or a load the last build asked for among it. What a save or a load left,
+   the build hears first (`hearSaves`, see *Saves*).
 4. **Build UI** — `ui.beginFrame()`, arena reset, `pages.build_ui(ui, &world)` builds fresh
    trees over a `*const World` and returns `Trees`, a flat list of independent roots (a screen, plus any floating overlay).
-   The command registry and the host **semantic snapshot** (`res.semantics`) both
+   The command registry and the host **semantic snapshot** (`ctx.inner.semantics`) both
    `beginBuild` here, so interactive controls publish their prior-build command owners and
    their owned accessibility metadata (role/label/value/state/relationships/live-region) in
    paint order as they build.
@@ -157,7 +160,7 @@ plain word reads and the `Mut` form writes: `Query(.{…})`, `Single` and
 `MaybeSingle` are over `*const World` and yield `*const T`; `QueryMut`, `SingleMut` and
 `MaybeSingleMut` are over `*World` and yield `*T`. `Res` and `ResMut` are the engine's, as `With`, `Without`, `Maybe` and
 `getMany` are the engine's; `run(world, res, system)` takes `*World` and `*sim.Resources`, so
-the host calls `ecs.run(&world, &res.game, system)`.
+the host calls `ecs.run(&world, &res, system)`.
 
 **Systems and reads.** A **system** is a function the schedule calls with system params, and
 the only code that holds `*World`; a helper only that system needs is private to its file
@@ -173,23 +176,36 @@ developer's harnesses are pages like the others: the template audit harness and 
 harness (`pages/fixture.zig`) set what they show through `DebugPoke` (*Events*), and the fixture
 harness begins its run with `RunBegin`.
 
-**Resources.** `sim/res.zig` holds `sim.Resources { sim, config, time, requested, catalog, events }`:
-exactly what a system may reach. `sim: Sim` is the run (the clock, the log, the prng behind `random()`, the
-population stand-in and the difficulty; `reset` starts a
-fresh one), `config: Config` the tuning, `time: Time` this frame's real and simulation deltas,
-`requested: Requested` what the player has asked of the run (the difficulty, *Difficulty*),
-`catalog` the authored roster, `events` the event store (*Events*, below); `hours_to_secs`
-lives beside them. Every field has a default, so
-a sim test builds `sim.Resources{}` whole. The host's `Resources` (`host.zig`) embeds it as the
-field `game` beside its own: the platform, input, the UI registries, playback, menu, route,
-title, scene, fade, demo, settings, saves and view. The UI reads the simulation through `ctx.res.game.sim`,
-`ctx.res.game.config`, `ctx.res.game.catalog` directly and writes events through
-`ctx.res.game.events.writer(T)`; it reads an outcome it waits on (a save written, the
+**Resources.** `sim/res.zig` holds `sim.Resources`: everything a system or a page reaches
+besides the world, one resource group per field, each a struct type of its own so a system can
+list it. The simulation's groups are `time`, `log`, `random`, `config`, `settings`, `catalog`,
+`io`, `saves`, `events` and `states`. `time: Time` is this frame's real and
+simulation deltas, the run's clock (`elapsed`) and the pace the player set (`speed`, `paused`),
+`log: Log` the run's event feed,
+`random: Random` the one stream of chance, `config: Config` the tuning, `settings: Settings`
+the player's settings, the run's difficulty among them (*Difficulty*), `catalog` the authored
+roster, `io: Io` the host's I/O and the saves folder, `saves: SaveSlots` what each save slot's
+file holds (*Saves*), `events` the event store (*Events*, below)
+and `states` the run's state. Beside them are the device's handles, set once at launch
+(`font`, `renderer`, `window`, `icons`, and `renderer_generation`, which the host loop advances
+when SDL reports the renderer reset), what the launch settled (`demo`, `dev`, `environ`,
+`reduced_motion`), this frame's `input`, which the host loop feeds, and the `cursor` the build
+asks for, which the host applies. The UI context holds the struct as its `res`. What the UI
+works with that is its own is not here: the theme, the view metrics, the semantic and command
+registries and the session are the context's (`ctx.inner`, `ui_client`'s `InnerState`), and
+what one node or one screen remembers is pooled. What the UI asks of the app or the screen
+reader it writes as an event (`AppQuit`, `UrlOpen`, `TextAnnounce`; *Events*). No system reaches the
+device: `tools/boundary_check.sh` (tier 8) fails a file under `sim/` that imports `ui_client/`
+or the engine `ui`, one that imports `sdl3` other than `res.zig` and the kernel files that wrap
+it, and a system whose signature takes the whole struct.
+Every field has a default, so a sim test builds `sim.Resources{}` whole; the device's handles
+are undefined there. The UI reads the simulation through `ctx.res.time`,
+`ctx.res.log`, `ctx.res.config`, `ctx.res.catalog` directly and writes events through
+`ctx.res.events.writer(T)`; it reads an outcome it waits on (a save written, the
 act ended) as an event, with a cursor of its own. `sim/root.zig` is the `sim` namespace,
 re-exported by the library as `ha.sim`; a caller spells the folder (`ha.sim.systems.actions`,
-`ha.sim.kernel.dist`). `zig build test-sim` compiles the sim files and the `ecs` package with
-no `sdl3`, `ui` or host import (root: `sim/root.zig`), so a sim file that reaches the host fails
-it.
+`ha.sim.kernel.dist`). `zig build test-sim` runs the simulation's tests on their own (root:
+`src/test_sim.zig`), without the pages or `main.zig`.
 
 **World.** One `SparseSet` per public decl of `components.zig` and `tags.zig`.
 `spawn(bundle)` takes a tuple of component *instances* and bare *tag types*; then `add`,
@@ -208,7 +224,7 @@ through comptime introspection:
 | `Maybe(T)` | yields `?*const T` (`?*T` through a `Mut` form) |
 | `Entity` | yields the id; does not drive iteration |
 | `*sim.Resources` / `*World` | taken directly |
-| `Res(.{ Config, Time })` / `ResMut(.{Sim})` | **resource groups** read / written: `Sim`, `Config`, `Time`, `Requested`, `roster.Catalog`, `States`, any struct-typed field of `sim.Resources`; `get()` is a tuple of their pointers in the order listed, or the one pointer |
+| `Res(.{ Config, Time })` / `ResMut(.{Log})` | **resource groups** read / written: `Time`, `Log`, `Random`, `Config`, `Settings`, `roster.Catalog`, `Io`, `States`, any struct-typed field of `sim.Resources`; `get()` is a tuple of their pointers in the order listed, or the one pointer |
 | `EventWriter(T)` | appends `T` to the store on `sim.Resources.events` |
 | `EventReader(T, id)` | reads `T` with the cursor the store keeps for reader `id` |
 
@@ -217,13 +233,14 @@ reaches, and the compiler holds it to that. No system can touch the renderer, th
 view, because `run` is handed the simulation's resources, not the host's. `Res` against `ResMut`,
 like `Query` against `QueryMut`, says whether it reads or writes, and the plain word is the
 read-only one, so the form reached for first cannot write: `res: Res(.{ roster.Catalog,
-res_mod.Config })` beside `res_mut: ResMut(.{res_mod.Sim})`, each destructured at the top of the
-system. A bare pointer to a group (`*Sim`) is a compile error. The groups are derived from `sim.Resources`' fields, so a new group
+res_mod.Config })` beside `res_mut: ResMut(.{res_mod.Log})`, each destructured at the top of the
+system. A bare pointer to a group (`*Log`) is a compile error. The groups are derived from `sim.Resources`' fields, so a new group
 needs no change in `ecs.zig`, and the engine's two guards apply (struct-typed fields only,
 distinct types). A system takes `*World` when it adds, removes, spawns or despawns, since no
 command buffer queues those, and `*const World` to hand to a query (`queries/`); the components
-it reads and writes are a typed `Query` or `QueryMut` param. `reload` and the save handlers take
-`*sim.Resources` whole: one swaps the catalog, the others capture and replace the run.
+it reads and writes are a typed `Query` or `QueryMut` param. `reload` and the save systems list
+their groups like any other: one swaps the catalog, two capture and replace the run, one writes
+the slot list, and `load_run` lists the event store itself, which it empties.
 
 `ecs.getMany(world, entity, params)` is `Query`'s non-iterating sibling, for pulling several
 components off an entity you already have. It panics on a missing required component rather
@@ -257,7 +274,7 @@ held inline (`kernel/text.zig`'s `Id`), and an amount by number. A system
 writes an event through an `EventWriter(T)` param and reads one through an `EventReader(T, id)`
 param.
 The UI, the host and the harnesses run outside the schedule: they write through
-`ctx.res.game.events.writer(T).push(…)` and mutate nothing, and any decider writes the same
+`ctx.res.events.writer(T).push(…)` and mutate nothing, and any decider writes the same
 events.
 
 `events.zig` groups them by what they are about:
@@ -268,7 +285,8 @@ events.
 | actions | `ActionBegin`, `ActionError`, `ActionBegun`, `ActionDone`, `ActionCancelRequest`, `ActionCancelConfirmed` |
 | generators | `GeneratorToggle`, `GeneratorAttach`, `GeneratorCollect`, `GeneratorCollected` |
 | goods | `Deposit`, `GoodsChanged`, `GoodBroke` |
-| the body | `RationSet`, `BandCrossed`, `FoodRanOut`, `Died` |
+| the body | `RationSet`, `ConditionChanged`, `FoodRanOut`, `Died` |
+| what the UI asks of the app | `AppQuit`, `UrlOpen` (the address held inline), `TextAnnounce` (the line held inline) |
 | the developer's poke | `DebugPoke` |
 
 A **handler** is a system that reads an event and carries it out. An event that cannot be carried out changes nothing and is answered by no event: the
@@ -282,11 +300,15 @@ player's act ended and the next is requested. `ActionBegin{entity, recipe}` begi
 a recipe, labor or a build, answered by `ActionBegun` (the player's only) or by
 `ActionError{entity, recipe}` when it cannot begin; `ActionCancelRequest{entity}` gives up the
 work in progress, answered by `ActionCancelConfirmed` with what was salvaged. The host writes `RosterChanged` when
-its watch sees an `assets/roster/` file change (*Live reload*). The developer's harnesses write
+its watch sees an `assets/roster/` file change (*Live reload*), and it is the reader of `AppQuit`
+(the title's Quit) and `UrlOpen` (a link), which no system reads: the loop hears them on its own
+cursors before the tick and closes the game or opens the address. `TextAnnounce` (a new log
+line, the activity strip's change of state) is heard by the frame driver after the build and
+queued for the accessibility bridge. The developer's harnesses write
 `DebugPoke` (`systems/debug.zig`), which sets one thing outright: a part of an agent (its vigor,
 its ration, its amount of a good or a building by tag, which only an agent takes, what one of
 its generators runs, the work in progress by recipe id), or a part of the run (its clock, log,
-population, its state, as a requested transition, or the tick's time, held still). Its
+its state, as a requested transition, or the tick's time, held still). Its
 log line carries the line's text, in a buffer as long as a log line may be: what the line says,
 not a name for a record.
 
@@ -304,12 +326,12 @@ handlers of frame N+1, and gone at the top of N+2; an event a system writes is r
 rest of its frame and the next.
 
 **Reader ids.** `ReaderId` names every reader the simulation runs: `actions` (`begin` and `cancel`),
-`generators`, `ration`, `run` (`new_run`), `save` (`save_run`), `load` (`load_run`),
-`debug`, `reload`, `holdings`, `log`. The store keeps one cursor per event type per id, so a handler
+`generators`, `ration`, `run` (`new_run`), `save` (`save_run`), `slots` (`list_slots`),
+`load` (`load_run`), `debug`, `reload`, `holdings`, `log`. The store keeps one cursor per event type per id, so a handler
 reading its event sees each one once. The UI reads events with a `u64` cursor it keeps
 itself, through `events.readerAt(T, &cursor)`: `build_ui` reads `ActEnded` on
-`CurtainState.heard`, and the host reads `RunSaveSuccess`, `RunSaveFailure`, `RunLoadSuccess` and `RunLoadFailure` on
-`SaveSlots.heard` (*Saves*).
+`CurtainState.heard`, and `RunSaveSuccess`, `RunSaveFailure`, `RunLoadSuccess` and `RunLoadFailure` on
+the session's `saves_heard` (*Saves*).
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads the events that say
 what happened with the `.log` cursor, in the order the frame writes the types, and words each with the text helpers
@@ -317,13 +339,13 @@ what happened with the `.log` cursor, in the order the frame writes the types, a
 or a building's authored `copy`, the building a build's recipe raises). A good or a building is
 named by its tag as written (`goodName`): "RootCellar built.", "Another WireSnares. You have 2.".
 `RunStarted` is the opening line, "You wake alone. Cold. Hungry." Labor writes what it paid as it
-begins, from `ActionBegun`, "You spent 1.7e 1 Wood.", followed by the weariness warning when the
-toll crossed out of `alive`; and what it gathered as it finishes, from `ActionDone`, "You gathered 3 Berries and 2
+begins, from `ActionBegun`, "You spent 1.7e 1 Wood."; and what it gathered as it finishes, from `ActionDone`, "You gathered 3 Berries and 2
 Fish." (dim when it reads "You gathered nothing."), then the first unit's `copy` when a good
 arrives that the agent held none of (`ActionDone.first_good`). `RunLoadSuccess` is "Loaded slot 1.", followed by a
 warning counting the records the roster no longer has, "2 records in the save are gone from the
-roster." An event no line describes, such as `GoodsChanged`, `ActEnded` or `RunSaveSuccess`, is
-not read; an upward `BandCrossed` is read and says nothing.
+roster." A `ConditionChanged` out of `well` is "You feel weak. Work will yield less.", and one
+into `spent` "You are starving."; one for the better is read and says nothing. An event no line
+describes, such as `GoodsChanged`, `ActEnded` or `RunSaveSuccess`, is not read.
 
 ## The states and the schedule (`sim/state.zig`, `sim/schedule.zig`)
 
@@ -336,7 +358,7 @@ is a restart). The transitions, and who requests them:
 
 | Transition | Requested by | On entering |
 |---|---|---|
-| any → `act_one` | `run.new_run`, reading `RunBegin`, in every state's `handle` set | `run.begin_run`: retires any living player, spawns one, `Sim.reset` (the prng carries over), the requested difficulty made the run's, `RunStarted` |
+| any → `act_one` | `run.new_run`, reading `RunBegin`, in every state's `handle` set | `run.begin_run`: retires any living player, spawns one, resets the clock and the log (the stream of chance carries over), `RunStarted` |
 | `act_one` → `act_two` | `curtain.detect_shelter`, the tick the player owns the Act I milestone (`capital.ownsMilestone`); it emits `ActEnded{ .act_one }` with the request, once | — |
 | an act → `game_over` | `run.detect_death`, after `despawn_dead`, when no player remains | — |
 
@@ -345,9 +367,10 @@ No system requests `act_three`.
 `ActEnded` belongs to the detector rather than to an `on_exit` set, because a restart also
 leaves Act I and the act did not end.
 
-`schedule.tick(world, res)` does, in order: `events.update()`; `save.save_run` and
-`save.load_run`; apply the pending transition; run the current state's `handle` set; if
-`time.dt > 0`, run its `update` set. The save and the load are in no set and run in every state,
+`schedule.tick(world, res)` does, in order: `events.update()`; `save.save_run`,
+`save.list_slots` and `save.load_run`; apply the pending transition; run the current state's
+`handle` set; if `time.dt > 0`, run its `update` set. The save, the slot list and the load are in
+no set and run in every state,
 before anything else of the tick reads the run a load replaces (`schedule.zig`'s header says
 why): a load drops every event written before it, writes the state directly, so no transition
 of the old run applies, and zeroes `time.dt`, so the loaded run's first tick runs its `handle`
@@ -368,19 +391,20 @@ reads the catalog, and `holdings` follows it, so goods are made at that one poin
 every tick, paused or not, before any system reads what an agent holds. Each set runs in the order it declares, and
 `schedule.zig`'s tests hold the rules: `log` last in every `update` set and in every act's
 `handle` set, `new_run` in every `handle` set, `reload` first and `holdings` second in every
-`handle` set, no handler in an `update` set but `log`, `save_run` and `load_run` in no set.
+`handle` set, no handler in an `update` set but `log`, `save_run`, `list_slots` and `load_run` in no set.
 
 The `handle` sets:
 
 | State | Handlers, in order |
 |---|---|
 | `title`, `game_over` | `reload`, `holdings`, `new_run` |
-| `act_one`, `act_two`, `act_three` | `reload`, `holdings`, `begin`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `new_run`, `poke`, `log` |
+| `act_one`, `act_two`, `act_three` | `reload`, `holdings`, `begin`, `cancel`, `generators_toggle`, `generators_attach`, `generators_collect`, `ration`, `new_run`, `poke`, `condition`, `log` |
 
 | Handler | Reads | Does |
 |---|---|---|
 | `save.save_run` (in `tick`, before the sets) | `RunSave` | `RunSaveFailure` when `canSave` fails or there is no saves folder or no such slot (`cannot_save`), and when the write fails (`write_failed`); else captures the run and writes it to the slot, `RunSaveSuccess` |
-| `save.load_run` (in `tick`, after `save_run`) | `RunLoad` | `RunLoadFailure` when the slot's file cannot be read; else replaces the world, `Sim` and the state with the file's, drops every event written before, zeroes `time.dt`, `RunLoadSuccess` |
+| `save.list_slots` (in `tick`, between the two) | `RunSaveSuccess` | reads what each slot's file holds into `SaveSlots`: once, when there is a saves folder, and again after each save written |
+| `save.load_run` (in `tick`, after `list_slots`) | `RunLoad` | `RunLoadFailure` when the slot's file cannot be read; else replaces the world, the run's resources and the state with the file's, drops every event written before, zeroes `time.dt`, `RunLoadSuccess` |
 | `reload.reload` | `RosterChanged` | re-reads `assets/roster/` and swaps the catalog in, or keeps it and logs why |
 | `holdings.holdings` | `Deposit` | lands each deposit on the holder's entity for its good or spawns it, rebuilds every `Holdings` |
 | `actions.begin` | `ActionBegin` | pays and starts the work, a build when the recipe raises a building and labor otherwise; `ActionBegun` for the player, `ActionError` when it cannot begin |
@@ -392,13 +416,17 @@ The `handle` sets:
 | `run.new_run` | `RunBegin` | requests `act_one`; several in one tick are one request |
 | `debug.poke` | `DebugPoke` | sets what the poke names outright, the state as a requested transition; a poke at a missing agent or component changes nothing |
 
+`condition.condition` follows the handlers and reads no event: it sets each body's `Condition`
+to what its vigor says, `ConditionChanged` when it moved.
+
 The `update` sets, one column per act; the rows are in the order each set runs them:
 
 | System | `act_one` | `act_two` | `act_three` | Does |
 |---|---|---|---|---|
-| `tick.advance_clock` | ✓ | ✓ | ✓ | bumps `sim.elapsed`, only while a player exists; on entering a new day, makes the requested difficulty the run's |
+| `tick.advance_clock` | ✓ | ✓ | ✓ | bumps `time.elapsed`, only while a player exists, and stamps the log's clock |
 | `tick.update_food` | ✓ | ✓ | ✓ | rots every food good held by `Config.spoils_per_day` of it per day, in proportion to what is held |
-| `tick.metabolize` | ✓ | ✓ | ✓ | eats the food held at the ration rate, the soonest-spoiling first, and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down with no food at `starve_per_day × rate`; `FoodRanOut` once, on the frame the food runs out, and `BandCrossed` when the band moves |
+| `tick.metabolize` | ✓ | ✓ | ✓ | eats the food held at the ration rate, the soonest-spoiling first, and regains vigor at `Config.regen` (clamped at `max`), or starves vigor down with no food at `starve_per_day × rate`; `FoodRanOut` once, on the frame the food runs out |
+| `condition.condition` | ✓ | ✓ | ✓ | each body's `Condition` set to what its vigor says, `ConditionChanged` when it moved |
 | `actions.resolve_busy` | ✓ | ✓ | ✓ | works off work in progress at the body's pace (`Config.pace`) and finishes what is due: the `Busy` dropped, labor's yield or a build's building written as `Deposit`s, `ActionDone`; work whose recipe is gone finishes as nothing |
 | `generators.generators` | ✓ | ✓ | ✓ | matures every running generator not switched off by `dt`, and collects each `auto` one that is ready |
 | `tick.mark_dead` | ✓ | ✓ | ✓ | tags `Dead` at `vigor ≤ 0`, `Died` |
@@ -410,18 +438,23 @@ The `update` sets, one column per act; the rows are in the order each set runs t
 `title` and `game_over` have no `update` set: before a run and after it, only the save and the
 load, `reload`, `holdings` and `new_run` run.
 
-**The curtain is the UI's, not a state.** The host `Resources` keeps a `CurtainState` beside
-`MenuState`. `build_ui` hears `ActEnded` on the curtain's own cursor and opens it, which pauses
-playback the way the menu does, so the world, already crossed into Act II,
+**The curtain is the UI's, not a state.** The screens' state is in the UI's pools
+(`ui_client/screens.zig`). The `Session` holds what decides which screen is built: the `Route`,
+the fade, a `CurtainState`, whether the session menu is open, and the cursors on what the build
+hears; the frame driver acquires it every frame, so it lives as long as the context. Each
+screen's own state is on that screen's root, where it starts fresh whenever the screen comes
+up: the title's sub-screen and attract clock, a scene's clock, and what the open menu shows.
+`build_ui` hears `ActEnded` on the curtain's own cursor and opens it, which pauses
+the simulation (`Time.paused`) the way the menu does, so the world, already crossed into Act II,
 holds still while the player watches the curtain's scene (`pages/shelter.zig`). Its
 `CONTINUE →` closes the curtain and restores the pause state; the next frame routes to the play
 page over the live world, now in Act II. In the demo (`zig build -Ddemo`, read once into
 `Resources.demo`) it sets the `Route` to the thank-you instead, and the run ends there. Each of these changes
-is made in the dark of a fade (`Resources.fade`, a `FadeState`): the page that asks for one
+is made in the dark of a fade (the session's `fade`, a `FadeState`): the page that asks for one
 calls `fade.to(transition)`, `build_ui` advances the fade on real time and makes the change on
 the frame the dark is whole, and the `fade` template draws the dark over whatever was routed.
 `build_ui` routes on the
-state: the arrival scene while the host's `Route` says so (New game sets it, and the scene's
+state: the arrival scene while the session's `Route` says so (New game sets it, and the scene's
 Begin writes `RunBegin`), the thank-you while the `Route` says so, the title while the `Route` or the state says so (Quit to menu leaves a live run
 paused behind the title), the curtain while it is open, the game-over screen in `game_over` or
 when no player remains (the frame between `despawn_dead` and the transition), and the play page
@@ -429,9 +462,9 @@ in `act_one`, `act_two` and `act_three` alike.
 
 Naming convention: `update_<component_snake_case>` drives one component.
 
-Band crossings — "You feel weak with hunger.", "You are starving." — are `metabolize`'s
-`BandCrossed`, from `Config.condition(frac)`, the single definition of the ALIVE/WEARY/SPENT
-thresholds.
+A fall in condition — "You feel weak. Work will yield less.", "You are starving." — is the
+`condition` system's `ConditionChanged`, from `Config.condition(frac)`, the single definition
+of the WELL/WEARY/SPENT thresholds.
 
 ## Actions and capital (`sim/queries/actions.zig`, `sim/queries/capital.zig`, `sim/systems/actions.zig`)
 
@@ -466,10 +499,8 @@ generator runs has none: it is collected, not begun.
   recipe is one no generator runs, its gates pass and its price at the run's difficulty is
   payable (energy strict; a build priced in whole units, `effects.price`, labor to the tenth,
   `effects.terms`); pay the energy from vigor and the rest from the agent's goods (`pay`);
-  take the band's crossing, before the toll against after; add `comp.Busy`, `.build` when the
-  recipe raises a building and `.labor` otherwise, by the recipe's id; for the player, set
-  `tutorial_done` and emit `ActionBegun` with the energy and the goods paid, `weary` when the
-  toll crossed out of `alive`.
+  add `comp.Busy`, `.build` when the recipe raises a building and `.labor` otherwise, by the
+  recipe's id; for the player, emit `ActionBegun` with the energy and the goods paid.
 - `resolve_busy`, in every act's `update` set — work the job off at the body's pace and, when
   its time is up, drop the `Busy` and finish it. Labor draws each good of the output (**the
   spread is the risk**, there is no separate success roll), writes a `Deposit` for each and emits
@@ -561,11 +592,9 @@ refund, the tiles and the BUILD rows — takes its terms from these two function
 so the cards print what the sim charges. A labor verb's yield is drawn at the difficulty of the
 frame it finishes.
 
-The run's difficulty is `Sim.difficulty`. The host writes the settings panel's choice each frame
-as `Resources.requested.difficulty`, which nothing acts on directly: `begin_run` makes it the
-run's from a new run's first breath, and `advance_clock` makes it the run's on the frame the
-clock enters a new day, so a change mid-run applies from the next day onward and paused time
-changes nothing. A save keeps it (*Saves*).
+The run's difficulty is the player's setting, `sim.Resources.settings.difficulty`, which the
+settings panel edits in place: a change applies at once, to the next begin, collection, refund
+and finish. A save keeps it, and a load makes it the setting (*Saves*).
 
 ## The authored roster (`sim/formats/roster.zig`, `assets/roster/`)
 
@@ -713,10 +742,10 @@ the keys of `.attr` are matched then.
 
 **Live reload (`roster.zig`, `kernel/reload.zig`, `systems/reload.zig`).** An
 `assets/roster/` directory in the working directory overrides the shipped files one by one:
-`Resources.init` loads through `roster.loadData`, and a broken file there starts the game on the shipped copy with the reason
+`App.setup` loads through `roster.loadData`, and a broken file there starts the game on the shipped copy with the reason
 in the console. While the game runs, the main loop's `reload.Watch` looks at the files'
 modification times twice a second and reports a change as `RosterChanged`; the `reload` system,
-first in every state's `handle` set, re-parses them through `Resources.io` before any other
+first in every state's `handle` set, re-parses them through `sim.Resources.io` before any other
 system or the page build reads the catalog. A load that
 fails keeps the catalog and logs why, in full to the console and in one line to the event
 log. A load that succeeds is swapped in and says so in the event log. Nothing is
@@ -732,7 +761,7 @@ a file.
 
 ## Saves (`sim/formats/save_file.zig`, `sim/systems/save.zig`)
 
-A run is the world, `Sim` and the state, and a save holds those three as one ZON file, written
+A run is the world, the run's resources and the state, and a save holds those three as one ZON file, written
 by `std.zon.stringify` and read by `std.zon.parse`. The file's shape (`Save`), its write and its
 read are `save_file.zig`, which reaches no world; the run made into a `Save` (`capture`) and a
 `Save` made into the run (`apply`) are `systems/save.zig`, whose handlers `save_run` and
@@ -750,16 +779,18 @@ recipe by id. So a save survives a roster edit: a load resolves each name and id
 roster it finds and drops and counts what it cannot place: a record whose name or id is gone (a
 `Busy` on one is dropped whole; a generator's attached recipe its building no longer lists goes
 with the cycle toward it), and a holding past the world's spawn cap. A view is no component and is not saved,
-nor is `Holdings`. A component the module does not name, a tag that carries data, or a field of
-`Sim` it does not name is a compile error. `Sim` is saved field by field: the
-prng's state is kept, so the run's luck carries over as it does across `Sim.reset`; the run's difficulty by name, a file without it loading as temperate, and a
-load making it the requested difficulty too, which the host copies into the settings panel; the
+nor are `Holdings` and `Condition`, which their systems give back. A component the module does not name, a tag that carries data, or a resource
+group it names neither as saved nor as unsaved is a compile error. The run's resources are a
+`SimSave`: the clock (`Time.elapsed`); the stream of chance's state, so the run's luck carries
+over as it does across a new run; the difficulty by name, a file without it loading as
+temperate, and a load making it the setting, which the settings file then keeps; the
 log as its lines, oldest first, pushed back in order with each line's
 own time, and its count of lines ever pushed.
 
 An older file's fields the run no longer has are read and passed over, never written: an
 agent's balances (`food` … `coin`) and what its goods gave its body (`granted`), its own verbs,
-its generator records, and, of the run, the neighbour book (`SimSave.neighbours`), the list of
+its generator records, and, of the run, the tutorial flag and the population stand-in
+(`tutorial_done`, `population`), the neighbour book (`SimSave.neighbours`), the list of
 buildings announced within reach (`reach_seen`), the passerby's visit (`encounter`), the Coin
 Merchant's visit (`merchant`) and the Exchange (`exchange`); its buildings, kept apart
 from its goods, are placed among them. A file of an older shape names its goods, its buildings
@@ -772,10 +803,11 @@ though its version is one `read` accepts.
 parse (`save_file.oldest` says why). A write goes to a temporary file renamed over the slot
 (`std.Io.Dir.createFileAtomic`), so a failed write leaves the slot as it was.
 
-The slots are three files, `slot1.zon` to `slot3.zon` (`sim/res.zig`'s `saves`), in the saves
+The slots are three files, `slot1.zon` to `slot3.zon` (`save_file.zig`'s `saves`), in the saves
 folder: SDL's per-user preference path for the game (`%APPDATA%\human_action\` on Windows),
-opened in `App.init` and held on `sim.Resources.saves_dir`, beside the host's I/O and allocator
-(`io`, `gpa`) that a save and a load work through. A slot click in the session menu, or the
+opened in `App.init` and held on `sim.Resources.io.saves_dir`, beside the host's I/O
+(`io.io`) that a save and a load work through, in the world's allocator. A slot's summary counts
+its people as the records that carry a vigor and are not dead. A slot click in the session menu, or the
 title's Continue (the filled slot with the latest day), writes `RunSave{slot}` or
 `RunLoad{slot}`; while the curtain is open the menu asks for no save and its flash says it cannot
 be made now. The next tick carries it out before anything else reads the run (*The states and
@@ -785,11 +817,17 @@ slot and applies it, writing the state directly, never through `States.set`, who
 into Act I would begin a new run, and answers `RunLoadSuccess` with the records it dropped, which the log
 words. A save that cannot be made answers `RunSaveFailure` (`cannot_save`, `write_failed`) and a
 load that cannot `RunLoadFailure`, and a failure is
-logged to the console with its error (a slot with no file in it, as a warning). After the tick
-the host hears the events on `SaveSlots.heard` (`main.zig`'s `hearSaves`): an outcome or a failure
-is the menu's flash ("Saved to slot 1.", "Cannot save now.", "Could not save.", "Could not load
-slot 1."), and a save rereads the slot list (`SaveSlots.refresh`: a missing file is an empty
-slot, an unreadable one or one of another version an empty slot and a warning); a load routes to
+logged to the console with its error (a slot with no file in it, as a warning).
+
+The slot list the menu and the title read is `sim.Resources.saves` (`save_file.zig`'s `SaveSlots`:
+a `Summary` per filled slot, and `latest`, the filled slot with the latest day). `list_slots`,
+which the tick runs between the two handlers, reads the folder into it once and again after each
+`RunSaveSuccess`, in the world's allocator: a missing file is an empty slot, an unreadable one or
+one of another version an empty slot and a warning. After the tick
+the page build hears the events first, on the session's cursors, `saves_heard` (`pages/root.zig`'s
+`hearSaves`): an
+outcome or a failure is the menu's flash ("Saved to slot 1.", "Cannot save now.", "Could not
+save.", "Could not load slot 1."); a load routes to
 the game with the menu and the curtain closed and the simulation paused, sets the difficulty
 setting to the save's, and forgets the log lines already announced (`log_heard`). With no saves
 folder every slot is disabled and the game runs without saving.
@@ -799,10 +837,10 @@ folder every slot is disabled and the game runs without saving.
 The player's settings and the simulation's tuning are in one file. `Settings` is the player's
 choices, kept between launches in the settings file below; `Difficulty` is one of them, and the type whose multipliers
 scale the terms. `Config` is the simulation's tuning: the day's length, the bands, the
-metabolism and the cancel refund, read through `Resources.config` and held
+metabolism and the cancel refund, read through `sim.Resources.config` and held
 by no file.
 
-`Resources.settings` — difficulty, UI scale, brightness, text and window — are kept between
+`sim.Resources.settings` — difficulty, UI scale, brightness, text and window — are kept between
 launches in `settings.zon`, in the same preference folder as the saves. The file is ZON, a
 `version` and one field per setting, enums by name and brightness as its percent:
 
@@ -888,19 +926,19 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `main.zig` | `App`, the event loop, the preference folder, the settings file's read at launch and its writes, the web address a link asks to open, the frame's one `sim.schedule.tick`, and what a save or a load left for the host, heard as its events after the tick (`hearSaves`) |
+| `main.zig` | `App`, the launch (the roster's load, the device's handles and the launch facts into `Resources`), the event loop, the preference folder, the settings file's read at launch and its writes, what the build asks of the app, heard as its events (`hearApp`: `UrlOpen`, `AppQuit`), and the frame's one `sim.schedule.tick` |
 | `root.zig` | the `ha` library root: re-exports `sdl`, `ui`, `ui_client`, `UiCtx`, `font` and `assets` (from `sim/kernel/`), `host` (the host resources) and `sim` (the simulation root). It names the two files under `sim/` that `sim/root.zig` cannot, since they import `sdl3` |
 | `test_ui.zig` | the test root of the UI layer alone (engine + host binding, no game content) |
-| `host.zig` | the host `Resources`: `platform`, `input`, `view`, `playback`, `menu`, `curtain`, `route`, `title`, `settings` (`config.Settings`), `dev` (the developer harnesses the environment asked for at launch, `Dev`), `saves` (the slot list and the host's cursors on the save handlers' events), `open_url`, the host registries (`cursor`, `commands`, `semantics`, `announcements`, `a11y`, `motion`, `tween`), and `game: sim.Resources`, the simulation's resources embedded whole |
+| `test_sim.zig` | the test root of the simulation's tests on their own (the sim files and the `ecs` package, no pages) |
 | `ecs/` | the ECS engine package: `World(comps, tags)`, the queries, `Events`, `run`, `States`, `Schedule` (see `ecs/README.md`) |
 
 `sim/` is the simulation: its root, the schema, the resources a system may reach, and the ECS bound to them.
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; also the module root of the `test-sim` build step, which compiles the simulation with no UI host and no SDL |
-| `components.zig` / `tags.zig` | component and tag types — **only** `pub const <Name> = struct {…}`, since `World` enumerates them at comptime |
-| `res.zig` | `sim.Resources { sim, config, time, requested, catalog, events, states, io, saves_dir, gpa }`: exactly what a system may reach, `io` being the host's I/O the `reload` system reads the roster through and the save handlers the saves, in the saves folder `saves_dir` with the allocator `gpa`. `Sim` carries the clock, the log, the prng, `population`, a stand-in (see `../docs/roadmap.md`), and the run's `difficulty`; `Time`, `Requested`, `Band` (how tired an agent is, with its `Crossing`, `crossing` and `wearied`) and `hours_to_secs` live here, and `Config` and `Difficulty` are re-exported from `formats/config.zig`; `random()` is a `std.Random` over `sim.prng`. The `saves` namespace holds the save slots, `slot_count` files in the saves folder named by `slotFile`; `opening_line` is the line every run begins with |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; `test-sim` runs its tests on their own (`src/test_sim.zig`) |
+| `components.zig` / `tags.zig` | component and tag types — **only** type declarations that are components or tags, a struct or, for `Condition`, an enum, since `World` enumerates them at comptime |
+| `res.zig` | `sim.Resources`: everything a system or a page reaches besides the world, one resource group per field: the simulation's (`time`, `log`, `random`, `config`, `settings`, `catalog`, `io`, `saves`, `events`, `states`) the device's handles and what the launch settled (`font`, `renderer`, `window`, `icons`, `renderer_generation`, `demo`, `dev`, `environ`, `reduced_motion`), and what passes between the host loop and the UI each frame (`input`, `cursor`). It imports nothing from `ui_client`. It declares `Dev`, the developer harnesses asked for at launch, and names the simulation's groups' types: `Time`, `Log` and `Random` from `kernel/`, `Config`, `Settings` and `Difficulty` from `formats/config.zig`, `SaveSlots` from `formats/save_file.zig`, and `Io`, declared here, the host's I/O the `reload` system reads the roster through and the save handlers the saves, with the saves folder `saves_dir` |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, the read-only forms and their `Mut` twins, `Res` and `ResMut`; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the events, grouped by what they are about, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`RunSave`, `RunLoad` and what each answers) among them; and the private `Receipt`, the goods three events say moved |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
@@ -911,6 +949,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
+| `condition.zig` | the `condition` system, the one writer of `comp.Condition`: each body's condition set to what its vigor says, `ConditionChanged` when it moved, and one given, unsaid, to a body that has none |
 | `tick.zig` | the tick systems, in tick order: `advance_clock`, `update_food`, `metabolize`, which eats the food held (`eat`), `mark_dead` and `despawn_dead`, which reaps the dead with the goods they held |
 | `generators.zig` | the `GeneratorToggle`, `GeneratorAttach` and `GeneratorCollect` handlers, and the `generators` update system |
 | `holdings.zig` | the `holdings` system: lands the `Deposit`s, each onto the holder's entity for its good or a new one spawned from its definition (`roster.spawn_good`), and rebuilds every `Holdings` |
@@ -921,7 +960,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one thing outright for the template audit and fixture harnesses, a component of an agent or a part of the run, the state as a requested transition; a missing component changes nothing |
 | `log.zig` | the log system: the events that say what happened, each into its `Log` line |
 | `actions.zig` | an agent's work from its beginning to its end: `begin`, which pays for the work an `ActionBegin` names, a build or labor, and starts it (`pay`, a `roster.Cost` paid in place from what the agent holds, item lines first, then each stockpile); `cancel`, which gives up the work in progress on an `ActionCancelRequest` and deposits the salvage of its item lines; and `resolve_busy`, which works the job off and finishes it, depositing labor's draw or a build's building |
-| `save.zig` | the `RunSave` and `RunLoad` handlers, `save_run` and `load_run`, and the run and the `Save` shape of `save_file.zig` between them: `capture`, the world, `Sim` and the state as a `Save`, and `apply`, a `Save` as the run |
+| `save.zig` | the `RunSave` and `RunLoad` handlers, `save_run` and `load_run`, and the run and the `Save` shape of `save_file.zig` between them: `capture`, the world, the run's resources and the state as a `Save`, and `apply`, a `Save` as the run; `list_slots`, the saves folder read into the slot list (`SaveSlots`) |
 
 `sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` an event carries), the kernel and other queries, never a file under `systems/`.
 
@@ -929,10 +968,11 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `effects.zig` | the interpreter: whether an agent holds a verb, read from its `holdings.Tally` (`held`), and its terms at the run's difficulty (`verb`, `terms`, answered as a `Verb { cost, output, yield }`), a build's price (`price`), and the gates (`gatePasses`, `gatesMet`, `firstUnmet`) |
 | `holdings.zig` | what an agent holds, read from its goods: `tally`, a `Tally` (an amount per tag, with `has` and `holds`, the gate rule), null for an entity that is no agent (no `comp.Holdings`); `find` and `amount` for one good; and `total`, a stockpile, the sum of each good's amount times what one unit counts for; whether it can pay a `roster.Cost` at a scale: a stockpile short (`short`), the first item line short, by tag (`shortGood`), or neither (`affords`); a cost's item lines as a receipt (`receiptOf`) and whether a receipt names a good (`hasGood`) |
-| `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), the yield step of a condition band (`yield_factor`), and the text the log and the activity strip share (`doing_label`, `is_build`, `goodName`, `spentText`, `gatheredText`, `landed`) |
+| `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), an agent's condition and the yield step it gives (`conditionOf`, `yield_factor`), and the text the log and the activity strip share (`doing_label`, `is_build`, `goodName`, `spentText`, `gatheredText`, `landed`) |
 | `capital.zig` | the reads of capital: the gate of a build, by its raising recipe (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`), and the first verb a good's tag opens (`opens`) |
 | `generators.zig` | the agent that holds a generator (`holderOf`), the recipe it runs (`running`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`) |
 | `save.zig` | whether the run can be saved now (`canSave`, which `save_run` asks): it is in an act, and no transition is pending |
+| `agg.zig` | the counts over the whole world: `population`, every body not marked dead |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std`, third-party packages and other kernel files, and nothing else of the simulation.
 
@@ -942,6 +982,10 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `text.zig` | a name between a type's `PascalCase` and a file's `snake_case`: `pascal` and `snake`, at comptime; `Id`, a recipe's id held inline, at most `Id.capacity` (31) bytes and zeroed past its length, so a component or an event carries it (`of`, `slice`, `is`); and `lowerName`, a record's name in sentence position |
 | `reload.zig` | `Watch`: a set of files' modification times, looked at on a timer, and whether any appeared, changed or went away. The host watches the roster's `file_paths` and reports a change as `RosterChanged` |
 | `log.zig` | `Log`, a 64-entry ring buffer of toned event lines; refuses an over-long line whole. Leaf module |
+| `input.zig` | `Input`, the resource group of this frame's input: the pointer, the buttons, the keys and the text the host's event loop recorded, with fixed capacities and overflow flags |
+| `cursor.zig` | the cursor the UI asks for: the `Kind` vocabulary and `State`, the resource group holding this frame's request |
+| `time.zig` | `Time`, this frame's real and simulation deltas (`begin`), the run's clock (`elapsed`) and the pace the player set (`speed` and `paused`, with the stepper's `level`), and `hours_to_secs`, a recipe's hours as game-seconds |
+| `random.zig` | the simulation's one source of chance, a struct of its own: the stream (`prng`) and `random()`, a `std.Random` over it |
 | `font.zig` | `Fonts`, a lazy size → `ttf.Font` cache. One font per point size. Imports `sdl3` |
 | `assets.zig` | the files the game draws with, compiled in (`font`, `icons`, `svg`), and `texture`, an embedded image decoded into a texture. Imports `sdl3` |
 
@@ -950,8 +994,8 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | File | Holds |
 |---|---|
 | `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `../kernel/dist.zig`, `../kernel/text.zig`, the components, the tags and `ecs.zig` |
-| `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for `Sim`, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). Reaches no world |
-| `config.zig` | the game's knobs: `Settings`, the player's choices, and `Difficulty`, one of them, with its multipliers; `Config`, the simulation's tuning; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` and `res.zig`'s `Band` |
+| `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for the run's resources, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). `saves` holds the save slots, `slot_count` files in the saves folder named by `slotFile`, and `SaveSlots` is the slot list, what each holds, with `latest`. Reaches no world |
+| `config.zig` | the game's knobs: `Settings`, the player's choices, and `Difficulty`, one of them, with its multipliers; `Config`, the simulation's tuning; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` and `components.zig`'s `Condition` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
 
@@ -960,11 +1004,11 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `root.zig`, `act_one/`, `templates/` | the screens (`build_ui`, which routes on the state over a `*const World`; `play_game`, the play page every act shows; `gameover`; `act_one_end`, the curtain over a world already in Act II, opened on `ActEnded`), the fixture harness (`fixture.zig`: named screen states it reaches through events, `NewRun` and the `DebugPoke`s of its seed, rendering a state once the run has settled into it and holding the run's time still, so the state renders as it was set), and the template shelf |
 | `eating.zig` | the Eating Policy math: slider value ↔ rate within the config's `Range`, and the word ladder |
 | `query.zig` | the catalog query parser |
-| `palette.zig` | the game's palette: its `Theme`, a colour for each of the eleven roles with the window's ground among them, which `build_ui` installs on `res.view.theme`, and the six resource hues, which only this file holds |
+| `palette.zig` | the game's palette: its `Theme`, a colour for each of the eleven roles with the window's ground among them, which `build_ui` installs on `ctx.inner.theme`, and the six resource hues, which only this file holds |
 | `tokens.zig` | the non-color design tokens, in logical px |
-| `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `Band`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
+| `views.zig` | the views, player-only display helpers: `Outlook` (`of`, `project`) and `cycleFraction`, and the readers `condition` (the agent's `comp.Condition`), `outlook`, and `labor`, `build` and `generator`, the queries' own answers at the run's config and difficulty; computed when read from components, resources and queries, never stored, and read by nothing in the simulation (see *The views*) |
 
-Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports the host (`host.zig`), `ui_client/` or SDL but two files: `kernel/font.zig` and `kernel/assets.zig` import `sdl3`. `sim/root.zig` names neither, so the `test-sim` build step, rooted there, compiles the rest without them and holds the rest to that. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
+Every file under `sim/` imports its siblings by relative path, and nothing in `sim/` imports `ui_client/` or the engine `ui`. `sdl3` is imported by four files: `res.zig`, which names the device's handles, and `kernel/font.zig`, `kernel/assets.zig` and `kernel/input.zig`, which wrap it; `tools/boundary_check.sh` (tier 8) holds the rest to that. `sim/root.zig` names neither kernel file; the library root does. The UI engine is a package of its own, `src/ui/`, which `build.zig.zon` names as a path dependency; `build.zig` hands it to `ha` and to the UI tests as the module `ui`, and runs its tests in both test steps. The ECS engine `src/ecs/` is a package the same way, imported as `ecs`, with its tests run in every test step.
 
 `dist`'s `.fixed` kind is exempt from the `scaleOf` 0.2 floor: a fixed draw is its number exactly, so a fixed zero deposits nothing rather than a phantom 0.2.
 

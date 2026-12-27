@@ -126,57 +126,63 @@ fn attract(arena: std.mem.Allocator, seconds: f32) !t.TitleAttract {
     };
 }
 
+/// The title screen's root id. Its state (`TitleState`: the sub-screen and the attract clock) is
+/// on that root, so the title opens on its menu, its clock at zero, whenever it comes up.
+pub const root_id = "title";
+
 pub fn ui_title(ctx: *uic.UiCtx, world: *const World) !uic.Trees {
     _ = world;
-    ctx.res.title.attract_s += ctx.res.game.time.real_dt;
+    const st = uic.rootState(ctx, root_id, uic.UiState.TitleState);
+    st.attract_s += ctx.res.time.real_dt;
     const latest = ctx.res.saves.latest();
-    const r = try t.title_screen(ctx, "title", try attract(ctx.arena, ctx.res.title.attract_s), latest != null);
+    const r = try t.title_screen(ctx, root_id, try attract(ctx.arena, st.attract_s), latest != null);
     if (r.changed.window) applyWindow(ctx);
     if (r.changed.ui_scale_grew) growWindowForScale(ctx);
     switch (r.action) {
         .none => {},
-        // The next tick loads it, and the host, hearing `RunLoadSuccess`, sets the route, the menu and the
-        // pause.
+        // The next tick loads it, and the build, hearing `RunLoadSuccess`, sets the route, the
+        // menu and the pause.
         .continue_game => if (latest) |i| {
-            _ = ctx.res.game.events.writer(ha.sim.events.RunLoad).push(.{ .slot = @intCast(i) });
+            _ = ctx.res.events.writer(ha.sim.events.RunLoad).push(.{ .slot = @intCast(i) });
         },
         // The arrival scene plays first (`openArrival`, once the screen has darkened); its
         // Begin starts the run (`beginRun`).
-        .new_game => ctx.res.fade.to(.arrival),
-        .quit => ctx.res.menu.quit_requested = true,
+        .new_game => ctx.inner.session.fade.to(.arrival),
+        .quit => {
+            _ = ctx.res.events.writer(ha.sim.events.AppQuit).push(.{});
+        },
     }
     return try uic.oneRoot(ctx.arena, r.root);
 }
 
-/// Open the arrival scene from its first frame.
+/// Open the arrival scene, which plays from its first frame.
 pub fn openArrival(ctx: *uic.UiCtx) void {
-    ctx.res.route = .arrival;
-    ctx.res.scene = .{};
+    ctx.inner.session.route = .arrival;
 }
 
 /// Leave for the title screen, the run left behind it and held still.
 pub fn openTitle(ctx: *uic.UiCtx) void {
-    ctx.res.route = .title;
-    ctx.res.title = .{};
-    ctx.res.curtain = .{ .heard = ctx.res.curtain.heard };
-    ctx.res.playback.paused = true;
+    const s = &ctx.inner.session;
+    s.route = .title;
+    s.curtain.reset();
+    ctx.res.time.paused = true;
 }
 
 /// Begin a new run. The schedule begins it from the event; the route, the pause and the
-/// curtain are the host's, reset here. The curtain keeps its cursor, so an event already heard
-/// is not heard again.
+/// curtain are reset here. The curtain keeps its cursor, so an event already heard is not heard
+/// again.
 pub fn beginRun(ctx: *uic.UiCtx) void {
-    _ = ctx.res.game.events.writer(ha.sim.events.RunBegin).push(.{});
-    ctx.res.route = .game;
-    ctx.res.title = .{};
-    ctx.res.playback.paused = false;
-    ctx.res.curtain = .{ .heard = ctx.res.curtain.heard };
+    _ = ctx.res.events.writer(ha.sim.events.RunBegin).push(.{});
+    const s = &ctx.inner.session;
+    s.route = .game;
+    ctx.res.time.paused = false;
+    s.curtain.reset();
 }
 
 /// Apply the window setting a settings panel changed: windowed or fullscreen. Leaving
 /// fullscreen restores the window to its previous windowed size, because SDL does this.
 pub fn applyWindow(ctx: *uic.UiCtx) void {
-    const win = ctx.res.platform.window;
+    const win = ctx.res.window;
     switch (ctx.res.settings.window) {
         .windowed => win.setFullscreen(false) catch {},
         .fullscreen => win.setFullscreen(true) catch {},
@@ -185,7 +191,7 @@ pub fn applyWindow(ctx: *uic.UiCtx) void {
 
 /// Grow the window after UI SCALE moved to a larger factor (`growWindow`).
 pub fn growWindowForScale(ctx: *uic.UiCtx) void {
-    growWindow(ctx.res.platform.window, ctx.res.settings.ui_scale.factor());
+    growWindow(ctx.res.window, ctx.res.settings.ui_scale.factor());
 }
 
 /// Grow `win` so the reference view zoomed by `factor` (`view.ref_w`×`ref_h` × the factor)

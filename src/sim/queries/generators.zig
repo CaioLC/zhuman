@@ -8,6 +8,7 @@ const comp = @import("../components.zig");
 const roster = @import("../formats/roster.zig");
 const effects = @import("./effects.zig");
 const res_mod = @import("../res.zig");
+const hours_to_secs = @import("../kernel/time.zig").hours_to_secs;
 
 const World = ecs.World;
 const Entity = ecs.Entity;
@@ -63,7 +64,7 @@ pub fn quote(w: *const World, cat: *const roster.Catalog, cfg: *const res_mod.Co
     const slot = running(gen, run) orelse return null;
     const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;
     const terms = effects.terms(recipe, d);
-    const total = res_mod.hours_to_secs(terms.cost.hours, cfg.secs_per_day);
+    const total = hours_to_secs(terms.cost.hours, cfg.secs_per_day);
     var q = Quote{
         .slot = slot,
         .recipe = recipe,

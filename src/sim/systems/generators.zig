@@ -11,6 +11,7 @@ const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const roster = @import("../formats/roster.zig");
 const res_mod = @import("../res.zig");
+const hours_to_secs = @import("../kernel/time.zig").hours_to_secs;
 // The reads of `queries/generators.zig`, named one by one, since the module's own name is this
 // file's `generators` system.
 const Standing = @import("../queries/generators.zig").Standing;
@@ -62,16 +63,16 @@ fn attach(w: *World, it: events.GeneratorAttach) void {
 
 pub fn generators_collect(
     w: *World,
-    res: ecs.Res(.{ roster.Catalog, res_mod.Config, res_mod.Sim }),
+    res: ecs.Res(.{ roster.Catalog, res_mod.Config, res_mod.Settings }),
     generator_collects: ecs.EventReader(events.GeneratorCollect, .generators),
     collected: ecs.EventWriter(events.GeneratorCollected),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const sim: *const res_mod.Sim = res.get();
+    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const settings: *const res_mod.Settings = res.get();
     while (generator_collects.next()) |it| {
         // The player's collection: only a ready cycle of the agent's own generator is collected.
         // It never creates or inspects `Busy`, so collecting does not interrupt other work.
         _ = generatorOf(w, it.agent, it.building) orelse continue;
-        const q = quote(w, cat, cfg, sim.difficulty, it.building) orelse continue;
+        const q = quote(w, cat, cfg, settings.difficulty, it.building) orelse continue;
         if (q.ready()) collect(w, it.agent, it.building, q, collected);
     }
 }
@@ -83,11 +84,11 @@ pub fn generators_collect(
 /// since a collection writes beyond the iterated storages.
 pub fn generators(
     w: *World,
-    res: ecs.Res(.{ roster.Catalog, res_mod.Config, res_mod.Sim, res_mod.Time }),
+    res: ecs.Res(.{ roster.Catalog, res_mod.Config, res_mod.Settings, res_mod.Time }),
     collected: ecs.EventWriter(events.GeneratorCollected),
     q: ecs.QueryMut(.{ Entity, comp.Generator, comp.GeneratorRun }),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const sim: *const res_mod.Sim, const time: *const res_mod.Time = res.get();
+    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const settings: *const res_mod.Settings, const time: *const res_mod.Time = res.get();
     var due: [ecs.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
     var it = q.iter();
@@ -96,7 +97,7 @@ pub fn generators(
         if (run.mode == .off or holderOf(w, building) == null) continue;
         const slot = running(gen, run.*) orelse continue;
         const recipe = roster.find_recipe(cat, gen.v[slot]) orelse continue;
-        const total = res_mod.hours_to_secs(recipe.cost.hours, cfg.secs_per_day);
+        const total = hours_to_secs(recipe.cost.hours, cfg.secs_per_day);
         run.progress = @min(total, run.progress + time.dt);
         if (run.mode == .auto and run.progress >= total) {
             due[n] = building;
@@ -104,7 +105,7 @@ pub fn generators(
         }
     }
     for (due[0..n]) |building| {
-        const gq = quote(w, cat, cfg, sim.difficulty, building) orelse continue;
+        const gq = quote(w, cat, cfg, settings.difficulty, building) orelse continue;
         if (gq.ready()) collect(w, holderOf(w, building).?, building, gq, collected);
     }
 }
@@ -175,7 +176,7 @@ const Rig = struct {
 
     /// The farm bed's cycle, in game-seconds.
     fn cycle(self: *const Rig) f32 {
-        return res_mod.hours_to_secs(self.garden().cost.hours, self.res.config.secs_per_day);
+        return hours_to_secs(self.garden().cost.hours, self.res.config.secs_per_day);
     }
 
     fn runOf(self: *Rig, building: Entity) *comp.GeneratorRun {

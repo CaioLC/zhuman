@@ -18,13 +18,13 @@ const UiCtx = uic.UiCtx;
 const Node = uic.Node;
 const El = el.El;
 const Trees = uic.Trees;
-const Resources = ha.host.Resources;
+const Host = ha.sim.Resources;
 
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
 
 const Rig = struct {
-    res: Resources,
+    res: Host,
     arena: std.heap.ArenaAllocator,
     ui: UiCtx,
     driver: uic.FrameDriver,

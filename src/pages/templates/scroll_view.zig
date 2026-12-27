@@ -71,7 +71,7 @@ pub const ScrollView = struct {
 /// inner scroll view): that one takes the wheel, not this view.
 fn innerWheel(ctx: *UiCtx, vkey: u64) bool {
     const p = ctx.res.input.pointer.position;
-    for (ctx.res.commands.wheelOwners()) |o| {
+    for (ctx.inner.commands.wheelOwners()) |o| {
         if (o == vkey or !ctx.isStampedDescendant(o, vkey)) continue;
         if (ctx.rectOf(o)) |r| if (r.contains(p.x, p.y)) return true;
     }
@@ -82,7 +82,7 @@ fn innerWheel(ctx: *UiCtx, vkey: u64) bool {
 /// owner's slot keeps the offset while the view is hidden); null means the view keeps its own.
 pub fn scroll_view(parent: El, id: []const u8, opts: Options, state: ?*ScrollState) !ScrollView {
     const ctx = parent.ctx;
-    const scale = ctx.res.view.scale;
+    const scale = ctx.inner.metrics.dpi_scale;
 
     const fill = opts.width <= 0;
     const fill_h = opts.height <= 0;
@@ -148,8 +148,8 @@ pub fn scroll_view(parent: El, id: []const u8, opts: Options, state: ?*ScrollSta
     // Keyboard: an overflowing viewport is a focus stop and the scroll owner of the controls
     // inside it. Up/Down move a line, Page Up/Down a viewport less a line, Home/End the ends.
     if (max_offset > 0) {
-        ctx.res.commands.registerScroll(vkey);
-        ctx.res.commands.registerWheel(vkey);
+        ctx.inner.commands.registerScroll(vkey);
+        ctx.inner.commands.registerWheel(vkey);
         const vq = viewport.control(.{ .name = opts.name, .role = .group, .cursor = .default });
         const line = uic.view.dp(scroll_speed, scale);
         if (vq.scroll_up) st.offset -= line;

@@ -1,10 +1,11 @@
 //! Component definitions.
 //!
-//! WARNING: only `pub const <Name> = struct { ... };` type declarations
-//! may live in this file. The ECS world enumerates every public decl
-//! here at comptime and generates one SparseSet per type. Any non-type
-//! decl (functions, consts, imports of types you don't want registered)
-//! will fail compilation.
+//! WARNING: only `pub const <Name> = ...;` type declarations that are
+//! components may live in this file: a struct, or an enum (`Condition`).
+//! The ECS world enumerates every public decl here at comptime and
+//! generates one SparseSet per type. Any non-type decl (functions,
+//! consts, imports of types you don't want registered) will fail
+//! compilation.
 const Entity = @import("ecs").Entity;
 const Id = @import("./kernel/text.zig").Id;
 
@@ -18,6 +19,18 @@ pub const Vigor = struct {
 pub const Owner = struct {
     holder: Entity,
     amount: f32,
+};
+
+/// How tired a body is: rested, weary (labor yields `Config.weary_yield`), spent. One vocabulary
+/// for the condition word, the vigor chip's tone, the "you feel weak" log line and labor's yield
+/// step. A derived component: `systems/condition.zig` is its one writer, setting it to what the
+/// body's vigor says against `Config`'s two thresholds (`Config.condition`) and writing
+/// `ConditionChanged` when it moves. A run's player carries one from its spawn, and the system
+/// gives one to a body that has none.
+pub const Condition = enum {
+    well,
+    weary,
+    spent,
 };
 
 /// The goods an agent holds: every entity whose `Owner.holder` it is and whose amount is above
@@ -153,7 +166,7 @@ pub const Busy = struct {
     };
     doing: Doing,
     /// Total work and what's left of it, in game-seconds at the normal ration's pace (see
-    /// `res.hours_to_secs`); `resolve_busy` works it off at the body's pace.
+    /// `kernel/time.zig`'s `hours_to_secs`); `resolve_busy` works it off at the body's pace.
     total: f32,
     remaining: f32,
 

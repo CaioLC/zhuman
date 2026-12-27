@@ -29,7 +29,7 @@ text or `label` node, or a `box`/`leaf`/`set` whose style spec is not `.{}`, in 
 and is exempt.
 
 The foundation owns the **roles** a widget paints from; the game owns the **values**. So
-`text` and `svg` may default a node's ink to `res.view.theme.fg` without reaching upward —
+`text` and `svg` may default a node's ink to `ctx.inner.theme.fg` without reaching upward —
 `Theme` is this layer's own type, with its own defaults.
 
 **Design tokens are encoded once.** Colors split by *where a role belongs*: the eleven
@@ -37,7 +37,7 @@ foundation roles are on `Theme` (`bg`/`panel`/`line`/`line2`/`dim`/`fg`/`acc`/`w
 **`good`** — success/gain, the semantic counterpart to `danger` — and **`ground`**, what the
 window shows around a framed surface and a modal's scrim is made of), and the game's finalized
 values live in `src/pages/palette.zig`, which `build_ui` installs each frame as
-`res.view.theme`; nothing else of the palette is on `Resources`. Colors the engine has no
+`ctx.inner.theme`; nothing else of the palette is on the context. Colors the engine has no
 concept of stay out of `Theme`: the six **resource/sector** hues (Food/Fiber/Fuel/
 Metal/Minerals/Biomass) are game content that only `palette.zig` holds. The non-color scalars — page padding,
 the gap ladder, the hairline width, the control-height ladder, the rail widths, and re-exports
@@ -61,10 +61,10 @@ Style and placement are deliberately **not** the same mechanism; see *Style* bel
 
 ## Concrete bindings (`ctx_binding.zig`)
 
-The single file where `ui` and `res` meet:
+The single file where `ui`, `res` and `inner` meet:
 
 ```zig
-pub const UiCtx = ui.Ctx(UiState, Interaction, Resources);
+pub const UiCtx = ui.Ctx(UiState, Interaction, Resources, InnerState);
 pub const Node  = ui.Node(RenderData);
 ```
 
@@ -74,7 +74,7 @@ pub const Node  = ui.Node(RenderData);
   follows that same contract. The registry contains `TextState` (a bounded owned buffer + the px to render at — `update` copies a source in full or **refuses it as a whole** past `TextState.cap`, setting a
   `refused` flag and rendering nothing rather than a silently cut / mid-codepoint tail; a `wrap_width` of 0 keeps the fast single-line path, a positive value opts the node into constrained word-wrapped multiline via `features/wrap.zig` while an `overflow` cell clips/ellipsizes a fixed width and `tracking` sets device-px letter-spacing, and `orientation` rotates a single-line label 90° counter-clockwise at blit for the collapsed rail. It also **owns a cached GPU texture** (`tex` + `cache_key`): **every** accepted variant — single-line (tracked or not), wrapped, `.clip`, and `.ellipsis`, including the tracked combinations — rasterizes into **one composite white texture** the first time it is drawn, caches the uploaded composite keyed by every render-affecting input, and re-blits it — tinted at draw, so color is not a key dimension (nor is orientation, a final-blit transform) — instead of re-rasterizing every frame; no variant re-rasterizes on a cache hit. The composite is generated atomically (`renderComposite`) into a scoped render-target texture with the renderer's target/clip/draw-color/blend snapshotted and restored, so a failed generation caches nothing and retries; it declares `deinit` like `SvgState` so the eviction hook frees the texture exactly once), `ScrollState`,
   `TabsState`, `StepState`,
-  `TextInputState`, `GeometryState` and `SvgState`, plus the templates' logical states (`TabsState`, `DisclosureState`, `SliderState`, `RailState`, `CatalogState`, `RecipeState`, `ModalState`). `GeometryState` is the one that carries
+  `TextInputState`, `GeometryState` and `SvgState`, plus the templates' logical states (`TabsState`, `DisclosureState`, `SliderState`, `RailState`, `CatalogState`, `RecipeState`, `ModalState`) the screens' (`MenuState`, `TitleState`, `SceneState`; *The screens' state*, below) and `TweenState` (*Transition/tween state*). `GeometryState` is the one that carries
   *variable-length* data — an indexed triangle mesh's vertices/indices — since `RenderData` holds a single payload
   per feature and coordinates don't fit in a tint; fixed capacity keeps them POD (a mesh too large for the cap is refused whole, so an over-budget shape draws nothing rather than a torn mesh). `SvgState` and `TextState` own a GPU texture, so they declare `deinit` and the cache's
   eviction hook frees it when the node disappears. The pure cache-key/decision/lifecycle logic for `TextState`'s texture lives SDL-free in `features/text_cache.zig` (with a deterministic fake backend), so hit/miss/invalidation/reset/prune/reuse/growth is unit-tested without a graphics context. Feature `State` types live *here*, not
@@ -85,6 +85,22 @@ pub const Node  = ui.Node(RenderData);
   Act I surface holds BUILD's catalog state and search editor, so hiding the tab prunes
   nothing (see *Who owns a template's state* under the `El` handle). `retain_child` serves
   an owner that keeps a hidden direct child's slot alive without hoisting it.
+- **`Resources`** — what the context holds as `res`, injected from outside: `sim.Resources`
+  (`sim/res.zig`), the simulation's resource groups and, beside them, the device's handles
+  (`font`, `renderer`, `window`, `icons`, `renderer_generation`), what the launch settled
+  (`demo`, `dev`, `environ`, `reduced_motion`), this frame's `input` and the `cursor` the build
+  asks for. Its file imports nothing from this layer. What the UI asks of the app or the screen
+  reader is not a field: a page writes an event (`AppQuit`, `UrlOpen`, `TextAnnounce`).
+- **`InnerState`** — the binding's own state, held by value in the context as `ctx.inner`:
+  what the UI works with that is neither injected nor one node's. `theme` and `verdicts` (the
+  roles widgets paint from, which a game installs), `metrics` (this frame's view metrics,
+  `metrics.dpi_scale` the one logical→device factor), `semantics` and `commands` (the two
+  registries the build fills and the frame driver publishes), and `session` (*The screens'
+  state*). It lives and dies with the context, and every field has a default.
+- **`stateAt(ctx, key, T)`, `rootState(ctx, id, T)`** — pooled state by key, for a key whose
+  node is not built yet or that no node has. `rootState` is the slot `root.state(T)` reaches
+  once the root named `id` is built (a root's key is its id's alone), so a page reads its
+  screen's state before it builds the root, and a rig seeds or reads it between frames.
 - **`Interaction`** — pointer-derived hover/press/held/release/wheel/click/drag/capture,
   transient command dismissal, plus semantic disabled/focus/focus-visible/selected/checked
   projections. Pointer/command fields
@@ -97,9 +113,29 @@ pub const Node  = ui.Node(RenderData);
 - **`Color`** — the host color type (SDL's `pixels.Color`), aliased from `theme.zig` so the
   whole layer names one type.
 - **`icon_sprite(res, col, row)`** — the one place that knows the icon sheet lives on
-  `res.platform.icons` and how big a cell is.
+  `res.icons` and how big a cell is.
 
-## Frame input (`input.zig`)
+## The screens' state (`screens.zig`)
+
+Which screen shows, and what each screen remembers, is the UI's own state. It is the context's
+or a pool's, not a resource.
+
+- **`Session`** (`ctx.inner.session`) holds what decides which screen is built, read before
+  any node of the frame exists: the `Route` (title, arrival, game, thanks), the `FadeState`
+  between two screens, the `CurtainState` and the `MenuOpen` over the run, and the cursors on
+  what the build hears (`saves_heard`, `log_heard`). It is the context's, so it lives as long
+  as the context does.
+- **A screen's own state** is on that screen's root, reached with `rootState(ctx, id, T)`: the
+  title's sub-screen and attract clock (`TitleState`), a scene's clock (`SceneState`), and what
+  the open session menu shows (`MenuState`: its sub-screen, the slot its overwrite screen asks
+  about, its flash). It starts fresh when the screen comes up and is pruned a frame after the
+  screen stops being built, so nothing resets it; the menu clears its own on the frame it
+  closes, so one that reopens at once opens on its menu screen.
+
+The menu and the curtain pause the simulation while they are open: `show` takes `Time.paused`
+by pointer and remembers what it was, and `dismiss` puts it back.
+
+## Frame input (`sim/kernel/input.zig`)
 
 `Resources.input` is an allocator-free host frame model rather than a set of SDL event
 edges. `Input.beginFrame()` is the single reset boundary: it clears pointer delta and
@@ -321,9 +357,10 @@ re-announce the message already stated), and explicit `overflow` refusal for a f
 or an over-long message. `drainThrough(gen)` compacts messages a reader has spoken. It is
 presentation plumbing only — nothing here has authority over the simulation.
 
-Lifecycle is wired like the command registry: `Resources` holds `semantics` and
-`announcements`; `main` calls `semantics.beginBuild()` before `build_ui` and
-`semantics.endBuild()` after `endFrame()`. Representative `describe*` helpers turn
+Lifecycle is wired like the command registry: the context holds both (`ctx.inner.semantics`,
+`ctx.inner.commands`), and the frame driver calls `semantics.beginBuild()` before `build_ui` and
+`semantics.endBuild()` after `endFrame()`. A live announcement is the `TextAnnounce` event: a
+template writes it, and the frame driver hears it after the build and queues it for the bridge. Representative `describe*` helpers turn
 authoritative widget/domain facts into a `SemanticNode`; controls call them right where
 they already call `publishControlState` (`text_input`/`modal`, and game `tabs`/`slider`
 /`build_list`/`capital_row`/`action_tile`/the modal header and offer rows). Honest
@@ -343,8 +380,10 @@ to the provider as its tree root and drains the announcement channel, and `deini
 announcement newer than a monotonic `spoken_generation` cursor and calls
 `AnnouncementChannel.drainThrough` so the bounded queue never stays full. The bridge borrows
 the snapshot only for the call and copies the last message into an owned `OwnedText` — it
-holds no frame-arena or channel pointer across frames. `Resources` holds `a11y` (defaulting
-to the inert `NoopProvider`); `main` polls it right after `semantics.endBuild()`.
+holds no frame-arena or channel pointer across frames. The frame driver holds the bridge
+(`Driver.a11y`, defaulting to the inert `NoopProvider`) and its inbox, the
+`AnnouncementChannel` the heard `TextAnnounce` events go into; it polls the bridge right after
+`semantics.endBuild()`.
 
 The Windows UIA seam is a narrow `Provider` vtable
 (`getRoot`/`elementFromKey`/`mapRole`/`raiseFocus`/`raiseAnnouncement`) — exactly what a
@@ -368,8 +407,8 @@ stays here in `ui_client`; `src/ui` remains accessibility-unaware.
 `motion.zig` holds a one-bit host-side **reduced-motion policy** that decides whether *optional*
 transitions animate or **snap** — while functional progress, state changes, pointer/focus
 cues, and the simulation always stay visible. `Policy { reduced_motion }` is resolved
-**once at init** (`App.setup`, right after `Resources.init`), stored on `Resources.motion`,
-and only *projected* onto `View.reduced_motion` in `build_ui`'s prologue each frame.
+**once at init** (`App.setup`), and its bit is stored on `Resources.reduced_motion`, which every
+reader reads directly.
 
 Motion is **on unless asked otherwise**: the policy is reduced only when the env var
 `HA_REDUCED_MOTION` says so (or a fixture sets the bit). `parseOverride` is case-insensitive
@@ -383,30 +422,28 @@ eating-policy slider position are *functional determinate progress/simulation re
 visible under reduced motion, unchanged. The one genuinely decorative clock-driven
 oscillation goes through `Policy.phase` (no shipped screen draws one); under
 reduced motion it freezes its sine phase to the `0.5` midpoint. Optional
-transitions go through the tween registry (below), which snaps them through the policy's
-**snap gate**, `Policy.snap(T, to, value)` — the end state `to` when reduced motion is on,
-the caller's interpolated `value` otherwise. `src/ui` stays motion-unaware.
+transitions go through the tweens (below), which report their end value at once when reduced
+motion is on. `src/ui` stays motion-unaware.
 
 ## Transition/tween state (`tween.zig`)
 
-`tween.zig` is a small **host-layer tween registry** for the prototype's few *functional*
+`tween.zig` holds the prototype's few *functional*
 transitions — the rail column/gap collapse (`120ms`), a stock token's read overlay (`120ms`),
 and the board's opacity/stroke changes (`100–110ms`, named `rail_s`/`stock_token_s`/`board_s`
 as seconds). It is a deliberately tiny **value provider**, not a general timeline engine and not
-a node feature: a consumer keys a scalar `Tween` by a **stable node/domain id** (a `u64`, the
+a node feature: a consumer keys a scalar `Tween` by a **stable node/domain key** (a `u64`, the
 same stable-key discipline the interaction/focus/semantic registries use, so a tween survives
-reorder/filter/rebuild), `main` advances all tweens once per frame by the frame `dt`, and the
-consumer reads `registry.value(id, fallback)` to drive a size, gap, opacity, or font px.
-`retarget(id, to, duration)` **interrupts/reverses from the current value** — a half-open rail
+reorder/filter/rebuild) and reads `tween.value(ctx, key, fallback)` to drive a size, gap,
+opacity, or font px. A key's tween is pooled UI state (`UiState.TweenState`): it advances by
+the frame's real time (`Time.real_dt`) the first time it is reached in a frame, and it is
+pruned a frame after nothing reads it, so no host call advances or frees it.
+`retarget(ctx, key, to, duration)` **interrupts/reverses from the current value** — a half-open rail
 glides back from where it is rather than snapping and re-animating — while a brand-new id sits
 at its target (a control's first appearance is its state, not a transition). It **obeys reduced
-motion** by routing through the `motion.Policy`: when reduced motion is on, a tween
-reports its end value immediately (the transition snaps, the functional end state always
-reached). Fixed-capacity and non-allocating (a full table drops a new id, so its `value` returns
-the fallback target — snap, never crash); `Resources.tween` holds it inline and `main` projects
-the motion policy onto it each frame. Pure and SDL-free (the caller supplies `dt`), so
-interpolation, interrupt/reverse, reduced-motion snap, and stable-key independence are unit-tested
-without a renderer or a clock. Its consumers are the **Status rail**
+motion** (`Resources.reduced_motion`): when it is on, a tween reports its end value immediately
+(the transition snaps, the functional end state always reached). SDL-free, so interpolation,
+interrupt/reverse, reduced-motion snap, key independence and pruning are unit-tested without a
+renderer or a clock. Its consumers are the **Status rail**
 (`pages/templates/rail.zig`) and the Act I workspace's inter-column gap, which follows the
 same policy: the rail keys a tween by its own node id and rides the width
 between `tokens.rail.collapsed` (36) and `tokens.rail.expanded` (252) over `tokens.dur_rail_s`
@@ -418,9 +455,10 @@ affordance is a chevron over a `.vertical`-fit label.
 ## Frame-local view metrics (`view.zig`)
 
 `view.zig` computes a `ViewMetrics` once per frame in `build_ui`'s prologue and stores it on
-`Resources.view.metrics`. Everything responsive reads it. It keeps **two scales apart**: the
-**DPI scale** (`dpi_scale` = drawable pixels ÷ window coordinates) is the crispness factor set
-onto `View.scale`, so text opens the font at the right device size (`type.toDevice`) and
+the context (`ctx.inner.metrics`). Everything responsive reads it. It keeps **two scales
+apart**: the **DPI scale** (`dpi_scale` = drawable pixels ÷ window coordinates) is the crispness
+factor every font size and authored dimension is multiplied by, so text opens the font at the
+right device size (`type.toDevice`) and
 hairlines snap to whole device pixels — it does *not* change layout, which is
 solved in logical (window-coordinate) space; and the **responsive class**, derived from the
 logical width against the prototype's `760/560/440` breakpoints, drives the layout branches
@@ -610,7 +648,7 @@ blurry 1–2px smear and adjacent columns/rails **shimmer** as their sub-pixel c
 (floored at 1), and `paint.snap(device_coord)` puts a hairline edge on a whole-pixel boundary.
 The `outline` feature snaps its box edges and bar thickness through these; a geometry stroke
 carries its own width in the unit square. At DPI 1 both are identity for integer-authored geometry; a
-high-DPI display's fractional `View.scale` is what makes them load-bearing. Pure and SDL-free,
+high-DPI display's fractional `metrics.dpi_scale` is what makes them load-bearing. Pure and SDL-free,
 tested at scale ≠ 1.
 **Per-node visual opacity.** A node carries an optional `render_data.opacity`
 (0..1, default 1) — *not* a paint feature but a render-walk modulation. `draw_node` carries an
@@ -903,7 +941,7 @@ from reusable pieces; placement does not, because a node sits in exactly one pla
 | `fill`           | `fill_ink`    |
 | `outline_color`  | `outline_ink` |
 
-`resolve` reads the live `ctx.res.view.theme` for a role, so `Style{ .ink = .dim }` paints the
+`resolve` reads the live `ctx.inner.theme` for a role, so `Style{ .ink = .dim }` paints the
 same pixels as `Style{ .text = th.dim }` and a template needs no `const th = ...theme` line to say
 it. A slot and its twin fold as one: whichever a later fragment sets wins (a fragment that
 sets both resolves to the role). `resolve` returns a *concrete* `Style` (roles, verdicts and
@@ -945,7 +983,7 @@ with no role is a compile error).
 | `attention` | `warn`   | a call to act: nothing posted, fiber running short              |
 
 The table is `verdict.Roles`, a struct with one defaulted field per verdict, and it lives on
-the view as `res.view.verdicts` beside `res.view.theme`; a game replaces it, or one field of
+the context as `ctx.inner.verdicts` beside `ctx.inner.theme`; a game replaces it, or one field of
 it, the same way it replaces the palette. `Style.verdict` is glyph ink by meaning: it is the
 third member of the glyph slot with `text` and `ink`, so whichever a later fragment sets wins,
 and within one fragment a set verdict wins. A null verdict is unset, which makes the resting
@@ -1032,11 +1070,11 @@ needs ink, and requiring a palette before anything renders would make an unstyle
 invisible. The defaults are deliberately not anyone's visual identity, so a screen that
 forgets to install a palette looks unfinished rather than subtly wrong.
 
-A game supplies values by assigning a whole `Theme` onto `res.view.theme`; this layer
+A game supplies values by assigning a whole `Theme` onto `ctx.inner.theme`; this layer
 never learns those palettes exist. Here that is `src/pages/palette.zig`, whose
 `theme` values are art direction and live outside this folder.
 Templates name `uic.Theme` / `uic.Color` for the *types* and read the live values off
-`ctx.res.view.theme`, or name a role (`Style{ .ink = .dim }`, `theme.Role`) that `style.resolve`
+`ctx.inner.theme`, or name a role (`Style{ .ink = .dim }`, `theme.Role`) that `style.resolve`
 reads off it — none of them imports the palette module. `theme.color(t, role)` is the lookup.
 
 The typography contract lives in `type.zig` as one role table — body `14`, small `11`,
@@ -1054,19 +1092,19 @@ size to pre-warm. The face is JetBrains Mono NL; its provenance and license are 
 `docs/fonts.md`.
 
 `theme.zig` is a **leaf**: it imports only `sdl3`, never the engine or `ctx_binding`. That
-is what lets `host.zig` hold a `Theme` on `View` with no import cycle — `host.zig` → this →
+is what lets `ctx_binding.zig` hold a `Theme` on `InnerState` with no import cycle — `ctx_binding.zig` → this →
 `sdl3`, and nothing points back. It also carries the color math (`mix`, `rgb`) that a
 palette blend and a pulsing readout both need.
 
 ## Fonts
 
-`res.platform.font` is a `Fonts` — a lazy `size → ttf.Font` cache (`at(px)`,
+`res.font` is a `Fonts` — a lazy `size → ttf.Font` cache (`at(px)`,
 `measure(text, px)`), one loaded font per point size, because `TTF_SetFontSize` clears the
 glyph cache on every call and rescaling a loaded pixel font is lossy. A text leaf measures
 at `font.default_px`; a resolved `font` fragment re-measures at its size.
 
-Glyphs rasterize in one of two ways, chosen by `View.text_smooth` (the host projects the
-player's TEXT setting onto it each frame): one-bit (`renderTextSolid`, every pixel ink or
+Glyphs rasterize in one of two ways, chosen by the player's TEXT setting (`Settings.text`,
+read where a span is rasterized): one-bit (`renderTextSolid`, every pixel ink or
 not) or anti-aliased (`renderTextBlended`, 8-bit coverage). An anti-aliased span's coverage
 is raised to `1/2.2` before it is stamped (`liftCoverage`): the renderer blends encoded
 sRGB values, in which half coverage emits about a fifth of the ink's light, and the lift

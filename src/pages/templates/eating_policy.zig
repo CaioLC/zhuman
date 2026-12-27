@@ -51,7 +51,7 @@ pub fn eating_policy(parent: El, id: []const u8, value: f32, enabled: bool) !f32
         .enabled = enabled,
     });
     const new_value = range.value;
-    const rate = eating.rate(new_value, eating.Range.of(ctx.res.game.config));
+    const rate = eating.rate(new_value, eating.Range.of(ctx.res.config));
     const word = eating.word(new_value);
 
     // The line reads as the panel's other lines do: the name in the body ink, the value small
@@ -69,7 +69,7 @@ pub fn eating_policy(parent: El, id: []const u8, value: f32, enabled: bool) !f32
     // richer aria-valuetext. Duplicate-key publication updates in place, preserving order.
     var aria_buf: [64]u8 = undefined;
     const aria = std.mem.print(&aria_buf, "{s}, {d:.2} times normal", .{ word, rate }) catch word;
-    ctx.res.semantics.publish(uic.semantic.describeSlider(
+    ctx.inner.semantics.publish(uic.semantic.describeSlider(
         range.el.get().key,
         "Eating policy",
         aria,

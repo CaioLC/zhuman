@@ -7,15 +7,21 @@ const std = @import("std");
 const ha = @import("ha");
 const uic = ha.ui_client;
 const style = uic.style;
-const res_mod = ha.host;
-const Screen = res_mod.MenuScreen;
-const menu_dialog = @import("./menu_dialog.zig").menu_dialog;
+const Screen = uic.screens.MenuScreen;
+const MenuState = uic.screens.MenuState;
+const menu_mod = @import("./menu_dialog.zig");
+const menu_dialog = menu_mod.menu_dialog;
+
+/// The menu's own state, on the root the fixture builds it under.
+fn menuState(ui: *uic.UiCtx) *MenuState {
+    return menu_mod.state(ui, menu_mod.session_id);
+}
 
 const testing = std.testing;
 
 const MenuFixture = struct {
     pub fn build(_: *MenuFixture, ctx: *uic.UiCtx) anyerror!uic.Trees {
-        const r = try menu_dialog(ctx, "session_menu", .{ .act = 1, .day = 3, .people = 1 });
+        const r = try menu_dialog(ctx, menu_mod.session_id, .{ .act = 1, .day = 3, .people = 1 });
         const out = try ctx.arena.alloc(*uic.Node, 1);
         out[0] = r.root;
         return out;
@@ -24,7 +30,7 @@ const MenuFixture = struct {
 
 const MenuRig = struct {
     fonts: ha.font.Fonts,
-    res: res_mod.Resources,
+    res: ha.sim.Resources,
     arena: std.heap.ArenaAllocator,
     ui: uic.UiCtx,
     driver: uic.FrameDriver,
@@ -34,7 +40,7 @@ const MenuRig = struct {
         try ha.sdl.ttf.init();
         self.fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
         self.res = uic.replay.headlessResources();
-        self.res.platform.font = &self.fonts;
+        self.res.font = &self.fonts;
         self.arena = std.heap.ArenaAllocator.init(testing.allocator);
         self.ui = uic.UiCtx.init(&self.res, testing.allocator, self.arena.allocator());
         self.driver = uic.FrameDriver.init(&self.ui, &self.arena, testing.io, .none);
@@ -50,21 +56,21 @@ const MenuRig = struct {
 
     /// Open the menu on the save screen and run two frames, so the rows are stamped.
     fn openSave(self: *MenuRig, r: *uic.Replay) !void {
-        self.res.menu.show(&self.res.playback);
-        self.res.menu.screen = .save;
+        self.ui.inner.session.menu.show(&self.res.time.paused);
+        menuState(&self.ui).screen = .save;
         try r.idle(2);
     }
 
     /// Open the menu on the settings screen and run two frames, so the controls are stamped.
     fn openSettings(self: *MenuRig, r: *uic.Replay) !void {
-        self.res.menu.show(&self.res.playback);
-        self.res.menu.screen = .settings;
+        self.ui.inner.session.menu.show(&self.res.time.paused);
+        menuState(&self.ui).screen = .settings;
         try r.idle(2);
     }
 
     /// The semantic node of the control named `name`.
     fn node(self: *MenuRig, name: []const u8) !uic.SemanticNode {
-        for (self.res.semantics.snapshot()) |n| {
+        for (self.ui.inner.semantics.snapshot()) |n| {
             if (std.mem.eql(u8, n.labelText(), name)) return n;
         }
         return error.NoSuchControl;
@@ -96,7 +102,7 @@ const MenuRig = struct {
     /// The last `T` the menu wrote, or null when it wrote none.
     fn asked(self: *const MenuRig, comptime T: type) ?T {
         var cursor: u64 = 0;
-        const r = self.res.game.events.readerAt(T, &cursor);
+        const r = self.res.events.readerAt(T, &cursor);
         var last: ?T = null;
         while (r.next()) |ev| last = ev;
         return last;
@@ -115,33 +121,33 @@ test "menu: a click on slot 1 of the save screen asks to save to slot 1, and ret
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    rig.res.game.saves_dir = std.Io.Dir.cwd();
+    rig.res.io.saves_dir = std.Io.Dir.cwd();
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSave(&r);
     try testing.expect(rig.askedNothing());
     try rig.click(&r, "Slot 1");
     try testing.expectEqual(@as(?RunSave, .{ .slot = 0 }), rig.asked(RunSave));
-    try testing.expectEqual(Screen.menu, rig.res.menu.screen);
-    try testing.expect(rig.res.menu.open);
+    try testing.expectEqual(Screen.menu, menuState(&rig.ui).screen);
+    try testing.expect(rig.ui.inner.session.menu.open);
 }
 
 test "menu: while the curtain is open a save is not asked for, and the menu says it cannot be made now" {
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    rig.res.game.saves_dir = std.Io.Dir.cwd();
-    rig.res.curtain.open = true;
+    rig.res.io.saves_dir = std.Io.Dir.cwd();
+    rig.ui.inner.session.curtain.open = true;
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSave(&r);
     try rig.click(&r, "Slot 1");
     try testing.expect(rig.askedNothing());
-    try testing.expectEqual(Screen.menu, rig.res.menu.screen);
-    try testing.expectEqualStrings(res_mod.SaveSlots.cannot_save, rig.res.menu.flash().?);
+    try testing.expectEqual(Screen.menu, menuState(&rig.ui).screen);
+    try testing.expectEqualStrings(MenuState.cannot_save, menuState(&rig.ui).flash().?);
 }
 
 /// The save screen with slot 2 filled, then a click on it: the overwrite screen, stamped.
 fn openOverwrite(rig: *MenuRig, r: *uic.Replay) !void {
-    rig.res.game.saves_dir = std.Io.Dir.cwd();
+    rig.res.io.saves_dir = std.Io.Dir.cwd();
     rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     try rig.openSave(r);
     try rig.click(r, "Slot 2");
@@ -155,8 +161,8 @@ test "menu: a click on a filled slot of the save screen asks for nothing and ope
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try openOverwrite(&rig, &r);
     try testing.expect(rig.askedNothing());
-    try testing.expectEqual(Screen.overwrite, rig.res.menu.screen);
-    try testing.expectEqual(@as(?u8, 1), rig.res.menu.overwrite_slot);
+    try testing.expectEqual(Screen.overwrite, menuState(&rig.ui).screen);
+    try testing.expectEqual(@as(?u8, 1), menuState(&rig.ui).overwrite_slot);
     _ = try rig.node("OVERWRITE");
     _ = try rig.node("CANCEL");
 }
@@ -169,8 +175,8 @@ test "menu: OVERWRITE asks to save to the filled slot and returns to the menu" {
     try openOverwrite(&rig, &r);
     try rig.click(&r, "OVERWRITE");
     try testing.expectEqual(@as(?RunSave, .{ .slot = 1 }), rig.asked(RunSave));
-    try testing.expectEqual(Screen.menu, rig.res.menu.screen);
-    try testing.expect(rig.res.menu.open);
+    try testing.expectEqual(Screen.menu, menuState(&rig.ui).screen);
+    try testing.expect(rig.ui.inner.session.menu.open);
 }
 
 test "menu: CANCEL on the overwrite screen returns to the save screen and asks for nothing" {
@@ -181,7 +187,7 @@ test "menu: CANCEL on the overwrite screen returns to the save screen and asks f
     try openOverwrite(&rig, &r);
     try rig.click(&r, "CANCEL");
     try testing.expect(rig.askedNothing());
-    try testing.expectEqual(Screen.save, rig.res.menu.screen);
+    try testing.expectEqual(Screen.save, menuState(&rig.ui).screen);
 }
 
 test "menu: Escape on the overwrite screen steps back to the save screen, not the menu" {
@@ -192,12 +198,12 @@ test "menu: Escape on the overwrite screen steps back to the save screen, not th
     try openOverwrite(&rig, &r);
     try rig.key(&r, .escape);
     try testing.expect(rig.askedNothing());
-    try testing.expectEqual(Screen.save, rig.res.menu.screen);
-    try testing.expect(rig.res.menu.open);
+    try testing.expectEqual(Screen.save, menuState(&rig.ui).screen);
+    try testing.expect(rig.ui.inner.session.menu.open);
     // A second Escape steps back from the save screen to the menu.
     try rig.key(&r, .escape);
-    try testing.expectEqual(Screen.menu, rig.res.menu.screen);
-    try testing.expect(rig.res.menu.open);
+    try testing.expectEqual(Screen.menu, menuState(&rig.ui).screen);
+    try testing.expect(rig.ui.inner.session.menu.open);
 }
 
 test "menu: an overwrite screen whose slot is no longer filled shows the save list" {
@@ -208,7 +214,7 @@ test "menu: an overwrite screen whose slot is no longer filled shows the save li
     try openOverwrite(&rig, &r);
     rig.res.saves.slots[1] = null;
     try r.idle(1);
-    try testing.expectEqual(Screen.save, rig.res.menu.screen);
+    try testing.expectEqual(Screen.save, menuState(&rig.ui).screen);
     try testing.expectError(error.NoSuchControl, rig.node("OVERWRITE"));
 }
 
@@ -216,28 +222,28 @@ test "menu: beside a filled slot an empty slot still saves in one click" {
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    rig.res.game.saves_dir = std.Io.Dir.cwd();
+    rig.res.io.saves_dir = std.Io.Dir.cwd();
     rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSave(&r);
     try rig.click(&r, "Slot 3");
     try testing.expectEqual(@as(?RunSave, .{ .slot = 2 }), rig.asked(RunSave));
-    try testing.expectEqual(Screen.menu, rig.res.menu.screen);
+    try testing.expectEqual(Screen.menu, menuState(&rig.ui).screen);
 }
 
 test "menu: a click on a filled slot of the load screen loads it in one click" {
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    rig.res.game.saves_dir = std.Io.Dir.cwd();
+    rig.res.io.saves_dir = std.Io.Dir.cwd();
     rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
-    rig.res.menu.show(&rig.res.playback);
-    rig.res.menu.screen = .load;
+    rig.ui.inner.session.menu.show(&rig.res.time.paused);
+    menuState(&rig.ui).screen = .load;
     try r.idle(2);
     try rig.click(&r, "Slot 2");
     try testing.expectEqual(@as(?RunLoad, .{ .slot = 1 }), rig.asked(RunLoad));
-    try testing.expectEqual(Screen.menu, rig.res.menu.screen);
+    try testing.expectEqual(Screen.menu, menuState(&rig.ui).screen);
 }
 
 test "menu: with no saves folder a slot click asks for nothing" {
@@ -248,7 +254,20 @@ test "menu: with no saves folder a slot click asks for nothing" {
     try rig.openSave(&r);
     try rig.click(&r, "Slot 1");
     try testing.expect(rig.askedNothing());
-    try testing.expectEqual(Screen.save, rig.res.menu.screen);
+    try testing.expectEqual(Screen.save, menuState(&rig.ui).screen);
+}
+
+test "menu: the frame it closes on forgets its screen, so a menu that reopens at once opens on the menu screen" {
+    var rig: MenuRig = undefined;
+    try rig.setUp();
+    defer rig.tearDown();
+    var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
+    try rig.openSettings(&r);
+    try testing.expectEqual(Screen.settings, menuState(&rig.ui).screen);
+    // The dialog's own close, on a sub-screen.
+    try rig.click(&r, "Resume");
+    try testing.expectEqual(Screen.menu, menuState(&rig.ui).screen);
+    try testing.expectEqual(@as(?[]const u8, null), menuState(&rig.ui).flash());
 }
 
 test "settings: the rows run DIFFICULTY, UI SCALE, BRIGHTNESS, TEXT, WINDOW down the panel" {

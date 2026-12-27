@@ -73,7 +73,7 @@ fn row(parent: El, h: Held) !void {
 pub fn market_view(parent: El, world: *const World, e: Entity, id: []const u8, st: *MarketState) !void {
     const ctx = parent.ctx;
     const a = ctx.arena;
-    const held = try inventory(a, &ctx.res.game.catalog, world, e);
+    const held = try inventory(a, &ctx.res.catalog, world, e);
 
     const view = try parent.box(id, .{
         .w = .{ .pct_of_parent = 1.0 }, .h = .{ .pct_of_parent = 1.0 },

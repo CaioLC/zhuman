@@ -1,15 +1,15 @@
 //! `verdict` — what a value from game data **means**, as a word a template states instead of
 //! picking a colour: `met`/`unmet`, `gain`/`spent`, `better`/`worse`, `flat`, `absent`,
 //! `inactive`, `refused`, `over`, `low`, `attention`. One table (`Roles`) maps each verdict to
-//! a theme role; it lives on the view (`res.view.verdicts`) beside the theme, so a game that
+//! a theme role; it lives on the view (`ctx.inner.verdicts`) beside the theme, so a game that
 //! wants different meanings replaces the table the way it replaces the palette.
 //!
 //! The helpers (`when`, `of`, `trade`, `margin` and their delta forms) are pure: they turn a
 //! fact into a verdict without a ctx. Every comparison of two amounts goes through one
 //! tolerance, `delta_eps`.
 //!
-//! A **leaf module**, like `theme.zig`: it imports only that, so `host.zig` can hold a `Roles`
-//! on `View` without an import cycle.
+//! A **leaf module**, like `theme.zig`: it imports only that, so `ctx_binding.zig` can hold a `Roles`
+//! on `InnerState` without an import cycle.
 
 const std = @import("std");
 const theme = @import("./theme.zig");
@@ -48,7 +48,7 @@ pub const Verdict = enum {
 };
 
 /// The role each verdict paints with. Every field is defaulted; a game replaces the whole
-/// table, or one field of it, on `res.view.verdicts`.
+/// table, or one field of it, on `ctx.inner.verdicts`.
 pub const Roles = struct {
     met: Role = .good,
     unmet: Role = .danger,

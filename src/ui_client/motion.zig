@@ -1,20 +1,20 @@
 //! Host-side reduced-motion policy: a one-bit `reduced_motion`, resolved once at host init and
-//! projected onto `View.reduced_motion` each frame. It gates optional transitions (they snap to
+//! kept on `Resources.reduced_motion`. It gates optional transitions (they snap to
 //! their end state) and never functional progress, state or focus cues.
 //! Motion is on unless `HA_REDUCED_MOTION` says otherwise; the OS animation setting is not
 //! consulted, because turning off window animations is not a request for a game to hold still.
 
 const std = @import("std");
 
-/// The resolved one-bit policy carried on `Resources.motion` and projected to
-/// `View.reduced_motion` each frame. A plain value type — no allocation, trivially copied.
+/// The resolved one-bit policy, whose bit the host keeps on `Resources.reduced_motion`. A
+/// plain value type — no allocation, trivially copied.
 pub const Policy = struct {
     /// `true` ⇒ the user prefers reduced motion: optional/decorative transitions must snap to
     /// their end state. Functional progress, state, pointer/focus cues, and the simulation are
     /// unaffected and remain visible.
     reduced_motion: bool = false,
 
-    /// The gate the tween registry routes optional transitions through. Given an interpolation from
+    /// The gate for an optional transition. Given an interpolation from
     /// `from` to `to` at parameter `t`, return `to` immediately when reduced motion is on
     /// (the transition *snaps*); otherwise return the caller's already-interpolated `value`.
     /// The tween math lives in `tween.zig`; this only defines *the gate*, so every optional

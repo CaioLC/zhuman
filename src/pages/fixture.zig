@@ -22,7 +22,8 @@ const DebugPoke = ha.sim.events.DebugPoke;
 const p_playgame = @import("./play_game.zig").ui_playgame;
 const p_gameover = @import("./gameover.zig").ui_gameover;
 const p_act_one_end = @import("./act_one_end.zig").ui_act_one_end;
-const p_title = @import("./title.zig").ui_title;
+const title_page = @import("./title.zig");
+const p_title = title_page.ui_title;
 const t = @import("./templates/root.zig");
 
 /// One owned good or building for a fixture: its tag (`.FishingRod`), how many, and for a
@@ -79,13 +80,13 @@ pub const Spec = struct {
     /// reference the prototype is authored at.
     window_w: f32 = uic.view.ref_w,
     window_h: f32 = uic.view.ref_h,
-    /// The pixel density (DPI) the fixture renders at — `1`, `1.5`, `2`. With `ui_scale`, fixes `view.scale`.
+    /// The pixel density (DPI) the fixture renders at — `1`, `1.5`, `2`. With `ui_scale`, fixes `metrics.dpi_scale`.
     pixel_density: f32 = 1,
     /// The settings' UI scale the fixture renders at. The logical space shrinks by its factor,
     /// as `view.computeZoomed` does for the live setting.
     ui_scale: ha.sim.formats.config.Settings.UiScale = .p100,
     /// The game clock, in whole in-game days. Fixes the header's day counter deterministically
-    /// (the production page derives the day from `sim.elapsed`).
+    /// (the production page derives the day from `time.elapsed`).
     day: u32 = 1,
     /// The actor's exact holdings and vigor for this fixture.
     balances: Balances = .{},
@@ -107,9 +108,9 @@ pub const Spec = struct {
     /// Open on the first frame with the session menu showing.
     menu_open: bool = false,
     /// The menu's screen when `menu_open` (save, load, settings, quit).
-    menu_screen: ha.host.MenuScreen = .menu,
+    menu_screen: uic.screens.MenuScreen = .menu,
     /// The title screen's screen and the attract loop's pinned time (`state = .title`).
-    title_screen: ha.host.TitleScreen = .menu,
+    title_screen: uic.screens.TitleScreen = .menu,
     attract_s: f32 = 6,
     /// The active catalog's search text and sort on the first frame (ACTIONS or BUILD).
     query: ?[]const u8 = null,
@@ -648,37 +649,36 @@ fn building(pokes: Pokes, cat: *const ha.sim.formats.roster.Catalog, id: []const
 pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !uic.Trees {
     const spec = find(name) orelse catalog[0];
     const m = metricsOf(spec);
-    ctx.res.view.metrics = m;
-    ctx.res.view.scale = m.dpi_scale;
+    ctx.inner.metrics = m;
     ctx.res.settings.ui_scale = spec.ui_scale;
 
     // Match the live window to the spec's physical client size so the prologue's metrics equal
     // the spec's. A resize failure is non-fatal — `view.metrics` is already the spec's, and the
     // prologue degrades to the window's real size.
-    ctx.res.platform.window.setSize(
+    ctx.res.window.setSize(
         @intFromFloat(physicalWindowDimension(spec.window_w)),
         @intFromFloat(physicalWindowDimension(spec.window_h)),
     ) catch {};
 
-    if (spec.state != .title) ctx.res.route = .game;
-    if (spec.reduced_motion) ctx.res.motion.reduced_motion = true;
+    if (spec.state != .title) ctx.inner.session.route = .game;
+    if (spec.reduced_motion) ctx.res.reduced_motion = true;
 
-    write(&ctx.res.game, world, spec);
+    write(ctx.res, world, spec);
     // No time passes while the run settles, before the seed's hold is in place, and nothing is
     // shown.
     if (ctx.frame < settled_frame) {
-        ctx.res.playback.paused = true;
+        ctx.res.time.paused = true;
         return &.{};
     }
     // The screen's first frame: the fixture opens its view, rail, dialog, curtain and menu there,
     // and the controls own them after, so the seeded screen stays navigable.
     const first = ctx.frame == settled_frame;
-    if (first) ctx.res.playback.paused = false;
+    if (first) ctx.res.time.paused = false;
     // The slots are empty whatever the saves folder holds, so a fixture renders alike everywhere.
-    if (first) ctx.res.saves.slots = @splat(null);
+    if (first) ctx.res.saves = .{ .listed = true };
     // The curtain stands over a run already in Act II, opened (and pausing it) as `ActEnded`
     // would open it.
-    if (first and spec.curtain_open) _ = ctx.res.curtain.show(&ctx.res.playback);
+    if (first and spec.curtain_open) _ = ctx.inner.session.curtain.show(&ctx.res.time.paused);
     // The focus order exists once the first frame has ended; Tab from there.
     const second = ctx.frame == settled_frame + 1;
     if (second) for (0..spec.tab_presses) |_| {
@@ -687,8 +687,8 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
     const opening: ?usize = if (first) spec.view else null;
     const collapsed: ?bool = if (first and spec.rail_collapsed) true else if (first and spec.rail_open) false else null;
     if (first and spec.menu_open) {
-        ctx.res.menu.show(&ctx.res.playback);
-        ctx.res.menu.screen = spec.menu_screen;
+        ctx.inner.session.menu.show(&ctx.res.time.paused);
+        t.menuState(ctx, t.session_menu_id).screen = spec.menu_screen;
     }
     // The page the router shows in the spec's state: the curtain while it stands, else the play
     // page in every act.
@@ -698,16 +698,17 @@ pub fn build_fixture(ctx: *uic.UiCtx, world: *const World, name: []const u8) !ui
             .initial_collapsed = collapsed,
             .open_recipes = if (first) spec.recipes_open else null,
             .initial_query = if (first) spec.query else null,
-            .initial_sort = if (first) catalogOf(spec, &ctx.res.game.catalog) else null,
+            .initial_sort = if (first) catalogOf(spec, &ctx.res.catalog) else null,
             .milestone_open = first and spec.milestone_open,
         }),
         .game_over => try p_gameover(ctx, world),
         .title => blk: {
             // The attract loop is pinned (the page adds this frame's real time after) and the
             // title screen is the spec's from the first frame.
-            ctx.res.title.attract_s = spec.attract_s;
-            if (first) ctx.res.title.screen = spec.title_screen;
-            ctx.res.route = .title;
+            const st = uic.rootState(ctx, title_page.root_id, uic.UiState.TitleState);
+            st.attract_s = spec.attract_s;
+            if (first) st.screen = spec.title_screen;
+            ctx.inner.session.route = .title;
             break :blk try p_title(ctx, world);
         },
     };
@@ -814,7 +815,7 @@ test "the high-DPI fixture fixes the scale to 2x the base without changing logic
 test "seed pins the game clock to the start of the requested day" {
     var rig = try seedRig(find("act_one_working").?); // day 19
     defer freeRig(&rig);
-    const day = 1 + @as(u64, @intFromFloat(rig.res.sim.elapsed / rig.res.config.secs_per_day));
+    const day = 1 + @as(u64, @intFromFloat(rig.res.time.elapsed / rig.res.config.secs_per_day));
     try testing.expectEqual(@as(u64, 19), day);
 }
 
@@ -900,7 +901,7 @@ test "seeding is deterministic: the same spec yields identical state twice" {
         var rig = try seedRig(spec);
         defer freeRig(&rig);
         o.* = .{
-            .elapsed = rig.res.sim.elapsed,
+            .elapsed = rig.res.time.elapsed,
             .vigor = rig.world.get(rig.player, comp.Vigor).?.v,
             .biomass = ha.sim.queries.holdings.total(&rig.world, rig.player, comp.Biomass),
         };
@@ -910,7 +911,7 @@ test "seeding is deterministic: the same spec yields identical state twice" {
 
 test "a fixture opens the curtain only over a run already past it" {
     try testing.expect(find("act_one_end").?.curtain_open);
-    for (catalog) |spec| if (spec.curtain_open) testing.expect(spec.state.pastCurtain()) catch |err| {
+    for (catalog) |spec| if (spec.curtain_open) testing.expect(spec.state == .act_two or spec.state == .act_three) catch |err| {
         std.debug.print("fixture {s} opens the curtain in {s}\n", .{ spec.name, @tagName(spec.state) });
         return err;
     };
@@ -934,7 +935,7 @@ test "every fixture settles by its first frame in its state, its stockpiles what
         };
         // Two frames of pokes stand at once; none was refused.
         try testing.expectEqual(@as(u32, 0), rig.res.events.dropped(DebugPoke));
-        try testing.expectEqual(spec.day, 1 + @as(u32, @intFromFloat(rig.res.sim.elapsed / rig.res.config.secs_per_day)));
+        try testing.expectEqual(spec.day, 1 + @as(u32, @intFromFloat(rig.res.time.elapsed / rig.res.config.secs_per_day)));
     }
 }
 
@@ -949,7 +950,7 @@ test "a fixture's log is its history, each line at its day and hour, and the clo
     var rig = try seedRig(find("act_one_working").?);
     defer freeRig(&rig);
     const spec = find("act_one_working").?;
-    const log = &rig.res.sim.log;
+    const log = &rig.res.log;
     const spd = rig.res.config.secs_per_day;
     try testing.expectEqual(spec.log.len, log.count);
     try testing.expectEqual(@as(u64, spec.log.len), log.pushed);
@@ -960,15 +961,15 @@ test "a fixture's log is its history, each line at its day and hour, and the clo
         try testing.expectEqual(line.tone, entry.tone);
         try testing.expectEqual(@as(f32, @floatFromInt(line.day - 1)) * spd + ha.sim.hours_to_secs(line.hour, spd), entry.at);
     }
-    try testing.expectEqual(rig.res.sim.elapsed, log.now);
+    try testing.expectEqual(rig.res.time.elapsed, log.now);
 }
 
 test "a fixture without a history keeps the run's opening line" {
     var rig = try seedRig(find("act_one_low_stock").?);
     defer freeRig(&rig);
-    try testing.expectEqual(@as(usize, 1), rig.res.sim.log.count);
-    const entry = rig.res.sim.log.get(0);
-    try testing.expectEqualStrings(ha.sim.res.opening_line, entry.buf[0..entry.len]);
+    try testing.expectEqual(@as(usize, 1), rig.res.log.count);
+    const entry = rig.res.log.get(0);
+    try testing.expectEqualStrings("You wake alone. Cold. Hungry.", entry.buf[0..entry.len]);
 }
 
 test "a fixture's work in progress stands at the fraction it names" {
@@ -998,7 +999,7 @@ test "a fixture holds its run's time still: frames that pass time leave every se
         ha.sim.schedule.tick(&rig.world, &rig.res);
         write(&rig.res, &rig.world, find("act_one_shelter_building").?);
     }
-    try testing.expectEqual(@as(f32, 46) * spd, rig.res.sim.elapsed);
+    try testing.expectEqual(@as(f32, 46) * spd, rig.res.time.elapsed);
     try testing.expectEqual(@as(f32, 16), ha.sim.queries.holdings.total(&rig.world, rig.player, comp.Food));
     const b = rig.world.get(rig.player, comp.Busy).?;
     try testing.expectEqual(b.total * 0.5, b.remaining);

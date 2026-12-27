@@ -1,5 +1,5 @@
 //! `img` feature: a textured draw — a whole texture, or one cell of a sprite sheet.
-//! Stateless (the texture lives on `Resources`, not pooled per-node), so no `State`.
+//! Stateless (the texture lives on `Resources.icons`, not pooled per-node), so no `State`.
 //! Two `attach` flavors differ only in how the node is sized: `attach_texture` fits
 //! the whole texture; `attach_sprite` draws a sheet cell at a caller-chosen `px`.
 
@@ -37,5 +37,5 @@ pub fn draw(u: *UiCtx, node: *Node, sprite: Sprite, opacity: f32) void {
     sprite.texture.setBlendMode(.blend) catch {};
     // Fold the inherited subtree opacity into the texture's alpha mod.
     if (opacity < 1) sprite.texture.setAlphaMod(@intFromFloat(@min(255, @max(0, @round(255 * opacity))))) catch {} else sprite.texture.setAlphaMod(255) catch {};
-    u.res.platform.renderer.renderTexture(sprite.texture, sprite.src, paint.frect(r)) catch return;
+    u.res.renderer.renderTexture(sprite.texture, sprite.src, paint.frect(r)) catch return;
 }

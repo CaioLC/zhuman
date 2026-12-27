@@ -25,7 +25,7 @@ pub const Options = struct {
 pub const Curtain = struct { el: El, clicked: bool };
 
 pub fn curtain(parent: El, id: []const u8, opts: Options) !Curtain {
-    const th = parent.ctx.res.view.theme;
+    const th = parent.ctx.inner.theme;
     const col = try parent.box(id, .{ .flow = .{ .dir = .column, .cross = .center }, .gap = 10 }, .{});
     col.set(.{ .anchor = .center }, .{});
 

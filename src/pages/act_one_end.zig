@@ -1,6 +1,6 @@
 //! The Act I curtain (`src/pages/` game content): the UI's response to `ActEnded`. By the time
 //! it shows, the world has crossed into Act II; `build_ui` opens
-//! `CurtainState` on the event, which pauses playback, so the world holds still while the player
+//! `CurtainState` on the event, which pauses the simulation, so the world holds still while the player
 //! watches. While it is open `build_ui` routes here instead of to the play screen.
 //!
 //! The curtain is a scene (`shelter.zig`): inside the shelter at the fire, the others walking
@@ -18,12 +18,16 @@ const uic = ha.ui_client;
 const t = @import("./templates/root.zig");
 const shelter = @import("./shelter.zig");
 
+/// The scene's root id. Its clock (`SceneState`) is on that root, so the scene plays from its
+/// first frame whenever the curtain opens, and no other scene is acquired while it builds.
+pub const root_id = "act_one_end";
+
 pub fn ui_act_one_end(ctx: *uic.UiCtx) !uic.Trees {
-    const clock = &ctx.res.scene.seconds;
-    clock.* += ctx.res.game.time.real_dt;
+    const clock = &uic.rootState(ctx, root_id, uic.UiState.SceneState).seconds;
+    clock.* += ctx.res.time.real_dt;
 
     const cells = shelter.compose(clock.*);
-    const s = try t.scene(ctx, "act_one_end", .{
+    const s = try t.scene(ctx, root_id, .{
         .cells = &cells,
         .caption = shelter.caption,
         .caption_s = clock.* - shelter.caption_s,
@@ -32,12 +36,11 @@ pub fn ui_act_one_end(ctx: *uic.UiCtx) !uic.Trees {
     if (s.skip) clock.* = @max(clock.*, shelter.played_s);
     if (s.replay) clock.* = 0;
     // The demo ends here, on the thank-you; the game goes on, in Act II, on the play page.
-    if (s.go) ctx.res.fade.to(if (ctx.res.demo) .thanks else .act_two);
+    if (s.go) ctx.inner.session.fade.to(if (ctx.res.demo) .thanks else .act_two);
     return try uic.oneRoot(ctx.arena, s.root);
 }
 
-/// Open the thank-you from its first frame, the run held still behind it.
+/// Open the thank-you, which plays from its first frame, the run held still behind it.
 pub fn openThanks(ctx: *uic.UiCtx) void {
-    ctx.res.route = .thanks;
-    ctx.res.scene = .{};
+    ctx.inner.session.route = .thanks;
 }

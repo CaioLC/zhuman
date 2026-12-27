@@ -1,7 +1,7 @@
 const std = @import("std");
 const activation = @import("activation.zig");
 const cb = @import("ctx_binding.zig");
-const input = @import("input.zig");
+const input = @import("../sim/kernel/input.zig");
 
 pub const Point = input.Point;
 pub const drag_threshold = activation.PointerActivation.drag_threshold;
@@ -146,7 +146,7 @@ test "scroll thumb drag maps track travel to clamped content offset" {
 }
 
 test "scroll thumb captures through outside motion and applies release position" {
-    var resources: @import("../host.zig").Resources = undefined;
+    var resources: @import("../sim/res.zig").Resources = undefined;
     resources.input = .{};
     resources.cursor = .{};
     var ctx = cb.UiCtx.init(&resources, std.testing.allocator, undefined);

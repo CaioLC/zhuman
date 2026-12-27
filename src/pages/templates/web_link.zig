@@ -7,7 +7,7 @@
 //! `line2` underline that lifts with it. The underline is out of flow, so it adds no height.
 //!
 //! Activation (a click, or Enter or Space while focused) asks the host to open the address
-//! (`Resources.open_url`, applied between frames in `main.zig`) and consumes the click, so a
+//! (the `UrlOpen` event, heard by the host loop in `main.zig`) and consumes the click, so a
 //! surface under the link does not also act on it. An inactive link (an address still typing
 //! itself out) is the same text at the same size in the same ink, with no underline and no
 //! control: nothing moves when it becomes a link, and nothing answers a click before it does.
@@ -18,6 +18,7 @@ const uic = ha.ui_client;
 const style = uic.style;
 const Style = style.Style;
 const El = uic.elements.El;
+const UrlOpen = ha.sim.events.UrlOpen;
 
 /// The address's ink: the text link's.
 pub const look: Style = .{ .ink = .dim, .on = &.{.{ .when = .hot, .ink = .acc }} };
@@ -26,10 +27,13 @@ const resting: Style = .{ .ink = .dim };
 const underline: Style = .{ .fill_ink = .line2, .on = &.{.{ .when = .hot, .fill_ink = .acc }} };
 
 /// Make `b` the link to `url`: run the control and, on activation, ask the host to open the
-/// address. Returns the published interaction, for a caller that paints the hot state itself.
+/// address by writing `UrlOpen`. An address longer than the event holds is not asked for.
+/// Returns the published interaction, for a caller that paints the hot state itself.
 pub fn activate(b: El, url: [:0]const u8) uic.UiCtx.Interaction {
     const q = b.control(.{ .name = url, .role = .button, .ring = false });
-    if (b.consume(.clicked)) b.ctx.res.open_url = url;
+    if (b.consume(.clicked)) {
+        if (UrlOpen.of(url)) |ev| _ = b.ctx.res.events.writer(UrlOpen).push(ev);
+    }
     return q;
 }
 

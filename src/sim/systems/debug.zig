@@ -13,6 +13,7 @@ const roster = @import("../formats/roster.zig");
 const res_mod = @import("../res.zig");
 const holdings = @import("../queries/holdings.zig");
 const States = @import("../state.zig").States;
+const hours_to_secs = @import("../kernel/time.zig").hours_to_secs;
 
 const World = ecs.World;
 const Entity = ecs.Entity;
@@ -21,15 +22,18 @@ const Catalog = roster.Catalog;
 pub fn poke(
     w: *World,
     res: ecs.Res(.{ Catalog, res_mod.Config }),
-    res_mut: ecs.ResMut(.{ res_mod.Sim, States, res_mod.Time }),
+    res_mut: ecs.ResMut(.{ res_mod.Time, res_mod.Log, States }),
     debug_pokes: ecs.EventReader(events.DebugPoke, .debug),
 ) void {
     const cat: *const Catalog, const cfg: *const res_mod.Config = res.get();
-    const sim: *res_mod.Sim, const states: *States, const time: *res_mod.Time = res_mut.get();
+    const time: *res_mod.Time, const log: *res_mod.Log, const states: *States = res_mut.get();
     while (debug_pokes.next()) |it| switch (it.what) {
         .vigor => |v| if (w.get(it.agent, comp.Vigor)) |vigor| {
             vigor.v = v.v;
             vigor.max = v.max;
+            // A poke is not something that happened to the body: its condition comes off, and the
+            // `condition` system gives it again at what the new vigor says, unsaid.
+            w.remove(it.agent, comp.Condition);
         },
         .rate => |r| if (w.get(it.agent, comp.Metabolism)) |met| {
             met.rate = cfg.clampMetabolism(r);
@@ -55,25 +59,24 @@ pub fn poke(
                 .labor, .build => |named| named,
             };
             const r = roster.find_recipe(cat, id.slice()) orelse continue;
-            const total = res_mod.hours_to_secs(r.cost.hours, cfg.secs_per_day);
+            const total = hours_to_secs(r.cost.hours, cfg.secs_per_day);
             if (w.has(it.agent, comp.Busy)) w.remove(it.agent, comp.Busy);
             w.add(it.agent, comp.Busy{ .doing = b.doing, .total = total, .remaining = total * b.left });
         },
         .day => |d| {
-            sim.elapsed = dayStart(cfg, d);
-            sim.log.now = sim.elapsed;
+            time.elapsed = dayStart(cfg, d);
+            log.now = time.elapsed;
         },
         .clear_log => {
-            const now = sim.log.now;
-            sim.log = .{ .now = now };
+            const now = log.now;
+            log.* = .{ .now = now };
         },
         .log_line => |l| {
-            const now = sim.log.now;
-            sim.log.now = dayStart(cfg, l.day) + res_mod.hours_to_secs(l.hour, cfg.secs_per_day);
-            sim.log.push(l.tone, l.slice());
-            sim.log.now = now;
+            const now = log.now;
+            log.now = dayStart(cfg, l.day) + hours_to_secs(l.hour, cfg.secs_per_day);
+            log.push(l.tone, l.slice());
+            log.now = now;
         },
-        .population => |p| sim.population = p,
         .state => |s| states.set(s),
         .hold => time.dt = 0,
     };
@@ -113,7 +116,7 @@ test "a poke sets the named component, the rate clamped into the band, and a gen
     var res = res_mod.Resources{ .catalog = try shipped() };
     defer res.catalog.deinit();
     res.events.update();
-    const e = w.spawn(.{ comp.Vigor{}, comp.Metabolism{}, comp.Holdings{} });
+    const e = w.spawn(.{ comp.Vigor{}, comp.Condition.weary, comp.Metabolism{}, comp.Holdings{} });
     const bed = w.spawn(.{ comp.Owner{ .holder = e, .amount = 1 }, comp.Generator{ .v = &.{ "tend_garden", "make_flour" } } });
     const poker = res.events.writer(events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .vigor = .{ .v = 14.4, .max = 15 } } });
@@ -124,6 +127,7 @@ test "a poke sets the named component, the rate clamped into the band, and a gen
     _ = poker.push(.{ .agent = e, .what = .{ .attach = .{ .building = bed, .slot = 1 } } });
     ecs.run(&w, &res, poke);
     try testing.expectEqual(comp.Vigor{ .v = 14.4, .max = 15 }, w.get(e, comp.Vigor).?.*);
+    try testing.expect(!w.has(e, comp.Condition)); // off, for the `condition` system to give again
     try testing.expectEqual(res.config.metabolism_rate_max, w.get(e, comp.Metabolism).?.rate);
     try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Sandals));
     try testing.expectEqual(@as(f32, 1), holdings.amount(&w, e, .Shack)); // a building is a good
@@ -174,31 +178,29 @@ test "a poke at a missing agent or a missing component changes nothing" {
     try testing.expect(w.get(gone, comp.Vigor) == null);
 }
 
-test "the run's pokes set the clock, the log, the population and the state" {
+test "the run's pokes set the clock, the log and the state" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = res_mod.Resources{};
     res.events.update();
     const e = w.spawn(.{comp.Vigor{}});
-    res.sim.log.push(.normal, "Before the poke.");
+    res.log.push(.normal, "Before the poke.");
     const poker = res.events.writer(events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .day = 4 } });
     _ = poker.push(.{ .agent = e, .what = .clear_log });
     _ = poker.push(.{ .agent = e, .what = .{ .log_line = .of(3, 6, .warn, "Cold.") } });
-    _ = poker.push(.{ .agent = e, .what = .{ .population = 520 } });
     _ = poker.push(.{ .agent = e, .what = .{ .state = .act_two } });
     ecs.run(&w, &res, poke);
 
     const spd = res.config.secs_per_day;
-    try testing.expectEqual(3 * spd, res.sim.elapsed);
+    try testing.expectEqual(3 * spd, res.time.elapsed);
     // The log holds the poked line alone, stamped at its own time; the clock is the day's.
-    try testing.expectEqual(@as(usize, 1), res.sim.log.count);
-    try testing.expectEqual(@as(u64, 1), res.sim.log.pushed);
-    try testing.expectEqualStrings("Cold.", res.sim.log.get(0).text());
-    try testing.expectEqual(@import("../kernel/log.zig").Tone.warn, res.sim.log.get(0).tone);
-    try testing.expectEqual(2 * spd + res_mod.hours_to_secs(6, spd), res.sim.log.get(0).at);
-    try testing.expectEqual(res.sim.elapsed, res.sim.log.now);
-    try testing.expectEqual(@as(f32, 520), res.sim.population);
+    try testing.expectEqual(@as(usize, 1), res.log.count);
+    try testing.expectEqual(@as(u64, 1), res.log.pushed);
+    try testing.expectEqualStrings("Cold.", res.log.get(0).text());
+    try testing.expectEqual(@import("../kernel/log.zig").Tone.warn, res.log.get(0).tone);
+    try testing.expectEqual(2 * spd + hours_to_secs(6, spd), res.log.get(0).at);
+    try testing.expectEqual(res.time.elapsed, res.log.now);
     // The state is a request the next tick applies.
     try testing.expect(res.states.in(.title));
     try testing.expectEqual(@as(?@TypeOf(res.states.current), .act_two), res.states.next);
@@ -217,6 +219,6 @@ test "a busy poke replaces the work in progress, the fraction left of its recipe
     const b = w.get(e, comp.Busy).?;
     try testing.expectEqual(doing, b.doing);
     const hours = roster.find_recipe(&res.catalog, "make_root_cellar").?.cost.hours;
-    try testing.expectEqual(res_mod.hours_to_secs(hours, res.config.secs_per_day), b.total);
+    try testing.expectEqual(hours_to_secs(hours, res.config.secs_per_day), b.total);
     try testing.expectEqual(b.total * 0.5, b.remaining);
 }

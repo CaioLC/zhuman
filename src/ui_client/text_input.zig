@@ -40,14 +40,14 @@ pub const Look = struct {
 /// `text_input` with a `Look`.
 pub fn text_input_look(parent: El, id: []const u8, placeholder: []const u8, width: f32, owner: ?El, look: Look) !El {
     const ctx = parent.ctx;
-    const th = ctx.res.view.theme;
+    const th = ctx.inner.theme;
 
     // The box is created first so its key is final before the model is acquired.
     const field = try parent.div(id);
     const key = field.get().key;
     const holder = owner orelse field;
     const state = holder.state(UiState.TextInputState);
-    ctx.res.commands.registerText(key, holder.get().key, true);
+    ctx.inner.commands.registerText(key, holder.get().key, true);
 
     // A primary press that lands outside a focused field clears focus; read it before the
     // lifecycle so the published focus is this frame's truth.
@@ -67,10 +67,10 @@ pub fn text_input_look(parent: El, id: []const u8, placeholder: []const u8, widt
         .ring = false, // a focused field's own outline turns accent
     });
     const focused = q.focused;
-    if (focused and !sdl.keyboard.textInputActive(ctx.res.platform.window)) {
-        sdl.keyboard.startTextInput(ctx.res.platform.window) catch {};
-    } else if (ctx.focusedKey() == null and sdl.keyboard.textInputActive(ctx.res.platform.window)) {
-        sdl.keyboard.stopTextInput(ctx.res.platform.window) catch {};
+    if (focused and !sdl.keyboard.textInputActive(ctx.res.window)) {
+        sdl.keyboard.startTextInput(ctx.res.window) catch {};
+    } else if (ctx.focusedKey() == null and sdl.keyboard.textInputActive(ctx.res.window)) {
+        sdl.keyboard.stopTextInput(ctx.res.window) catch {};
     }
 
     // Compose the display string from the authoritative editor model.

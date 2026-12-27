@@ -23,6 +23,11 @@ const semantics = @import("./semantics.zig");
 const a11y = @import("./a11y.zig");
 const motion = @import("./motion.zig");
 
+/// The screens' state: the session (which screen shows, the fade, the curtain, the menu over
+/// the run), which is the context's (`ctx.inner.session`), and each screen's own state, pooled
+/// on its root.
+pub const screens = @import("./screens.zig");
+
 /// Reusable shadow/backdrop composition: bounded translucent layers approximating
 /// the prototype's soft drop shadows, plus the modal backdrop scrim color. SDL-free layer math
 /// (`shadow.layers`) with thin `El` emitters (`shadow.drop`, `shadow.backdropColor`).
@@ -40,7 +45,7 @@ pub const tween = @import("./tween.zig");
 
 /// Frame-local view metrics: the logical viewport, DPI scale, centered terminal
 /// rect, and responsive width class computed once per frame against the 900×820 reference.
-/// `build_ui`'s prologue computes it into `Resources.view.metrics`; responsive templates read
+/// `build_ui`'s prologue computes it into `ctx.inner.metrics`; responsive templates read
 /// it. Pure `compute` + `ViewMetrics`/`WidthClass` types, SDL-free and unit-tested.
 pub const view = @import("./view.zig");
 
@@ -55,14 +60,14 @@ pub const typography = @import("./type.zig");
 /// The content layer — pure content leaves (`text`/`image`/`svg`) + the `el` sugar.
 pub const elements = @import("./elements.zig");
 /// The color vocabulary — `Color`, the blend math, and `Theme`'s eleven roles with plain
-/// neutral defaults. A game installs its own values (`src/pages/palette.zig`) onto `res.view.theme`;
+/// neutral defaults. A game installs its own values (`src/pages/palette.zig`) onto `ctx.inner.theme`;
 /// this layer only ever names the roles.
 pub const theme = @import("./theme.zig");
 
 // ctx_binding
 
 // frame input and activation model
-pub const input = @import("./input.zig");
+pub const input = @import("../sim/kernel/input.zig");
 pub const activation = @import("./activation.zig");
 pub const Input = input.Input;
 pub const InputPoint = input.Point;
@@ -150,7 +155,7 @@ pub const AccessibilityProvider = a11y.Provider;
 pub const NoopAccessibilityProvider = a11y.NoopProvider;
 
 // Host-side reduced-motion policy: a one-bit `Policy`, off unless `HA_REDUCED_MOTION` asks
-// for it, resolved once at init and projected onto `view.reduced_motion` each frame.
+// for it, resolved once at init and kept on `Resources.reduced_motion`.
 // Optional/decorative transitions snap under it via `Policy.snap`/`Policy.phase`; functional
 // progress/state/focus and the simulation are never gated. All platform policy stays here in
 // `ui_client`; `src/ui` never sees it. See `motion.zig`.
@@ -168,6 +173,10 @@ pub const updateScrollThumb = drag.updateScrollThumb;
 pub const cancelScrollThumb = drag.cancelScrollThumb;
 
 pub const UiCtx = ctx_binding.UiCtx;
+pub const Resources = ctx_binding.Resources; // what the context holds as `res`
+pub const stateAt = ctx_binding.stateAt; // pooled state by key
+pub const rootState = ctx_binding.rootState; // pooled state on the root named by an id
+pub const InnerState = ctx_binding.InnerState; // the binding's own state, `ctx.inner`
 pub const ControlState = ctx_binding.ControlState;
 pub const publishControlState = ctx_binding.publishControlState;
 pub const Node = ctx_binding.Node;
@@ -227,6 +236,7 @@ test {
     _ = activation;
     _ = theme;
     _ = ctx_binding;
+    _ = screens;
     _ = features;
     _ = draw;
     _ = tree;

@@ -417,8 +417,13 @@ const Reader = struct {
                     if (!try r.value(bool, node)) return r.fail(r.tree.firstToken(node), "'{s}' .attr.{s} is a tag: it is set with true", .{ name, field });
                     return @unionInit(Attribute, field, {});
                 }
-                const own = @typeInfo(T).@"struct".field_names;
-                const just_v = comptime (own.len == 1 and std.mem.eql(u8, own[0], "v"));
+                // A component that is one `v` is written as that value alone; any other, an enum
+                // among them, as itself.
+                const just_v = comptime just_v: {
+                    if (@typeInfo(T) != .@"struct") break :just_v false;
+                    const own = @typeInfo(T).@"struct".field_names;
+                    break :just_v own.len == 1 and std.mem.eql(u8, own[0], "v");
+                };
                 if (just_v) return @unionInit(Attribute, field, .{ .v = try r.value(@FieldType(T, "v"), node) });
                 return @unionInit(Attribute, field, try r.value(T, node));
             },

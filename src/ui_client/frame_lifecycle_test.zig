@@ -9,13 +9,13 @@ const std = @import("std");
 const ui = @import("ui");
 const cb = @import("./ctx_binding.zig");
 const el = @import("./elements.zig");
-const input = @import("./input.zig");
+const input = @import("../sim/kernel/input.zig");
 const frame_mod = @import("./frame.zig");
 const measure = @import("./measure.zig");
 const route = @import("./route.zig");
 const replay = @import("./replay.zig");
 const semantics = @import("./semantics.zig");
-const Resources = @import("../host.zig").Resources;
+const Resources = @import("../sim/res.zig").Resources;
 
 const UiCtx = cb.UiCtx;
 const Node = cb.Node;
@@ -168,8 +168,8 @@ const Harness = struct {
     fn beginFrame(h: *Harness) void {
         h.ui.beginFrame();
         h.res.cursor.beginFrame();
-        h.res.commands.beginBuild();
-        h.res.semantics.beginBuild();
+        h.ui.inner.commands.beginBuild();
+        h.ui.inner.semantics.beginBuild();
         _ = h.arena.reset(.retain_capacity);
     }
 
@@ -187,13 +187,14 @@ const Harness = struct {
 
     fn endFrame(h: *Harness) void {
         h.ui.endFrame();
-        h.res.commands.endBuild();
-        h.res.semantics.endBuild();
-        h.res.a11y.poll(
-            h.res.semantics.snapshot(),
-            h.res.semantics.snapshotOverflow(),
-            h.res.semantics.snapshotFieldRefused(),
-            &h.res.announcements,
+        h.ui.inner.commands.endBuild();
+        h.ui.inner.semantics.endBuild();
+        h.driver.hearAnnouncements();
+        h.driver.a11y.poll(
+            h.ui.inner.semantics.snapshot(),
+            h.ui.inner.semantics.snapshotOverflow(),
+            h.ui.inner.semantics.snapshotFieldRefused(),
+            &h.driver.announcements,
         );
     }
 
@@ -274,19 +275,19 @@ const Harness = struct {
                 .with_offset(400, 0)
                 .with_size(.{ .fixed = 100 }, .{ .fixed = 50 });
             h.ui.registerFocus(f.node.key, true);
-            h.res.commands.registerText(f.node.key, f.node.key, true);
+            h.ui.inner.commands.registerText(f.node.key, f.node.key, true);
             seen.field = f.query();
             if (seen.field.pressed) _ = h.ui.requestFocus(f.node.key);
             seen.field_focused = h.ui.isFocused(f.node.key);
             cb.publishControlState(&h.ui, f.node.key, .{ .focused = seen.field_focused, .focus_visible = seen.field_focused });
-            h.res.semantics.publish(semantics.describeTextInput(f.node.key, "field", "", seen.field_focused, false));
+            h.ui.inner.semantics.publish(semantics.describeTextInput(f.node.key, "field", "", seen.field_focused, false));
         }
         if (scene.popup) {
             const overlay = try el.root(&h.ui, "overlay");
             h.roots_buf[1] = overlay.node;
             h.roots_len = 2;
             _, seen.popup, _ = try h.control(overlay, "popup", 200, "popup");
-            h.res.commands.registerEscape(popup_key);
+            h.ui.inner.commands.registerEscape(popup_key);
         }
         h.seen = seen;
         return h.roots_buf[0..h.roots_len];
@@ -303,7 +304,7 @@ const Harness = struct {
         if (q.clicked) _ = h.ui.requestFocus(e.node.key);
         const focused = h.ui.isFocused(e.node.key);
         cb.publishControlState(&h.ui, e.node.key, .{ .focused = focused, .focus_visible = focused });
-        h.res.semantics.publish(semantics.describeButton(e.node.key, label, true, focused));
+        h.ui.inner.semantics.publish(semantics.describeButton(e.node.key, label, true, focused));
         if (q.hovering) h.res.cursor.request(.pointer);
         return .{ e, q, focused };
     }
@@ -415,7 +416,7 @@ test "lifecycle: endFrame publishes build N's focus order, command owners and se
     h.pressKey(.tab);
     h.pressKey(.slash);
     h.pressKey(.escape);
-    try expectEqual(@as(usize, 0), h.res.semantics.snapshot().len);
+    try expectEqual(@as(usize, 0), h.ui.inner.semantics.snapshot().len);
     h.endEvents();
     try expectEqual(@as(?u64, null), h.ui.focusedKey());
     h.beginFrame();
@@ -424,17 +425,17 @@ test "lifecycle: endFrame publishes build N's focus order, command owners and se
     // Mid-build: this build's registrations are not yet effective. Traversal reads the
     // published (empty) order, and the registries still hold the prior publication.
     try expect(!h.ui.moveFocus(.next, true));
-    try expect(!h.res.commands.isTextOwner(field_key));
-    try expectEqual(@as(?u64, null), h.res.commands.searchTarget());
-    try expectEqual(@as(?u64, null), h.res.commands.escapeTarget());
-    try expectEqual(@as(?*const semantics.SemanticNode, null), h.res.semantics.find(a_key));
+    try expect(!h.ui.inner.commands.isTextOwner(field_key));
+    try expectEqual(@as(?u64, null), h.ui.inner.commands.searchTarget());
+    try expectEqual(@as(?u64, null), h.ui.inner.commands.escapeTarget());
+    try expectEqual(@as(?*const semantics.SemanticNode, null), h.ui.inner.semantics.find(a_key));
     try h.layoutAndStamp();
     h.endFrame();
     // Published at endFrame: effective for frame 2's event stage, in paint order.
-    try expect(h.res.commands.isTextOwner(field_key));
-    try expectEqual(@as(?u64, field_key), h.res.commands.searchTarget());
-    try expectEqual(@as(?u64, popup_key), h.res.commands.escapeTarget());
-    const snap = h.res.semantics.snapshot();
+    try expect(h.ui.inner.commands.isTextOwner(field_key));
+    try expectEqual(@as(?u64, field_key), h.ui.inner.commands.searchTarget());
+    try expectEqual(@as(?u64, popup_key), h.ui.inner.commands.escapeTarget());
+    const snap = h.ui.inner.semantics.snapshot();
     try expectEqual(@as(usize, 4), snap.len);
     try expectEqualSlices(u64, &.{ a_key, b_key, field_key, popup_key }, &.{ snap[0].key, snap[1].key, snap[2].key, snap[3].key });
     try expectEqualStrings("a", snap[0].labelText());
@@ -451,7 +452,7 @@ test "lifecycle: endFrame publishes build N's focus order, command owners and se
     try expectEqual(@as(?u64, a_key), h.ui.focusedKey());
     try expect(f2.a.clicked and f2.a_focused);
     try expect(f2.popup.dismissed);
-    try expect(h.res.semantics.find(a_key).?.state.focused);
+    try expect(h.ui.inner.semantics.find(a_key).?.state.focused);
 
     // Frame 3, event stage: slash focuses the registered search owner.
     // Frame 3 drops the popup: with no Escape owner (no open modal) the host's
@@ -459,8 +460,8 @@ test "lifecycle: endFrame publishes build N's focus order, command owners and se
     // the field-only registries (search owner, no escape target) for frame 4's event stage.
     const field_only = Scene{ .field = true };
     _ = try h.quietFrame(field_only);
-    try expectEqual(@as(?u64, field_key), h.res.commands.searchTarget());
-    try expectEqual(@as(?u64, null), h.res.commands.escapeTarget());
+    try expectEqual(@as(?u64, field_key), h.ui.inner.commands.searchTarget());
+    try expectEqual(@as(?u64, null), h.ui.inner.commands.escapeTarget());
 
     // Frame 4, event stage: slash focuses the registered search owner — unblocked now that
     // no modal traps focus.
@@ -469,7 +470,7 @@ test "lifecycle: endFrame publishes build N's focus order, command owners and se
     const f4 = try h.frame(field_only);
     try expectEqual(@as(?u64, field_key), h.ui.focusedKey());
     try expect(f4.field_focused and !f4.a_focused);
-    try expect(h.res.semantics.find(field_key).?.state.focused);
+    try expect(h.ui.inner.semantics.find(field_key).?.state.focused);
 
     // Frame 5, event stage: Escape while a text owner holds focus is consumed by that
     // owner before any view — focus clears, and with no escape target nothing is dismissed.
@@ -482,17 +483,38 @@ test "lifecycle: endFrame publishes build N's focus order, command owners and se
     // Frame 6 drops the field. After its endFrame the owners are gone and the snapshot no
     // longer describes them.
     _ = try h.quietFrame(.{});
-    try expect(!h.res.commands.isTextOwner(field_key));
-    try expectEqual(@as(?u64, null), h.res.commands.searchTarget());
-    try expectEqual(@as(?u64, null), h.res.commands.escapeTarget());
-    try expectEqual(@as(?*const semantics.SemanticNode, null), h.res.semantics.find(field_key));
-    try expectEqual(@as(usize, 2), h.res.semantics.snapshot().len);
+    try expect(!h.ui.inner.commands.isTextOwner(field_key));
+    try expectEqual(@as(?u64, null), h.ui.inner.commands.searchTarget());
+    try expectEqual(@as(?u64, null), h.ui.inner.commands.escapeTarget());
+    try expectEqual(@as(?*const semantics.SemanticNode, null), h.ui.inner.semantics.find(field_key));
+    try expectEqual(@as(usize, 2), h.ui.inner.semantics.snapshot().len);
     // Frame 7: slash now has no owner to focus.
     h.beginEvents();
     h.pressKey(.slash);
     const f7 = try h.frame(.{});
     try expectEqual(@as(?u64, null), h.ui.focusedKey());
     try expect(!f7.a_focused and !f7.b_focused);
+}
+
+test "lifecycle: the driver hears a TextAnnounce after the build and the bridge speaks it once" {
+    const TextAnnounce = @import("../sim/events.zig").TextAnnounce;
+    const h = try Harness.create();
+    defer h.destroy();
+    try std.testing.expectEqualStrings("", h.driver.a11y.lastSpoken());
+
+    _ = h.res.events.writer(TextAnnounce).push(TextAnnounce.of("Building shelter").?);
+    h.endFrame();
+    try std.testing.expectEqualStrings("Building shelter", h.driver.a11y.lastSpoken());
+    try std.testing.expectEqual(@as(usize, 1), h.driver.a11y.last_forwarded);
+
+    // The driver's cursor is past it: the next frame forwards nothing.
+    h.endFrame();
+    try std.testing.expectEqual(@as(usize, 0), h.driver.a11y.last_forwarded);
+
+    // A second line is heard in its turn.
+    _ = h.res.events.writer(TextAnnounce).push(TextAnnounce.of("Working Forage").?);
+    h.endFrame();
+    try std.testing.expectEqualStrings("Working Forage", h.driver.a11y.lastSpoken());
 }
 
 test "lifecycle: focus on a vanished key is repaired at endFrame and an orphaned capture is released" {

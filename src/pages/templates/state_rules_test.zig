@@ -80,7 +80,7 @@ const OldFn = fn (Facts, Interaction) Want;
 /// A control owner (marked as `control` marks it) and a label under it, over the default theme,
 /// whose eleven roles are eleven distinct colours.
 const Rig = struct {
-    res: ha.host.Resources,
+    res: ha.sim.Resources,
     arena: std.heap.ArenaAllocator,
     ctx: UiCtx,
     owner: *Node,
@@ -88,7 +88,6 @@ const Rig = struct {
 
     fn setUp(self: *Rig) !void {
         self.res = uic.replay.headlessResources();
-        self.res.view.theme = .{};
         self.arena = std.heap.ArenaAllocator.init(std.testing.allocator);
         self.ctx = UiCtx.init(&self.res, std.testing.allocator, self.arena.allocator());
         self.owner = try Node.create(self.arena.allocator(), "owner");
@@ -117,7 +116,7 @@ const Rig = struct {
     }
 
     fn color(self: *Rig, r: ?Role) ?Color {
-        return if (r) |role| uic.theme.color(self.res.view.theme, role) else null;
+        return if (r) |role| uic.theme.color(self.ctx.inner.theme, role) else null;
     }
 
     /// Resolve `look` in every state the site can publish and compare each colour slot with
@@ -528,7 +527,7 @@ const ThumbFixture = struct {
 };
 
 const ThumbRig = struct {
-    res: ha.host.Resources,
+    res: ha.sim.Resources,
     arena: std.heap.ArenaAllocator,
     ui: UiCtx,
     driver: uic.FrameDriver,
@@ -555,7 +554,7 @@ const ThumbRig = struct {
 /// The standalone thumb: no control above it, so a rule has nothing to read, while its `held`
 /// bit, its `dragging` state and the painted fill agree at every step.
 fn expectCoincide(rig: *ThumbRig, fx: *const ThumbFixture, dragging: bool) !void {
-    const th = rig.res.view.theme;
+    const th = rig.ui.inner.theme;
     try std.testing.expect(fx.thumb_key != null);
     try std.testing.expectEqual(@as(?u64, null), fx.rule_owner);
     try std.testing.expectEqual(@as(?Color, null), fx.by_rule);
@@ -615,7 +614,7 @@ test "scroll thumb: nested in an overflowing view, a rule on the thumb reads the
     var rig: ThumbRig = undefined;
     rig.setUp();
     defer rig.tearDown();
-    const th = rig.res.view.theme;
+    const th = rig.ui.inner.theme;
     var fx = ThumbFixture{ .nested = true };
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(ThumbFixture, &fx));
     try r.idle(4);

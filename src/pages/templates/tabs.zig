@@ -79,7 +79,7 @@ pub fn tabs_named(parent: El, id: []const u8, name: []const u8, labels: []const 
 
     // The strip itself is a single-selection group controlling its member tabs (by key,
     // in paint order), under the caller's name; the caller left-aligns it over content.
-    ctx.res.semantics.publish(uic.semantic.describeGroup(bar_key, name, member_keys[0..member_len]));
+    ctx.inner.semantics.publish(uic.semantic.describeGroup(bar_key, name, member_keys[0..member_len]));
 
     return .{ .el = bar, .active = st.active };
 }

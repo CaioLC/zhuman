@@ -14,15 +14,14 @@
 //! through a temporary file renamed over the old one.
 
 const std = @import("std");
-const Band = @import("../res.zig").Band;
+const Condition = @import("../components.zig").Condition;
 
 const Allocator = std.mem.Allocator;
 
 /// How hard the land is: the multipliers on what every verb and build costs and what every
 /// verb yields. `effects.terms` and `effects.price` apply them, so every reader of a verb's
 /// terms or a good's price (the systems, the quotes, the cards) sees the same scaled numbers.
-/// The run's active difficulty is `Sim.difficulty`; `Requested.difficulty` is the one the
-/// player has chosen, which becomes active when a run begins and at each day boundary.
+/// The run's difficulty is the player's setting, `Settings.difficulty`: a change applies at once.
 pub const Difficulty = enum {
     abundant,
     temperate,
@@ -77,9 +76,8 @@ pub const Difficulty = enum {
 /// The player's settings, shared by the title screen and the session menu. Kept between
 /// launches in the settings file (below), which the host reads before the window
 /// opens and writes when they change. Window mode, UI scale, brightness and text act on the
-/// host. Difficulty acts on the simulation: the host writes it each frame as the run's request
-/// (`sim.Requested`), which a new run starts at and a run under way takes from the next day
-/// onward; a load sets it to the difficulty the save was at.
+/// host. Difficulty acts on the simulation, which holds the settings as a resource group
+/// (`sim.Resources.settings`) and reads it there; a load sets it to the difficulty the save was at.
 pub const Settings = struct {
     pub const UiScale = enum {
         p90,
@@ -116,7 +114,7 @@ pub const Settings = struct {
     ui_scale: UiScale = .p100,
     /// Percent; the host multiplies every painted colour by `brightnessFactor` before present.
     brightness: f32 = 100,
-    /// `build_ui` projects it onto `View.text_smooth` each frame.
+    /// The text feature reads it where a span is rasterized.
     text: Text = .sharp,
     /// The window mode; the game launches in the one the settings file holds, windowed by
     /// default.
@@ -129,9 +127,9 @@ pub const Settings = struct {
 };
 
 /// The simulation's tuning: the numbers the systems and the queries read through
-/// `Resources.config`. Never written at runtime, held by no file, and not part of `Sim`, so a
-/// fresh run keeps them. They are fields rather than consts scattered across the systems, the
-/// queries and the templates.
+/// `Resources.config`. Never written at runtime and held by no file, so a fresh run keeps them.
+/// They are fields rather than consts scattered across the systems, the queries and the
+/// templates.
 pub const Config = struct {
     /// Game-seconds per in-game day: the tempo every per-day rate (metabolism, starvation,
     /// spoilage-as-displayed) is expressed against, and the day counter's divisor. It lives
@@ -143,7 +141,7 @@ pub const Config = struct {
     spent_frac: f32 = 0.12,
     /// Vigor fraction below which an agent is WEARY.
     weary_frac: f32 = 0.35,
-    /// Yield multiplier once an agent is no longer `.alive`. A constant step, not a linear
+    /// Yield multiplier once an agent is no longer `.well`. A constant step, not a linear
     /// slide: a slide churned the bands and felt bad.
     weary_yield: f32 = 0.7,
 
@@ -180,17 +178,18 @@ pub const Config = struct {
     /// stockpile was the payment's choice, and nothing keeps which.
     cancel_refund: f32 = 0.5,
 
-    /// Which band a vigor fraction falls in. The single definition of the two
-    /// thresholds: the band of a vigor is `condition(vigor.v / vigor.max)`.
-    pub fn condition(self: Config, frac: f32) Band {
+    /// Which condition a vigor fraction falls in. The single definition of the two
+    /// thresholds: the condition of a vigor is `condition(vigor.v / vigor.max)`. The `condition`
+    /// system keeps each body's `comp.Condition` at it, and every other reader reads that.
+    pub fn condition(self: Config, frac: f32) Condition {
         if (frac <= self.spent_frac) return .spent;
         if (frac < self.weary_frac) return .weary;
-        return .alive;
+        return .well;
     }
 
     /// Labor's yield multiplier for an agent in this condition.
-    pub fn yield_of(self: Config, c: Band) f32 {
-        return if (c == .alive) 1.0 else self.weary_yield;
+    pub fn yield_of(self: Config, c: Condition) f32 {
+        return if (c == .well) 1.0 else self.weary_yield;
     }
 
     /// Vigor regained per day while the food it holds feeds an agent eating at `rate`:

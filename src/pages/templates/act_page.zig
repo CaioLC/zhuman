@@ -17,6 +17,7 @@ const comp = ha.sim.comp;
 const uic = ha.ui_client;
 const Node = uic.Node;
 const UiCtx = uic.UiCtx;
+const TextAnnounce = ha.sim.events.TextAnnounce;
 
 const terminal_mod = @import("./terminal.zig");
 const header_mod = @import("./header.zig");
@@ -67,7 +68,7 @@ pub const ActPage = struct {
         // logical px: the terminal's logical width less the page padding.
         if (f.log) {
             const footer = try terminal_mod.footer_band(self.regions.content, self.page_pad);
-            try log_view_mod.log_view(footer, "feed", &ctx.res.game.sim.log, ctx.res.view.metrics.terminal.w - 2 * self.page_pad, 4);
+            try log_view_mod.log_view(footer, "feed", &ctx.res.log, ctx.inner.metrics.terminal.w - 2 * self.page_pad, 4);
         }
         var roots: std.ArrayList(*Node) = .empty;
         try roots.append(ctx.arena, self.regions.root.get());
@@ -79,18 +80,20 @@ pub const ActPage = struct {
 /// Announce the event-log lines pushed since the last read, oldest first; the first read
 /// announces only the newest, so a launch does not recite the history.
 pub fn announceLog(ctx: *UiCtx) void {
-    const log = &ctx.res.game.sim.log;
-    var seen = ctx.res.log_heard orelse log.pushed -| 1;
+    const log = &ctx.res.log;
+    var seen = ctx.inner.session.log_heard orelse log.pushed -| 1;
     // A fresh run starts a new log behind the old count: hear it from its newest line.
     if (seen > log.pushed) seen = log.pushed -| 1;
     var n = log.newSince(seen);
-    while (n > 0) : (n -= 1) _ = ctx.res.announcements.announce(log.get(n - 1).text());
-    ctx.res.log_heard = log.pushed;
+    while (n > 0) : (n -= 1) {
+        if (TextAnnounce.of(log.get(n - 1).text())) |ev| _ = ctx.res.events.writer(TextAnnounce).push(ev);
+    }
+    ctx.inner.session.log_heard = log.pushed;
 }
 
 /// Open the page: the shell with the log footer, at the width class's padding.
 pub fn act_page(ctx: *UiCtx, opts: Options) !ActPage {
-    const compact = ctx.res.view.metrics.width_class.atMost(.w560);
+    const compact = ctx.inner.metrics.width_class.atMost(.w560);
     const page_pad: f32 = if (compact) tokens.pad_page_compact else tokens.pad_page;
     const regions = try terminal_mod.shell(ctx, .{
         .id = opts.id,
@@ -105,23 +108,32 @@ pub fn act_page(ctx: *UiCtx, opts: Options) !ActPage {
 
 /// The run's day counter, from 1.
 pub fn day(ctx: *UiCtx) u64 {
-    return 1 + @as(u64, @intFromFloat(ctx.res.game.sim.elapsed / ctx.res.game.config.secs_per_day));
+    return 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.config.secs_per_day));
 }
 
-/// The Vigor stock token, toned by the body's condition band (`ha.sim.res.Band`) — the same
-/// reading every act shows. An agent with no band reads as rested.
-pub fn vigorStock(abbrev: []const u8, vigor: *const comp.Vigor, band: ?ha.sim.res.Band) stock_mod.Stock {
+/// The Vigor stock token, toned by the body's condition (`comp.Condition`) — the same
+/// reading every act shows. An agent with no condition reads as rested.
+pub fn vigorStock(abbrev: []const u8, vigor: *const comp.Vigor, band: ?comp.Condition) stock_mod.Stock {
     return .{
         .abbrev = abbrev,
         .full = "Vigor",
         .value = vigor.v,
         .max = vigor.max,
-        .tone = switch (band orelse .alive) {
-            .alive => .fg,
+        .tone = switch (band orelse .well) {
+            .well => .fg,
             .weary => .warn,
             .spent => .danger,
         },
     };
+}
+
+/// The `TextAnnounce` events written so far, oldest first.
+fn announced(res: *const ha.sim.Resources, buf: []TextAnnounce) []TextAnnounce {
+    var cursor: u64 = 0;
+    const reader = res.events.readerAt(TextAnnounce, &cursor);
+    var n: usize = 0;
+    while (reader.next()) |ev| : (n += 1) buf[n] = ev;
+    return buf[0..n];
 }
 
 test "the log's new lines are announced once each, in order, without moving focus" {
@@ -130,28 +142,28 @@ test "the log's new lines are announced once each, in order, without moving focu
     defer arena.deinit();
     var ctx = UiCtx.init(&res, std.testing.allocator, arena.allocator());
     defer ctx.deinit();
-    const ch = &res.announcements;
+    var buf: [8]TextAnnounce = undefined;
 
-    res.game.sim.log.push(.dim, "You wake alone. Cold. Hungry.");
-    res.game.sim.log.push(.normal, "You return with 3 food.");
+    res.log.push(.dim, "You wake alone. Cold. Hungry.");
+    res.log.push(.normal, "You return with 3 food.");
     // The first read hears only the newest line, not the history.
     announceLog(&ctx);
-    try std.testing.expectEqual(@as(usize, 1), ch.pending().len);
-    try std.testing.expectEqualStrings("You return with 3 food.", ch.pending()[0].slice());
+    try std.testing.expectEqual(@as(usize, 1), announced(&res, &buf).len);
+    try std.testing.expectEqualStrings("You return with 3 food.", announced(&res, &buf)[0].slice());
     // A frame with nothing new says nothing.
     announceLog(&ctx);
-    try std.testing.expectEqual(@as(usize, 1), ch.pending().len);
+    try std.testing.expectEqual(@as(usize, 1), announced(&res, &buf).len);
     // Two lines in one frame are both heard, oldest first, whether a view shows the log or not.
-    res.game.sim.log.push(.good, "The snares hold a rabbit.");
-    res.game.sim.log.push(.dim, "You set the snares again.");
+    res.log.push(.good, "The snares hold a rabbit.");
+    res.log.push(.dim, "You set the snares again.");
     announceLog(&ctx);
-    try std.testing.expectEqual(@as(usize, 3), ch.pending().len);
-    try std.testing.expectEqualStrings("The snares hold a rabbit.", ch.pending()[1].slice());
+    try std.testing.expectEqual(@as(usize, 3), announced(&res, &buf).len);
+    try std.testing.expectEqualStrings("The snares hold a rabbit.", announced(&res, &buf)[1].slice());
     // A fresh run's log is heard from its newest line.
-    res.game.sim.log = .{};
-    res.game.sim.log.push(.dim, "You wake alone. Cold. Hungry.");
+    res.log = .{};
+    res.log.push(.dim, "You wake alone. Cold. Hungry.");
     announceLog(&ctx);
-    try std.testing.expectEqualStrings("You wake alone. Cold. Hungry.", ch.pending()[3].slice());
+    try std.testing.expectEqualStrings("You wake alone. Cold. Hungry.", announced(&res, &buf)[3].slice());
     // An announcement is a live region; nothing here touches focus.
     try std.testing.expectEqual(@as(?u64, null), ctx.focusedKey());
 }

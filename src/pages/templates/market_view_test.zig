@@ -30,8 +30,8 @@ const MarketFixture = struct {
     }
 };
 
-fn control(res: *const ha.host.Resources, name: []const u8) ?uic.SemanticNode {
-    for (res.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
+fn control(ui: *const uic.UiCtx, name: []const u8) ?uic.SemanticNode {
+    for (ui.inner.semantics.snapshot()) |n| if (std.mem.eql(u8, n.labelText(), name)) return n;
     return null;
 }
 
@@ -47,21 +47,21 @@ test "market: the view lists each good held, its amount, in the catalog's order 
     var fonts = try ha.font.Fonts.init(testing.allocator, ha.assets.font, style.default_font);
     defer fonts.deinit();
     var res = uic.replay.headlessResources();
-    res.platform.font = &fonts;
-    res.game.catalog = try roster.load(testing.allocator, roster.shipped, null);
-    defer res.game.catalog.deinit();
-    const cat = &res.game.catalog;
-    res.game.events.update();
+    res.font = &fonts;
+    res.catalog = try roster.load(testing.allocator, roster.shipped, null);
+    defer res.catalog.deinit();
+    const cat = &res.catalog;
+    res.events.update();
     var w = try World.init(testing.allocator);
     defer w.deinit();
 
     // Two hatchets, one pair of sandals and the snares, seeded through the debug door.
     const e = w.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
-    const poker = res.game.events.writer(ha.sim.events.DebugPoke);
+    const poker = res.events.writer(ha.sim.events.DebugPoke);
     _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Hatchet, .count = 2 } } });
     _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .Sandals, .count = 1 } } });
     _ = poker.push(.{ .agent = e, .what = .{ .good = .{ .good = .WireSnares, .count = 1 } } });
-    ha.sim.ecs.run(&w, &res.game, ha.sim.systems.debug.poke);
+    ha.sim.ecs.run(&w, &res, ha.sim.systems.debug.poke);
 
     // A row per good, each after the one before it in the catalog; the snares, a building, are
     // not listed.
@@ -92,8 +92,8 @@ test "market: the view lists each good held, its amount, in the catalog's order 
     try r.frame(&.{.{ .resize = .{ .logical_w = 900, .logical_h = 820 } }});
     try r.idle(2);
     // A handful of goods is one page: neither page button has a page to go to.
-    try testing.expect((control(&res, "Previous page") orelse return error.NoSuchControl).state.disabled);
-    try testing.expect((control(&res, "Next page") orelse return error.NoSuchControl).state.disabled);
+    try testing.expect((control(&ui, "Previous page") orelse return error.NoSuchControl).state.disabled);
+    try testing.expect((control(&ui, "Next page") orelse return error.NoSuchControl).state.disabled);
     try testing.expectEqual(@as(u32, 0), fx.st.page);
 }
 

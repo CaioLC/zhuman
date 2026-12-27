@@ -1,5 +1,5 @@
 //! Pure geometry primitives for the UI engine. No platform or userland deps —
-//! the caller supplies coordinates; the engine never reaches into `Resources`.
+//! the caller supplies coordinates; the engine never reaches into the host's `Res`.
 
 const std = @import("std");
 

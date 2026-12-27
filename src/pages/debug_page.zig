@@ -75,7 +75,7 @@ const entries = [_][]const u8{
 
 /// The entry `HA_DEBUG_PAGE` names, if its value is one of `entries` (any other truthy value
 /// just opens the page on its first entry).
-fn requestedEntry(res: *const ha.host.Resources) ?usize {
+fn requestedEntry(res: *const ha.sim.Resources) ?usize {
     const raw = res.dev.debug_page orelse return null;
     for (entries, 0..) |name, i| if (eq(name, raw)) return i;
     return null;
@@ -84,7 +84,7 @@ fn requestedEntry(res: *const ha.host.Resources) ?usize {
 /// Build the audit page. Returns its roots in draw order: the page, then the overlay root of the
 /// entry under audit when it has one (the tooltip).
 pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
-    const th = ctx.res.view.theme;
+    const th = ctx.inner.theme;
 
     const root = try el.root(ctx, "debug");
     root.set(.{ .anchor = .top_left, .flow = .{ .dir = .row } }, .{Style{ .fill_ink = .bg }});
@@ -99,7 +99,7 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
             // `HA_DEBUG_PAGE=<entry>` opens on that entry (the capture script's way in).
             if (requestedEntry(ctx.res)) |i| {
                 sel.active = i;
-                if (eq(entries[i], "menu_dialog")) ctx.res.menu.show(&ctx.res.playback);
+                if (eq(entries[i], "menu_dialog")) ctx.inner.session.menu.show(&ctx.res.time.paused);
             }
         }
         if (sel.active >= entries.len) sel.active = 0;
@@ -130,7 +130,7 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
         if (item.query().clicked) {
             sel.active = i;
             // The session menu is a host overlay (`withMenu`); opening it is the audit.
-            if (eq(name, "menu_dialog")) ctx.res.menu.show(&ctx.res.playback);
+            if (eq(name, "menu_dialog")) ctx.inner.session.menu.show(&ctx.res.time.paused);
         }
         const on = i == sel.active;
         const iq = item.control(.{ .name = name, .role = .button, .selected = on });
@@ -148,7 +148,7 @@ pub fn debug_page(ctx: *UiCtx, world: *const World) !uic.Trees {
 /// (only the tooltip uses it). Everything else returns null.
 fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
     const ctx = stage.ctx;
-    const th = ctx.res.view.theme;
+    const th = ctx.inner.theme;
     const player = ecs.MaybeSingle(.{ Entity, comp.Vigor, ecs.With(tag.Player) }){ .world = world };
 
     if (eq(name, "button")) {
@@ -185,7 +185,7 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
             .run = .{ .act_label = "Act I", .day = 3 },
         });
     } else if (eq(name, "log_view")) {
-        try t.log_view(stage, "feed", &ctx.res.game.sim.log, 400, 4);
+        try t.log_view(stage, "feed", &ctx.res.log, 400, 4);
     } else if (eq(name, "tabs")) {
         _ = try t.tabs(stage, "tabs", &.{ "ACTIONS", "BUILD" }, null);
     } else if (eq(name, "slider")) {
@@ -221,17 +221,17 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
         }
     } else if (eq(name, "action_tile")) {
         if (player.get()) |a| {
-            const forage = ha.sim.formats.roster.find_recipe(&ctx.res.game.catalog, "forage") orelse return null;
+            const forage = ha.sim.formats.roster.find_recipe(&ctx.res.catalog, "forage") orelse return null;
             // Sized as the ACTIONS grid sizes it.
             const lane = try stage.box("at", .{ .w = .{ .fixed = 300 }, .h = .fit_children }, .{});
-            const pace: f32 = if (views.outlook(world, &ctx.res.game, a[0])) |o| o.pace else 1;
-            if (views.labor(world, &ctx.res.game, a[0], forage)) |q| {
+            const pace: f32 = if (views.outlook(world, ctx.res, a[0])) |o| o.pace else 1;
+            if (views.labor(world, ctx.res, a[0], forage)) |q| {
                 const tl = try t.action_tile(lane, world, a[0], forage, q, pace, .none);
                 tl.el.set(.{
                     .w = .{ .pct_of_parent = 1.0 }, .h = .{ .fixed = t.action_tile_height },
                     .flow = .{ .dir = .column, .main = .center },
                 }, .{});
-                if (tl.clicked) _ = ctx.res.game.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = a[0], .recipe = ha.sim.formats.roster.id_of(forage) });
+                if (tl.clicked) _ = ctx.res.events.writer(ha.sim.events.ActionBegin).push(.{ .entity = a[0], .recipe = ha.sim.formats.roster.id_of(forage) });
             }
         } else {
             try stage.label("na", "(needs a live player)", .{});
@@ -242,11 +242,11 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
             // live and a ready tile collects, as in the pane.
             fixtureGoods(ctx, a[0], &.{.{ .WireSnares, 1 }});
             fixtureMode(ctx, world, a[0], .WireSnares, .on);
-            const def = ha.sim.formats.roster.find_good(&ctx.res.game.catalog, tag.WireSnares) orelse return null;
+            const def = ha.sim.formats.roster.find_good(&ctx.res.catalog, tag.WireSnares) orelse return null;
             const lane = try stage.box("gt", .{ .w = .{ .fixed = 300 }, .h = .fit_children }, .{});
             // The snares land a frame after their poke.
             if (ha.sim.queries.holdings.find(world, a[0], .WireSnares)) |building| {
-                const q = views.generator(world, &ctx.res.game, building);
+                const q = views.generator(world, ctx.res, building);
                 _ = try t.generatorTile(lane, world, a[0], def, building, q, .none);
             }
         } else {
@@ -373,8 +373,8 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
         _ = try t.eating_policy(demo, "ep", 50, true);
     } else if (eq(name, "capital_row")) {
         if (player.get()) |a| {
-            const snares = ha.sim.formats.roster.find_recipe(&ctx.res.game.catalog, "make_wire_snares") orelse return null;
-            if (views.build(world, &ctx.res.game, a[0], snares)) |q| {
+            const snares = ha.sim.formats.roster.find_recipe(&ctx.res.catalog, "make_wire_snares") orelse return null;
+            if (views.build(world, ctx.res, a[0], snares)) |q| {
                 // Act I's lanes; the demo owns the row's tracks, as the BUILD list does, and is
                 // the framed table's width (the lane less the scroll gutter), which the row spans.
                 const set = try t.build_table_tracks(ctx, .{});
@@ -382,7 +382,7 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
                     .w = .{ .fixed = t.build_lane_width - t.build_scroll_gutter }, .h = .fit_children,
                     .flow = .{ .dir = .column }, .tracks = set,
                 }, .{});
-                const pace: f32 = if (views.outlook(world, &ctx.res.game, a[0])) |o| o.pace else 1;
+                const pace: f32 = if (views.outlook(world, ctx.res, a[0])) |o| o.pace else 1;
                 _ = try t.capital_row(demo, world, a[0], set, q, pace, .ready);
             }
         } else {
@@ -400,13 +400,13 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
         // and the explanation's order are the shipped raising recipe's and the words Act I's BUILD
         // pins; what is held is a sample, floored as the live card floors it.
         const demo = try stage.box("milestone_demo", .{ .w = .{ .fixed = 608 }, .h = .fit_children, .flow = .{ .dir = .column }, .gap = 10 }, .{});
-        const cat = &ctx.res.game.catalog;
+        const cat = &ctx.res.catalog;
         const recipe = ha.sim.formats.roster.raised_by(cat, "Shelter") orelse {
             try stage.label("na", "(the roster raises no shelter)", .{});
             return null;
         };
         const def = ha.sim.formats.roster.raises(cat, recipe) orelse return null;
-        const price = ha.sim.queries.effects.price(recipe, ctx.res.game.sim.difficulty);
+        const price = ha.sim.queries.effects.price(recipe, ctx.res.settings.difficulty);
         const words = @import("./templates/act_one_surface.zig").build_shelf.milestone.?;
         const bl = @import("./templates/build_list.zig");
         const held_whole = @import("./fmt.zig").held_whole;
@@ -521,7 +521,7 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
         // (null until it has been laid out once, when a zero size pins nothing).
         try stage.label("anchor", "a control the tooltip describes", .{});
         const tip = try uic.tooltip(ctx, "tip", "Vigor \u{00b7} 7 / 10");
-        const s = ctx.res.view.scale;
+        const s = ctx.inner.metrics.dpi_scale;
         const prior = tip.prior_geometry();
         const at = uic.clampToTerminal(ctx, uic.view.dp(40, s), uic.view.dp(44, s), if (prior) |g| g.rect.w else 0, if (prior) |g| g.rect.h else 0);
         _ = tip.with_offset_px(at.x, at.y);
@@ -575,7 +575,7 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
 /// before the derived writers run. An entry pushes its pokes every frame it renders (each is
 /// idempotent), so its first frame renders unpoked and every frame after renders the sample.
 fn poke(ctx: *UiCtx, e: Entity, what: ha.sim.events.DebugPoke.What) void {
-    _ = ctx.res.game.events.writer(ha.sim.events.DebugPoke).push(.{ .agent = e, .what = what });
+    _ = ctx.res.events.writer(ha.sim.events.DebugPoke).push(.{ .agent = e, .what = what });
 }
 
 /// Debug-only holdings: poke the amounts of the goods and buildings, each by its tag, so the verbs
