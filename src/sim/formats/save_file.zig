@@ -336,8 +336,8 @@ pub fn summary(s: *const Save, cfg: *const res_mod.Config) Summary {
     };
 }
 
-/// How many people a save holds: its records that carry a vigor and are not dead, as
-/// `queries/agg.zig`'s `population` counts the world's.
+/// How many people a save holds: its records that carry a vigor and are not dead, as the
+/// session menu counts the world's (`pages/root.zig`).
 fn people(s: *const Save) u32 {
     var n: u32 = 0;
     for (s.agents) |a| {

@@ -971,7 +971,6 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), an agent's condition and the yield step it gives (`conditionOf`, `yield_factor`), and what the body is doing, for the activity strip (`doing_label`, `is_build`) |
 | `capital.zig` | the reads of capital: the gate of a build, by its raising recipe (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`), and the first verb a good's tag opens (`opens`) |
 | `generators.zig` | the agent that holds a generator (`holderOf`), the recipe it runs (`running`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`) |
-| `agg.zig` | the counts over the whole world: `population`, every body not marked dead |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std`, third-party packages and other kernel files, and nothing else of the simulation.
 

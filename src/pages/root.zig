@@ -158,8 +158,9 @@ fn route(ui_ctx: *uic.UiCtx, world: *const World) !uic.Trees {
 }
 
 /// What the session menu says about the run behind it: the act (from the state), the day, and
-/// how many people.
+/// how many people: every body not marked dead.
 fn session(ctx: *uic.UiCtx, world: *const World) t.MenuSession {
+    const living: ecs.Query(.{ comp.Vigor, ecs.Without(tag.Dead) }) = .{ .world = world };
     const act: u8 = switch (ctx.res.states.current) {
         .act_two => 2,
         .act_three => 3,
@@ -168,7 +169,7 @@ fn session(ctx: *uic.UiCtx, world: *const World) t.MenuSession {
     return .{
         .act = act,
         .day = 1 + @as(u64, @intFromFloat(ctx.res.time.elapsed / ctx.res.config.secs_per_day)),
-        .people = ha.sim.queries.agg.population(world),
+        .people = living.count(),
     };
 }
 
