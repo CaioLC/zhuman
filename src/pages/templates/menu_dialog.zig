@@ -86,9 +86,9 @@ fn title(screen: Screen) []const u8 {
     };
 }
 
-/// Whether there is a saves folder to save to and load from (`sim.Resources.io.saves_dir`).
+/// Whether there is a saves folder to save to and load from (`sim.Resources.disk.saves_dir`).
 fn savesOpen(res: *const Resources) bool {
-    return res.io.saves_dir != null;
+    return res.disk.saves_dir != null;
 }
 
 fn footerNote(menu: *const MenuState, open: bool) []const u8 {

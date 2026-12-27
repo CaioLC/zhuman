@@ -121,7 +121,7 @@ test "menu: a click on slot 1 of the save screen asks to save to slot 1, and ret
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    rig.res.io.saves_dir = std.Io.Dir.cwd();
+    rig.res.disk.saves_dir = std.Io.Dir.cwd();
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSave(&r);
     try testing.expect(rig.askedNothing());
@@ -135,7 +135,7 @@ test "menu: while the curtain is open a save is not asked for, and the menu says
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    rig.res.io.saves_dir = std.Io.Dir.cwd();
+    rig.res.disk.saves_dir = std.Io.Dir.cwd();
     rig.ui.inner.session.curtain.open = true;
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSave(&r);
@@ -147,7 +147,7 @@ test "menu: while the curtain is open a save is not asked for, and the menu says
 
 /// The save screen with slot 2 filled, then a click on it: the overwrite screen, stamped.
 fn openOverwrite(rig: *MenuRig, r: *uic.Replay) !void {
-    rig.res.io.saves_dir = std.Io.Dir.cwd();
+    rig.res.disk.saves_dir = std.Io.Dir.cwd();
     rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     try rig.openSave(r);
     try rig.click(r, "Slot 2");
@@ -222,7 +222,7 @@ test "menu: beside a filled slot an empty slot still saves in one click" {
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    rig.res.io.saves_dir = std.Io.Dir.cwd();
+    rig.res.disk.saves_dir = std.Io.Dir.cwd();
     rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     try rig.openSave(&r);
@@ -235,7 +235,7 @@ test "menu: a click on a filled slot of the load screen loads it in one click" {
     var rig: MenuRig = undefined;
     try rig.setUp();
     defer rig.tearDown();
-    rig.res.io.saves_dir = std.Io.Dir.cwd();
+    rig.res.disk.saves_dir = std.Io.Dir.cwd();
     rig.res.saves.slots[1] = .{ .act = 1, .day = 12, .people = 1 };
     var r = uic.Replay.init(&rig.driver, uic.replay.hostOf(MenuFixture, &rig.fx));
     rig.ui.inner.session.menu.show(&rig.res.time.paused);

@@ -239,7 +239,7 @@ test "the build hears a save as the menu's note and the slot it filled, and a lo
     defer world.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    res.io = .{ .io = testing.io, .saves_dir = tmp.dir };
+    res.disk = .{ .io = testing.io, .saves_dir = tmp.dir };
 
     const e = world.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     world.get(e, ha.sim.comp.Vigor).?.v = 6.5;
@@ -297,7 +297,7 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
     defer world.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    res.io = .{ .io = testing.io, .saves_dir = tmp.dir };
+    res.disk = .{ .io = testing.io, .saves_dir = tmp.dir };
     var store: config.Store = .init(tmp.dir, res.settings);
 
     _ = world.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });

@@ -36,7 +36,7 @@ pub const SaveSlots = save_file.SaveSlots;
 /// The host's doors to the disk: its I/O, through which the `reload` system re-reads the roster's
 /// files and the save handlers write and read the saves, and the saves folder, which the host
 /// opens at launch. Both null in a rig built by hand, where nothing reloads or saves.
-pub const Io = struct {
+pub const Disk = struct {
     io: ?std.Io = null,
     saves_dir: ?std.Io.Dir = null,
 };
@@ -74,7 +74,7 @@ pub const Resources = struct {
     config: Config = .{},
     settings: Settings = .{},
     catalog: roster.Catalog = roster.Catalog.empty,
-    io: Io = .{},
+    disk: Disk = .{},
     saves: SaveSlots = .{},
     /// The events (`events.zig`): written and read through the `EventWriter` and `EventReader`
     /// params; `update()` opens each frame.

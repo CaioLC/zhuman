@@ -174,7 +174,7 @@ fn rig() !Resources {
 /// A rig that saves to and loads from `dir`.
 fn keeping(dir: std.Io.Dir) !Resources {
     var res = try rig();
-    res.io = .{ .io = testing.io, .saves_dir = dir };
+    res.disk = .{ .io = testing.io, .saves_dir = dir };
     return res;
 }
 

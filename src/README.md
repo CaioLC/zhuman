@@ -179,12 +179,12 @@ harness begins its run with `RunBegin`.
 **Resources.** `sim/res.zig` holds `sim.Resources`: everything a system or a page reaches
 besides the world, one resource group per field, each a struct type of its own so a system can
 list it. The simulation's groups are `time`, `log`, `random`, `config`, `settings`, `catalog`,
-`io`, `saves`, `events` and `states`. `time: Time` is this frame's real and
+`disk`, `saves`, `events` and `states`. `time: Time` is this frame's real and
 simulation deltas, the run's clock (`elapsed`) and the pace the player set (`speed`, `paused`),
 `log: Log` the run's event feed,
 `random: Random` the one stream of chance, `config: Config` the tuning, `settings: Settings`
 the player's settings, the run's difficulty among them (*Difficulty*), `catalog` the authored
-roster, `io: Io` the host's I/O and the saves folder, `saves: SaveSlots` what each save slot's
+roster, `disk: Disk` the host's I/O and the saves folder, `saves: SaveSlots` what each save slot's
 file holds (*Saves*), `events` the event store (*Events*, below)
 and `states` the run's state. Beside them are the device's handles, set once at launch
 (`font`, `renderer`, `window`, `icons`, and `renderer_generation`, which the host loop advances
@@ -224,7 +224,7 @@ through comptime introspection:
 | `Maybe(T)` | yields `?*const T` (`?*T` through a `Mut` form) |
 | `Entity` | yields the id; does not drive iteration |
 | `*sim.Resources` / `*World` | taken directly |
-| `Res(.{ Config, Time })` / `ResMut(.{Log})` | **resource groups** read / written: `Time`, `Log`, `Random`, `Config`, `Settings`, `roster.Catalog`, `Io`, `States`, any struct-typed field of `sim.Resources`; `get()` is a tuple of their pointers in the order listed, or the one pointer |
+| `Res(.{ Config, Time })` / `ResMut(.{Log})` | **resource groups** read / written: `Time`, `Log`, `Random`, `Config`, `Settings`, `roster.Catalog`, `Disk`, `States`, any struct-typed field of `sim.Resources`; `get()` is a tuple of their pointers in the order listed, or the one pointer |
 | `EventWriter(T)` | appends `T` to the store on `sim.Resources.events` |
 | `EventReader(T, id)` | reads `T` with the cursor the store keeps for reader `id` |
 
@@ -745,7 +745,7 @@ the keys of `.attr` are matched then.
 `App.setup` loads through `roster.loadData`, and a broken file there starts the game on the shipped copy with the reason
 in the console. While the game runs, the main loop's `reload.Watch` looks at the files'
 modification times twice a second and reports a change as `RosterChanged`; the `reload` system,
-first in every state's `handle` set, re-parses them through `sim.Resources.io` before any other
+first in every state's `handle` set, re-parses them through `sim.Resources.disk` before any other
 system or the page build reads the catalog. A load that
 fails keeps the catalog and logs why, in full to the console and in one line to the event
 log. A load that succeeds is swapped in and says so in the event log. Nothing is
@@ -805,7 +805,7 @@ parse (`save_file.oldest` says why). A write goes to a temporary file renamed ov
 
 The slots are three files, `slot1.zon` to `slot3.zon` (`save_file.zig`'s `saves`), in the saves
 folder: SDL's per-user preference path for the game (`%APPDATA%\human_action\` on Windows),
-opened in `App.init` and held on `sim.Resources.io.saves_dir`, beside the host's I/O
+opened in `App.init` and held on `sim.Resources.disk.saves_dir`, beside the host's I/O
 (`io.io`) that a save and a load work through, in the world's allocator. A slot's summary counts
 its people as the records that carry a vigor and are not dead. A slot click in the session menu, or the
 title's Continue (the filled slot with the latest day), writes `RunSave{slot}` or
@@ -938,7 +938,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; `test-sim` runs its tests on their own (`src/test_sim.zig`) |
 | `components.zig` / `tags.zig` | component and tag types — **only** type declarations that are components or tags, a struct or, for `Condition`, an enum, since `World` enumerates them at comptime |
-| `res.zig` | `sim.Resources`: everything a system or a page reaches besides the world, one resource group per field: the simulation's (`time`, `log`, `random`, `config`, `settings`, `catalog`, `io`, `saves`, `events`, `states`) the device's handles and what the launch settled (`font`, `renderer`, `window`, `icons`, `renderer_generation`, `demo`, `dev`, `environ`, `reduced_motion`), and what passes between the host loop and the UI each frame (`input`, `cursor`). It imports nothing from `ui_client`. It declares `Dev`, the developer harnesses asked for at launch, and names the simulation's groups' types: `Time`, `Log` and `Random` from `kernel/`, `Config`, `Settings` and `Difficulty` from `formats/config.zig`, `SaveSlots` from `formats/save_file.zig`, and `Io`, declared here, the host's I/O the `reload` system reads the roster through and the save handlers the saves, with the saves folder `saves_dir` |
+| `res.zig` | `sim.Resources`: everything a system or a page reaches besides the world, one resource group per field: the simulation's (`time`, `log`, `random`, `config`, `settings`, `catalog`, `disk`, `saves`, `events`, `states`) the device's handles and what the launch settled (`font`, `renderer`, `window`, `icons`, `renderer_generation`, `demo`, `dev`, `environ`, `reduced_motion`), and what passes between the host loop and the UI each frame (`input`, `cursor`). It imports nothing from `ui_client`. It declares `Dev`, the developer harnesses asked for at launch, and names the simulation's groups' types: `Time`, `Log` and `Random` from `kernel/`, `Config`, `Settings` and `Difficulty` from `formats/config.zig`, `SaveSlots` from `formats/save_file.zig`, and `Disk`, declared here, the host's I/O the `reload` system reads the roster through and the save handlers the saves, with the saves folder `saves_dir` |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, the read-only forms and their `Mut` twins, `Res` and `ResMut`; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the events, grouped by what they are about, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`RunSave`, `RunLoad` and what each answers) among them; and the private `Receipt`, the goods three events say moved |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |

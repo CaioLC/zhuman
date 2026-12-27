@@ -27,7 +27,7 @@ const World = ecs.World;
 const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
 const Catalog = roster.Catalog;
-const Io = res_mod.Io;
+const Disk = res_mod.Disk;
 const Time = res_mod.Time;
 const Log = res_mod.Log;
 const Random = res_mod.Random;
@@ -67,14 +67,14 @@ pub fn save_run(
 
 /// What a save reads: the doors to the disk, the roster its goods are named against, and the
 /// resource groups the file holds.
-const Saved = ecs.Res(.{ Io, Catalog, States, Time, Log, Random, Settings });
+const Saved = ecs.Res(.{ Disk, Catalog, States, Time, Log, Random, Settings });
 
 /// Capture the run and write it to slot `slot`: null once it is written, else why it was not. It
 /// works in the world's allocator.
 fn writeRun(w: *const World, res: Saved, slot: u8) ?Why {
-    const io: *const Io, const cat: *const Catalog, const states: *const States, const time: *const Time, const log: *const Log, const random: *const Random, const settings: *const Settings = res.get();
-    const host = io.io orelse return .cannot_save;
-    const dir = io.saves_dir orelse return .cannot_save;
+    const disk: *const Disk, const cat: *const Catalog, const states: *const States, const time: *const Time, const log: *const Log, const random: *const Random, const settings: *const Settings = res.get();
+    const host = disk.io orelse return .cannot_save;
+    const dir = disk.saves_dir orelse return .cannot_save;
     if (slot >= saves.slot_count or !save.canSave(states)) return .cannot_save;
     const gpa = w.allocator;
     var arena = std.heap.ArenaAllocator.init(gpa);
@@ -93,17 +93,17 @@ fn writeRun(w: *const World, res: Saved, slot: u8) ?Why {
 /// allocator.
 pub fn list_slots(
     w: *const World,
-    res: ecs.Res(.{ Io, Config }),
+    res: ecs.Res(.{ Disk, Config }),
     res_mut: ecs.ResMut(.{SaveSlots}),
     saved: ecs.EventReader(events.RunSaveSuccess, .slots),
 ) void {
-    const io: *const Io, const cfg: *const Config = res.get();
+    const disk: *const Disk, const cfg: *const Config = res.get();
     const list: *SaveSlots = res_mut.get();
     var stale = !list.listed;
     while (saved.next()) |_| stale = true;
     if (!stale) return;
-    const host = io.io orelse return;
-    const dir = io.saves_dir orelse return;
+    const host = disk.io orelse return;
+    const dir = disk.saves_dir orelse return;
     for (&list.slots, 0..) |*slot, i| {
         const name = saves.slotFile(i);
         slot.* = null;
@@ -125,18 +125,18 @@ pub fn list_slots(
 /// (`time.dt`), so nothing after it reads the run that is gone and the run begins as it was saved.
 pub fn load_run(
     w: *World,
-    res: ecs.Res(.{ Io, Catalog }),
+    res: ecs.Res(.{ Disk, Catalog }),
     res_mut: ecs.ResMut(.{ States, Time, Log, Random, Settings, ecs.Events }),
     run_loads: ecs.EventReader(events.RunLoad, .load),
     loaded: ecs.EventWriter(events.RunLoadSuccess),
     failed: ecs.EventWriter(events.RunLoadFailure),
 ) void {
-    const io: *const Io, const cat: *const Catalog = res.get();
+    const disk: *const Disk, const cat: *const Catalog = res.get();
     const states: *States, const time: *Time, const log: *Log, const random: *Random, const settings: *Settings, const store: *ecs.Events = res_mut.get();
     var asked: ?u8 = null;
     while (run_loads.next()) |it| asked = it.slot;
     const slot = asked orelse return;
-    var file = readSlot(io, w.allocator, slot) orelse {
+    var file = readSlot(disk, w.allocator, slot) orelse {
         _ = failed.push(.{ .slot = slot });
         return;
     };
@@ -152,9 +152,9 @@ pub fn load_run(
 
 /// The save in slot `slot`, or null when there is none to read: no saves folder or no such slot,
 /// no file in it, or one that does not read as a save. The failure is logged.
-fn readSlot(io: *const Io, gpa: Allocator, slot: u8) ?save_file.Loaded {
-    const host = io.io orelse return null;
-    const dir = io.saves_dir orelse return null;
+fn readSlot(disk: *const Disk, gpa: Allocator, slot: u8) ?save_file.Loaded {
+    const host = disk.io orelse return null;
+    const dir = disk.saves_dir orelse return null;
     if (slot >= saves.slot_count) return null;
     return save_file.read(host, dir, saves.slotFile(slot), gpa) catch |err| {
         if (err == error.FileNotFound) {
@@ -390,7 +390,7 @@ fn shipped() !roster.Catalog {
 
 /// Resources over the shipped roster that save to and load from `dir`, the store opened.
 fn keeping(dir: std.Io.Dir) !Resources {
-    var res = Resources{ .catalog = try shipped(), .io = .{ .io = testing.io, .saves_dir = dir } };
+    var res = Resources{ .catalog = try shipped(), .disk = .{ .io = testing.io, .saves_dir = dir } };
     res.events.update();
     return res;
 }

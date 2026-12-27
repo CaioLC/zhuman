@@ -269,7 +269,7 @@ const App = struct {
         self.resources = .{
             .random = .{ .prng = std.Random.DefaultPrng.init(seed) },
             .catalog = catalog,
-            .io = .{ .io = self.io },
+            .disk = .{ .io = self.io },
             .settings = self.settings_file.written,
             .font = &self.font,
             .renderer = &self.renderer,
@@ -296,10 +296,10 @@ const App = struct {
     }
 
     /// Point the simulation's saves at the preference folder; the tick lists its slots
-    /// (`sim/systems/save.zig`'s `list_slots`). With no folder `io.saves_dir` stays null; the
+    /// (`sim/systems/save.zig`'s `list_slots`). With no folder `disk.saves_dir` stays null; the
     /// game runs without saving.
     fn openSaves(self: *App) void {
-        self.resources.io.saves_dir = self.pref_dir orelse return;
+        self.resources.disk.saves_dir = self.pref_dir orelse return;
     }
 
     fn deinit(self: *App) void {

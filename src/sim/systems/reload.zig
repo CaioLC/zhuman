@@ -27,10 +27,10 @@ const GoodDef = roster.GoodDef;
 
 /// Once a `RosterChanged` arrived, however many did: re-read `assets/roster/` (the shipped
 /// files where it has none) and swap the result in, or keep the catalog and log why. Nothing
-/// reloads without the host's I/O (`Io.io`).
+/// reloads without the host's I/O (`Disk.io`).
 pub fn reload(
     w: *World,
-    res: ecs.Res(.{res_mod.Io}),
+    res: ecs.Res(.{res_mod.Disk}),
     res_mut: ecs.ResMut(.{ Catalog, res_mod.Log }),
     changed: ecs.EventReader(events.RosterChanged, .reload),
 ) void {
@@ -356,7 +356,7 @@ test "a directory overrides the files it holds and falls back for the rest" {
 test "RosterChanged reloads the roster once however many arrived, and without one nothing reloads" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
-    var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null), .io = .{ .io = testing.io } };
+    var res = Resources{ .catalog = try roster.load(testing.allocator, roster.shipped, null), .disk = .{ .io = testing.io } };
     defer res.catalog.deinit();
     res.events.update();
     ecs.run(&w, &res, reload);
