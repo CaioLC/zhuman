@@ -156,7 +156,7 @@ fn heldOf(world: *const World, e: Entity, cat: *const roster.Catalog, st: *const
     const building = holdings.find(world, e, t) orelse return null;
     if (generators.holderOf(world, building) != e) return null;
     const run: comp.GeneratorRun = if (world.get(building, comp.GeneratorRun)) |r| r.* else .{};
-    return .{ .def = def, .gen = gen, .building = building, .running = generators.running(&gen, run) };
+    return .{ .def = def, .gen = gen, .building = building, .running = gen.running(run) };
 }
 
 /// The dialog for generator `held`, which the agent holds and which lists several recipes. Opens

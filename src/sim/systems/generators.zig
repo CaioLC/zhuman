@@ -17,7 +17,6 @@ const hours_to_secs = @import("../kernel/time.zig").hours_to_secs;
 const Standing = @import("../queries/generators.zig").Standing;
 const Quote = @import("../queries/generators.zig").Quote;
 const holderOf = @import("../queries/generators.zig").holderOf;
-const running = @import("../queries/generators.zig").running;
 const quote = @import("../queries/generators.zig").quote;
 
 const World = ecs.World;
@@ -35,7 +34,7 @@ pub fn generators_toggle(
 fn toggle(w: *World, it: events.GeneratorToggle) void {
     const gen = generatorOf(w, it.agent, it.building) orelse return;
     const was: comp.GeneratorRun = if (w.get(it.building, comp.GeneratorRun)) |r| r.* else .{};
-    _ = running(gen, was) orelse return;
+    _ = gen.running(was) orelse return;
     const run = ensure(w, it.building);
     run.mode = run.mode.next();
 }
@@ -55,7 +54,7 @@ fn attach(w: *World, it: events.GeneratorAttach) void {
     const gen = generatorOf(w, it.agent, it.building) orelse return;
     if (it.slot >= gen.v.len) return;
     const was: comp.GeneratorRun = if (w.get(it.building, comp.GeneratorRun)) |r| r.* else .{};
-    if (running(gen, was) == it.slot) return;
+    if (gen.running(was) == it.slot) return;
     const run = ensure(w, it.building);
     run.attached = it.slot;
     run.progress = 0;
@@ -95,7 +94,7 @@ pub fn generators(
     while (it.next()) |entry| {
         const building: Entity, const gen: *comp.Generator, const run: *comp.GeneratorRun = entry;
         if (run.mode == .off or holderOf(w, building) == null) continue;
-        const slot = running(gen, run.*) orelse continue;
+        const slot = gen.running(run.*) orelse continue;
         const recipe = roster.find_recipe(cat, gen.v[slot]) orelse continue;
         const total = hours_to_secs(recipe.cost.hours, cfg.secs_per_day);
         run.progress = @min(total, run.progress + time.dt);

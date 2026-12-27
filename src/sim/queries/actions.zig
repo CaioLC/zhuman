@@ -1,9 +1,8 @@
 //! The reads of labor (`systems/actions.zig` holds `begin` and `resolve_busy`, what changes the
 //! world): whether an agent holds a verb and on what terms (`holds`, `verbOf`), the one gate
-//! calculation (`quote`, answered as a `Quote` with a `Standing`), an agent's condition and the
-//! yield step it gives (`conditionOf`, `yield_factor`), and what the body is doing, for the
-//! activity strip (`doing_label`, `is_build`). A verb is a recipe (`roster.Recipe`), named by
-//! its id.
+//! calculation (`quote`, answered as a `Quote` with a `Standing`), an agent's condition
+//! (`conditionOf`), and what the body is doing, for the activity strip (`doing_label`). A verb is
+//! a recipe (`roster.Recipe`), named by its id.
 
 const std = @import("std");
 const comp = @import("../components.zig");
@@ -18,20 +17,6 @@ const Entity = ecs.Entity;
 const Catalog = roster.Catalog;
 const Recipe = roster.Recipe;
 const Difficulty = res_mod.Difficulty;
-
-// --- labor quality: two levels, one constant step ---
-// An agent that isn't `.well` yields `Config.weary_yield`; one that is yields full. A
-// constant step, not a linear slide: it keeps the advertised band stable — the band only
-// moves at a threshold crossing — and the crossing is the same one that flips the condition
-// word to WEARY and tints the V chip warn, so the state is announced before the band changes.
-// A linear slide was tried and rejected: constant band churn.
-
-/// The current yield multiplier for an agent's condition — 1.0 while `.well`, else
-/// `Config.weary_yield`. It reads the condition (`comp.Condition`), the same the condition word
-/// and the vigor chip read, so the three cannot drift apart.
-pub fn yield_factor(condition: comp.Condition, cfg: res_mod.Config) f32 {
-    return cfg.yield_of(condition);
-}
 
 /// Agent `e`'s condition: its `comp.Condition`, which the `condition` system keeps at what its
 /// vigor says; `.well` for an entity that carries none.
@@ -75,7 +60,7 @@ pub fn holds(w: *const World, e: Entity, cat: *const Catalog, r: *const Recipe) 
 pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, r: *const Recipe) ?Quote {
     const v = verbOf(w, e, cat, r, d) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    var q = Quote{ .verb = v, .standing = .ready, .quality = yield_factor(conditionOf(w, e), cfg) };
+    var q = Quote{ .verb = v, .standing = .ready, .quality = cfg.yield_of(conditionOf(w, e)) };
     if (w.has(e, comp.Busy)) {
         q.standing = .busy; // one body, one act
     } else if (v.cost.energy >= vigor.v) {
@@ -96,26 +81,9 @@ pub fn doing_label(cat: *const Catalog, d: comp.Busy.Doing) []const u8 {
     return r.name;
 }
 
-/// Whether a `Busy` is a building going up (vs a labor verb) — the activity strip picks the
-/// `.building` glyph for a build, `.working` for labor.
-pub fn is_build(d: comp.Busy.Doing) bool {
-    return d == .build;
-}
-
 // ============================ Tests ==========================================
 
 const testing = std.testing;
-
-test "yield_factor: two stable levels split at the WEARY threshold" {
-    const cfg = res_mod.Config{};
-    var v = comp.Vigor{ .v = 10, .max = 10 };
-    try testing.expectEqual(@as(f32, 1.0), yield_factor(cfg.condition(v.v / v.max), cfg));
-    v.v = 3.5; // exactly the threshold — not yet weak (strictly below crosses)
-    try testing.expectEqual(@as(f32, 1.0), yield_factor(cfg.condition(v.v / v.max), cfg));
-    v.v = 3.4;
-    try testing.expectEqual(cfg.weary_yield, yield_factor(cfg.condition(v.v / v.max), cfg));
-    try testing.expectEqual(cfg.weary_yield, yield_factor(.spent, cfg));
-}
 
 test "conditionOf reads the component, and an entity without one is well" {
     var w = try World.init(testing.allocator);

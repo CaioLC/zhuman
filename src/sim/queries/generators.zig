@@ -1,7 +1,7 @@
 //! The reads of the generators (`systems/generators.zig` holds their systems): who holds a
-//! generator, what it runs and where its cycle stands. `holderOf` is the agent that holds one,
-//! `running` the recipe it runs, and `quote` the one answer to where it stands; the generator's
-//! tile reads it, and the collect handler asks it again at apply time.
+//! generator and where its cycle stands. `holderOf` is the agent that holds one, and `quote` the
+//! one answer to where it stands, over the recipe it runs (`comp.Generator.running`); the
+//! generator's tile reads it, and the collect handler asks it again at apply time.
 
 const ecs = @import("../ecs.zig");
 const comp = @import("../components.zig");
@@ -45,13 +45,6 @@ pub fn holderOf(w: *const World, building: Entity) ?Entity {
     return owner.holder;
 }
 
-/// The recipe a generator runs, by its place in `gen.v`: the one attached, or its only one.
-/// Null for a generator that lists several and has none attached: it stands empty.
-pub fn running(gen: *const comp.Generator, run: comp.GeneratorRun) ?u8 {
-    if (run.attached) |slot| if (slot < gen.v.len) return slot;
-    return if (gen.v.len == 1) 0 else null;
-}
-
 /// Where generator `building` stands, or null when no agent holds it (`holderOf`), its holder has
 /// no body, it runs no recipe, or it names a recipe the catalog does not have. The cycle and the
 /// energy are the recipe's terms at difficulty `d` (`effects.terms`). A generator without a
@@ -61,7 +54,7 @@ pub fn quote(w: *const World, cat: *const roster.Catalog, cfg: *const res_mod.Co
     const gen = w.get(building, comp.Generator).?;
     const vigor = w.get(holder, comp.Vigor) orelse return null;
     const run: comp.GeneratorRun = if (w.get(building, comp.GeneratorRun)) |r| r.* else .{};
-    const slot = running(gen, run) orelse return null;
+    const slot = gen.running(run) orelse return null;
     const recipe = roster.find_recipe(cat, gen.v[slot]) orelse return null;
     const terms = effects.terms(recipe, d);
     const total = hours_to_secs(terms.cost.hours, cfg.secs_per_day);

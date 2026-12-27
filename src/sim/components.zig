@@ -118,6 +118,13 @@ pub const WaterC = struct { v: i32 };
 /// The recipes an owned building runs on its own, by id: its definition's `generator`.
 pub const Generator = struct {
     v: []const []const u8,
+
+    /// The recipe the generator runs, by its place in `v`: the one attached in `run`, or its
+    /// only one. Null for a generator that lists several and has none attached: it stands empty.
+    pub fn running(self: *const Generator, run: GeneratorRun) ?u8 {
+        if (run.attached) |slot| if (slot < self.v.len) return slot;
+        return if (self.v.len == 1) 0 else null;
+    }
 };
 
 /// How an owned building that carries `Generator` runs: the recipe attached, the mode and the

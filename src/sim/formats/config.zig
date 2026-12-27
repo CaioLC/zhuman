@@ -187,7 +187,11 @@ pub const Config = struct {
         return .well;
     }
 
-    /// Labor's yield multiplier for an agent in this condition.
+    /// Labor's yield multiplier for an agent in this condition: 1.0 while `.well`, else
+    /// `weary_yield`. A constant step keeps the band a tile advertises stable: it moves only at
+    /// the threshold crossing that also flips the condition word to WEARY and tints the vigor
+    /// chip, so the state is announced before the band changes. A linear slide was tried and
+    /// rejected: constant band churn.
     pub fn yield_of(self: Config, c: Condition) f32 {
         return if (c == .well) 1.0 else self.weary_yield;
     }
@@ -570,6 +574,17 @@ test "a failed write is logged and the game goes on" {
     var none = Store.init(null, .{});
     none.flush(testing.io, testing.allocator, s);
     try testing.expectEqual(s, none.written);
+}
+
+test "Config.yield_of: two stable levels split at the WEARY threshold" {
+    const cfg = Config{};
+    var v = comp.Vigor{ .v = 10, .max = 10 };
+    try testing.expectEqual(@as(f32, 1.0), cfg.yield_of(cfg.condition(v.v / v.max)));
+    v.v = 3.5; // exactly the threshold — not yet weak (strictly below crosses)
+    try testing.expectEqual(@as(f32, 1.0), cfg.yield_of(cfg.condition(v.v / v.max)));
+    v.v = 3.4;
+    try testing.expectEqual(cfg.weary_yield, cfg.yield_of(cfg.condition(v.v / v.max)));
+    try testing.expectEqual(cfg.weary_yield, cfg.yield_of(.spent));
 }
 
 test "Config.clampMetabolism bounds the rate into [min, max]" {

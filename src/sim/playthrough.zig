@@ -227,7 +227,7 @@ fn tend(w: *const World, res: *Resources, e: Entity, r: *const Recipe) bool {
         if (std.mem.eql(u8, id, r.id)) break @intCast(i);
     } else return false;
     const run: comp.GeneratorRun = if (w.get(building, comp.GeneratorRun)) |it| it.* else .{};
-    const attached = generators.running(gen, run);
+    const attached = gen.running(run);
     if (attached == null or attached.? != slot) {
         push(res, events.GeneratorAttach{ .agent = e, .building = building, .slot = slot });
     } else if (run.mode == .off) {

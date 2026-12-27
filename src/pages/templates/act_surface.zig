@@ -52,7 +52,7 @@ pub const Activity = struct {
 /// body works at (`views.Outlook.pace`); no work reads `ready`.
 pub fn activity(ctx: *UiCtx, busy: ?*const comp.Busy, pace: f32) !Activity {
     const b = busy orelse return .{ .state = .idle, .subject = "no work in progress", .metadata = "ready", .last = .idle };
-    const build = actions.is_build(b.doing);
+    const build = b.doing == .build;
     const spd = ctx.res.config.secs_per_day * pace;
     const state: activity_strip_mod.ActivityState = if (build) .building else .working;
     return .{

@@ -60,7 +60,7 @@ ceiling a fresh agent starts at is `(comp.Vigor{}).max`. The food a run begins w
 `Config.condition(vigor.v / vigor.max)`. The `condition` system (`systems/condition.zig`) keeps
 it at that and writes `ConditionChanged{agent, from, to}` when it moves; it runs after the
 handlers, which spend vigor, and again after `metabolize`. Every other reader takes the
-component (`actions.conditionOf`): labor's yield step (`actions.yield_factor`), the vigor chip's
+component (`actions.conditionOf`): labor's yield step (`Config.yield_of`), the vigor chip's
 tone and the condition word. A body that carries none is given one at what its vigor says,
 with no event, so a load and a developer's poke of the vigor say nothing; the event names no
 cause, and the log words a fall the same whatever took the vigor.
@@ -486,8 +486,8 @@ building no recipe raises always does) and a verb while it is held (`effects.hel
 the world by `actions.verbOf`). A recipe a generator runs, and one that raises a building, is
 never held. A verb with no gate is everyone's: Forage and Scavenge are the player's from
 the first breath that way. `actions.quote` is the one gate
-calculation: the verb's terms (`effects.Verb`), the quality its tile shows (`yield_factor`
-over the agent's band, `Config.condition`), and a `Standing` of `ready`, `busy`, `energy` or
+calculation: the verb's terms (`effects.Verb`), the quality its tile shows (`Config.yield_of`
+over the agent's condition), and a `Standing` of `ready`, `busy`, `energy` or
 `short`. The pages' `views.labor` asks it for the tile and the playthrough for a verb it begins.
 An agent without a `Vigor` has no quote, nor an entity that is no agent, and a recipe a
 generator runs has none: it is collected, not begun.
@@ -968,9 +968,9 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `effects.zig` | the interpreter: whether an agent holds a verb, read from its `holdings.Tally` (`held`), and its terms at the run's difficulty (`verb`, `terms`, answered as a `Verb { cost, output, yield }`), a build's price (`price`), and the gates (`gatePasses`, `gatesMet`, `firstUnmet`) |
 | `holdings.zig` | what an agent holds, read from its goods: `tally`, a `Tally` (an amount per tag, with `has` and `holds`, the gate rule), null for an entity that is no agent (no `comp.Holdings`); `find` and `amount` for one good; and `total`, a stockpile, the sum of each good's amount times what one unit counts for; whether it can pay a `roster.Cost` at a scale: a stockpile short (`short`), the first item line short, by tag (`shortGood`), or neither (`affords`); a cost's item lines as a receipt (`receiptOf`) and whether a receipt names a good (`hasGood`) |
-| `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), an agent's condition and the yield step it gives (`conditionOf`, `yield_factor`), and what the body is doing, for the activity strip (`doing_label`, `is_build`) |
+| `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), an agent's condition (`conditionOf`), and what the body is doing, for the activity strip (`doing_label`) |
 | `capital.zig` | the reads of capital: the gate of a build, by its raising recipe (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`), and the first verb a good's tag opens (`opens`) |
-| `generators.zig` | the agent that holds a generator (`holderOf`), the recipe it runs (`running`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`) |
+| `generators.zig` | the agent that holds a generator (`holderOf`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`), over the recipe it runs (`comp.Generator.running`) |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std`, third-party packages and other kernel files, and nothing else of the simulation.
 
