@@ -1,7 +1,7 @@
 //! The log system: the one reader that turns events into `Log` lines. It reads the events that
-//! say what happened with the `.log` cursor and words each with the text helpers
-//! (`queries/actions.zig`) and the catalog: a good or a building by its tag's name
-//! (`actions.goodName`), what one does by its definition's `copy`, and a build by the building
+//! say what happened with the `.log` cursor and words each with its own text helpers and the
+//! catalog: a good or a building by its tag's name (`goodName`), what one does by its
+//! definition's `copy`, and a build by the building
 //! its recipe raises. It reads the event types in the order the frame writes them (a load's,
 //! then a transition's, then the handlers', then the tick's in tick order), so one agent's lines
 //! land in the order they happened. An event no line describes is not read: `GoodsChanged`,
@@ -12,10 +12,11 @@ const std = @import("std");
 const ecs = @import("../ecs.zig");
 const events = @import("../events.zig");
 const comp = @import("../components.zig");
-const actions = @import("../queries/actions.zig");
 const res_mod = @import("../res.zig");
 const roster = @import("../formats/roster.zig");
 const Id = @import("../kernel/text.zig").Id;
+const Tag = ecs.Tag;
+const Receipt = @FieldType(events.ActionDone, "receipt");
 
 /// The line every run begins with: how `RunStarted` is worded.
 const opening_line = "You wake alone. Cold. Hungry.";
@@ -54,7 +55,7 @@ pub fn log(
         // build begins silently.
         .labor => {
             var buf: [192]u8 = undefined;
-            feed.push(.normal, actions.spentText(&buf, f.energy, f.paid));
+            feed.push(.normal, spentText(&buf, f.energy, f.paid));
         },
         .build => {},
     };
@@ -65,13 +66,13 @@ pub fn log(
         if (raised(cat, f.recipe)) |building| {
             // A build names its building and what came back of it.
             feed.push(.warn, std.mem.print(&buf, "You gave up on the {s}. Salvaged {d:.0} {s}.", .{
-                actions.goodName(roster.tag_of(building)),
+                goodName(roster.tag_of(building)),
                 f.refund.total(),
-                if (lines.len > 0) actions.goodName(lines[0].good) else "units",
+                if (lines.len > 0) goodName(lines[0].good) else "units",
             }) catch "You gave up on the build.");
         } else if (lines.len > 0) {
             // Labor says what came back of its item lines.
-            feed.push(.warn, std.mem.print(&buf, "You gave up on the work. Salvaged {d:.0} {s}.", .{ f.refund.total(), actions.goodName(lines[0].good) }) catch "You gave up on the work.");
+            feed.push(.warn, std.mem.print(&buf, "You gave up on the work. Salvaged {d:.0} {s}.", .{ f.refund.total(), goodName(lines[0].good) }) catch "You gave up on the work.");
         } else {
             // Labor that paid no item line, or a recipe the roster no longer has (`actions.cancel`).
             feed.push(.warn, "You gave up on the work.");
@@ -95,7 +96,7 @@ pub fn log(
     while (read_action_done.next()) |f| switch (f.doing) {
         .labor => {
             var buf: [192]u8 = undefined;
-            feed.push(if (actions.landed(f.receipt) == 0) .dim else .normal, actions.gatheredText(&buf, f.receipt));
+            feed.push(if (landed(f.receipt) == 0) .dim else .normal, gatheredText(&buf, f.receipt));
             // The first unit of a good says what it is for, in the good's own words.
             if (f.first_good) |t| if (copyOf(cat, t)) |copy| feed.push(.good, copy);
         },
@@ -104,7 +105,7 @@ pub fn log(
                 feed.push(.good, "You built it.");
                 continue;
             };
-            const name = actions.goodName(roster.tag_of(building));
+            const name = goodName(roster.tag_of(building));
             const units: u32 = if (f.receipt.len > 0) @intFromFloat(f.receipt.slice()[0].qty) else 0;
             if (f.owned > units) {
                 // A repeat build is stock, not a second effect: count it and say so.
@@ -123,7 +124,7 @@ pub fn log(
 
     while (read_good_broke.next()) |f| {
         var buf: [64]u8 = undefined;
-        feed.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{actions.goodName(f.good)}) catch "Something of yours broke.");
+        feed.push(.warn, std.mem.print(&buf, "Your {s} broke.", .{goodName(f.good)}) catch "Something of yours broke.");
     }
 
     while (read_died.next()) |_| feed.push(.danger, "You perished, cold and starved.");
@@ -157,12 +158,64 @@ fn said(g: *const roster.GoodDef) ?[]const u8 {
     return if (copy.len > 0) copy else null;
 }
 
+// --- the labor lines ---------------------------------------------------------------------
+
+/// A good's name in a sentence: what a receipt's line names, its tag as written (`Wood`).
+fn goodName(good: Tag) []const u8 {
+    return @tagName(good);
+}
+
+/// The line labor writes as it begins: what it paid. "You spent 1.7e 1 Wood." The energy reads
+/// to a tenth and each good paid as a whole count (a fraction to a tenth, `0.5 Wood`).
+fn spentText(buf: []u8, energy: f32, paid: Receipt) []const u8 {
+    var wr = std.Io.Writer.fixed(buf);
+    wr.print("You spent {d:.1}e", .{energy}) catch {};
+    for (paid.slice()) |l| {
+        if (l.qty == @round(l.qty))
+            wr.print(" {d:.0} {s}", .{ l.qty, goodName(l.good) }) catch {}
+        else
+            wr.print(" {d:.1} {s}", .{ l.qty, goodName(l.good) }) catch {};
+    }
+    wr.writeAll(".") catch {};
+    return wr.buffered();
+}
+
+/// The line labor writes when it finishes: what landed. "You gathered 3 Berries and 2 Fish."
+/// Each amount is rounded the way the HUD displays it, and a rounded-to-zero draw reads as the
+/// miss it felt like ("You gathered nothing.").
+fn gatheredText(buf: []u8, r: Receipt) []const u8 {
+    var wr = std.Io.Writer.fixed(buf);
+    wr.writeAll("You gathered ") catch {};
+
+    const n = landed(r);
+    if (n == 0) wr.writeAll("nothing") catch {};
+    var i: usize = 0;
+    for (r.slice()) |d| {
+        const amt = @round(d.qty);
+        if (amt <= 0) continue;
+        if (i > 0) wr.writeAll(if (i + 1 == n) " and " else ", ") catch {};
+        wr.print("{d:.0} {s}", .{ amt, goodName(d.good) }) catch {};
+        i += 1;
+    }
+    wr.writeAll(".") catch {};
+    return wr.buffered();
+}
+
+/// How many of a receipt's lines the labor line names: those that round to a whole unit. None
+/// is the miss the line words as "gathered nothing".
+fn landed(r: Receipt) usize {
+    var n: usize = 0;
+    for (r.slice()) |d| if (@round(d.qty) > 0) {
+        n += 1;
+    };
+    return n;
+}
+
 // ============================ Tests ==========================================
 
 const testing = std.testing;
 const tags = @import("../tags.zig");
 const Tone = @import("../kernel/log.zig").Tone;
-const Receipt = @FieldType(events.ActionDone, "receipt");
 
 /// Recipe `id` as an event carries it.
 fn idOf(id: []const u8) Id {
@@ -348,4 +401,30 @@ test "RunStarted: the opening line, dim; ActEnded says nothing" {
     try rig.run();
     try testing.expectEqual(@as(usize, 1), rig.res.log.count);
     try expectLine(&rig, 0, .dim, "You wake alone. Cold. Hungry.");
+}
+
+test "labor's begin line names what it paid, a fraction to a tenth" {
+    var buf: [192]u8 = undefined;
+    var paid = Receipt{};
+    paid.add(.Wood, 1);
+    try testing.expectEqualStrings("You spent 1.7e 1 Wood.", spentText(&buf, 1.7, paid));
+    paid.add(.Rope, 0.5);
+    try testing.expectEqualStrings("You spent 4.0e 1 Wood 0.5 Rope.", spentText(&buf, 4, paid));
+    try testing.expectEqualStrings("You spent 1.7e.", spentText(&buf, 1.7, .{}));
+}
+
+test "labor's finish line names what landed, in line order, and a miss as nothing" {
+    var buf: [192]u8 = undefined;
+    var r = Receipt{};
+    r.add(.Berries, 2.6);
+    r.add(.Fish, 0.2); // rounds to nothing
+    try testing.expectEqualStrings("You gathered 3 Berries.", gatheredText(&buf, r));
+    r.lines[1].qty = 1.5;
+    try testing.expectEqualStrings("You gathered 3 Berries and 2 Fish.", gatheredText(&buf, r));
+    try testing.expectEqual(@as(usize, 2), landed(r));
+    r.add(.Flax, 4);
+    try testing.expectEqualStrings("You gathered 3 Berries, 2 Fish and 4 Flax.", gatheredText(&buf, r));
+    r.len = 0;
+    try testing.expectEqualStrings("You gathered nothing.", gatheredText(&buf, r));
+    try testing.expectEqual(@as(usize, 0), landed(r));
 }

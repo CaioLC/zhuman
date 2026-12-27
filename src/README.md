@@ -334,8 +334,8 @@ itself, through `events.readerAt(T, &cursor)`: `build_ui` reads `ActEnded` on
 the session's `saves_heard` (*Saves*).
 
 **The log.** `systems/log.zig` is the one reader that writes `Log`. It reads the events that say
-what happened with the `.log` cursor, in the order the frame writes the types, and words each with the text helpers
-(`queries/actions.zig`'s `spentText`, `gatheredText` and `goodName`) and the catalog (a good's
+what happened with the `.log` cursor, in the order the frame writes the types, and words each with its own text helpers
+(`spentText`, `gatheredText` and `goodName`, private to the file) and the catalog (a good's
 or a building's authored `copy`, the building a build's recipe raises). A good or a building is
 named by its tag as written (`goodName`): "RootCellar built.", "Another WireSnares. You have 2.".
 `RunStarted` is the opening line, "You wake alone. Cold. Hungry." Labor writes what it paid as it
@@ -958,7 +958,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `curtain.zig` | the act boundary: `detect_shelter` |
 | `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, putting each holding's new definition back on it, despawning one whose good is gone and stopping work on a recipe the new files lack |
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one thing outright for the template audit and fixture harnesses, a component of an agent or a part of the run, the state as a requested transition; a missing component changes nothing |
-| `log.zig` | the log system: the events that say what happened, each into its `Log` line |
+| `log.zig` | the log system: the events that say what happened, each into its `Log` line, with the text helpers that word one (`goodName`, `spentText`, `gatheredText`, `landed`) |
 | `actions.zig` | an agent's work from its beginning to its end: `begin`, which pays for the work an `ActionBegin` names, a build or labor, and starts it (`pay`, a `roster.Cost` paid in place from what the agent holds, item lines first, then each stockpile); `cancel`, which gives up the work in progress on an `ActionCancelRequest` and deposits the salvage of its item lines; and `resolve_busy`, which works the job off and finishes it, depositing labor's draw or a build's building |
 | `save.zig` | the `RunSave` and `RunLoad` handlers, `save_run` and `load_run`, and the run and the `Save` shape of `save_file.zig` between them: `capture`, the world, the run's resources and the state as a `Save`, and `apply`, a `Save` as the run; `list_slots`, the saves folder read into the slot list (`SaveSlots`) |
 
@@ -968,7 +968,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `effects.zig` | the interpreter: whether an agent holds a verb, read from its `holdings.Tally` (`held`), and its terms at the run's difficulty (`verb`, `terms`, answered as a `Verb { cost, output, yield }`), a build's price (`price`), and the gates (`gatePasses`, `gatesMet`, `firstUnmet`) |
 | `holdings.zig` | what an agent holds, read from its goods: `tally`, a `Tally` (an amount per tag, with `has` and `holds`, the gate rule), null for an entity that is no agent (no `comp.Holdings`); `find` and `amount` for one good; and `total`, a stockpile, the sum of each good's amount times what one unit counts for; whether it can pay a `roster.Cost` at a scale: a stockpile short (`short`), the first item line short, by tag (`shortGood`), or neither (`affords`); a cost's item lines as a receipt (`receiptOf`) and whether a receipt names a good (`hasGood`) |
-| `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), an agent's condition and the yield step it gives (`conditionOf`, `yield_factor`), and the text the log and the activity strip share (`doing_label`, `is_build`, `goodName`, `spentText`, `gatheredText`, `landed`) |
+| `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), an agent's condition and the yield step it gives (`conditionOf`, `yield_factor`), and what the body is doing, for the activity strip (`doing_label`, `is_build`) |
 | `capital.zig` | the reads of capital: the gate of a build, by its raising recipe (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`), and the first verb a good's tag opens (`opens`) |
 | `generators.zig` | the agent that holds a generator (`holderOf`), the recipe it runs (`running`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`) |
 | `agg.zig` | the counts over the whole world: `population`, every body not marked dead |
