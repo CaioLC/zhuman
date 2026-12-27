@@ -192,6 +192,18 @@ pub fn Query(comptime WorldPtr: type, comptime params: anytype) type {
             return buildEntry(spec, E, w, e, w.storageOf(driver_T).sparse[e].?);
         }
 
+        /// How many entities match. One fetch with no `With` or `Without` is its storage's
+        /// length; anything narrower is a walk of the driving storage.
+        pub fn count(self: @This()) u32 {
+            if (comptime spec.fetches.len == 1 and spec.withs.len == 0 and spec.withouts.len == 0) {
+                return self.world.storageOf(driver_T).len;
+            }
+            var n: u32 = 0;
+            var it = self.iter();
+            while (it.next()) |_| n += 1;
+            return n;
+        }
+
         pub const Iter = struct {
             world: WorldPtr,
             driver_idx: u32,
@@ -365,6 +377,24 @@ test "Query.get answers for one entity: its entry when it matches, null when it 
     const cw: *const TestWorld = &w;
     const chp: Query(*const TestWorld, .{test_comps.Hp}) = .{ .world = cw };
     try std.testing.expect(@TypeOf(chp.get(0)) == ?*const test_comps.Hp);
+}
+
+test "Query.count: a lone fetch counts its storage, a filter or a second fetch narrows it" {
+    var w = try sampleWorld();
+    defer w.deinit();
+    const cw: *const TestWorld = &w;
+    const expectEqual = std.testing.expectEqual;
+    try expectEqual(@as(u32, 3), (Query(*const TestWorld, .{test_comps.Pos}){ .world = cw }).count());
+    // `Entity` and a `Maybe` neither filter nor drive.
+    try expectEqual(@as(u32, 3), (Query(*const TestWorld, .{ Entity, test_comps.Pos, Maybe(test_comps.Name) }){ .world = cw }).count());
+    try expectEqual(@as(u32, 2), (Query(*const TestWorld, .{ test_comps.Pos, test_comps.Hp }){ .world = cw }).count());
+    try expectEqual(@as(u32, 2), (Query(*const TestWorld, .{ test_comps.Pos, Without(test_tags.Dead) }){ .world = cw }).count());
+    try expectEqual(@as(u32, 1), (Query(*const TestWorld, .{ test_comps.Pos, With(test_tags.Hero) }){ .world = cw }).count());
+    try expectEqual(@as(u32, 0), (Query(*const TestWorld, .{ test_comps.Name, With(test_tags.Hero) }){ .world = cw }).count());
+
+    // A removal is counted at once.
+    w.remove(1, test_comps.Pos);
+    try expectEqual(@as(u32, 2), (Query(*const TestWorld, .{test_comps.Pos}){ .world = cw }).count());
 }
 
 test "a *const World query yields *const T" {

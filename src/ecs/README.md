@@ -61,7 +61,7 @@ is not spawn order.
 ## Queries
 
 ```zig
-Query(comptime WorldPtr: type, comptime params: anytype) type        // .iter(), .get(e) → ?Entry, .Item
+Query(comptime WorldPtr: type, comptime params: anytype) type        // .iter(), .get(e) → ?Entry, .count(), .Item
 Single(comptime WorldPtr: type, comptime params: anytype) type       // .get() → Entry
 MaybeSingle(comptime WorldPtr: type, comptime params: anytype) type  // .get() → ?Entry
 getMany(world: anytype, e: Entity, comptime params: anytype) Entry(@TypeOf(world), params)
@@ -80,7 +80,9 @@ With(T)  Without(T)  Maybe(T)
 An entry is the one item alone when `params` yields one, otherwise a tuple in declaration
 order. `Query.get(e)` answers for one entity: its entry when `e` matches every fetch and filter,
 null when it does not, so an id that came from elsewhere (an event, a stored handle) is checked
-rather than trusted. `Single` panics on no match or several; `MaybeSingle` returns null on none
+rather than trusted. `Query.count()` is how many entities match: the storage's length when the
+query is one fetch with no `With` or `Without`, a walk of the driving storage otherwise.
+`Single` panics on no match or several; `MaybeSingle` returns null on none
 and panics on several. `getMany` fetches off a known entity: a missing required component
 panics, and `With`/`Without` are a compile error there, since there is no set to filter.
 

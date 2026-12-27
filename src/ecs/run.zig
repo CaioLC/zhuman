@@ -77,6 +77,8 @@ const Group = struct { name: [:0]const u8, type: type };
 fn groupsOf(comptime R: type) []const Group {
     comptime {
         const info = @typeInfo(R).@"struct";
+        // The distinct-types check below compares every pair of groups.
+        @setEvalBranchQuota(1000 + 8 * info.field_names.len * info.field_names.len);
         var out: []const Group = &.{};
         for (info.field_names, info.field_types) |name, T| {
             if (@typeInfo(T) == .@"struct") out = out ++ [_]Group{.{ .name = name, .type = T }};
