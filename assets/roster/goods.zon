@@ -495,7 +495,7 @@
         .name = "Cookpot",
         .attr = .{
             .good = true,
-            .decay = 0.01,
+            .wear = 0.01,
         },
         .effects = .{
             .on_first = "AddCookpotEffect",
