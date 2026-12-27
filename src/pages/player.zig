@@ -66,10 +66,9 @@ test "PLAYER ends on the work pace: 100% at the normal ration, the slowest pace'
     // The neutral value ink of `Food lasts 5.2d`, with no verdict.
     try std.testing.expect(last.tone == .fg and last.verdict == null);
 
-    const cfg = ha.sim.res.Config{};
-    view.pace = cfg.pace(1.0, false);
+    view.pace = ha.sim.comp.Metabolism.pace(1.0, false);
     b = try project(a, view);
-    const slowest = try std.fmt.allocPrint(a, "{d}%", .{@as(i32, @intFromFloat(@round(cfg.pace(cfg.metabolism_rate_min, true) * 100)))});
+    const slowest = try std.fmt.allocPrint(a, "{d}%", .{@as(i32, @intFromFloat(@round(ha.sim.comp.Metabolism.pace(ha.sim.comp.Metabolism.rate_min, true) * 100)))});
     try std.testing.expectEqualStrings(slowest, b.lines[2].value);
     try std.testing.expectEqualStrings("69%", b.lines[2].value);
 }

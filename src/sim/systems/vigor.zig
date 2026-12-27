@@ -23,7 +23,7 @@ const EventWriter = ecs.EventWriter;
 /// holds — no eat action, eating happens regardless; the *rate* is the agent's standing choice
 /// (`Metabolism.rate`, a bounded scalar). It eats its ration out of the food goods it holds
 /// (`eat`: the soonest-spoiling first). While the food
-/// feeds it the body regains vigor at `Config.regen(rate)` a day, clamped at `max`: a saturating
+/// feeds it the body regains vigor at `Metabolism.regen(rate)` a day, clamped at `max`: a saturating
 /// curve, so eating more restores more by ever less; **no food starves vigor down** instead, at
 /// its `Vigor.starve_per_day` × rate: the drain is proportional to the ration missed, so a body kept on a
 /// feast starves faster than one kept on scraps. This is the drain that makes `mark_dead` fire,
@@ -34,12 +34,12 @@ const EventWriter = ecs.EventWriter;
 /// change did to the body) and before `mark_dead` (starving to 0 dies the same frame).
 pub fn vigor(
     w: *const World,
-    res: Res(.{ res_mod.Time, res_mod.Config }),
+    res: Res(.{res_mod.Time}),
     ran_out: EventWriter(events.FoodRanOut),
     q: QueryMut(.{ Entity, comp.Vigor, comp.Metabolism }),
     foods: Foods,
 ) void {
-    const time: *const res_mod.Time, const cfg: *const res_mod.Config = res.get();
+    const time: *const res_mod.Time = res.get();
     const dt_days = time.dt / time.secs_per_day;
     var it = q.iter();
     while (it.next()) |entry| {
@@ -47,19 +47,19 @@ pub fn vigor(
         const food = holdings.total(w, e, comp.Food);
 
         if (food > 0) {
-            const want = met.base_rate * cfg.clampMetabolism(met.rate) * dt_days;
+            const want = met.base_rate * comp.Metabolism.clamp(met.rate) * dt_days;
             const eaten = @min(food, want);
             // Eating the last of it spends every food good to nothing, not to a rounding's crumb.
             eat(foods, e, if (eaten < food) eaten else std.math.inf(f32));
-            // The ration sets the pace of recovery (`Config.regen`); food that runs out mid-tick
+            // The ration sets the pace of recovery (`Metabolism.regen`); food that runs out mid-tick
             // restores the share of the tick it fed.
             const fed = if (want > 0) eaten / want else 0;
-            body.v = @min(body.v + cfg.regen(met.rate) * dt_days * fed, body.max);
+            body.v = @min(body.v + comp.Metabolism.regen(met.rate) * dt_days * fed, body.max);
             // Edge-triggered — once, on the frame the food runs out.
             if (eaten >= food) _ = ran_out.push(.{ .agent = e });
         } else {
             // Hunger is the ration missed: the appetite the policy sets is what the body lacks.
-            body.v = @max(0, body.v - body.starve_per_day * cfg.clampMetabolism(met.rate) * dt_days);
+            body.v = @max(0, body.v - body.starve_per_day * comp.Metabolism.clamp(met.rate) * dt_days);
         }
     }
 }
@@ -135,11 +135,11 @@ test "vigor: a body eats continuously, converting food to vigor (clamped at max)
     const met = comp.Metabolism{ .rate = 1.0 }; // the normal ration
     const eats = met.base_rate * met.rate / 10; // what a tick eats
     // Room for a tick and a half of recovery.
-    const e = bodyOf(&w, &res.catalog, .{ .v = 5, .max = 5 + res.config.regen(met.rate) * 0.15 }, met, eats * 1.5);
+    const e = bodyOf(&w, &res.catalog, .{ .v = 5, .max = 5 + comp.Metabolism.regen(met.rate) * 0.15 }, met, eats * 1.5);
 
     ecs.run(&w, &res, vigor);
     try std.testing.expectApproxEqAbs(eats * 0.5, foodOf(&w, e), 1e-5);
-    try std.testing.expectApproxEqAbs(5 + res.config.regen(met.rate) / 10, w.get(e, comp.Vigor).?.v, 1e-4);
+    try std.testing.expectApproxEqAbs(5 + comp.Metabolism.regen(met.rate) / 10, w.get(e, comp.Vigor).?.v, 1e-4);
     try std.testing.expectEqual(@as(usize, 0), res.events.len(events.FoodRanOut));
 
     // The food covers half of the next tick: half its recovery, which reaches the ceiling.
@@ -175,8 +175,8 @@ test "vigor: the food restores the share of a tick it fed, and more food by ever
             return wld.get(e, comp.Vigor).?.v - 1;
         }
     }.of;
-    try std.testing.expectApproxEqAbs(res.config.regen(1.0) / 4 / 3, gain(&w, short), 1e-4);
-    try std.testing.expectApproxEqAbs(res.config.regen(1.0) / 4, gain(&w, normal), 1e-4);
+    try std.testing.expectApproxEqAbs(comp.Metabolism.regen(1.0) / 4 / 3, gain(&w, short), 1e-4);
+    try std.testing.expectApproxEqAbs(comp.Metabolism.regen(1.0) / 4, gain(&w, normal), 1e-4);
     // Twice the food each step, less added each time.
     try std.testing.expect(gain(&w, meager) < gain(&w, normal) and gain(&w, normal) < gain(&w, feast));
     try std.testing.expect(gain(&w, feast) - gain(&w, normal) < gain(&w, normal) - gain(&w, meager));
@@ -289,4 +289,17 @@ test "vigor: a body starves at its own rate" {
     ecs.run(&w, &res, vigor);
     try std.testing.expectEqual(@as(f32, 9), w.get(hardy, comp.Vigor).?.v);
     try std.testing.expectEqual(@as(f32, 4), w.get(frail, comp.Vigor).?.v);
+}
+
+test "Metabolism.regen saturates: the normal ration regains its share of full speed and each further ration less" {
+    const full = comp.Metabolism.regen_full_per_day;
+    const left = 1.0 - comp.Metabolism.regen_at_normal; // the share of full speed the normal ration leaves
+    try std.testing.expectApproxEqAbs(comp.Metabolism.regen_at_normal * full, comp.Metabolism.regen(1.0), 1e-4);
+    try std.testing.expectApproxEqAbs((1.0 - @sqrt(left)) * full, comp.Metabolism.regen(0.5), 1e-4);
+    try std.testing.expectApproxEqAbs((1.0 - left * left) * full, comp.Metabolism.regen(2.0), 1e-4);
+    // Decreasing marginal returns: the second half-ration adds less than the first, and the
+    // top of the band is short of full speed by a hair.
+    try std.testing.expect(comp.Metabolism.regen(1.0) - comp.Metabolism.regen(0.5) < comp.Metabolism.regen(0.5));
+    try std.testing.expect(comp.Metabolism.regen(comp.Metabolism.rate_max) < full);
+    try std.testing.expect(comp.Metabolism.regen(comp.Metabolism.rate_max) > 0.99 * full);
 }

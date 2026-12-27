@@ -383,7 +383,7 @@ pub fn build_list(parent: El, world: *const World, e: Entity, id: []const u8, sh
     }
 
     // The pace the body works at, worked out once for every row.
-    const pace: f32 = if (views.outlook(world, ctx.res, e)) |o| o.pace else 1;
+    const pace: f32 = if (views.outlook(world, e)) |o| o.pace else 1;
     for (entries) |ent| {
         // Keyed by the recipe's id, not its sorted position, so a row's focus and state follow
         // the recipe through a re-sort or a filter change.
@@ -431,7 +431,7 @@ pub fn milestone_goal(parent: El, world: *const World, e: Entity, id: []const u8
     const settled = state == .building;
 
     // The pace the body works at: the days a build takes and has left are its hours at it.
-    const pace: f32 = (if (views.outlook(world, ctx.res, e)) |o| o.pace else 1);
+    const pace: f32 = (if (views.outlook(world, e)) |o| o.pace else 1);
     var cbuf: [64]u8 = undefined;
     const cost_txt = costText(&cbuf, price, pace);
 

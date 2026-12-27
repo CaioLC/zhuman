@@ -21,11 +21,11 @@ const Catalog = roster.Catalog;
 
 pub fn poke(
     w: *World,
-    res: ecs.Res(.{ Catalog, res_mod.Config }),
+    res: ecs.Res(.{Catalog}),
     res_mut: ecs.ResMut(.{ res_mod.Time, res_mod.Log, States }),
     debug_pokes: ecs.EventReader(events.DebugPoke, .debug),
 ) void {
-    const cat: *const Catalog, const cfg: *const res_mod.Config = res.get();
+    const cat: *const Catalog = res.get();
     const time: *res_mod.Time, const log: *res_mod.Log, const states: *States = res_mut.get();
     while (debug_pokes.next()) |it| switch (it.what) {
         .vigor => |v| if (w.get(it.agent, comp.Vigor)) |vigor| {
@@ -36,7 +36,7 @@ pub fn poke(
             w.remove(it.agent, comp.Condition);
         },
         .rate => |r| if (w.get(it.agent, comp.Metabolism)) |met| {
-            met.rate = cfg.clampMetabolism(r);
+            met.rate = comp.Metabolism.clamp(r);
         },
         .good => |g| if (w.has(it.agent, comp.Holdings)) {
             // Its entity for the good, kept at zero once spent, or a new one from the definition.
@@ -128,7 +128,7 @@ test "a poke sets the named component, the rate clamped into the band, and a gen
     ecs.run(&w, &res, poke);
     try testing.expectEqual(comp.Vigor{ .v = 14.4, .max = 15 }, w.get(e, comp.Vigor).?.*);
     try testing.expect(!w.has(e, comp.Condition)); // off, for the `condition` system to give again
-    try testing.expectEqual(res.config.metabolism_rate_max, w.get(e, comp.Metabolism).?.rate);
+    try testing.expectEqual(comp.Metabolism.rate_max, w.get(e, comp.Metabolism).?.rate);
     try testing.expectEqual(@as(f32, 3), holdings.amount(&w, e, .Sandals));
     try testing.expectEqual(@as(f32, 1), holdings.amount(&w, e, .Shack)); // a building is a good
     try testing.expect(w.has(holdings.find(&w, e, .Shack).?, tags.Building)); // spawned from its definition

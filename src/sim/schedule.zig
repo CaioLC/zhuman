@@ -535,6 +535,6 @@ test "a cancelled build's salvage lands the tick after the cancel" {
     try testing.expect(!w.has(e, comp.Busy));
     try testing.expectEqual(@as(f32, 0), held.amount(&w, e, .Plank)); // on the way
     tick(&w, &res);
-    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, held.amount(&w, e, .Plank), 1e-5);
+    try testing.expectApproxEqAbs(@as(f32, 2), held.amount(&w, e, .Plank), 1e-5); // half of the four it paid (`actions.cancel`)
     try testing.expectEqual(@as(f32, 0), held.amount(&w, e, .SawPit));
 }

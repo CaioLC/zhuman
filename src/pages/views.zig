@@ -24,7 +24,6 @@ const generators = ha.sim.queries.generators;
 const World = ha.sim.ecs.World;
 const Entity = ha.sim.ecs.Entity;
 const Catalog = roster.Catalog;
-const Config = res_mod.Config;
 const Resources = res_mod.Resources;
 
 /// The body's outlook at the current eating rate, from the vigor, the food held and the
@@ -47,15 +46,15 @@ pub const Outlook = struct {
     /// Days of food at the current rate; `0` when none is held.
     food_days: f32 = 0,
     recovery: Recovery = .no_food,
-    /// The pace the body works at on its current ration (`Config.pace`), `1.0` at normal: a
+    /// The pace the body works at on its current ration (`Metabolism.pace`), `1.0` at normal: a
     /// job's authored hours divided by it are the hours the job takes now.
     pace: f32 = 1,
 
     /// Agent `e`'s outlook, or null when it has no vigor or metabolism. It reads the same terms
     /// the metabolism loop applies, the food held (`holdings.total`) and the rate made legal
-    /// through `Config.clampMetabolism` as the `vigor` system makes it, so the projection cannot
-    /// disagree with what happens; `pace` is the body's on that ration (`Config.pace`).
-    pub fn of(w: *const World, cfg: *const Config, e: Entity) ?Outlook {
+    /// through `Metabolism.clamp` as the `vigor` system makes it, so the projection cannot
+    /// disagree with what happens; `pace` is the body's on that ration (`Metabolism.pace`).
+    pub fn of(w: *const World, e: Entity) ?Outlook {
         const vigor = w.get(e, comp.Vigor) orelse return null;
         const met = w.get(e, comp.Metabolism) orelse return null;
         const food = ha.sim.queries.holdings.total(w, e, comp.Food);
@@ -64,10 +63,10 @@ pub const Outlook = struct {
             .vigor = vigor.v,
             .vigor_max = vigor.max,
             .base_rate = met.base_rate,
-            .rate = cfg.clampMetabolism(met.rate),
-            .regen_per_day = cfg.regen(met.rate),
+            .rate = comp.Metabolism.clamp(met.rate),
+            .regen_per_day = comp.Metabolism.regen(met.rate),
         });
-        out.pace = cfg.pace(met.rate, food > 0);
+        out.pace = comp.Metabolism.pace(met.rate, food > 0);
         return out;
     }
 
@@ -78,7 +77,7 @@ pub const Outlook = struct {
         vigor_max: f32,
         base_rate: f32,
         rate: f32,
-        /// Vigor regained per day while fed at this rate (`Config.regen`).
+        /// Vigor regained per day while fed at this rate (`Metabolism.regen`).
         regen_per_day: f32,
     };
 
@@ -125,16 +124,16 @@ pub fn condition(w: *const World, e: Entity) ?comp.Condition {
     return actions.conditionOf(w, e);
 }
 
-/// Agent `e`'s outlook at the run's config (`Outlook.of`).
-pub fn outlook(w: *const World, res: *const Resources, e: Entity) ?Outlook {
-    return Outlook.of(w, &res.config, e);
+/// Agent `e`'s outlook (`Outlook.of`).
+pub fn outlook(w: *const World, e: Entity) ?Outlook {
+    return Outlook.of(w, e);
 }
 
-/// What verb `r` by hand would answer for agent `e` right now, at the run's config and difficulty
-/// (`actions.quote`): its terms, its standing and the quality a begin would lock. Null when the
+/// What verb `r` by hand would answer for agent `e` right now, at the run's difficulty
+/// (`actions.quote`): its terms and its standing. Null when the
 /// agent does not hold it, or it is a generator's or a building's recipe.
 pub fn labor(w: *const World, res: *const Resources, e: Entity, r: *const roster.Recipe) ?actions.Quote {
-    return actions.quote(w, e, &res.catalog, res.config, res.settings.difficulty, r);
+    return actions.quote(w, e, &res.catalog, res.settings.difficulty, r);
 }
 
 /// What raising a building with recipe `r` would answer for agent `e` right now, at the run's
@@ -205,13 +204,12 @@ test "partial: too little food to reach full ⇒ partial with restored vigor" {
 }
 
 test "rate min/max shift food_days and recovery time monotonically" {
-    const cfg = res_mod.Config{};
     var lo = base_in;
     lo.rate = 0.5;
-    lo.regen_per_day = cfg.regen(0.5);
+    lo.regen_per_day = comp.Metabolism.regen(0.5);
     var hi = base_in;
     hi.rate = 2.0;
-    hi.regen_per_day = cfg.regen(2.0);
+    hi.regen_per_day = comp.Metabolism.regen(2.0);
     // Ration (0.5) stretches the food; feast (2.0) shortens it.
     try testing.expect(Outlook.project(lo).food_days > Outlook.project(base_in).food_days);
     try testing.expect(Outlook.project(hi).food_days < Outlook.project(base_in).food_days);
@@ -239,15 +237,15 @@ test "an outlook projects the food held at the clamped rate" {
     const food = ha.sim.queries.holdings.total(&w, e, comp.Food);
     try testing.expect(food > 0);
 
-    const once = Outlook.of(&w, &res.config, e).?;
-    const top = res.config.metabolism_rate_max;
+    const once = Outlook.of(&w, e).?;
+    const top = comp.Metabolism.rate_max;
     const days = food / ((comp.Metabolism{}).base_rate * top); // the food at the top of the band
     try testing.expectApproxEqAbs(days, once.food_days, 1e-4);
     // What the projection says is what that window restores at the clamped rate's recovery.
-    const restores = res.config.regen(top) * days;
+    const restores = comp.Metabolism.regen(top) * days;
     switch (once.recovery) {
         .partial => |r| try testing.expectApproxEqAbs(restores, r.restored, 1e-4),
-        .recovering => |r| try testing.expectApproxEqAbs(5.0 / res.config.regen(top), r.days, 1e-4),
+        .recovering => |r| try testing.expectApproxEqAbs(5.0 / comp.Metabolism.regen(top), r.days, 1e-4),
         else => try testing.expect(false),
     }
 }
@@ -269,7 +267,7 @@ test "labor, build and generator are the queries' answers at the run's difficult
     w.add(bed, comp.GeneratorRun{ .mode = .on, .progress = 1e9 });
 
     for (cat.recipes) |*r| {
-        const want = actions.quote(&w, e, cat, res.config, .harsh, r);
+        const want = actions.quote(&w, e, cat, .harsh, r);
         const got = labor(&w, &res, e, r);
         try testing.expectEqual(want == null, got == null);
         if (want) |v| {

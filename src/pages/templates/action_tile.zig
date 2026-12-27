@@ -341,8 +341,8 @@ pub fn hideControl(corner: El, name: []const u8, hide: Hide) bool {
 }
 
 /// A tile for one verb by hand, keyed by its recipe's id: formats the price and the band from
-/// `q`, the verb's answer (`views.labor`, `actions.quote`: its terms, its standing and the quality
-/// a begin would lock), and its duration at `pace`, the pace the agent's body works at
+/// `q`, the verb's answer (`views.labor`, `actions.quote`: its terms and its standing), and its
+/// duration at `pace`, the pace the agent's body works at
 /// (`views.Outlook.pace`); the caller works both out once for every tile it builds. Reports the
 /// affordability-gated click; the caller places it and writes the event — a template never
 /// takes a domain operation as a parameter.
@@ -380,7 +380,7 @@ pub fn action_tile(
     // threshold) — the promise is exactly what a click right now would pay. It names the good
     // the verb yields most (`+1–2 Berries`).
     var ybuf: [48]u8 = undefined;
-    const yield = info.yieldOf(&ybuf, &q.verb, q.quality);
+    const yield = info.yieldOf(&ybuf, &q.verb);
 
     return try tile(parent, recipe.id, recipe.name, null, cost_txt, duration_txt, yield.kind, yield.text, can, progress, hide);
 }

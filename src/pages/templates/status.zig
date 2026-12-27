@@ -98,7 +98,7 @@ fn playerPanel(parent: El, world: *const World, e: Entity, b: Player, col_w: f32
         .w = .{ .pct_of_parent = 1.0 }, .h = .fit_children, .flow = .{ .dir = .column }, .margin = .{ .before = line_gap },
     }, .{});
     if (world.get(e, comp.Metabolism)) |met| {
-        const band = eating_mod.Range.of(ctx.res.config);
+        const band: eating_mod.Range = .{ .min = ha.sim.comp.Metabolism.rate_min, .max = ha.sim.comp.Metabolism.rate_max };
         const value = try eating_policy_mod.eating_policy(slot, "eating_policy", eating_mod.valueFromRate(met.rate, band), true);
         const rate = eating_mod.rate(value, band);
         if (rate != met.rate) _ = ctx.res.events.writer(ha.sim.events.RationSet).push(.{ .agent = e, .rate = rate });

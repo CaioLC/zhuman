@@ -130,14 +130,14 @@ fn foodPerEnergy(cat: *const Catalog, d: res_mod.Difficulty, kit: Kit) f32 {
 }
 
 /// The ration at which one more unit of food stops paying for the energy it takes to get, for
-/// food that costs `1 / food_per_energy`: where the recovery curve's slope (`Config.regen`)
+/// food that costs `1 / food_per_energy`: where the recovery curve's slope (`Metabolism.regen`)
 /// meets that price.
-fn rationFor(cfg: *const res_mod.Config, base_rate: f32, food_per_energy: f32) f32 {
-    const k = -@log(1.0 - cfg.regen_at_normal);
-    const slope_at_zero = cfg.regen_full_per_day * k; // vigor a day per unit of ration
+fn rationFor(base_rate: f32, food_per_energy: f32) f32 {
+    const k = -@log(1.0 - comp.Metabolism.regen_at_normal);
+    const slope_at_zero = comp.Metabolism.regen_full_per_day * k; // vigor a day per unit of ration
     const price = base_rate / food_per_energy; // energy a day per unit of ration
-    if (slope_at_zero <= price) return cfg.metabolism_rate_min;
-    return std.math.clamp(@log(slope_at_zero / price) / k, cfg.metabolism_rate_min, ration_cap);
+    if (slope_at_zero <= price) return comp.Metabolism.rate_min;
+    return std.math.clamp(@log(slope_at_zero / price) / k, comp.Metabolism.rate_min, ration_cap);
 }
 
 /// One decision, between two ticks, written as the events a page writes. It asks the gates
@@ -155,8 +155,8 @@ fn decide(w: *const World, res: *Resources, e: Entity) void {
 
     // Eat what the food's price supports; with next to nothing in the larder, the meagerest
     // ration starves slowest.
-    const ration = rationFor(&res.config, met.base_rate, foodPerEnergy(cat, d, kit));
-    const rate: f32 = if (food < 0.5) res.config.metabolism_rate_min else ration;
+    const ration = rationFor(met.base_rate, foodPerEnergy(cat, d, kit));
+    const rate: f32 = if (food < 0.5) comp.Metabolism.rate_min else ration;
     if (met.rate != rate) push(res, events.RationSet{ .agent = e, .rate = rate });
     const eats_a_day = met.base_rate * rate;
 
@@ -180,7 +180,7 @@ fn decide(w: *const World, res: *Resources, e: Entity) void {
     const roof = effects.price(shelter, d);
     // What the roof asks of the larder: what its build's hours eat, what a rest to the vigor its
     // energy asks eats at this ration's recovery, and a margin.
-    const rest_days = @max(0, roof.energy - vigor.v) / res.config.regen(rate);
+    const rest_days = @max(0, roof.energy - vigor.v) / comp.Metabolism.regen(rate);
     const roof_larder = (roof.hours / 24 + rest_days) * eats_a_day + shelter_margin;
 
     // The Shack makes the next good beside the body's work.
@@ -244,11 +244,11 @@ fn tend(w: *const World, res: *Resources, e: Entity, r: *const Recipe) bool {
 /// lock a full yield (or the larder is empty, when foraging cannot wait).
 fn begin(w: *const World, res: *Resources, e: Entity, id: []const u8) void {
     const r = roster.find_recipe(&res.catalog, id).?;
-    const v = actions.quote(w, e, &res.catalog, res.config, res.settings.difficulty, r) orelse return;
+    const v = actions.quote(w, e, &res.catalog, res.settings.difficulty, r) orelse return;
     if (!v.ready()) return;
     const vigor = w.get(e, comp.Vigor).?;
     const starving = holdings.total(w, e, comp.Food) < 0.5;
-    if (!starving and vigor.v < res.config.weary_frac * vigor.max) return;
+    if (!starving and actions.conditionOf(w, e) != .well) return;
     // And with vigor to spare after the work is paid: a body worked to its last breath dies of
     // the first missed meal.
     if (!starving and vigor.v - v.verb.cost.energy < vigor_reserve) return;
@@ -374,13 +374,12 @@ test "the policy plays Act I on every seed and reports the day it stands the she
 }
 
 test "the ration a policy eats rises with how cheaply its food comes" {
-    const cfg = res_mod.Config{};
     const base = (comp.Metabolism{}).base_rate;
-    const dear = rationFor(&cfg, base, 1.0);
-    const cheap = rationFor(&cfg, base, 2.5);
-    const cheaper = rationFor(&cfg, base, 5.0);
+    const dear = rationFor(base, 1.0);
+    const cheap = rationFor(base, 2.5);
+    const cheaper = rationFor(base, 5.0);
     try std.testing.expect(dear < cheap and cheap < cheaper);
-    try std.testing.expect(dear >= cfg.metabolism_rate_min and cheaper <= ration_cap);
+    try std.testing.expect(dear >= comp.Metabolism.rate_min and cheaper <= ration_cap);
     // Food that costs more energy than it can ever restore is worth the least a body eats.
-    try std.testing.expectEqual(cfg.metabolism_rate_min, rationFor(&cfg, base, 0.01));
+    try std.testing.expectEqual(comp.Metabolism.rate_min, rationFor(base, 0.01));
 }

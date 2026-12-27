@@ -71,7 +71,7 @@ pub fn generatorTile(parent: El, world: *const World, e: Entity, def: *const ros
     var duration_buf: [12]u8 = undefined;
     var yield_buf: [48]u8 = undefined;
     const duration = std.mem.print(&duration_buf, "{d:.0}h", .{terms.cost.hours}) catch "?";
-    const yield = info.yieldOf(&yield_buf, &terms, 1);
+    const yield = info.yieldOf(&yield_buf, &terms);
     const progress: ?f32 = if (r.standing == .charging) views.cycleFraction(r) else null;
     const tile = try action_tile.tile(
         parent,

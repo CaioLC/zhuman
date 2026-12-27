@@ -7,7 +7,7 @@
 //! Contract (exact, from the prototype):
 //!   - **rate** is two exponential halves that meet at normal, `1.0×` at `50`: the lower half
 //!     climbs from the range's minimum, the upper to its maximum. The range is the caller's
-//!     (`Range.of` reads it from the sim's `Config`), so the numbers live there. The lower half
+//!     (a ration's band, `comp.Metabolism.rate_min` and `rate_max`), so the numbers live there. The lower half
 //!     is a ration; the upper half is a feast, steep on purpose.
 //!   - **word** thresholds on the slider value: `≤12 meager`, `≤28 lean`, `≤44 modest`,
 //!     `≤58 normal`, `≤72 hearty`, `≤88 generous`, otherwise `lavish`.
@@ -19,10 +19,6 @@ pub const Range = struct {
     min: f32,
     max: f32,
 
-    /// The range a config owns: its `metabolism_rate_min` and `metabolism_rate_max`.
-    pub fn of(cfg: anytype) Range {
-        return .{ .min = cfg.metabolism_rate_min, .max = cfg.metabolism_rate_max };
-    }
 };
 
 /// The eating rate for a slider value in `0..100`: geometric from `band.min` to `1.0×` up to
@@ -76,12 +72,6 @@ test "rate: the range's ends in two halves, 1.0x at the midpoint" {
     try std.testing.expectApproxEqAbs(@as(f32, 0.25), rate(0, wide), 1e-4);
     try std.testing.expectApproxEqAbs(@as(f32, 1.0), rate(50, wide), 1e-3);
     try std.testing.expectApproxEqAbs(@as(f32, 20), rate(100, wide), 1e-3);
-}
-
-test "Range.of reads the ends from a config" {
-    const band = Range.of(.{ .metabolism_rate_min = @as(f32, 0.5), .metabolism_rate_max = @as(f32, 3) });
-    try std.testing.expectEqual(@as(f32, 0.5), band.min);
-    try std.testing.expectEqual(@as(f32, 3), band.max);
 }
 
 test "word thresholds partition the 0..100 range exactly" {

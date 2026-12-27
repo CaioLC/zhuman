@@ -31,6 +31,13 @@ const hours_to_secs = @import("../kernel/time.zig").hours_to_secs;
 
 const Receipt = @FieldType(events.ActionDone, "receipt");
 
+/// Share of cancelled work's item lines that comes back, labor's or a build's (`cancel`). Flat,
+/// not prorated by how far the work got: the cost is paid in full at the begin and nothing
+/// draws it down over time, so a time-proportional refund would imply a consumption schedule
+/// the sim doesn't run. What it means is salvage. The stockpiles, the energy and the hours are
+/// gone: which goods paid a stockpile was the payment's choice, and nothing keeps which.
+const cancel_refund: f32 = 0.5;
+
 /// Begin the work each `ActionBegin` names: labor, or a build when the recipe raises a building
 /// (`roster.raises`). It needs an agent with a body and no work in progress, a recipe the roster
 /// has that no generator runs, every gate passing, and the price at the run's difficulty payable:
@@ -150,7 +157,7 @@ fn spend(w: *World, e: Entity, cat: *const roster.Catalog, comptime C: type, amo
 }
 
 /// Give up the work in progress of each `ActionCancelRequest`'s agent, labor or a build: free the
-/// body, deposit `Config.cancel_refund` of the item lines of the recipe's cost at the run's
+/// body, deposit `cancel_refund` of the item lines of the recipe's cost at the run's
 /// difficulty now (a verb's terms, a build's price), and write `ActionCancelConfirmed` with what
 /// comes back. No stockpile comes back, since which goods paid it was the payment's choice, and
 /// the energy and every hour already spent are gone: this is an exit, not an undo. The refund is
@@ -160,13 +167,13 @@ fn spend(w: *World, e: Entity, cat: *const roster.Catalog, comptime C: type, amo
 pub fn cancel(
     w: *World,
     q: Query(.{comp.Busy}),
-    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Settings }),
+    res: Res(.{ roster.Catalog, res_mod.Settings }),
     read_action_cancel: world.EventReader(events.ActionCancelRequest, .actions),
     write_action_cancelled: world.EventWriter(events.ActionCancelConfirmed),
     write_deposit: world.EventWriter(events.Deposit),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const settings: *const res_mod.Settings = res.get();
+    const cat: *const roster.Catalog, const settings: *const res_mod.Settings = res.get();
     while (read_action_cancel.next()) |it| {
         const e = it.entity;
         const doing = (q.get(e) orelse continue).doing;
@@ -178,7 +185,7 @@ pub fn cancel(
                 .labor => effects.terms(r, settings.difficulty).cost,
                 .build => effects.price(r, settings.difficulty),
             };
-            break :blk holdings.receiptOf(cat, &cost, cfg.cancel_refund);
+            break :blk holdings.receiptOf(cat, &cost, cancel_refund);
         } else Receipt{};
         w.remove(e, comp.Busy);
         for (refund.slice()) |line| _ = write_deposit.push(.{ .holder = e, .good = line.good, .amount = line.qty });
@@ -187,7 +194,7 @@ pub fn cancel(
     }
 }
 
-/// Work off every work in progress, at the pace the body's eating keeps (`Config.pace`: the hours
+/// Work off every work in progress, at the pace the body's eating keeps (`Metabolism.pace`: the hours
 /// a job is authored at are its hours at the normal ration, and a body with no metabolism works
 /// at that pace), and finish the ones whose time is up: drop the `Busy`, deposit what the work
 /// yields and write `ActionDone` with the receipt. A good on its way is a `GoodsChanged`.
@@ -203,20 +210,20 @@ pub fn cancel(
 pub fn resolve_busy(
     w: *World,
     q: QueryMut(.{ Entity, comp.Busy, Maybe(comp.Metabolism) }),
-    res: Res(.{ roster.Catalog, res_mod.Config, res_mod.Time, res_mod.Settings }),
+    res: Res(.{ roster.Catalog, res_mod.Time, res_mod.Settings }),
     res_mut: ResMut(.{res_mod.Random}),
     write_action_done: world.EventWriter(events.ActionDone),
     write_deposit: world.EventWriter(events.Deposit),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const cfg: *const res_mod.Config, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
+    const cat: *const roster.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
     const chance: *res_mod.Random = res_mut.get();
     var done: [world.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
     var it = q.iter();
     while (it.next()) |entry| {
         const e: Entity, const b: *comp.Busy, const met: ?*comp.Metabolism = entry;
-        const pace = if (met) |m| cfg.pace(m.rate, holdings.total(w, e, comp.Food) > 0) else 1;
+        const pace = if (met) |m| comp.Metabolism.pace(m.rate, holdings.total(w, e, comp.Food) > 0) else 1;
         b.remaining -= time.dt * pace;
         if (b.remaining <= 0) {
             done[n] = e;
@@ -400,7 +407,7 @@ test "resolve_busy works a job off at the pace the body's ration keeps" {
     res.time.dt = total / 2; // half the job at the normal pace
     const job = comp.Busy{ .doing = .{ .labor = Id.of("forage").? }, .total = total, .remaining = total };
     const normal = w.spawn(.{ job, comp.Metabolism{ .rate = 1.0 } });
-    const meager = w.spawn(.{ job, comp.Metabolism{ .rate = res.config.metabolism_rate_min } });
+    const meager = w.spawn(.{ job, comp.Metabolism{ .rate = comp.Metabolism.rate_min } });
     const feast = w.spawn(.{ job, comp.Metabolism{ .rate = 2.0 } });
     for ([_]Entity{ normal, meager, feast }) |fed| _ = roster.spawn_good(&w, &res.catalog, tag.Corn, fed, 50);
     const unfed = w.spawn(.{ job, comp.Metabolism{ .rate = 2.0 } });
@@ -414,13 +421,13 @@ test "resolve_busy works a job off at the pace the body's ration keeps" {
     }.of;
     try testing.expectApproxEqAbs(total / 2, left(&w, normal), 1e-3);
     try testing.expectApproxEqAbs(total / 2, left(&w, bodiless), 1e-3);
-    const slowest = res.config.pace(res.config.metabolism_rate_min, true);
+    const slowest = comp.Metabolism.pace(comp.Metabolism.rate_min, true);
     try testing.expectApproxEqAbs(total - total / 2 * slowest, left(&w, meager), 1e-3);
     try testing.expectEqual(left(&w, meager), left(&w, unfed)); // a feast with nothing to eat is the slowest pace
     try testing.expect(left(&w, feast) < left(&w, normal) and left(&w, normal) < left(&w, meager));
 }
 
-test "quote: not held, then short, ready, energy, weary quality, busy" {
+test "quote: not held, then short, ready, energy, busy" {
     var w = try World.init(std.testing.allocator);
     defer w.deinit();
     var res = try test_res();
@@ -428,21 +435,17 @@ test "quote: not held, then short, ready, energy, weary quality, busy" {
     const cat = &res.catalog;
     const e = spawn_agent(&w, &res, 10, 0);
     const fish = roster.find_recipe(cat, "go_fish").?;
-    try testing.expect(actions.quote(&w, e, cat, res.config, .temperate, fish) == null); // no rod
+    try testing.expect(actions.quote(&w, e, cat, .temperate, fish) == null); // no rod
     _ = roster.spawn_good(&w, cat, tag.FishingRod, e, 1);
-    const q = actions.quote(&w, e, cat, res.config, .temperate, fish).?;
+    const q = actions.quote(&w, e, cat, .temperate, fish).?;
     try testing.expectEqual(actions.Standing.short, q.standing); // the bait
-    try testing.expectEqual(@as(f32, 1.0), q.quality);
 
     _ = roster.spawn_good(&w, cat, tag.Wood, e, 0.2); // exactly the bait — spendable to 0
-    try testing.expect(actions.quote(&w, e, cat, res.config, .temperate, fish).?.ready());
+    try testing.expect(actions.quote(&w, e, cat, .temperate, fish).?.ready());
     w.get(e, comp.Vigor).?.v = 3.0; // exactly the price — strict gate refuses
-    try testing.expectEqual(actions.Standing.energy, actions.quote(&w, e, cat, res.config, .temperate, fish).?.standing);
-    w.get(e, comp.Vigor).?.v = 3.4; // 34%: weary once `condition` has run, so the quality drops a step
-    w.add(e, comp.Condition.weary);
-    try testing.expectEqual(res.config.weary_yield, actions.quote(&w, e, cat, res.config, .temperate, fish).?.quality);
+    try testing.expectEqual(actions.Standing.energy, actions.quote(&w, e, cat, .temperate, fish).?.standing);
     w.add(e, comp.Busy{ .doing = .{ .labor = roster.id_of(fish) }, .total = 1, .remaining = 1 });
-    try testing.expectEqual(actions.Standing.busy, actions.quote(&w, e, cat, res.config, .temperate, fish).?.standing);
+    try testing.expectEqual(actions.Standing.busy, actions.quote(&w, e, cat, .temperate, fish).?.standing);
 }
 
 test "begin refuses when energy would hit zero, leaving no trace" {
@@ -572,7 +575,7 @@ test "cancel salvages half a build's item lines, frees the body, and raises noth
     cancelAs(&w, &res, e);
     try testing.expect(!w.has(e, comp.Busy)); // the body is free again
     try testing.expectEqual(@as(f32, 0), deposited(&res, e, .SawPit)); // and owns nothing for the trouble
-    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, deposited(&res, e, .Plank), 1e-5);
+    try testing.expectApproxEqAbs(4 * cancel_refund, deposited(&res, e, .Plank), 1e-5);
     try testing.expectEqual(@as(f32, 0), deposited(&res, e, .Wood)); // a stockpile is not given back
     const back = only(&res, events.ActionCancelConfirmed).?;
     try testing.expect(back.recipe.is("make_saw_pit"));
@@ -599,7 +602,7 @@ test "cancel frees a body at labor and salvages its item lines; an idle body is 
     try testing.expectEqual(@as(f32, 0), holdings.amount(&w, e, .Corn));
     cancelAs(&w, &res, e);
     try testing.expect(!w.has(e, comp.Busy));
-    try testing.expectApproxEqAbs(4 * res.config.cancel_refund, deposited(&res, e, .Corn), 1e-5);
+    try testing.expectApproxEqAbs(4 * cancel_refund, deposited(&res, e, .Corn), 1e-5);
     try testing.expectEqual(@as(f32, 0), deposited(&res, e, .Flour)); // nothing was made
     try testing.expect(only(&res, events.ActionCancelConfirmed).?.recipe.is("make_flour"));
 }
@@ -863,4 +866,18 @@ test "a cost's item lines are paid first, then its stockpile from what is left" 
     try testing.expectEqual(Tag.Plank, paid.slice()[1].good); // then the material, the most per unit
     try testing.expectApproxEqAbs(@as(f32, 0.5), paid.slice()[1].qty, 1e-5);
     try testing.expectApproxEqAbs(@as(f32, 0.5), holdings.amount(&w, e, .Plank), 1e-5);
+}
+
+test "Metabolism.pace: the normal ration keeps the pace, a meager or unfed body the slowest, a feast a little more" {
+    try std.testing.expectApproxEqAbs(@as(f32, 1.0), comp.Metabolism.pace(1.0, true), 1e-5);
+    const slowest = comp.Metabolism.pace(comp.Metabolism.rate_min, true);
+    try std.testing.expect(slowest < 1.0 and slowest > 0);
+    try std.testing.expectEqual(slowest, comp.Metabolism.pace(1.0, false)); // unfed
+    try std.testing.expectEqual(slowest, comp.Metabolism.pace(0.01, true)); // below the band
+    // More food, more pace, by ever less, and never past what full speed is of normal.
+    const feast = comp.Metabolism.pace(2.0, true);
+    const top = comp.Metabolism.pace(comp.Metabolism.rate_max, true);
+    try std.testing.expect(feast > 1.0 and top > feast);
+    try std.testing.expect(feast - 1.0 < 1.0 - slowest);
+    try std.testing.expect(top < 1.0 / comp.Metabolism.regen_at_normal);
 }

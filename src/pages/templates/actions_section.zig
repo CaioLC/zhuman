@@ -248,12 +248,12 @@ const ActionRow = struct {
 /// verbs it holds, each with its answer (`actions.quote`), in authored order, then the generators
 /// it holds in authored order, each with where it stands (`generators.quote`), on the terms of the
 /// recipe it runs, or `empty` when it runs none. Pure over world and catalog.
-pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, cfg: res_mod.Config, secs_per_day: f32, d: res_mod.Difficulty, shelf: Shelf, buf: []Entry) []Entry {
+pub fn held(world: *const World, e: Entity, cat: *const roster.Catalog, secs_per_day: f32, d: res_mod.Difficulty, shelf: Shelf, buf: []Entry) []Entry {
     var n: usize = 0;
     for (cat.recipes) |*r| {
         if (!shelf.holds(cat, r)) continue;
         if (n == buf.len) break;
-        const q = actions.quote(world, e, cat, cfg, d, r) orelse continue;
+        const q = actions.quote(world, e, cat, d, r) orelse continue;
         const state = verbState(q.standing);
         buf[n] = .{
             .of = .{ .verb = .{ .recipe = r, .quote = q } }, .id = r.id, .name = r.name, .state = state,
@@ -473,10 +473,10 @@ pub fn actions_section(parent: El, world: *const World, e: Entity, id: []const u
 
     // The pace the agent's body works at, worked out once for every tile; each entry keeps its
     // answer.
-    const pace: f32 = if (views.outlook(world, ctx.res, e)) |o| o.pace else 1;
+    const pace: f32 = if (views.outlook(world, e)) |o| o.pace else 1;
     // The heading counts each kind the actor holds — the same set the summary counts against.
     const buf = try ctx.arena.alloc(Entry, cat.recipes.len + cat.goods.len);
-    const all = held(world, e, cat, ctx.res.config, ctx.res.time.secs_per_day, ctx.res.settings.difficulty, shelf, buf);
+    const all = held(world, e, cat, ctx.res.time.secs_per_day, ctx.res.settings.difficulty, shelf, buf);
     const heading = try browser.browser_heading_bare(section, "heading", "ACTIONS", shelf.subtitle);
     try kindToggles(heading.top, all, st);
 
@@ -596,7 +596,7 @@ fn ownGenerators(w: *World, e: Entity, cat: *const roster.Catalog) void {
 
 /// Agent `e`'s entries at difficulty `d`.
 fn heldAt(w: *const World, e: Entity, cat: *const roster.Catalog, d: res_mod.Difficulty, buf: []Entry) []Entry {
-    return held(w, e, cat, .{}, 20, d, act_one_test, buf);
+    return held(w, e, cat, 20, d, act_one_test, buf);
 }
 
 /// How many of `list` are verbs.
@@ -823,7 +823,7 @@ const no_recipe = roster.Recipe{ .id = "", .name = "", .cost = .{}, .gates = nul
 
 /// An entry with only what the sort reads: its name, its authored place and its keys.
 fn sortable(name: []const u8, order: u16, rank: u8, energy: f32, hours: f32) Entry {
-    const quote = actions.Quote{ .verb = .{ .cost = .{}, .output = .{} }, .standing = .ready, .quality = 1 };
+    const quote = actions.Quote{ .verb = .{ .cost = .{}, .output = .{} }, .standing = .ready };
     return .{ .of = .{ .verb = .{ .recipe = &no_recipe, .quote = quote } }, .id = name, .name = name, .state = "", .ready = false, .order = order, .energy = energy, .hours = hours, .rank = rank };
 }
 

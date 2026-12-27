@@ -132,7 +132,7 @@ fn recipeRow(parent: El, world: *const World, e: Entity, set: *uic.TrackSet, rec
     try row.label_fit("cycle", try a.print("{s} \u{00B7} {d:.0}h", .{ cost, verb.cost.hours }), .{ .cell_fill = .clip }, .{Style{ .font = 12, .ink = if (open) .fg else .dim }});
 
     var yield_buf: [48]u8 = undefined;
-    const yield = info.yieldOf(&yield_buf, &verb, 1);
+    const yield = info.yieldOf(&yield_buf, &verb);
     const cell = try row.box("yield", .{ .w = .fit_children, .h = .fit_children, .flow = .{ .dir = .row, .cross = .center }, .gap = 6 }, .{});
     (try cell.svg("kind", info.kind_icon(yield.kind), icon_px)).set(.{}, .{Style{ .tint_ink = .dim }});
     try cell.label("t", yield.text, .{Style{ .font = 12, .ink = if (open) .fg else .dim }});

@@ -25,8 +25,6 @@ pub const Time = @import("./kernel/time.zig").Time;
 pub const Log = @import("./kernel/log.zig").Log;
 /// The simulation's one source of chance (`kernel/random.zig`).
 pub const Random = @import("./kernel/random.zig");
-/// The simulation's tuning (`formats/config.zig`).
-pub const Config = config.Config;
 /// The player's settings (`formats/config.zig`): the run's difficulty is `Settings.difficulty`.
 pub const Settings = config.Settings;
 pub const Difficulty = config.Difficulty;
@@ -71,7 +69,6 @@ pub const Resources = struct {
     time: Time = .{},
     log: Log = .{},
     random: Random = .{},
-    config: Config = .{},
     settings: Settings = .{},
     catalog: roster.Catalog = roster.Catalog.empty,
     disk: Disk = .{},

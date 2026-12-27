@@ -73,7 +73,7 @@ pub fn ui_playgame(ctx: *uic.UiCtx, world: *const World, opts: Options) !uic.Tre
                 .initial_query = opts.initial_query,
                 .initial_sort = opts.initial_sort,
                 .milestone_open = opts.milestone_open,
-                .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (views.outlook(world, ctx.res, e)) |o| o.pace else 1),
+                .activity = try t.activityOf(ctx, world.get(e, comp.Busy), if (views.outlook(world, e)) |o| o.pace else 1),
             },
         });
 

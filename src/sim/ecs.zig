@@ -6,7 +6,7 @@
 //!
 //! The plain word reads and the `Mut` form writes, so the form reached for first cannot write.
 //! `Query`, `Single` and `MaybeSingle` are over `*const World` and yield `*const T`; `QueryMut`,
-//! `SingleMut` and `MaybeSingleMut` are over `*World` and yield `*T`. `Res(.{ Time, Config })`
+//! `SingleMut` and `MaybeSingleMut` are over `*World` and yield `*T`. `Res(.{ Time, Settings })`
 //! reads groups of `sim.Resources` and `ResMut(.{Time})` writes them: a system lists the groups
 //! it reaches rather than taking the whole `*sim.Resources`, so it reaches the renderer, the
 //! input or the view only by listing them, and none does (`tools/boundary_check.sh`, tier 8).

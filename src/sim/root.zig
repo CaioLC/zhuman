@@ -13,7 +13,6 @@ pub const comp = @import("./components.zig");
 pub const tag = @import("./tags.zig");
 pub const res = @import("./res.zig");
 pub const Resources = res.Resources;
-pub const Config = res.Config;
 pub const Time = res.Time;
 pub const Condition = comp.Condition;
 pub const hours_to_secs = kernel.time.hours_to_secs;

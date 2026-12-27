@@ -53,18 +53,17 @@ pub const Yield = struct {
     text: []const u8,
 };
 
-/// What one run of `verb` draws, at `quality` (the labor quality a begin locks in; 1 for a
-/// generator's collection): the p10–p90 band of the good it yields the most of, by name
+/// What one run of `verb` draws: the p10–p90 band of the good it yields the most of, by name
 /// (`+1 Sandals`, `+3–7 Flour`); else `+0`.
-pub fn yieldOf(buf: []u8, verb: *const Verb, quality: f32) Yield {
+pub fn yieldOf(buf: []u8, verb: *const Verb) Yield {
     const g = dominantGood(verb) orelse return .{ .text = "+0" };
-    return .{ .kind = g.kind, .text = bandText(buf, g.band, quality, g.name) };
+    return .{ .kind = g.kind, .text = bandText(buf, g.band, g.name) };
 }
 
-/// `+lo–hi name` (or `+n name` where they meet) of a p10–p90 band at `quality`.
-fn bandText(buf: []u8, b: dist.Stats, quality: f32, name: []const u8) []const u8 {
-    const lo = @round(b.p10 * quality);
-    const hi = @round(b.p90 * quality);
+/// `+lo–hi name` (or `+n name` where they meet) of a p10–p90 band.
+fn bandText(buf: []u8, b: dist.Stats, name: []const u8) []const u8 {
+    const lo = @round(b.p10);
+    const hi = @round(b.p90);
     return if (lo == hi)
         std.mem.print(buf, "+{d:.0} {s}", .{ hi, name }) catch "+?"
     else
@@ -82,7 +81,7 @@ pub fn kind_icon(kind: ha.sim.kernel.dist.Kind) []const u8 {
     };
 }
 
-test "a tile writes a verb's goods by name at the quality given, and its cost by letter and name" {
+test "a tile writes a verb's goods by name, and its cost by letter and name" {
     const testing = std.testing;
     var cat = try roster.load(testing.allocator, roster.shipped, null);
     defer cat.deinit();
@@ -91,14 +90,13 @@ test "a tile writes a verb's goods by name at the quality given, and its cost by
 
     // Making sandals yields one pair, a fixed draw.
     const sandals = effects.terms(roster.find_recipe(&cat, "make_sandals").?, .temperate);
-    const made = yieldOf(&buf, &sandals, 1);
+    const made = yieldOf(&buf, &sandals);
     try testing.expectEqualStrings("+1 Sandals", made.text);
     try testing.expectEqual(dist.Kind.fixed, made.kind);
 
-    // Quality scales the band, and a harsher run's yield the draw.
+    // A band is written from its tenth to its ninetieth.
     const traps = effects.terms(roster.find_recipe(&cat, "check_traps").?, .temperate);
-    try testing.expectEqualStrings("+0\u{2013}3 Meat", yieldOf(&buf, &traps, 1).text);
-    try testing.expectEqualStrings("+0\u{2013}2 Meat", yieldOf(&buf, &traps, 0.5).text);
+    try testing.expectEqualStrings("+0\u{2013}3 Meat", yieldOf(&buf, &traps).text);
     try testing.expectEqualStrings("\u{2212}2e \u{2212}0.3fo", costText(&buf, &traps.cost));
     const flour = roster.find_recipe(&cat, "make_flour").?;
     try testing.expectEqualStrings("\u{2212}2e \u{2212}2 Corn", costText(&buf, &flour.cost));

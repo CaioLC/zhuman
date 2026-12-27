@@ -6,6 +6,7 @@
 //! generates one SparseSet per type. Any non-type decl (functions,
 //! consts, imports of types you don't want registered) will fail
 //! compilation.
+const std = @import("std");
 const Entity = @import("ecs").Entity;
 const Id = @import("./kernel/text.zig").Id;
 
@@ -25,10 +26,10 @@ pub const Owner = struct {
     amount: f32,
 };
 
-/// How tired a body is: rested, weary (labor yields `Config.weary_yield`), spent. One vocabulary
-/// for the condition word, the vigor chip's tone, the "you feel weak" log line and labor's yield
-/// step. A derived component: `systems/condition.zig` is its one writer, setting it to what the
-/// body's vigor says against `Config`'s two thresholds (`Config.condition`) and writing
+/// How tired a body is: rested, weary, spent. One vocabulary
+/// for the condition word, the vigor chip's tone and the "you feel weak" log line. A derived
+/// component: `systems/condition.zig` is its one writer, setting it to what the
+/// body's vigor says against its two thresholds and writing
 /// `ConditionChanged` when it moves. A run's player carries one from its spawn, and the system
 /// gives one to a body that has none.
 pub const Condition = enum {
@@ -201,12 +202,52 @@ pub const Busy = struct {
 
 /// The continuous eating policy: an agent eats the food it holds every tick, regardless of
 /// action (see `systems/vigor.zig`); what the player controls is the rate. `rate` is a
-/// scalar multiplier bounded by the `Config`'s band, `1.0` at normal: it scales `base_rate`
-/// continuously (ration = stretch the food and stay weak, feast = restore fast and burn the
-/// stock). `base_rate` is food/day at `rate = 1.0`. The `Config` owns the range/default and the
-/// clamp (`Config.clampMetabolism`); this stores the persisted agent-local choice, which
-/// begins at the meagerest ration.
+/// scalar multiplier kept in the band `[rate_min, rate_max]` (`clamp`), `1.0` at normal: it
+/// scales `base_rate` continuously (ration = stretch the food and stay weak, feast = restore
+/// fast and burn the stock). `base_rate` is food/day at `rate = 1.0`. This stores the persisted
+/// agent-local choice, which begins at the meagerest ration; the band and what a ration does to
+/// a body (`regen`, `pace`) are declared here too, the same for every body.
 pub const Metabolism = struct {
     rate: f32 = 0.5,
     base_rate: f32 = 6.0,
+
+    /// The band a ration is kept in. Normal is `1.0`; ration and feast are points inside it, and
+    /// the top is a feast far beyond what a lone actor's labor can feed. A body begins at the
+    /// bottom (`rate`'s default): a run begins poor, and the normal ration is something to work
+    /// up to.
+    pub const rate_min: f32 = 0.5;
+    pub const rate_max: f32 = 5.0;
+    /// Vigor regained per day at full speed, the limit the body approaches however much it
+    /// eats (`regen`).
+    pub const regen_full_per_day: f32 = 10.0;
+    /// The share of full speed the normal ration regains. It sets the curve: every further
+    /// normal ration closes the same share of what is left, so returns to eating diminish.
+    pub const regen_at_normal: f32 = 0.8;
+
+    /// Clamp a ration into `[rate_min, rate_max]`: the one place a rate is made legal, used by
+    /// the `ration` system and by any reader that projects with a rate.
+    pub fn clamp(rate: f32) f32 {
+        return std.math.clamp(rate, rate_min, rate_max);
+    }
+
+    /// Vigor regained per day while the food it holds feeds an agent eating at `rate`:
+    /// `full × (1 − (1 − at_normal)^rate)`. Saturating, so each further unit of food restores
+    /// less than the one before: at the shipped 0.8, half the normal ration regains 55% of full
+    /// speed and twice it 96%. The `vigor` system applies it and the pages' `outlook` projects
+    /// with it.
+    pub fn regen(rate: f32) f32 {
+        return regen_full_per_day * (1.0 - std.math.pow(f32, 1.0 - regen_at_normal, clamp(rate)));
+    }
+
+    /// How fast a body works at `rate`, as a share of the pace the normal ration keeps: the
+    /// recovery curve again (`regen`), so the ration that restores a body faster also moves its
+    /// hands faster, by ever less. `1.0` at normal; a body eating the meagerest ration and an
+    /// unfed one both work at the slowest pace, the meagerest ration's. `resolve_busy` advances
+    /// labor and builds by it and `outlook` publishes it; a generator's cycle is not the body's
+    /// work and keeps its clock.
+    pub fn pace(rate: f32, fed: bool) f32 {
+        const slowest = regen(rate_min);
+        const now = if (fed) @max(regen(rate), slowest) else slowest;
+        return now / (regen_full_per_day * regen_at_normal);
+    }
 };

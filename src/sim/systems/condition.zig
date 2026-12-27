@@ -1,5 +1,5 @@
 //! The condition system: the one writer of `comp.Condition`. It sets each body's condition to
-//! what its vigor says against `Config`'s two thresholds and writes `ConditionChanged` when it
+//! what its vigor says against the two thresholds declared here and writes `ConditionChanged` when it
 //! moved. It runs after the handlers that spend vigor and again after `vigor`, so every
 //! other reader takes the component rather than working the thresholds out again.
 
@@ -12,20 +12,31 @@ const res_mod = @import("../res.zig");
 const World = ecs.World;
 const Entity = ecs.Entity;
 
+/// Vigor fraction at or below which a body is SPENT.
+const spent_frac: f32 = 0.12;
+/// Vigor fraction below which a body is WEARY.
+const weary_frac: f32 = 0.35;
+
+/// Which condition a vigor fraction falls in: the single definition of the two thresholds.
+/// Every other reader takes the body's `comp.Condition`.
+fn conditionOf(frac: f32) comp.Condition {
+    if (frac <= spent_frac) return .spent;
+    if (frac < weary_frac) return .weary;
+    return .well;
+}
+
 /// Keep every body's `Condition` at what its vigor says, and write `ConditionChanged` for each
 /// that moved. A body that carries none is given one at what its vigor says, and nothing is
 /// said: that is where it stands, not a change.
 pub fn condition(
     w: *World,
     q: ecs.QueryMut(.{ Entity, comp.Vigor, ecs.Maybe(comp.Condition) }),
-    res: ecs.Res(.{res_mod.Config}),
     write_condition_changed: ecs.EventWriter(events.ConditionChanged),
 ) void {
-    const cfg: *const res_mod.Config = res.get();
     var it = q.iter();
     while (it.next()) |entry| {
         const e: Entity, const vigor: *comp.Vigor, const held: ?*comp.Condition = entry;
-        const now = cfg.condition(vigor.v / vigor.max);
+        const now = conditionOf(vigor.v / vigor.max);
         // Adding mid-walk is sound here: the walk is over the `Vigor` storage, which an added
         // `Condition` does not touch.
         const was = held orelse {

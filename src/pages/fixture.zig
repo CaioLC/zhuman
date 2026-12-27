@@ -886,9 +886,8 @@ test "the low-stock fixture reaches a danger-toned scarcity state" {
     var rig = try seedRig(find("act_one_low_stock").?);
     defer freeRig(&rig);
     const e = rig.player;
-    const vigor = rig.world.get(e, comp.Vigor).?;
-    // Weary/spent band and no food or materials: the danger tones the screenshot matrix wants.
-    try testing.expect(vigor.v / vigor.max <= rig.res.config.weary_frac);
+    // Weary or spent, and no food or materials: the danger tones the screenshot matrix wants.
+    try testing.expect(ha.sim.queries.actions.conditionOf(&rig.world, e) != .well);
     try testing.expectEqual(@as(f32, 0), ha.sim.queries.holdings.total(&rig.world, e, comp.Food));
     try testing.expectEqual(@as(f32, 0), ha.sim.queries.holdings.total(&rig.world, e, comp.Biomass));
 }

@@ -27,13 +27,11 @@ pub fn conditionOf(w: *const World, e: Entity) comp.Condition {
 /// Why a verb cannot begin right now, or `ready`: the standing a verb's tile shows.
 pub const Standing = enum { ready, busy, energy, short };
 
-/// What one click would do: the verb's effective terms for this agent, the quality it would
-/// lock, and whether it can begin now. One calculation for the tile, the gate and a decider.
+/// What one click would do: the verb's effective terms for this agent, and whether it can
+/// begin now. One calculation for the tile, the gate and a decider.
 pub const Quote = struct {
     verb: effects.Verb,
     standing: Standing,
-    /// The yield multiplier a begin right now would lock.
-    quality: f32,
 
     pub fn ready(self: Quote) bool {
         return self.standing == .ready;
@@ -57,10 +55,10 @@ pub fn holds(w: *const World, e: Entity, cat: *const Catalog, r: *const Recipe) 
 /// The quote for verb `r`, or null when the agent does not hold it or has no body (no `Vigor`).
 /// A recipe a generator runs, collected rather than begun (`systems/generators.zig`), and one
 /// that raises a building are never held.
-pub fn quote(w: *const World, e: Entity, cat: *const Catalog, cfg: res_mod.Config, d: Difficulty, r: *const Recipe) ?Quote {
+pub fn quote(w: *const World, e: Entity, cat: *const Catalog, d: Difficulty, r: *const Recipe) ?Quote {
     const v = verbOf(w, e, cat, r, d) orelse return null;
     const vigor = w.get(e, comp.Vigor) orelse return null;
-    var q = Quote{ .verb = v, .standing = .ready, .quality = cfg.yield_of(conditionOf(w, e)) };
+    var q = Quote{ .verb = v, .standing = .ready };
     if (w.has(e, comp.Busy)) {
         q.standing = .busy; // one body, one act
     } else if (v.cost.energy >= vigor.v) {

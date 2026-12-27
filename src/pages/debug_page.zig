@@ -224,7 +224,7 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
             const forage = ha.sim.formats.roster.find_recipe(&ctx.res.catalog, "forage") orelse return null;
             // Sized as the ACTIONS grid sizes it.
             const lane = try stage.box("at", .{ .w = .{ .fixed = 300 }, .h = .fit_children }, .{});
-            const pace: f32 = if (views.outlook(world, ctx.res, a[0])) |o| o.pace else 1;
+            const pace: f32 = if (views.outlook(world, a[0])) |o| o.pace else 1;
             if (views.labor(world, ctx.res, a[0], forage)) |q| {
                 const tl = try t.action_tile(lane, world, a[0], forage, q, pace, .none);
                 tl.el.set(.{
@@ -382,7 +382,7 @@ fn render_one(stage: El, world: *const World, name: []const u8) !?*Node {
                     .w = .{ .fixed = t.build_lane_width - t.build_scroll_gutter }, .h = .fit_children,
                     .flow = .{ .dir = .column }, .tracks = set,
                 }, .{});
-                const pace: f32 = if (views.outlook(world, ctx.res, a[0])) |o| o.pace else 1;
+                const pace: f32 = if (views.outlook(world, a[0])) |o| o.pace else 1;
                 _ = try t.capital_row(demo, world, a[0], set, q, pace, .ready);
             }
         } else {

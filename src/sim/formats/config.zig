@@ -1,11 +1,6 @@
-//! `config` — the game's knobs, in one file: what the player chooses, and what the simulation
-//! is tuned to.
-//!
-//! - `Settings`, the player's choices, kept between launches in the settings file, below.
-//!   `Difficulty` is one of them, and the type whose multipliers the simulation scales its
-//!   terms by.
-//! - `Config`, the simulation's tuning, which the systems and the queries read through
-//!   `Resources.config`. No file holds it.
+//! `config` — what the player chooses: `Settings`, kept between launches in the settings file,
+//! below. `Difficulty` is one of them, and the type whose multipliers the simulation scales its
+//! terms by.
 //!
 //! The settings file is `settings.zon`, in the per-user preference folder the saves share. Each
 //! field is read on its own, so a bad field keeps its default and the good ones still load.
@@ -14,7 +9,6 @@
 //! through a temporary file renamed over the old one.
 
 const std = @import("std");
-const Condition = @import("../components.zig").Condition;
 
 const Allocator = std.mem.Allocator;
 
@@ -123,103 +117,6 @@ pub const Settings = struct {
     /// The multiply brightness asks of every painted colour: 1 at 100%.
     pub fn brightnessFactor(self: Settings) f32 {
         return self.brightness / 100;
-    }
-};
-
-/// The simulation's tuning: the numbers the systems and the queries read through
-/// `Resources.config`. Never written at runtime and held by no file, so a fresh run keeps them.
-/// They are fields rather than consts scattered across the systems, the queries and the
-/// templates.
-pub const Config = struct {
-    /// Game-seconds per in-game day: the tempo every per-day rate (metabolism, starvation,
-    /// spoilage-as-displayed) is expressed against, and the day counter's divisor. It lives
-    /// here (not `main.zig`) so library systems can convert per-day rates to per-`dt` amounts.
-    secs_per_day: f32 = 20,
-
-    // —— condition bands ——
-    /// Vigor fraction at or below which an agent is SPENT.
-    spent_frac: f32 = 0.12,
-    /// Vigor fraction below which an agent is WEARY.
-    weary_frac: f32 = 0.35,
-    /// Yield multiplier once an agent is no longer `.well`. A constant step, not a linear
-    /// slide: a slide churned the bands and felt bad.
-    weary_yield: f32 = 0.7,
-
-    // —— metabolism ——
-    /// Vigor drained per day once the larder is empty, at the normal ration: about 2.5 days
-    /// from a full tank to death. The drain scales with `Metabolism.rate` (`tick.metabolize`),
-    /// so a meager ration starves slower than this and a lavish one faster.
-    starve_per_day: f32 = 4.0,
-    /// The share of each food good an agent holds that rots a day (`tick.update_food`), the
-    /// same for every good that counts toward food: a surplus cannot simply be banked forever.
-    spoils_per_day: f32 = 0.1,
-    /// Vigor regained per day at full speed, the limit the body approaches however much it
-    /// eats (`regen`).
-    regen_full_per_day: f32 = 10.0,
-    /// The share of full speed the normal ration regains. It sets the curve: every further
-    /// normal ration closes the same share of what is left, so returns to eating diminish.
-    regen_at_normal: f32 = 0.8,
-    /// The bounded metabolism-rate range and default. `Metabolism.rate` is a scalar multiplier
-    /// the player sets continuously; the range and default are config (not UI words), and
-    /// `clampMetabolism` is the one place a rate is made legal. Normal is `1.0`; ration and
-    /// feast are points inside `[min, max]`. The top is a feast far beyond what a lone actor's
-    /// labor can feed. The default, the ration a body begins at, is the meagerest: a run begins
-    /// poor, and the normal ration is something to work up to.
-    metabolism_rate_min: f32 = 0.5,
-    metabolism_rate_max: f32 = 5.0,
-    metabolism_rate_default: f32 = 0.5,
-
-    // —— capital ——
-    /// Share of cancelled work's item lines that comes back, labor's or a build's
-    /// (`actions.cancel`). Flat, not prorated by how far the work got: the
-    /// cost is paid in full at the begin and nothing draws it down over time, so a
-    /// time-proportional refund would imply a consumption schedule the sim doesn't run. What it
-    /// means is salvage. The stockpiles, the energy and the hours are gone: which goods paid a
-    /// stockpile was the payment's choice, and nothing keeps which.
-    cancel_refund: f32 = 0.5,
-
-    /// Which condition a vigor fraction falls in. The single definition of the two
-    /// thresholds: the condition of a vigor is `condition(vigor.v / vigor.max)`. The `condition`
-    /// system keeps each body's `comp.Condition` at it, and every other reader reads that.
-    pub fn condition(self: Config, frac: f32) Condition {
-        if (frac <= self.spent_frac) return .spent;
-        if (frac < self.weary_frac) return .weary;
-        return .well;
-    }
-
-    /// Labor's yield multiplier for an agent in this condition: 1.0 while `.well`, else
-    /// `weary_yield`. A constant step keeps the band a tile advertises stable: it moves only at
-    /// the threshold crossing that also flips the condition word to WEARY and tints the vigor
-    /// chip, so the state is announced before the band changes. A linear slide was tried and
-    /// rejected: constant band churn.
-    pub fn yield_of(self: Config, c: Condition) f32 {
-        return if (c == .well) 1.0 else self.weary_yield;
-    }
-
-    /// Vigor regained per day while the food it holds feeds an agent eating at `rate`:
-    /// `full × (1 − (1 − at_normal)^rate)`. Saturating, so each further unit of food restores
-    /// less than the one before: at the shipped 0.8, half the normal ration regains 55% of full
-    /// speed and twice it 96%. `metabolize` applies it and `outlook` projects with it.
-    pub fn regen(self: Config, rate: f32) f32 {
-        return self.regen_full_per_day * (1.0 - std.math.pow(f32, 1.0 - self.regen_at_normal, self.clampMetabolism(rate)));
-    }
-
-    /// How fast a body works at `rate`, as a share of the pace the normal ration keeps: the
-    /// recovery curve again (`regen`), so the ration that restores a body faster also moves its
-    /// hands faster, by ever less. `1.0` at normal; a body eating the meagerest ration and an
-    /// unfed one both work at the slowest pace, the meagerest ration's. `resolve_busy` advances
-    /// labor and builds by it and `outlook` publishes it; a generator's cycle is not the body's
-    /// work and keeps its clock.
-    pub fn pace(self: Config, rate: f32, fed: bool) f32 {
-        const slowest = self.regen(self.metabolism_rate_min);
-        const now = if (fed) @max(self.regen(rate), slowest) else slowest;
-        return now / (self.regen_full_per_day * self.regen_at_normal);
-    }
-
-    /// Clamp a metabolism rate into the authoritative `[min, max]` band: the one place a rate
-    /// is made legal, used on reset and by any UI that sets the rate.
-    pub fn clampMetabolism(self: Config, rate: f32) f32 {
-        return std.math.clamp(rate, self.metabolism_rate_min, self.metabolism_rate_max);
     }
 };
 
@@ -574,57 +471,4 @@ test "a failed write is logged and the game goes on" {
     var none = Store.init(null, .{});
     none.flush(testing.io, testing.allocator, s);
     try testing.expectEqual(s, none.written);
-}
-
-test "Config.yield_of: two stable levels split at the WEARY threshold" {
-    const cfg = Config{};
-    var v = comp.Vigor{ .v = 10, .max = 10 };
-    try testing.expectEqual(@as(f32, 1.0), cfg.yield_of(cfg.condition(v.v / v.max)));
-    v.v = 3.5; // exactly the threshold — not yet weak (strictly below crosses)
-    try testing.expectEqual(@as(f32, 1.0), cfg.yield_of(cfg.condition(v.v / v.max)));
-    v.v = 3.4;
-    try testing.expectEqual(cfg.weary_yield, cfg.yield_of(cfg.condition(v.v / v.max)));
-    try testing.expectEqual(cfg.weary_yield, cfg.yield_of(.spent));
-}
-
-test "Config.clampMetabolism bounds the rate into [min, max]" {
-    const cfg = Config{};
-    try std.testing.expect(cfg.metabolism_rate_min < 1.0 and 1.0 < cfg.metabolism_rate_max); // normal is inside
-    try std.testing.expectApproxEqAbs(@as(f32, 1.0), cfg.clampMetabolism(1.0), 1e-6);
-    try std.testing.expectApproxEqAbs(cfg.metabolism_rate_min, cfg.clampMetabolism(cfg.metabolism_rate_min / 5), 1e-6); // clamps low
-    try std.testing.expectApproxEqAbs(cfg.metabolism_rate_max, cfg.clampMetabolism(cfg.metabolism_rate_max * 5), 1e-6); // clamps high
-    try std.testing.expectApproxEqAbs(@as(f32, 1.3), cfg.clampMetabolism(1.3), 1e-6); // in-band untouched
-    try std.testing.expectEqual(cfg.metabolism_rate_default, (comp.Metabolism{}).rate); // default matches component
-    try std.testing.expectEqual(cfg.metabolism_rate_min, cfg.metabolism_rate_default); // a body begins at the meagerest
-}
-
-
-test "Config.regen saturates: the normal ration regains its share of full speed and each further ration less" {
-    const cfg = Config{};
-    const full = cfg.regen_full_per_day;
-    const left = 1.0 - cfg.regen_at_normal; // the share of full speed the normal ration leaves
-    try std.testing.expectApproxEqAbs(cfg.regen_at_normal * full, cfg.regen(1.0), 1e-4);
-    try std.testing.expectApproxEqAbs((1.0 - @sqrt(left)) * full, cfg.regen(0.5), 1e-4);
-    try std.testing.expectApproxEqAbs((1.0 - left * left) * full, cfg.regen(2.0), 1e-4);
-    // Decreasing marginal returns: the second half-ration adds less than the first, and the
-    // top of the band is short of full speed by a hair.
-    try std.testing.expect(cfg.regen(1.0) - cfg.regen(0.5) < cfg.regen(0.5));
-    try std.testing.expect(cfg.regen(cfg.metabolism_rate_max) < full);
-    try std.testing.expect(cfg.regen(cfg.metabolism_rate_max) > 0.99 * full);
-}
-
-
-test "Config.pace: the normal ration keeps the pace, a meager or unfed body the slowest, a feast a little more" {
-    const cfg = Config{};
-    try std.testing.expectApproxEqAbs(@as(f32, 1.0), cfg.pace(1.0, true), 1e-5);
-    const slowest = cfg.pace(cfg.metabolism_rate_min, true);
-    try std.testing.expect(slowest < 1.0 and slowest > 0);
-    try std.testing.expectEqual(slowest, cfg.pace(1.0, false)); // unfed
-    try std.testing.expectEqual(slowest, cfg.pace(0.01, true)); // below the band
-    // More food, more pace, by ever less, and never past what full speed is of normal.
-    const feast = cfg.pace(2.0, true);
-    const top = cfg.pace(cfg.metabolism_rate_max, true);
-    try std.testing.expect(feast > 1.0 and top > feast);
-    try std.testing.expect(feast - 1.0 < 1.0 - slowest);
-    try std.testing.expect(top < 1.0 / cfg.regen_at_normal);
 }

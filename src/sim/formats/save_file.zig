@@ -54,10 +54,10 @@ const excluded = .{ comp.Holdings, comp.Condition };
 /// The resource groups the save holds, in `SimSave` and `Save.state`: the clock of `time`, `log`
 /// as lines, `random`'s stream, the difficulty of `settings`, and the state `states` is in.
 const saved_groups = .{ "time", "log", "random", "settings", "states" };
-/// The ones it does not: the tuning and the roster are the build's, the doors to the disk the
+/// The ones it does not: the roster is the build's, the doors to the disk the
 /// host's, the slot list what the saves folder holds, the events a frame's, and the rest the
 /// device's, the launch's and a frame's.
-const unsaved_groups = .{ "config", "catalog", "disk", "saves", "events" } ++
+const unsaved_groups = .{ "catalog", "disk", "saves", "events" } ++
     .{ "font", "renderer", "window", "icons", "renderer_generation", "demo", "dev", "environ", "reduced_motion" } ++
     .{ "input", "cursor" };
 
