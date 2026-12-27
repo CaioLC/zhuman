@@ -6,7 +6,7 @@
 //! context's (`ui_client`'s `InnerState`), or one node's (the pools).
 
 const std = @import("std");
-const config = @import("./formats/config.zig");
+const settings = @import("./formats/settings.zig");
 const roster = @import("./formats/roster.zig");
 const save_file = @import("./formats/save_file.zig");
 const Events = @import("./ecs.zig").Events;
@@ -25,9 +25,9 @@ pub const Time = @import("./kernel/time.zig").Time;
 pub const Log = @import("./kernel/log.zig").Log;
 /// The simulation's one source of chance (`kernel/random.zig`).
 pub const Random = @import("./kernel/random.zig");
-/// The player's settings (`formats/config.zig`): the run's difficulty is `Settings.difficulty`.
-pub const Settings = config.Settings;
-pub const Difficulty = config.Difficulty;
+/// The player's settings (`formats/settings.zig`): the run's difficulty is `Settings.difficulty`.
+pub const Settings = settings.Settings;
+pub const Difficulty = settings.Difficulty;
 /// What each save slot's file holds (`formats/save_file.zig`).
 pub const SaveSlots = save_file.SaveSlots;
 

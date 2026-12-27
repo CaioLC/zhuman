@@ -6,7 +6,7 @@ const ui_client = ha.ui_client;
 const sdl = ha.sdl;
 const pages = @import("./pages/root.zig");
 const Resources = ha.sim.Resources;
-const config = ha.sim.formats.config;
+const settings = ha.sim.formats.settings;
 
 // CONFIGS
 const fps = 60;
@@ -157,9 +157,9 @@ const App = struct {
     /// The per-user preference folder (`SDL_GetPrefPath`), which holds the saves and the
     /// settings file; null when there is none.
     pref_dir: ?std.Io.Dir = null,
-    /// The settings file and when to write it (`config.Store`); `setup` copies what it read
+    /// The settings file and when to write it (`settings.Store`); `setup` copies what it read
     /// into `resources.settings`.
-    settings_file: config.Store = .{},
+    settings_file: settings.Store = .{},
     /// The game should close: the window's close button sets it, and so does an `AppQuit` the
     /// loop hears. The loop ends on it.
     quit: bool = false,
@@ -183,7 +183,7 @@ const App = struct {
         const pref_dir = openPrefDir(process.io);
         const dev = ha.sim.res.Dev.fromEnv(process.environ_map);
         const settings_store = openSettings(process.io, process.gpa, dev, pref_dir);
-        const settings = settings_store.written;
+        const loaded = settings_store.written;
         // Sized to the BUILD panel, the tallest screen: five shelves of tiles, wide enough
         // from Act II's three-digit prices that they wrap two to a row.
         // Resizable; the columns do not reflow (docs/roadmap.md, Act I). Created hidden, grown
@@ -195,7 +195,7 @@ const App = struct {
             902,
             .{ .resizable = true, .hidden = true },
         );
-        pages.growWindow(window, settings.ui_scale.factor());
+        pages.growWindow(window, loaded.ui_scale.factor());
         window.show() catch {};
         var frame_capper = sdl.extras.FramerateCapper(f32){ .mode = .{ .unlimited = {} } };
         renderer.setVSync(.{ .on_each_num_refresh = 1 }) catch {
@@ -223,7 +223,7 @@ const App = struct {
             .pref_dir = pref_dir,
             .settings_file = settings_store,
             .dev = dev,
-            .fullscreen_at_launch = settings.window == .fullscreen,
+            .fullscreen_at_launch = loaded.window == .fullscreen,
         };
     }
 
@@ -245,10 +245,10 @@ const App = struct {
     /// Read the settings file from the preference folder. Under a developer harness
     /// (`HA_FIXTURE`, `HA_DEBUG_PAGE`) the player's file is neither read nor written: the
     /// harness renders at the defaults, and what it sets is not the player's choice.
-    fn openSettings(io: std.Io, gpa: std.mem.Allocator, dev: ha.sim.res.Dev, pref_dir: ?std.Io.Dir) config.Store {
+    fn openSettings(io: std.Io, gpa: std.mem.Allocator, dev: ha.sim.res.Dev, pref_dir: ?std.Io.Dir) settings.Store {
         if (dev.harness()) return .{};
         const dir = pref_dir orelse return .{};
-        return .init(dir, config.read(io, dir, gpa));
+        return .init(dir, settings.read(io, dir, gpa));
     }
 
     fn setup(self: *App) !void {
@@ -480,7 +480,7 @@ pub fn main(process: std.process.Init) !void {
             app.fullscreen_at_launch = false;
             if (app.resources.settings.window == .fullscreen) app.window.setFullscreen(true) catch {};
         }
-        // A settings change is written once it has held still (`config.Store`).
+        // A settings change is written once it has held still (`settings.Store`).
         app.settings_file.update(app.io, app.gpa, app.resources.settings, real_dt);
     }
     // A change still settling is written before the game closes.

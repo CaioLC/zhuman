@@ -62,7 +62,7 @@ pub const kernel = struct {
 pub const formats = struct {
     pub const roster = @import("./formats/roster.zig");
     pub const save_file = @import("./formats/save_file.zig");
-    pub const config = @import("./formats/config.zig");
+    pub const settings = @import("./formats/settings.zig");
 };
 
 test {

@@ -288,7 +288,7 @@ test "the build hears a save as the menu's note and the slot it filled, and a lo
 test "a load sets the difficulty setting to the save's, and the settings file keeps it" {
     const testing = std.testing;
     const events = ha.sim.events;
-    const config = ha.sim.formats.config;
+    const settings = ha.sim.formats.settings;
     var res = uic.replay.headlessResources();
     res.catalog = try ha.sim.formats.roster.load(testing.allocator, ha.sim.formats.roster.shipped, null);
     defer res.catalog.deinit();
@@ -299,7 +299,7 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     res.disk = .{ .io = testing.io, .saves_dir = tmp.dir };
-    var store: config.Store = .init(tmp.dir, res.settings);
+    var store: settings.Store = .init(tmp.dir, res.settings);
 
     _ = world.spawn(.{ ha.sim.comp.Vigor{}, ha.sim.comp.Metabolism{}, ha.sim.comp.Holdings{}, ha.sim.tag.Player{} });
     res.states = .{ .current = .act_one };
@@ -310,7 +310,7 @@ test "a load sets the difficulty setting to the save's, and the settings file ke
 
     _ = res.events.writer(events.RunLoad).push(.{ .slot = 0 });
     tickAndHear(&world, &ui);
-    try testing.expectEqual(config.Difficulty.harsh, res.settings.difficulty);
+    try testing.expectEqual(settings.Difficulty.harsh, res.settings.difficulty);
     store.flush(testing.io, testing.allocator, res.settings);
-    try testing.expectEqual(config.Difficulty.harsh, config.read(testing.io, tmp.dir, testing.allocator).difficulty);
+    try testing.expectEqual(settings.Difficulty.harsh, settings.read(testing.io, tmp.dir, testing.allocator).difficulty);
 }

@@ -575,7 +575,7 @@ act, is what `detect_shelter` reads.
 
 ### Difficulty
 
-**How hard the land is scales the terms, in one place.** `sim.Difficulty` (`formats/config.zig`) is
+**How hard the land is scales the terms, in one place.** `sim.Difficulty` (`formats/settings.zig`) is
 abundant, temperate, harsh or barren, each a cost multiplier (0.8, 1, 1.25, 1.5) and a yield
 multiplier (1.25, 1, 0.8, 0.65). `effects.terms` applies it to a recipe: the energy and every
 stockpile its cost names take the cost, rounded to the nearest tenth (the tile prints a verb's
@@ -831,7 +831,7 @@ the game with the menu and the curtain closed and the simulation paused, sets th
 setting to the save's, and forgets the log lines already announced (`log_heard`). With no saves
 folder every slot is disabled and the game runs without saving.
 
-## Settings and tuning (`sim/formats/config.zig`)
+## Settings and tuning (`sim/formats/settings.zig`)
 
 `Settings` is the player's choices, kept between launches in the settings file below;
 `Difficulty` is one of them, and the type whose multipliers scale the terms. The simulation's
@@ -864,7 +864,7 @@ setting changes. Under `HA_FIXTURE` or `HA_DEBUG_PAGE` (`host.Dev`, read once at
 file is neither read nor written.
 
 The pages edit `res.settings` in place; the host compares it each frame with what
-the file holds (`config.Store`) and writes a change once the settings have held still
+the file holds (`settings.Store`) and writes a change once the settings have held still
 for a second of real time (`settle_s`), so a BRIGHTNESS drag of many frames, or a run of key
 steps, is one write, whatever control made it. The loop's end writes a change still settling.
 A write goes to a temporary file renamed over the old one, so a failed write leaves the file as
@@ -938,7 +938,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; `test-sim` runs its tests on their own (`src/test_sim.zig`) |
 | `components.zig` / `tags.zig` | component and tag types — **only** type declarations that are components or tags, a struct or, for `Condition`, an enum, since `World` enumerates them at comptime |
-| `res.zig` | `sim.Resources`: everything a system or a page reaches besides the world, one resource group per field: the simulation's (`time`, `log`, `random`, `settings`, `catalog`, `disk`, `saves`, `events`, `states`) the device's handles and what the launch settled (`font`, `renderer`, `window`, `icons`, `renderer_generation`, `demo`, `dev`, `environ`, `reduced_motion`), and what passes between the host loop and the UI each frame (`input`, `cursor`). It imports nothing from `ui_client`. It declares `Dev`, the developer harnesses asked for at launch, and names the simulation's groups' types: `Time`, `Log` and `Random` from `kernel/`, `Settings` and `Difficulty` from `formats/config.zig`, `SaveSlots` from `formats/save_file.zig`, and `Disk`, declared here, the host's I/O the `reload` system reads the roster through and the save handlers the saves, with the saves folder `saves_dir` |
+| `res.zig` | `sim.Resources`: everything a system or a page reaches besides the world, one resource group per field: the simulation's (`time`, `log`, `random`, `settings`, `catalog`, `disk`, `saves`, `events`, `states`) the device's handles and what the launch settled (`font`, `renderer`, `window`, `icons`, `renderer_generation`, `demo`, `dev`, `environ`, `reduced_motion`), and what passes between the host loop and the UI each frame (`input`, `cursor`). It imports nothing from `ui_client`. It declares `Dev`, the developer harnesses asked for at launch, and names the simulation's groups' types: `Time`, `Log` and `Random` from `kernel/`, `Settings` and `Difficulty` from `formats/settings.zig`, `SaveSlots` from `formats/save_file.zig`, and `Disk`, declared here, the host's I/O the `reload` system reads the roster through and the save handlers the saves, with the saves folder `saves_dir` |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, the read-only forms and their `Mut` twins, `Res` and `ResMut`; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the events, grouped by what they are about, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`RunSave`, `RunLoad` and what each answers) among them; and the private `Receipt`, the goods three events say moved |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
@@ -995,7 +995,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `roster.zig` | the authored roster: the definitions as their files write them, `GoodDef` (the goods, the buildings among them, with their `.attr` as `Attribute`s over `Key`) and `Recipe` (with its `Cost`, `Gates` and `Output`, its goods as `ItemAmount`s and `ItemDraw`s); the `Catalog` of the two parsed files (`load_*`), `check` across them and `derive`, the act each record opens in; the lookups, `find_good`, `find_good_named` and `find_recipe`, `tag_of` and `id_of`, `generator_of`, `raises` and `raised_by`, `act_of_good` and `act_of_recipe`; `spawn_good`, which makes an owned entity from a definition; and the files themselves: their paths (`file_paths`, what the host watches), the shipped copies, and the catalog loaded from bytes (`load`), from a directory whose files override the shipped ones (`loadDir`), or from `assets/roster/` in the working directory (`loadData`). Imports `std`, `../kernel/dist.zig`, `../kernel/text.zig`, the components, the tags and `ecs.zig` |
 | `save_file.zig` | the save file (see *Saves*): the `Save` shape, one `AgentSave` per live entity that is no holding with an agent's goods as `GoodSave`s, and a `SimSave` for the run's resources, with `version` and `oldest`, the older fields a load passes over, and `Report`, what a load could not place; `encode`/`decode` as ZON text, `write`/`read` through a caller's directory, and `summary`/`peek`, what a slot shows (its act by `actOf`). `saves` holds the save slots, `slot_count` files in the saves folder named by `slotFile`, and `SaveSlots` is the slot list, what each holds, with `latest`. Reaches no world |
-| `config.zig` | what the player chooses: `Settings` and `Difficulty`, one of them, with its multipliers; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` |
+| `settings.zig` | what the player chooses: `Settings` and `Difficulty`, one of them, with its multipliers; and the settings file (see *Settings and tuning*): its ZON shape, the field-by-field read, the atomic write, and `Store`, when a change is written. Imports `std` |
 
 `pages/` is game content: the screens, the template shelf, and the helpers only a page or a template reads.
 

@@ -1,4 +1,4 @@
-//! `config` — what the player chooses: `Settings`, kept between launches in the settings file,
+//! `settings` — what the player chooses: `Settings`, kept between launches in the settings file,
 //! below. `Difficulty` is one of them, and the type whose multipliers the simulation scales its
 //! terms by.
 //!
@@ -151,7 +151,7 @@ const File = struct {
 
 comptime {
     for (@typeInfo(Settings).@"struct".field_names) |name| {
-        if (!@hasField(File, name)) @compileError("config.File does not hold Settings." ++ name);
+        if (!@hasField(File, name)) @compileError("settings.File does not hold Settings." ++ name);
     }
 }
 
