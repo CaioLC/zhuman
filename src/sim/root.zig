@@ -45,7 +45,6 @@ pub const queries = struct {
     pub const actions = @import("./queries/actions.zig");
     pub const capital = @import("./queries/capital.zig");
     pub const generators = @import("./queries/generators.zig");
-    pub const save = @import("./queries/save.zig");
     pub const agg = @import("./queries/agg.zig");
 };
 

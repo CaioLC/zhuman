@@ -811,7 +811,7 @@ its people as the records that carry a vigor and are not dead. A slot click in t
 title's Continue (the filled slot with the latest day), writes `RunSave{slot}` or
 `RunLoad{slot}`; while the curtain is open the menu asks for no save and its flash says it cannot
 be made now. The next tick carries it out before anything else reads the run (*The states and
-the schedule*). `save_run` needs `canSave` (`sim/queries/save.zig`: the run is in an act with no
+the schedule*). `save_run` needs `canSave` (private to `sim/systems/save.zig`: the run is in an act with no
 transition pending), captures the run and writes it, and answers `RunSaveSuccess`. `load_run` reads the
 slot and applies it, writing the state directly, never through `States.set`, whose transition
 into Act I would begin a new run, and answers `RunLoadSuccess` with the records it dropped, which the log
@@ -971,7 +971,6 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), an agent's condition and the yield step it gives (`conditionOf`, `yield_factor`), and the text the log and the activity strip share (`doing_label`, `is_build`, `goodName`, `spentText`, `gatheredText`, `landed`) |
 | `capital.zig` | the reads of capital: the gate of a build, by its raising recipe (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`), and the first verb a good's tag opens (`opens`) |
 | `generators.zig` | the agent that holds a generator (`holderOf`), the recipe it runs (`running`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`) |
-| `save.zig` | whether the run can be saved now (`canSave`, which `save_run` asks): it is in an act, and no transition is pending |
 | `agg.zig` | the counts over the whole world: `population`, every body not marked dead |
 
 `sim/kernel/` holds the shared utilities, barebones: a kernel file imports `std`, third-party packages and other kernel files, and nothing else of the simulation.

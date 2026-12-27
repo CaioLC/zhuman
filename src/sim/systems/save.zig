@@ -17,7 +17,6 @@ const events = @import("../events.zig");
 const res_mod = @import("../res.zig");
 const logmod = @import("../kernel/log.zig");
 const save_file = @import("../formats/save_file.zig");
-const save = @import("../queries/save.zig");
 const holdings = @import("../queries/holdings.zig");
 const GameState = @import("../state.zig").GameState;
 const States = @import("../state.zig").States;
@@ -47,9 +46,18 @@ const Tag = ecs.Tag;
 const plain = save_file.plain;
 const version = save_file.version;
 
+/// Whether the run can be saved now: it is in an act, and no transition is pending.
+fn canSave(states: *const States) bool {
+    const in_act = switch (states.current) {
+        .act_one, .act_two, .act_three => true,
+        .title, .game_over => false,
+    };
+    return in_act and states.next == null;
+}
+
 /// Read `RunSave` and write the run to each slot asked for, answering each with `RunSaveSuccess`,
-/// or with `RunSaveFailure`: `cannot_save` when the run cannot be saved now (`queries/save.zig`'s
-/// `canSave`) or there is nowhere to save it (no saves folder, no such slot), `write_failed` when
+/// or with `RunSaveFailure`: `cannot_save` when the run cannot be saved now (`canSave`) or there
+/// is nowhere to save it (no saves folder, no such slot), `write_failed` when
 /// the file could not be written, the slot holding what it held.
 pub fn save_run(
     w: *const World,
@@ -75,7 +83,7 @@ fn writeRun(w: *const World, res: Saved, slot: u8) ?Why {
     const disk: *const Disk, const cat: *const Catalog, const states: *const States, const time: *const Time, const log: *const Log, const random: *const Random, const settings: *const Settings = res.get();
     const host = disk.io orelse return .cannot_save;
     const dir = disk.saves_dir orelse return .cannot_save;
-    if (slot >= saves.slot_count or !save.canSave(states)) return .cannot_save;
+    if (slot >= saves.slot_count or !canSave(states)) return .cannot_save;
     const gpa = w.allocator;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
@@ -497,6 +505,19 @@ fn expectRunsEqual(a: *Resources, b: *Resources) !void {
         try testing.expectEqual(x.refused, y.refused);
     }
     for (0..3) |_| try testing.expectEqual(a.random.random().int(u64), b.random.random().int(u64));
+}
+
+test "canSave is false off an act and with a transition pending" {
+    var states = States{};
+    try testing.expect(!canSave(&states)); // title
+    states = .{ .current = .game_over };
+    try testing.expect(!canSave(&states));
+    states = .{ .current = .act_one };
+    try testing.expect(canSave(&states));
+    states.set(.act_two);
+    try testing.expect(!canSave(&states));
+    states = .{ .current = .act_three };
+    try testing.expect(canSave(&states));
 }
 
 test "a run survives capture, ZON and apply exactly" {
