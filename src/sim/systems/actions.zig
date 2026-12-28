@@ -29,7 +29,7 @@ const res_mod = @import("../res.zig");
 const Resources = res_mod.Resources;
 const hours_to_secs = @import("../kernel/time.zig").hours_to_secs;
 
-const Receipt = @FieldType(events.ActionDone, "receipt");
+const Receipt = @import("../event_data.zig").Receipt;
 
 /// Share of cancelled work's item lines that comes back, labor's or a build's (`cancel`). Flat,
 /// not prorated by how far the work got: the cost is paid in full at the begin and nothing
@@ -77,7 +77,7 @@ pub fn begin(
         // Pay: the energy out of vigor, the stockpiles and item lines out of the goods held.
         vigor.v -= price.energy;
         const paid = pay(w, e, cat, &price, 1);
-        if (holdings.hasGood(&paid)) _ = write_goods_changed.push(.{ .agent = e });
+        if (paid.hasGood()) _ = write_goods_changed.push(.{ .agent = e });
 
         // Start the work; its yield is deposited when `resolve_busy` finishes it, the recipe's
         // hours later.
@@ -185,13 +185,24 @@ pub fn cancel(
                 .labor => effects.terms(r, settings.difficulty).cost,
                 .build => effects.price(r, settings.difficulty),
             };
-            break :blk holdings.receiptOf(cat, &cost, cancel_refund);
+            break :blk receiptOf(cat, &cost, cancel_refund);
         } else Receipt{};
         w.remove(e, comp.Busy);
         for (refund.slice()) |line| _ = write_deposit.push(.{ .holder = e, .good = line.good, .amount = line.qty });
-        if (holdings.hasGood(&refund)) _ = write_goods_changed.push(.{ .agent = e });
+        if (refund.hasGood()) _ = write_goods_changed.push(.{ .agent = e });
         _ = write_action_cancelled.push(.{ .entity = e, .recipe = id, .refund = refund });
     }
+}
+
+/// `cost`'s item lines at `scale` as a receipt, in line order: what `cancel` salvages. Its
+/// stockpiles are no line of it, since which goods paid one was `pay`'s choice.
+fn receiptOf(cat: *const roster.Catalog, cost: *const roster.Cost, scale: f32) Receipt {
+    var r = Receipt{};
+    for (cost.items) |it| {
+        const g = roster.find_good_named(cat, it.name) orelse continue;
+        r.add(roster.tag_of(g), it.n * scale);
+    }
+    return r;
 }
 
 /// Work off every work in progress, at the pace the body's eating keeps (`Metabolism.pace`: the hours
@@ -251,7 +262,7 @@ pub fn resolve_busy(
                     if (first_good == null and holdings.amount(w, e, t) == 0) first_good = t;
                     _ = write_deposit.push(.{ .holder = e, .good = t, .amount = amount });
                 }
-                if (holdings.hasGood(&receipt)) _ = write_goods_changed.push(.{ .agent = e });
+                if (receipt.hasGood()) _ = write_goods_changed.push(.{ .agent = e });
                 _ = write_action_done.push(.{ .entity = e, .doing = doing, .receipt = receipt, .first_good = first_good });
             },
             .build => {

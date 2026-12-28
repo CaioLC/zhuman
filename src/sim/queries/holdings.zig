@@ -10,7 +10,6 @@ const World = ecs.World;
 const Entity = ecs.Entity;
 const Tag = ecs.Tag;
 const Catalog = roster.Catalog;
-const Receipt = @FieldType(@import("../events.zig").ActionDone, "receipt");
 
 /// A holder's goods, buildings among them, an amount per tag; zero is not held.
 pub const Tally = struct {
@@ -111,21 +110,4 @@ pub fn shortGood(w: *const World, e: Entity, cat: *const Catalog, cost: *const r
 /// Whether the agent can pay all of `cost` at `scale`: every stockpile and every good.
 pub fn affords(w: *const World, e: Entity, cat: *const Catalog, cost: *const roster.Cost, scale: f32) bool {
     return !short(w, e, cat, cost, scale) and shortGood(w, e, cat, cost, scale) == null;
-}
-
-/// `cost`'s item lines at `scale` as a receipt, in line order. Its stockpiles are no line of it:
-/// which goods pay one is the payment's (`systems/actions.zig`'s `pay`).
-pub fn receiptOf(cat: *const Catalog, cost: *const roster.Cost, scale: f32) Receipt {
-    var r = Receipt{};
-    for (cost.items) |it| {
-        const g = roster.find_good_named(cat, it.name) orelse continue;
-        r.add(roster.tag_of(g), it.n * scale);
-    }
-    return r;
-}
-
-/// Whether a receipt names a good: a deposit that may change what the agent can do.
-pub fn hasGood(r: *const Receipt) bool {
-    for (r.slice()) |d| if (d.qty > 0) return true;
-    return false;
 }

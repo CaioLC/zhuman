@@ -1,14 +1,12 @@
 //! The simulation's events: the store's namespace (`ecs.Events(@This(), ReaderId)`, held on
 //! `sim.Resources.events`). Every public struct here is an event, plain fixed-size data: it names
 //! an agent by its entity, a good or a building by its tag (`ecs.Tag`), a recipe by its id held
-//! inline (`kernel/text.zig`'s `Id`), an amount by number, and a web address by its bytes.
+//! inline (`kernel/text.zig`'s `Id`), an amount by number, the goods an action moved by a
+//! `Receipt` (`event_data.zig`), and a web address by its bytes.
 //!
 //! A system writes an event through an `EventWriter(T)` param and reads one through an
 //! `EventReader(T, id)` param. The UI, the host and the developer's harnesses run outside the
 //! schedule: they write through `events.writer(T)` and read with cursors of their own.
-//!
-//! `Receipt` is not public, because a public struct here is an event; a file that builds one names
-//! it through an event, `@FieldType(events.ActionDone, "receipt")`.
 
 const ecs = @import("ecs");
 const comp = @import("./components.zig");
@@ -16,41 +14,8 @@ const log = @import("./kernel/log.zig");
 const GameState = @import("./state.zig").GameState;
 const Id = @import("./kernel/text.zig").Id;
 const Tag = @import("./ecs.zig").Tag;
+const Receipt = @import("./event_data.zig").Receipt;
 const Entity = ecs.Entity;
-
-/// What a payment, a draw or a refund moved, one line per good
-const Receipt = struct {
-    /// The most lines a receipt holds; a line past it is dropped.
-    pub const capacity = 12;
-
-    /// One moved amount of one good.
-    pub const Line = struct {
-        good: Tag,
-        qty: f32,
-    };
-
-    /// Zeroed past `len`, so two receipts with the same lines compare equal (`std.meta.eql`).
-    lines: [capacity]Line = @splat(.{ .good = @fromBackingInt(0), .qty = 0 }),
-    len: u8 = 0,
-
-    /// Append a line; a line past the capacity is dropped.
-    pub fn add(self: *Receipt, good: Tag, qty: f32) void {
-        if (self.len == self.lines.len) return;
-        self.lines[self.len] = .{ .good = good, .qty = qty };
-        self.len += 1;
-    }
-
-    pub fn slice(self: *const Receipt) []const Line {
-        return self.lines[0..self.len];
-    }
-
-    /// The sum of every line's quantity.
-    pub fn total(self: *const Receipt) f32 {
-        var t: f32 = 0;
-        for (self.slice()) |l| t += l.qty;
-        return t;
-    }
-};
 
 /// Every reader the simulation runs
 pub const ReaderId = enum { actions, generators, ration, run, save, slots, load, debug, reload, holdings, log };
@@ -247,17 +212,6 @@ pub const DebugPoke = struct {
 const std = @import("std");
 const testing = std.testing;
 
-test "a receipt keeps its lines in order, sums them, and drops a line past its capacity" {
-    var r = Receipt{};
-    r.add(.Wood, 1.5);
-    r.add(.Berries, 2);
-    try testing.expectEqual(@as(usize, 2), r.slice().len);
-    try testing.expectEqual(Receipt.Line{ .good = .Wood, .qty = 1.5 }, r.slice()[0]);
-    try testing.expectEqual(@as(f32, 3.5), r.total());
-    for (0..Receipt.capacity) |_| r.add(.Fish, 1);
-    try testing.expectEqual(@as(u8, Receipt.capacity), r.len);
-}
-
 test "UrlOpen holds an address inline, zero-terminated, and refuses one too long" {
     const ev = UrlOpen.of("https://0rwx.com/").?;
     try testing.expectEqualStrings("https://0rwx.com/", ev.url());
@@ -266,12 +220,4 @@ test "UrlOpen holds an address inline, zero-terminated, and refuses one too long
     const long: [UrlOpen.capacity + 1]u8 = @splat('a');
     try testing.expect(UrlOpen.of(&long) == null);
     try testing.expectEqual(@as(usize, UrlOpen.capacity), UrlOpen.of(long[0..UrlOpen.capacity]).?.url().len);
-}
-
-test "two receipts with the same lines are equal" {
-    var a = Receipt{};
-    var b = Receipt{};
-    a.add(.Rope, 4);
-    b.add(.Rope, 4);
-    try testing.expect(std.meta.eql(a, b));
 }

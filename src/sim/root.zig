@@ -18,6 +18,7 @@ pub const Condition = comp.Condition;
 pub const hours_to_secs = kernel.time.hours_to_secs;
 pub const ecs = @import("./ecs.zig");
 pub const events = @import("./events.zig");
+pub const event_data = @import("./event_data.zig");
 pub const state = @import("./state.zig");
 pub const GameState = state.GameState;
 pub const States = state.States;
@@ -71,6 +72,7 @@ test {
     _ = res;
     _ = ecs;
     _ = events;
+    _ = event_data;
     _ = state;
     _ = schedule;
     std.testing.refAllDecls(systems);

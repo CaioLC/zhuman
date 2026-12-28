@@ -315,10 +315,9 @@ not a name for a record.
 `Deposit { holder, good, amount }` says a good lands with a holder, naming the good by its tag
 (`ecs.Tag`, the same across a roster reload); the `holdings` system lands it.
 A receipt in an event (`ActionBegun.paid`, `ActionDone.receipt`, `ActionCancelConfirmed.refund`) is
-`events.zig`'s `Receipt`: up to `Receipt.capacity` (12) lines of `{ good, qty }`, a good by its
-tag, and goods only: what a stockpile amount moved is the goods it moved, line by line. It is
-not public, since a public struct there is an event; a file that builds one names it as
-`@FieldType(events.ActionDone, "receipt")`.
+`event_data.zig`'s `Receipt`: up to `Receipt.capacity` (12) lines of `{ good, qty }`, a good by its
+tag, and goods only: what a stockpile amount moved is the goods it moved, line by line. It lives
+outside `events.zig` because every public struct there is an event.
 
 **The two-tick rule.** `events.update()` opens each frame and expires what was written before
 the previous frame began. An event the UI writes during frame N's build is read by the
@@ -713,8 +712,7 @@ Paying is where an amount meets holdings. A stockpile (`food`, `biomass` …, a 
 `roster.Cost`) is no thing of its own: it is the total of the goods that count toward it
 (`holdings.total`). `queries/holdings.zig` reads whether an agent can pay a `Cost` at a scale off
 its goods: `short` (a stockpile, less what the cost's item lines take of it, since those are
-paid first), `shortGood` (the first item line held too few of, by tag) and `affords` (neither);
-`receiptOf` is a cost's item lines as a receipt and `hasGood` whether a receipt names a good.
+paid first), `shortGood` (the first item line held too few of, by tag) and `affords` (neither).
 `systems/actions.zig`'s `pay`, private to `begin`, spends in place and returns the goods it took, each item
 line from its good first, so a stockpile cannot spend a good a line names, then each stockpile
 across the goods that count toward it (`spend`), soonest-spoiling first (the highest
@@ -936,11 +934,12 @@ transition durations re-exported from `ui_client` so every finalized number has 
 
 | File | Holds |
 |---|---|
-| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; `test-sim` runs its tests on their own (`src/test_sim.zig`) |
+| `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.event_data`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; `test-sim` runs its tests on their own (`src/test_sim.zig`) |
 | `components.zig` / `tags.zig` | component and tag types — **only** type declarations that are components or tags, a struct or, for `Condition`, an enum, since `World` enumerates them at comptime |
 | `res.zig` | `sim.Resources`: everything a system or a page reaches besides the world, one resource group per field: the simulation's (`time`, `log`, `random`, `settings`, `catalog`, `disk`, `saves`, `events`, `states`) the device's handles and what the launch settled (`font`, `renderer`, `window`, `icons`, `renderer_generation`, `demo`, `dev`, `environ`, `reduced_motion`), and what passes between the host loop and the UI each frame (`input`, `cursor`). It imports nothing from `ui_client`. It declares `Dev`, the developer harnesses asked for at launch, and names the simulation's groups' types: `Time`, `Log` and `Random` from `kernel/`, `Settings` and `Difficulty` from `formats/settings.zig`, `SaveSlots` from `formats/save_file.zig`, and `Disk`, declared here, the host's I/O the `reload` system reads the roster through and the save handlers the saves, with the saves folder `saves_dir` |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, the read-only forms and their `Mut` twins, `Res` and `ResMut`; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
-| `events.zig` | the events, grouped by what they are about, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`RunSave`, `RunLoad` and what each answers) among them; and the private `Receipt`, the goods three events say moved |
+| `events.zig` | the events, grouped by what they are about, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`RunSave`, `RunLoad` and what each answers) among them |
+| `event_data.zig` | the shapes that exist only for events to carry, and more than one event carries (a shape one event carries nests in it, as `DebugPoke.LogLine` does): `Receipt`, the goods a payment, a draw or a refund moved, one line per good (`ActionBegun.paid`, `ActionDone.receipt`, `ActionCancelConfirmed.refund`), with `add`, `slice`, `total` and `hasGood` |
 | `state.zig` | `GameState` and `States`, the engine's state resource over it |
 | `schedule.zig` | `schedule`, the systems per state in the order they run, and `tick`, the host's one call per frame, which runs the run's save and load before the sets |
 | `playthrough.zig` | a test, no API: Act I played from a new run to the shelter through the schedule and the events a page writes under one policy, on several seeds up to a cap of 400 days, printing how many stood the shelter and on which day (mean, min, max), how many died and when, and how many reached the cap; it fails only when the script breaks, never on balance |
@@ -964,12 +963,12 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `actions.zig` | an agent's work from its beginning to its end: `begin`, which pays for the work an `ActionBegin` names, a build or labor, and starts it (`pay`, a `roster.Cost` paid in place from what the agent holds, item lines first, then each stockpile); `cancel`, which gives up the work in progress on an `ActionCancelRequest` and deposits the salvage of its item lines; and `resolve_busy`, which works the job off and finishes it, depositing labor's draw or a build's building |
 | `save.zig` | the `RunSave` and `RunLoad` handlers, `save_run` and `load_run`, and the run and the `Save` shape of `save_file.zig` between them: `capture`, the world, the run's resources and the state as a `Save`, and `apply`, a `Save` as the run; `list_slots`, the saves folder read into the slot list (`SaveSlots`) |
 
-`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, `events.zig` (the `Receipt` an event carries), the kernel and other queries, never a file under `systems/`.
+`sim/queries/` holds the reads. A query returns one answer, read from components, resources and the roster, and takes `*const World`: a pure function over the world is a read, so the UI build may call it as well, and the compiler is what tells a read from a write, since `get` through a `*const World` yields `?*const T`. A query file imports `res.zig`, the components and tags, the roster, `ecs.zig`, the kernel and other queries, never a file under `systems/`.
 
 | File | Holds |
 |---|---|
 | `effects.zig` | the interpreter: whether an agent holds a verb, read from its `holdings.Tally` (`held`), and its terms at the run's difficulty (`verb`, `terms`, answered as a `Verb { cost, output, yield }`), a build's price (`price`), and the gates (`gatePasses`, `gatesMet`, `firstUnmet`) |
-| `holdings.zig` | what an agent holds, read from its goods: `tally`, a `Tally` (an amount per tag, with `has` and `holds`, the gate rule), null for an entity that is no agent (no `comp.Holdings`); `find` and `amount` for one good; and `total`, a stockpile, the sum of each good's amount times what one unit counts for; whether it can pay a `roster.Cost` at a scale: a stockpile short (`short`), the first item line short, by tag (`shortGood`), or neither (`affords`); a cost's item lines as a receipt (`receiptOf`) and whether a receipt names a good (`hasGood`) |
+| `holdings.zig` | what an agent holds, read from its goods: `tally`, a `Tally` (an amount per tag, with `has` and `holds`, the gate rule), null for an entity that is no agent (no `comp.Holdings`); `find` and `amount` for one good; and `total`, a stockpile, the sum of each good's amount times what one unit counts for; whether it can pay a `roster.Cost` at a scale: a stockpile short (`short`), the first item line short, by tag (`shortGood`), or neither (`affords`) |
 | `actions.zig` | the reads of labor: whether an agent holds a verb and on what terms (`holds`, `verbOf`), the gate (`quote`, answered as a `Quote` with a `Standing`), an agent's condition (`conditionOf`), and what the body is doing, for the activity strip (`doing_label`) |
 | `capital.zig` | the reads of capital: the gate of a build, by its raising recipe (`quote`, answered as a `Quote` with a `Standing`), the BUILD shelf's listing and gates (`listed`, `gatesMet`, `firstUnmetGate`), what an agent owns (`buildingCount`, `buildingsOwned`, `owns`, `ownsMilestone`), and the first verb a good's tag opens (`opens`) |
 | `generators.zig` | the agent that holds a generator (`holderOf`) and its standing and cycle (`quote`, answered as a `Quote` with a `Standing`), over the recipe it runs (`comp.Generator.running`) |

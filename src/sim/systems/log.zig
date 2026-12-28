@@ -16,7 +16,7 @@ const res_mod = @import("../res.zig");
 const roster = @import("../formats/roster.zig");
 const Id = @import("../kernel/text.zig").Id;
 const Tag = ecs.Tag;
-const Receipt = @FieldType(events.ActionDone, "receipt");
+const Receipt = @import("../event_data.zig").Receipt;
 
 /// The line every run begins with: how `RunStarted` is worded.
 const opening_line = "You wake alone. Cold. Hungry.";
