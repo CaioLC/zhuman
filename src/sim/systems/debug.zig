@@ -17,7 +17,7 @@ const hours_to_secs = @import("../kernel/time.zig").hours_to_secs;
 
 const World = ecs.World;
 const Entity = ecs.Entity;
-const Catalog = roster.Catalog;
+const Catalog = res_mod.Catalog;
 
 pub fn poke(
     w: *World,

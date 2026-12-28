@@ -30,6 +30,8 @@ pub const Settings = settings.Settings;
 pub const Difficulty = settings.Difficulty;
 /// What each save slot's file holds (`formats/save_file.zig`).
 pub const SaveSlots = save_file.SaveSlots;
+/// The loaded roster: its definitions and what is worked out from them (`formats/roster.zig`).
+pub const Catalog = roster.Catalog;
 
 /// The host's doors to the disk: its I/O, through which the `reload` system re-reads the roster's
 /// files and the save handlers write and read the saves, and the saves folder, which the host
@@ -70,7 +72,7 @@ pub const Resources = struct {
     log: Log = .{},
     random: Random = .{},
     settings: Settings = .{},
-    catalog: roster.Catalog = roster.Catalog.empty,
+    catalog: Catalog = Catalog.empty,
     disk: Disk = .{},
     saves: SaveSlots = .{},
     /// The events (`events.zig`): written and read through the `EventWriter` and `EventReader`

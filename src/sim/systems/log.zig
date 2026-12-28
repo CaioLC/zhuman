@@ -26,7 +26,7 @@ const opening_line = "You wake alone. Cold. Hungry.";
 /// Run last in the frame, after every writer of an event it reads. The generators are read for
 /// the recipe a collected one ran.
 pub fn log(
-    res: ecs.Res(.{roster.Catalog}),
+    res: ecs.Res(.{res_mod.Catalog}),
     res_mut: ecs.ResMut(.{res_mod.Log}),
     generators: ecs.Query(.{comp.Generator}),
     read_run_loaded: ecs.EventReader(events.RunLoadSuccess, .log),
@@ -43,7 +43,7 @@ pub fn log(
     read_good_broke: ecs.EventReader(events.GoodBroke, .log),
     read_died: ecs.EventReader(events.Died, .log),
 ) void {
-    const cat: *const roster.Catalog = res.get();
+    const cat: *const res_mod.Catalog = res.get();
     const feed: *res_mod.Log = res_mut.get();
     // The slot loaded, then the records the roster no longer has.
     while (read_run_loaded.next()) |f| {

@@ -13,6 +13,7 @@ const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const tags = @import("../tags.zig");
 const roster = @import("../formats/roster.zig");
+const res_mod = @import("../res.zig");
 
 const World = ecs.World;
 const Entity = ecs.Entity;
@@ -24,12 +25,12 @@ comptime {
 
 pub fn holdings(
     w: *World,
-    res: ecs.Res(.{roster.Catalog}),
+    res: ecs.Res(.{res_mod.Catalog}),
     read_deposit: ecs.EventReader(events.Deposit, .holdings),
     agents: ecs.QueryMut(.{comp.Holdings}),
     goods: ecs.Query(.{ Entity, comp.Owner }),
 ) void {
-    const cat: *const roster.Catalog = res.get();
+    const cat: *const res_mod.Catalog = res.get();
     while (read_deposit.next()) |d| land(w, cat, d);
 
     // Every `Holdings`, from the owned entities that hold something.
@@ -74,7 +75,6 @@ fn heldOf(w: *World, holder: Entity, comptime T: type) ?*comp.Owner {
 // ============================ Tests ==========================================
 
 const testing = std.testing;
-const res_mod = @import("../res.zig");
 
 const Rig = struct {
     w: World,

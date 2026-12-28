@@ -24,7 +24,7 @@ const res_mod = @import("../res.zig");
 const World = ecs.World;
 const Entity = ecs.Entity;
 const Resources = res_mod.Resources;
-const Catalog = roster.Catalog;
+const Catalog = res_mod.Catalog;
 const GoodDef = roster.GoodDef;
 
 /// Once a `RosterChanged` arrived, however many did: re-read `assets/roster/` (the shipped

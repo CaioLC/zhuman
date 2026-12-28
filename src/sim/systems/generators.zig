@@ -62,11 +62,11 @@ fn attach(w: *World, it: events.GeneratorAttach) void {
 
 pub fn generators_collect(
     w: *World,
-    res: ecs.Res(.{ roster.Catalog, res_mod.Time, res_mod.Settings }),
+    res: ecs.Res(.{ res_mod.Catalog, res_mod.Time, res_mod.Settings }),
     generator_collects: ecs.EventReader(events.GeneratorCollect, .generators),
     collected: ecs.EventWriter(events.GeneratorCollected),
 ) void {
-    const cat: *const roster.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
+    const cat: *const res_mod.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
     while (generator_collects.next()) |it| {
         // The player's collection: only a ready cycle of the agent's own generator is collected.
         // It never creates or inspects `Busy`, so collecting does not interrupt other work.
@@ -83,11 +83,11 @@ pub fn generators_collect(
 /// since a collection writes beyond the iterated storages.
 pub fn generators(
     w: *World,
-    res: ecs.Res(.{ roster.Catalog, res_mod.Settings, res_mod.Time }),
+    res: ecs.Res(.{ res_mod.Catalog, res_mod.Settings, res_mod.Time }),
     collected: ecs.EventWriter(events.GeneratorCollected),
     q: ecs.QueryMut(.{ Entity, comp.Generator, comp.GeneratorRun }),
 ) void {
-    const cat: *const roster.Catalog, const settings: *const res_mod.Settings, const time: *const res_mod.Time = res.get();
+    const cat: *const res_mod.Catalog, const settings: *const res_mod.Settings, const time: *const res_mod.Time = res.get();
     var due: [ecs.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;
     var it = q.iter();

@@ -224,7 +224,7 @@ through comptime introspection:
 | `Maybe(T)` | yields `?*const T` (`?*T` through a `Mut` form) |
 | `Entity` | yields the id; does not drive iteration |
 | `*sim.Resources` / `*World` | taken directly |
-| `Res(.{ Settings, Time })` / `ResMut(.{Log})` | **resource groups** read / written: `Time`, `Log`, `Random`, `Settings`, `roster.Catalog`, `Disk`, `States`, any struct-typed field of `sim.Resources`; `get()` is a tuple of their pointers in the order listed, or the one pointer |
+| `Res(.{ Settings, Time })` / `ResMut(.{Log})` | **resource groups** read / written: `Time`, `Log`, `Random`, `Settings`, `Catalog`, `Disk`, `States`, any struct-typed field of `sim.Resources`; `get()` is a tuple of their pointers in the order listed, or the one pointer |
 | `EventWriter(T)` | appends `T` to the store on `sim.Resources.events` |
 | `EventReader(T, id)` | reads `T` with the cursor the store keeps for reader `id` |
 
@@ -232,7 +232,7 @@ A system lists the groups it reaches instead of taking `*sim.Resources`: the sig
 reaches, and the compiler holds it to that. No system can touch the renderer, the input or the
 view, because `run` is handed the simulation's resources, not the host's. `Res` against `ResMut`,
 like `Query` against `QueryMut`, says whether it reads or writes, and the plain word is the
-read-only one, so the form reached for first cannot write: `res: Res(.{ roster.Catalog,
+read-only one, so the form reached for first cannot write: `res: Res(.{ res_mod.Catalog,
 res_mod.Time })` beside `res_mut: ResMut(.{res_mod.Log})`, each destructured at the top of the
 system. A bare pointer to a group (`*Log`) is a compile error. The groups are derived from `sim.Resources`' fields, so a new group
 needs no change in `ecs.zig`, and the engine's two guards apply (struct-typed fields only,
@@ -726,8 +726,8 @@ across the goods that count toward it (`spend`), soonest-spoiling first (the hig
 `Decay`, one that does not decay last) and then the most per unit; the metabolism eats its
 food in the same order (`tick.zig`'s `eat`). A cancel gives back a cost's item lines only, and
 labor's finish samples each good of an `Output`, its scale moved by the difficulty's yield. A good moves in fractional amounts. Coin is no stockpile: no good
-sets `.coin`. The catalog itself sits on `sim.Resources` as `catalog`, so a system declares
-`*const roster.Catalog`.
+sets `.coin`. The catalog itself sits on `sim.Resources` as `catalog`, so a system lists it as
+`Res(.{res_mod.Catalog})`.
 
 **What a load refuses.** A file is refused whole, and the catalog keeps what it had, and every
 refusal carries its line and column: a parse error, a value of the wrong kind, a key a good does
@@ -945,7 +945,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 |---|---|
 | `root.zig` | the `sim` namespace: re-exports every file below as `sim.comp`, `sim.tag`, `sim.res`, `sim.ecs`, `sim.events`, `sim.event_data`, `sim.state` (with `GameState` and `States`), `sim.schedule`, and declares the four folders as nested structs, `sim.systems.*`, `sim.queries.*`, `sim.kernel.*`, `sim.formats.*`; `test-sim` runs its tests on their own (`src/test_sim.zig`) |
 | `components.zig` / `tags.zig` | component and tag types — **only** type declarations that are components or tags, a struct or, for `Condition`, an enum, since `World` enumerates them at comptime |
-| `res.zig` | `sim.Resources`: everything a system or a page reaches besides the world, one resource group per field: the simulation's (`time`, `log`, `random`, `settings`, `catalog`, `disk`, `saves`, `events`, `states`) the device's handles and what the launch settled (`font`, `renderer`, `window`, `icons`, `renderer_generation`, `demo`, `dev`, `environ`, `reduced_motion`), and what passes between the host loop and the UI each frame (`input`, `cursor`). It imports nothing from `ui_client`. It declares `Dev`, the developer harnesses asked for at launch, and names the simulation's groups' types: `Time`, `Log` and `Random` from `kernel/`, `Settings` and `Difficulty` from `formats/settings.zig`, `SaveSlots` from `formats/save_file.zig`, and `Disk`, declared here, the host's I/O the `reload` system reads the roster through and the save handlers the saves, with the saves folder `saves_dir` |
+| `res.zig` | `sim.Resources`: everything a system or a page reaches besides the world, one resource group per field: the simulation's (`time`, `log`, `random`, `settings`, `catalog`, `disk`, `saves`, `events`, `states`) the device's handles and what the launch settled (`font`, `renderer`, `window`, `icons`, `renderer_generation`, `demo`, `dev`, `environ`, `reduced_motion`), and what passes between the host loop and the UI each frame (`input`, `cursor`). It imports nothing from `ui_client`. It declares `Dev`, the developer harnesses asked for at launch, and names the simulation's groups' types: `Time`, `Log` and `Random` from `kernel/`, `Settings` and `Difficulty` from `formats/settings.zig`, `SaveSlots` from `formats/save_file.zig`, `Catalog` from `formats/roster.zig`, and `Disk`, declared here, the host's I/O the `reload` system reads the roster through and the save handlers the saves, with the saves folder `saves_dir` |
 | `ecs.zig` | this game's `World` (the engine's over `components.zig` and `tags.zig`) and its `Tag` and `TagType`, the system params and `run` over that `World` and `sim.Resources`, the read-only forms and their `Mut` twins, `Res` and `ResMut`; `Events` (the engine's store over `events.zig`), `EventWriter(T)` and `EventReader(T, id)` |
 | `events.zig` | the events, grouped by what they are about, and `ReaderId`: every public struct is an event, `DebugPoke` (the developer's harnesses' poke of one thing, *Events*), `RosterChanged` (the host's report of a changed roster file), and the run's save and load (`RunSave`, `RunLoad` and what each answers) among them |
 | `event_data.zig` | the shapes that exist only for events to carry, and more than one event carries (a shape one event carries nests in it, as `DebugPoke.LogLine` does): `Receipt`, the goods a payment, a draw or a refund moved, one line per good (`ActionBegun.paid`, `ActionDone.receipt`, `ActionCancelConfirmed.refund`), with `add`, `slice`, `total` and `hasGood` |

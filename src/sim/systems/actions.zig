@@ -46,13 +46,13 @@ const cancel_refund: f32 = 0.5;
 pub fn begin(
     w: *World,
     q: QueryMut(.{ comp.Vigor, Maybe(tag.Player), With(comp.Holdings), Without(comp.Busy) }),
-    res: Res(.{ roster.Catalog, res_mod.Time, res_mod.Settings }),
+    res: Res(.{ res_mod.Catalog, res_mod.Time, res_mod.Settings }),
     read_action_begin: world.EventReader(events.ActionBegin, .actions),
     write_action_begun: world.EventWriter(events.ActionBegun),
     write_action_err: world.EventWriter(events.ActionError),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
+    const cat: *const res_mod.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
     while (read_action_begin.next()) |it| {
         const e = it.entity;
         const vigor: *comp.Vigor, const player: ?*tag.Player = q.get(e) orelse {
@@ -167,13 +167,13 @@ fn spend(w: *World, e: Entity, cat: *const roster.Catalog, comptime C: type, amo
 pub fn cancel(
     w: *World,
     q: Query(.{comp.Busy}),
-    res: Res(.{ roster.Catalog, res_mod.Settings }),
+    res: Res(.{ res_mod.Catalog, res_mod.Settings }),
     read_action_cancel: world.EventReader(events.ActionCancelRequest, .actions),
     write_action_cancelled: world.EventWriter(events.ActionCancelConfirmed),
     write_deposit: world.EventWriter(events.Deposit),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const settings: *const res_mod.Settings = res.get();
+    const cat: *const res_mod.Catalog, const settings: *const res_mod.Settings = res.get();
     while (read_action_cancel.next()) |it| {
         const e = it.entity;
         const doing = (q.get(e) orelse continue).doing;
@@ -221,13 +221,13 @@ fn receiptOf(cat: *const roster.Catalog, cost: *const roster.Cost, scale: f32) R
 pub fn resolve_busy(
     w: *World,
     q: QueryMut(.{ Entity, comp.Busy, Maybe(comp.Metabolism) }),
-    res: Res(.{ roster.Catalog, res_mod.Time, res_mod.Settings }),
+    res: Res(.{ res_mod.Catalog, res_mod.Time, res_mod.Settings }),
     res_mut: ResMut(.{res_mod.Random}),
     write_action_done: world.EventWriter(events.ActionDone),
     write_deposit: world.EventWriter(events.Deposit),
     write_goods_changed: world.EventWriter(events.GoodsChanged),
 ) void {
-    const cat: *const roster.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
+    const cat: *const res_mod.Catalog, const time: *const res_mod.Time, const settings: *const res_mod.Settings = res.get();
     const chance: *res_mod.Random = res_mut.get();
     var done: [world.MAX_ENTITIES]Entity = undefined;
     var n: usize = 0;

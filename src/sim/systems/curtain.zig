@@ -8,7 +8,7 @@ const events = @import("../events.zig");
 const comp = @import("../components.zig");
 const tag = @import("../tags.zig");
 const capital = @import("../queries/capital.zig");
-const roster = @import("../formats/roster.zig");
+const res_mod = @import("../res.zig");
 const States = @import("../state.zig").States;
 
 const World = ecs.World;
@@ -18,12 +18,12 @@ const Entity = ecs.Entity;
 /// milestone. Only in Act I with no transition pending, so the request is made once.
 pub fn detect_shelter(
     w: *const World,
-    res: ecs.Res(.{roster.Catalog}),
+    res: ecs.Res(.{res_mod.Catalog}),
     res_mut: ecs.ResMut(.{States}),
     ended: ecs.EventWriter(events.ActEnded),
     player: ecs.MaybeSingle(.{ Entity, comp.Holdings, ecs.With(tag.Player) }),
 ) void {
-    const cat: *const roster.Catalog = res.get();
+    const cat: *const res_mod.Catalog = res.get();
     const states: *States = res_mut.get();
     if (!states.in(.act_one) or states.next != null) return;
     const p = player.get() orelse return;
