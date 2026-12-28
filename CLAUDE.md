@@ -52,7 +52,7 @@ got there — git holds the history.
 | How do I build a screen? elements, `El`, the style fold, paint features, the theme | [`src/ui_client/README.md`](src/ui_client/README.md) |
 | What is the game *for*? the vision, the acts, the locked decisions | [`docs/design.md`](docs/design.md) |
 | How should a screen be shaped? the surfaces, the grammar, the constraints | [`docs/ui_design.md`](docs/ui_design.md) |
-| What is next, what is broken, what is deliberately not built? | [`docs/roadmap.md`](docs/roadmap.md), Act II and after among it; this branch's simulation work, Act I's components, tags and game logic, in [`docs/branch_roadmap.md`](docs/branch_roadmap.md) |
+| What is next, what is broken, what is deliberately not built? | [`docs/roadmap.md`](docs/roadmap.md), Act II and after among it; this branch's simulation work, Act I's components, tags and game logic, in [`docs/branch_roadmap.md`](docs/branch_roadmap.md); the ECS engine's in [`docs/ecs_engine_roadmap.md`](docs/ecs_engine_roadmap.md) |
 
 ## Layers
 
@@ -99,9 +99,9 @@ offset, a tween, a scene's clock). What the UI asks of the app or the screen rea
 
 ## Conventions
 
-**Two documents hold the future.** [`docs/roadmap.md`](docs/roadmap.md), and for this branch's
-simulation work (Act I) [`docs/branch_roadmap.md`](docs/branch_roadmap.md),
-are the only places that discuss what isn't built — gaps, limitations, intentions, arguments
+**Three documents hold the future.** [`docs/roadmap.md`](docs/roadmap.md), for this branch's
+simulation work (Act I) [`docs/branch_roadmap.md`](docs/branch_roadmap.md), and for the ECS
+engine [`docs/ecs_engine_roadmap.md`](docs/ecs_engine_roadmap.md), are the only places that discuss what isn't built — gaps, limitations, intentions, arguments
 about future features. Every other document, and every code comment, describes what *is*. A `TODO` in the
 code is a roadmap entry that escaped; put the content in the roadmap and leave at most a
 pointer where it matters.

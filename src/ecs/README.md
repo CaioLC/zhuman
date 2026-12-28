@@ -209,3 +209,5 @@ A state the table does not name has empty sets. A table field that is not a tag 
 named anything but the four, or a set that is not a tuple of functions is a compile error naming
 it. `setOf` and `indexOf` read the table at comptime, so a test can assert the order a set
 declares; `sameSystem` compares two system functions.
+
+What the engine does not do yet is in [`../../docs/ecs_engine_roadmap.md`](../../docs/ecs_engine_roadmap.md).
