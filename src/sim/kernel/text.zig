@@ -1,4 +1,4 @@
-//! text transformation utilities
+//! Text utilities: a name between a type's case and a file's, and text held inline (`Inline`, `Id`)
 const std = @import("std");
 
 /// `water_c` as `WaterC`.
@@ -37,33 +37,53 @@ pub fn snake(comptime written: []const u8) []const u8 {
     return &out;
 }
 
-/// An id held inline, at most `capacity` bytes, so a component or an event can carry it with
-/// nothing to point into: a recipe's (`roster.Recipe.id`), the same across a roster reload.
-/// Zeroed past `len`, so two ids with the same text compare equal (`std.meta.eql`).
-pub const Id = struct {
-    pub const capacity = 31;
+/// Text held inline, at most `cap` bytes, so a component or an event can carry it with nothing
+/// to point into. Zeroed past `len`, so two with the same text compare equal (`std.meta.eql`).
+pub fn Inline(comptime cap: usize) type {
+    if (cap > std.math.maxInt(u16)) @compileError("an Inline holds at most 65535 bytes");
+    const Len = if (cap <= std.math.maxInt(u8)) u8 else u16;
+    return struct {
+        const Self = @This();
 
-    bytes: [capacity]u8 = @splat(0),
-    len: u8 = 0,
+        /// The most bytes one holds.
+        pub const capacity = cap;
 
-    /// `written` as an id, or null when it is longer than `capacity`.
-    pub fn of(written: []const u8) ?Id {
-        if (written.len > capacity) return null;
-        var id = Id{};
-        @memcpy(id.bytes[0..written.len], written);
-        id.len = @intCast(written.len);
-        return id;
-    }
+        bytes: [cap]u8 = @splat(0),
+        len: Len = 0,
 
-    pub fn slice(self: *const Id) []const u8 {
-        return self.bytes[0..self.len];
-    }
+        /// `written` held inline, or null when it is longer than `capacity`.
+        pub fn of(written: []const u8) ?Self {
+            if (written.len > cap) return null;
+            var self = Self{ .len = @intCast(written.len) };
+            @memcpy(self.bytes[0..written.len], written);
+            return self;
+        }
 
-    /// Whether this id reads `written`.
-    pub fn is(self: *const Id, written: []const u8) bool {
-        return std.mem.eql(u8, self.slice(), written);
-    }
-};
+        /// `written` held inline; a text longer than `capacity` is a compile error.
+        pub fn literal(comptime written: []const u8) Self {
+            if (written.len > cap) @compileError(std.fmt.comptimePrint("{d} bytes do not fit an Inline({d})", .{ written.len, cap }));
+            return of(written).?;
+        }
+
+        pub fn slice(self: *const Self) []const u8 {
+            return self.bytes[0..self.len];
+        }
+
+        /// The text zero-terminated, which takes the byte past it: `len` is below `capacity`.
+        pub fn sliceZ(self: *const Self) [:0]const u8 {
+            std.debug.assert(self.len < cap);
+            return self.bytes[0..self.len :0];
+        }
+
+        /// Whether the text reads `written`.
+        pub fn is(self: *const Self, written: []const u8) bool {
+            return std.mem.eql(u8, self.slice(), written);
+        }
+    };
+}
+
+/// A recipe's id (`roster.Recipe.id`) held inline, the same across a roster reload.
+pub const Id = Inline(31);
 
 /// A record name in sentence position — "Your fishing rod broke." — by lowering the first
 /// letter; names are authored in sentence case.
@@ -91,6 +111,17 @@ test "an id holds its text inline, refuses one too long, and equals another with
     try std.testing.expect(Id.of(&longest) != null);
     try std.testing.expect(Id.of(&past) == null);
     try std.testing.expect(Id.of("").?.is(""));
+}
+
+test "an inline text past 255 bytes counts its length in a u16, and one with a byte to spare ends in zero" {
+    const Line = Inline(256);
+    try std.testing.expect(@FieldType(Line, "len") == u16);
+    try std.testing.expect(@FieldType(Id, "len") == u8);
+    const full: [256]u8 = @splat('a');
+    try std.testing.expectEqual(@as(usize, 256), Line.of(&full).?.slice().len);
+    const url = Inline(8).literal("a.b/c");
+    try std.testing.expectEqualStrings("a.b/c", url.sliceZ());
+    try std.testing.expectEqual(@as(u8, 0), url.sliceZ().ptr[url.len]);
 }
 
 test "lowerName puts a sentence-case name into a sentence" {

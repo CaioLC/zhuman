@@ -2,7 +2,7 @@
 //! `sim.Resources.events`). Every public struct here is an event, plain fixed-size data: it names
 //! an agent by its entity, a good or a building by its tag (`ecs.Tag`), a recipe by its id held
 //! inline (`kernel/text.zig`'s `Id`), an amount by number, the goods an action moved by a
-//! `Receipt` (`event_data.zig`), and a web address by its bytes.
+//! `Receipt` (`event_data.zig`), and a web address or a line of text held inline (`Inline`).
 //!
 //! A system writes an event through an `EventWriter(T)` param and reads one through an
 //! `EventReader(T, id)` param. The UI, the host and the developer's harnesses run outside the
@@ -13,6 +13,7 @@ const comp = @import("./components.zig");
 const log = @import("./kernel/log.zig");
 const GameState = @import("./state.zig").GameState;
 const Id = @import("./kernel/text.zig").Id;
+const Inline = @import("./kernel/text.zig").Inline;
 const Tag = @import("./ecs.zig").Tag;
 const Receipt = @import("./event_data.zig").Receipt;
 const Entity = ecs.Entity;
@@ -100,20 +101,18 @@ pub const UrlOpen = struct {
     /// The longest address one holds, in bytes.
     pub const capacity = 127;
 
-    bytes: [capacity + 1]u8 = @splat(0),
-    len: u8 = 0,
+    /// The address, with a byte to spare for the zero past it.
+    address: Inline(capacity + 1) = .{},
 
     /// The event for `address`, or null for one longer than `capacity`.
     pub fn of(address: []const u8) ?UrlOpen {
         if (address.len > capacity) return null;
-        var ev = UrlOpen{ .len = @intCast(address.len) };
-        @memcpy(ev.bytes[0..address.len], address);
-        return ev;
+        return .{ .address = Inline(capacity + 1).of(address).? };
     }
 
     /// The address.
     pub fn url(self: *const UrlOpen) [:0]const u8 {
-        return self.bytes[0..self.len :0];
+        return self.address.sliceZ();
     }
 };
 
@@ -124,20 +123,16 @@ pub const TextAnnounce = struct {
     /// The longest text one holds, in bytes: a log line's.
     pub const capacity = log.max_len;
 
-    len: u16 = 0,
-    bytes: [capacity]u8 = @splat(0),
+    text: Inline(capacity) = .{},
 
     /// The event for `text`, or null for one longer than `capacity`.
     pub fn of(text: []const u8) ?TextAnnounce {
-        if (text.len > capacity) return null;
-        var ev = TextAnnounce{ .len = @intCast(text.len) };
-        @memcpy(ev.bytes[0..text.len], text);
-        return ev;
+        return .{ .text = Inline(capacity).of(text) orelse return null };
     }
 
     /// What to speak.
     pub fn slice(self: *const TextAnnounce) []const u8 {
-        return self.bytes[0..self.len];
+        return self.text.slice();
     }
 };
 
@@ -149,27 +144,23 @@ pub const TextAnnounce = struct {
 /// Never refused. A variant sets one thing of `agent`, or, where its doc says *the run*, the run as
 /// a whole (its clock, its log, the state), and reads `agent` for nothing.
 pub const DebugPoke = struct {
-    /// One line `log_line` appends to the run's log: `text[0..len]` in `tone`, stamped at in-game
-    /// `day` (from 1) and `hour` of that day.
+    /// One line `log_line` appends to the run's log: `text` in `tone`, stamped at in-game `day`
+    /// (from 1) and `hour` of that day.
     pub const LogLine = struct {
         day: u32 = 1,
         hour: f32 = 0,
         tone: log.Tone = .normal,
-        len: u16 = 0,
-        text: [log.max_len]u8 = @splat(0),
+        text: Inline(log.max_len) = .{},
 
         /// The line `text` says, at `day` and `hour` in `tone`. A text longer than a line holds
         /// is a compile error.
         pub fn of(day: u32, hour: f32, tone: log.Tone, comptime text: []const u8) LogLine {
-            if (text.len > log.max_len) @compileError("a log line holds at most " ++ std.fmt.comptimePrint("{d}", .{log.max_len}) ++ " bytes");
-            var line = LogLine{ .day = day, .hour = hour, .tone = tone, .len = text.len };
-            @memcpy(line.text[0..text.len], text);
-            return line;
+            return .{ .day = day, .hour = hour, .tone = tone, .text = .literal(text) };
         }
 
         /// What the line says.
         pub fn slice(self: *const LogLine) []const u8 {
-            return self.text[0..@min(self.len, self.text.len)];
+            return self.text.slice();
         }
     };
 
