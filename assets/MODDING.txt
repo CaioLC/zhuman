@@ -116,7 +116,8 @@ name      what a good or a building is called: one word, with a capital
 id        what a recipe is called in the files:
           lowercase letters, digits and _, starting with a letter, as in
           "forage" or "make_spear", at most 31 characters long: a longer
-          id stops the file from loading. Its .name is the text you see.
+          id, or one another recipe has, stops the file from loading. Its
+          .name is the text you see.
 resources food, biomass (shown as "materials"), fiber, fuel, metal,
           minerals. Only food and biomass exist in act 1.
 
@@ -195,9 +196,10 @@ generators a building whose .attr has .generator = .{ "id", ... } is a
           of the recipe's cost. A recipe a generator lists is never
           done by hand.
 
-A field the game does not know stops the file from loading. A gate or an
-item that names something that does not exist is not reported: the gate
-never passes. The numbers you write are the base: what the game shows also
+A field the game does not know stops the file from loading. So does a gate
+or an item that names something that does not exist, and an action whose
+gates lead back to itself (a gated on b, b gated on a). The numbers you
+write are the base: what the game shows also
 counts the chosen difficulty, rounded, and an action's hours stretch or
 shrink with your work pace.
 

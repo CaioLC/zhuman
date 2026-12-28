@@ -183,6 +183,15 @@ pub const Diagnostics = struct {
     }
 };
 
+/// Refuse the catalog: `diag`, if given, names `file` and says why.
+fn refuse(diag: ?*Diagnostics, file: File, comptime fmt: []const u8, args: anytype) Error {
+    if (diag) |d| {
+        d.file = file;
+        d.print(fmt, args);
+    }
+    return error.Invalid;
+}
+
 /// The definitions of the files, and what is worked out from them once they load. Owns their
 /// memory.
 pub const Catalog = struct {
@@ -237,29 +246,75 @@ pub const Catalog = struct {
         self.recipe_acts = &.{};
     }
 
-    /// Every recipe's id fits `text.Id`, so an event or a component can carry it.
+    /// Every recipe's id fits `text.Id`, so an event or a component can carry it, and no other
+    /// recipe has it, since `find_recipe` finds only the first.
     pub fn load_recipes(self: *Catalog, source: [:0]const u8, diag: ?*Diagnostics) Error!void {
         const recipes = try self.parse(RecipeDescriptor, source, diag);
-        for (recipes) |r| if (r.id.len > text.Id.capacity) {
-            if (diag) |d| d.print("'{s}' is longer than an id may be: {d} characters", .{ r.id, text.Id.capacity });
-            return error.Invalid;
-        };
+        for (recipes, 0..) |r, i| {
+            if (r.id.len > text.Id.capacity) {
+                if (diag) |d| d.print("'{s}' is longer than an id may be: {d} characters", .{ r.id, text.Id.capacity });
+                return error.Invalid;
+            }
+            for (recipes[0..i]) |earlier| if (std.mem.eql(u8, earlier.id, r.id)) {
+                if (diag) |d| d.print("'{s}' is defined twice", .{r.id});
+                return error.Invalid;
+            };
+        }
         self.recipes = recipes;
         self.good_acts = &.{};
         self.recipe_acts = &.{};
     }
 
-    /// What one file says of another, read once every file is loaded: a generator lists
-    /// recipes of `recipes.zon`. `diag` says which good and which id.
+    /// What one file says of another, read once every file is loaded: a generator lists recipes
+    /// of `recipes.zon`; a recipe's cost and output name goods or buildings of `goods.zon`, and
+    /// each of its gate entries one of those or a recipe; and no recipe's gates lead back to it,
+    /// since `effects.held` follows an entry that names a recipe into that recipe's gates. `diag`
+    /// names the file of the record that names it, the record and the name.
     pub fn check(self: *const Catalog, diag: ?*Diagnostics) Error!void {
         for (self.goods) |good| {
             const listed = good.component(comp.Generator) orelse continue;
             for (listed.v) |id| {
                 if (find(Recipe, self.recipes, "id", id) != null) continue;
-                if (diag) |d| d.print("'{s}' lists '{s}' in .attr.generator, which is no recipe", .{ good.name, id });
-                return error.Invalid;
+                return refuse(diag, .goods, "'{s}' lists '{s}' in .attr.generator, which is no recipe", .{ good.name, id });
             }
         }
+        for (self.recipes) |r| {
+            for (r.cost.items) |it| if (find_good_named(self, it.name) == null)
+                return refuse(diag, .recipes, "'{s}' costs '{s}', which is no good or building of goods.zon", .{ r.id, it.name });
+            for (r.output.items) |it| if (find_good_named(self, it.name) == null)
+                return refuse(diag, .recipes, "'{s}' yields '{s}', which is no good or building of goods.zon", .{ r.id, it.name });
+            const gates = r.gates orelse continue;
+            for ([_][]const []const u8{ gates.any, gates.all }) |entries| for (entries) |id| {
+                if (find_good_named(self, id) == null and find_recipe(self, id) == null)
+                    return refuse(diag, .recipes, "'{s}' is gated on '{s}', which is no good or building of goods.zon and no recipe", .{ r.id, id });
+            };
+        }
+        const marks = try self.arena.child_allocator.alloc(Mark, self.recipes.len);
+        defer self.arena.child_allocator.free(marks);
+        @memset(marks, .unvisited);
+        for (0..self.recipes.len) |i| if (self.gateLoop(marks, i)) |at|
+            return refuse(diag, .recipes, "'{s}' is gated on itself, through the recipes its gates name", .{self.recipes[at].id});
+    }
+
+    /// Where a walk through the recipes the gates name stands: not reached, on the path being
+    /// walked, or walked to its end.
+    const Mark = enum { unvisited, open, done };
+
+    /// The recipe at which a walk from the recipe at `i`, through the recipes its gates name and
+    /// theirs, comes back to one on its own path, or null when every such walk ends.
+    fn gateLoop(self: *const Catalog, marks: []Mark, i: usize) ?usize {
+        switch (marks[i]) {
+            .done => return null,
+            .open => return i,
+            .unvisited => {},
+        }
+        marks[i] = .open;
+        if (self.recipes[i].gates) |gates| for ([_][]const []const u8{ gates.any, gates.all }) |entries| for (entries) |id| {
+            const next = find_recipe(self, id) orelse continue;
+            if (self.gateLoop(marks, indexIn(Recipe, self.recipes, next).?)) |at| return at;
+        };
+        marks[i] = .done;
+        return null;
     }
 
     /// Work out the act each good and each recipe opens in, once every file is loaded
@@ -553,7 +608,6 @@ pub fn load(gpa: Allocator, src: Sources, diag: ?*Diagnostics) Error!Catalog {
     try cat.load_goods(src.goods, d);
     d.file = .recipes;
     try cat.load_recipes(src.recipes, d);
-    d.file = .goods;
     try cat.check(d);
     try cat.derive();
     return cat;
@@ -1032,6 +1086,59 @@ test "a recipe's id longer than an id may be is refused" {
     try testing.expect(std.mem.indexOf(u8, d.message(), "make_a_very_long_name_past_the_cap") != null);
 }
 
+/// Expect the load of `goods` and `recipes` refused, naming `recipes.zon` and saying `message`.
+fn expectRefused(goods: [:0]const u8, recipes: [:0]const u8, message: []const u8) !void {
+    var d = Diagnostics{};
+    try testing.expectError(error.Invalid, load(testing.allocator, .{ .goods = goods, .recipes = recipes }, &d));
+    try testing.expectEqual(File.recipes, d.file);
+    try testing.expectEqualStrings(message, d.message());
+}
+
+test "the load refuses a name no file defines, a recipe defined twice and gates that lead back to their recipe" {
+    const goods =
+        \\.{
+        \\    .{ .name = "Berries", .attr = .{ .good = true }, .effects = null, .copy = null },
+        \\    .{ .name = "Firepit", .attr = .{ .building = true }, .effects = null, .copy = null },
+        \\}
+    ;
+    try expectRefused(goods,
+        \\.{ .{ .id = "cook", .name = "Cook", .cost = .{ .items = .{.{ .name = "Bery", .n = 1 }} }, .gates = null, .output = .{} } }
+    , "'cook' costs 'Bery', which is no good or building of goods.zon");
+    try expectRefused(goods,
+        \\.{ .{ .id = "forage", .name = "Forage", .cost = .{}, .gates = null, .output = .{ .items = .{.{ .name = "Bery", .draw = .{ .fixed = 1 } }} } } }
+    , "'forage' yields 'Bery', which is no good or building of goods.zon");
+    try expectRefused(goods,
+        \\.{ .{ .id = "cook", .name = "Cook", .cost = .{}, .gates = .{ .any = .{ "Firepit", "Firepot" } }, .output = .{} } }
+    , "'cook' is gated on 'Firepot', which is no good or building of goods.zon and no recipe");
+    try expectRefused(goods,
+        \\.{
+        \\    .{ .id = "forage", .name = "Forage", .cost = .{}, .gates = null, .output = .{} },
+        \\    .{ .id = "forage", .name = "Forage more", .cost = .{}, .gates = null, .output = .{} },
+        \\}
+    , "'forage' is defined twice");
+    try expectRefused(goods,
+        \\.{ .{ .id = "cook", .name = "Cook", .cost = .{}, .gates = .{ .all = .{"cook"} }, .output = .{} } }
+    , "'cook' is gated on itself, through the recipes its gates name");
+    try expectRefused(goods,
+        \\.{
+        \\    .{ .id = "a", .name = "A", .cost = .{}, .gates = .{ .all = .{"b"} }, .output = .{} },
+        \\    .{ .id = "b", .name = "B", .cost = .{}, .gates = .{ .any = .{ "Firepit", "c" } }, .output = .{} },
+        \\    .{ .id = "c", .name = "C", .cost = .{}, .gates = .{ .all = .{"a"} }, .output = .{} },
+        \\}
+    , "'a' is gated on itself, through the recipes its gates name");
+
+    // Two recipes gated on one, and one of them on the other: no walk comes back, so it loads.
+    var cat = try load(testing.allocator, .{ .goods = goods, .recipes =
+        \\.{
+        \\    .{ .id = "light", .name = "Light", .cost = .{}, .gates = .{ .all = .{"Firepit"} }, .output = .{} },
+        \\    .{ .id = "cook", .name = "Cook", .cost = .{}, .gates = .{ .all = .{"light"} }, .output = .{} },
+        \\    .{ .id = "feast", .name = "Feast", .cost = .{}, .gates = .{ .all = .{ "cook", "light" } }, .output = .{} },
+        \\}
+    }, null);
+    defer cat.deinit();
+    try testing.expectEqual(@as(usize, 3), cat.recipes.len);
+}
+
 test "the files' paths follow `File`, and every shipped file holds records" {
     var cat = try loaded();
     defer cat.deinit();
@@ -1042,16 +1149,22 @@ test "the files' paths follow `File`, and every shipped file holds records" {
 test "a directory overrides the files it holds and falls back for the rest; a broken file is named" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = ".{ .{ .name = \"Berries\", .attr = .{ .food = 9.0, .good = true }, .effects = null, .copy = null } }" });
+    const retuned = try std.mem.replaceOwned(u8, testing.allocator, shipped.goods, "Cooked food feeds you further.", "Retuned.");
+    defer testing.allocator.free(retuned);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = retuned });
     {
         var cat = try loadDir(testing.allocator, testing.io, tmp.dir, null);
         defer cat.deinit();
-        try testing.expectEqual(@as(usize, 1), cat.goods.len); // the directory's goods
-        try testing.expectEqual(@as(f32, 9.0), cat.goods[0].component(comp.Food).?.v);
+        try testing.expectEqualStrings("Retuned.", find_good(&cat, tag.Cookpot).?.copy.?); // the directory's goods
         try testing.expect(find_recipe(&cat, "forage") != null); // the shipped recipes
     }
-    try tmp.dir.writeFile(testing.io, .{ .sub_path = "recipes.zon", .data = ".{ .{ .di = \"make_spear\" } }" });
+    // Goods that leave out what the shipped recipes name: the recipes are refused against them.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "goods.zon", .data = ".{ .{ .name = \"Berries\", .attr = .{ .food = 9.0, .good = true }, .effects = null, .copy = null } }" });
     var d = Diagnostics{};
+    try testing.expectError(error.Invalid, loadDir(testing.allocator, testing.io, tmp.dir, &d));
+    try testing.expectEqual(File.recipes, d.file);
+    try testing.expect(std.mem.indexOf(u8, d.message(), "which is no good or building of goods.zon") != null);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "recipes.zon", .data = ".{ .{ .di = \"make_spear\" } }" });
     try testing.expectError(error.Invalid, loadDir(testing.allocator, testing.io, tmp.dir, &d));
     try testing.expectEqual(File.recipes, d.file);
     try testing.expect(std.mem.startsWith(u8, d.message(), "1:"));

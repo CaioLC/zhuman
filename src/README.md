@@ -734,9 +734,12 @@ refusal carries its line and column: a parse error, a value of the wrong kind, a
 not have or leaves out or writes twice, an `.attr` key that names no component or tag, a tag set
 to anything but `true`, a record named for no tag, or for one another record has, or whose
 `attr` sets neither or both of `good` and `building`, and a recipe whose id is longer than an
-`Id` holds.
-`Catalog.check` reads the files together once the two are loaded, and refuses a generator that
-lists an id no recipe has. `roster.load` reads the two from bytes, checks them, derives the acts
+`Id` holds or is another recipe's.
+`Catalog.check` reads the files together once the two are loaded, and refuses, by the record and
+the name rather than a line: a generator that lists an id no recipe has; a recipe whose cost or
+output names no good or building, or one of whose gate entries names neither one nor a recipe;
+and a recipe whose gates lead back to it through the recipes they name, which `effects.held`
+would follow without end. `roster.load` reads the two from bytes, checks them, derives the acts
 (`Catalog.derive`) and names the file that failed (`roster.Diagnostics`). The shipped files are compiled in
 (`roster.shipped`, wired in `build.zig`) and parsed through the same path, so
 `zig build test` parses the real content. The shipped recipes are also imported against their

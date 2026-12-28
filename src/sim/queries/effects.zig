@@ -62,7 +62,7 @@ pub fn gatesMet(cat: *const Catalog, h: *const Tally, gates: *const roster.Gates
 /// recipe a generator runs, and one that raises a building, is no labor and is never held: the
 /// first runs on its generator (`systems/generators.zig`), the second is built (`capital`). The
 /// recursion through recipe gates ends because no recipe's gates lead back to it, which the load
-/// does not check.
+/// checks (`roster.Catalog.check`).
 pub fn held(cat: *const Catalog, h: *const Tally, r: *const Recipe) bool {
     if (roster.generator_of(cat, r.id) != null or roster.raises(cat, r) != null) return false;
     const gates = r.gates orelse return true;
