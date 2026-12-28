@@ -1,8 +1,9 @@
 //! The simulation's events: the store's namespace (`ecs.Events(@This(), ReaderId)`, held on
 //! `sim.Resources.events`). Every public struct here is an event, plain fixed-size data: it names
 //! an agent by its entity, a good or a building by its tag (`ecs.Tag`), a recipe by its id held
-//! inline (`kernel/text.zig`'s `Id`), an amount by number, the goods an action moved by a
-//! `Receipt` (`event_data.zig`), and a web address or a line of text held inline (`Inline`).
+//! inline (`kernel/text.zig`'s `Id`), a roster file by its `roster.File`, an amount by number,
+//! the goods an action moved by a `Receipt` (`event_data.zig`), and a web address or a line of
+//! text held inline (`Inline`).
 //!
 //! A system writes an event through an `EventWriter(T)` param and reads one through an
 //! `EventReader(T, id)` param. The UI, the host and the developer's harnesses run outside the
@@ -16,6 +17,7 @@ const Id = @import("./kernel/text.zig").Id;
 const Inline = @import("./kernel/text.zig").Inline;
 const Tag = @import("./ecs.zig").Tag;
 const Receipt = @import("./event_data.zig").Receipt;
+const RosterFile = @import("./formats/roster.zig").File;
 const Entity = ecs.Entity;
 
 /// Every reader the simulation runs
@@ -36,6 +38,11 @@ pub const RunLoad = struct { slot: u8 };
 pub const RunLoadSuccess = struct { slot: u8, dropped: u32 };
 pub const RunLoadFailure = struct { slot: u8 };
 pub const RosterChanged = struct {};
+/// The roster reloaded: the catalog is what the files hold now.
+pub const RosterReloaded = struct {};
+/// The roster did not load and the catalog stays: `file` is the one refused, null when the load
+/// ran out of memory.
+pub const RosterRefused = struct { file: ?RosterFile };
 pub const ActEnded = struct { act: GameState };
 
 // —— actions ——————————————————————————————————————————————————————————————————————
@@ -44,6 +51,8 @@ pub const ActionBegin = struct { entity: Entity, recipe: Id };
 pub const ActionError = struct { entity: Entity, recipe: Id };
 pub const ActionCancelRequest = struct { entity: Entity };
 pub const ActionCancelConfirmed = struct { entity: Entity, recipe: Id, refund: Receipt = .{} };
+/// `entity`'s work in progress stopped: a roster reload took its recipe away.
+pub const ActionDropped = struct { entity: Entity, doing: comp.Busy.Doing };
 pub const ActionBegun = struct {
     entity: Entity,
     doing: comp.Busy.Doing,

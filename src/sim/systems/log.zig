@@ -7,6 +7,8 @@
 //! land in the order they happened. An event no line describes is not read: `GoodsChanged`,
 //! `ActEnded`, whose curtain is the UI's, and a save's outcome and a failed load, which the menu
 //! words. A `ConditionChanged` for the better and a build's beginning are read and say nothing.
+//! The one other system that pushes a line is the developer's poke (`debug.zig`), which pushes
+//! the line it is handed as it is.
 
 const std = @import("std");
 const ecs = @import("../ecs.zig");
@@ -29,6 +31,9 @@ pub fn log(
     generators: ecs.Query(.{comp.Generator}),
     read_run_loaded: ecs.EventReader(events.RunLoadSuccess, .log),
     read_run_started: ecs.EventReader(events.RunStarted, .log),
+    read_action_dropped: ecs.EventReader(events.ActionDropped, .log),
+    read_roster_reloaded: ecs.EventReader(events.RosterReloaded, .log),
+    read_roster_refused: ecs.EventReader(events.RosterRefused, .log),
     read_action_begun: ecs.EventReader(events.ActionBegun, .log),
     read_action_cancelled: ecs.EventReader(events.ActionCancelConfirmed, .log),
     read_generator_collected: ecs.EventReader(events.GeneratorCollected, .log),
@@ -49,6 +54,19 @@ pub fn log(
     }
 
     while (read_run_started.next()) |_| feed.push(.dim, opening_line);
+
+    // A roster reload: the work it stopped, then whether it took, naming the file it refused.
+    while (read_action_dropped.next()) |_| feed.push(.warn, "The work in progress is gone from the roster.");
+    while (read_roster_reloaded.next()) |_| feed.push(.dim, "The roster reloaded from assets/roster/.");
+    while (read_roster_refused.next()) |f| {
+        const file = f.file orelse {
+            feed.push(.danger, "The roster did not load; the old roster stays.");
+            continue;
+        };
+        var buf: [96]u8 = undefined;
+        feed.push(.danger, std.mem.print(&buf, "The roster did not load ({s}); the old roster stays.", .{file.path()}) catch
+            "The roster did not load; the old roster stays.");
+    }
 
     while (read_action_begun.next()) |f| switch (f.doing) {
         // Labor says what it paid as it begins; what it gathered is said when it finishes. A
@@ -401,6 +419,21 @@ test "RunStarted: the opening line, dim; ActEnded says nothing" {
     try rig.run();
     try testing.expectEqual(@as(usize, 1), rig.res.log.count);
     try expectLine(&rig, 0, .dim, "You wake alone. Cold. Hungry.");
+}
+
+test "a roster reload: the work it stopped, that it took, the file it refused, or none when memory ran out" {
+    var rig = try Rig.init();
+    defer rig.deinit();
+    rig.emit(events.RosterRefused{ .file = .recipes });
+    rig.emit(events.RosterRefused{ .file = null });
+    rig.emit(events.RosterReloaded{});
+    rig.emit(events.ActionDropped{ .entity = 0, .doing = .{ .labor = idOf("forage") } });
+    try rig.run();
+    try testing.expectEqual(@as(usize, 4), rig.res.log.count);
+    try expectLine(&rig, 3, .warn, "The work in progress is gone from the roster.");
+    try expectLine(&rig, 2, .dim, "The roster reloaded from assets/roster/.");
+    try expectLine(&rig, 1, .danger, "The roster did not load (assets/roster/recipes.zon); the old roster stays.");
+    try expectLine(&rig, 0, .danger, "The roster did not load; the old roster stays.");
 }
 
 test "labor's begin line names what it paid, a fraction to a tenth" {

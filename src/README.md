@@ -281,8 +281,8 @@ events.
 
 | Group | Events |
 |---|---|
-| the run | `RunBegin`, `RunStarted`, `RunSave{slot}`, `RunSaveSuccess{slot}`, `RunSaveFailure{slot, why}`, `RunLoad{slot}`, `RunLoadSuccess{slot, dropped}`, `RunLoadFailure{slot}`, `RosterChanged`, `ActEnded{act}` |
-| actions | `ActionBegin`, `ActionError`, `ActionBegun`, `ActionDone`, `ActionCancelRequest`, `ActionCancelConfirmed` |
+| the run | `RunBegin`, `RunStarted`, `RunSave{slot}`, `RunSaveSuccess{slot}`, `RunSaveFailure{slot, why}`, `RunLoad{slot}`, `RunLoadSuccess{slot, dropped}`, `RunLoadFailure{slot}`, `RosterChanged`, `RosterReloaded`, `RosterRefused{file}`, `ActEnded{act}` |
+| actions | `ActionBegin`, `ActionError`, `ActionBegun`, `ActionDone`, `ActionCancelRequest`, `ActionCancelConfirmed`, `ActionDropped` |
 | generators | `GeneratorToggle`, `GeneratorAttach`, `GeneratorCollect`, `GeneratorCollected` |
 | goods | `Deposit`, `GoodsChanged`, `GoodBroke` |
 | the body | `RationSet`, `ConditionChanged`, `FoodRanOut`, `Died` |
@@ -300,7 +300,9 @@ player's act ended and the next is requested. `ActionBegin{entity, recipe}` begi
 a recipe, labor or a build, answered by `ActionBegun` (the player's only) or by
 `ActionError{entity, recipe}` when it cannot begin; `ActionCancelRequest{entity}` gives up the
 work in progress, answered by `ActionCancelConfirmed` with what was salvaged. The host writes `RosterChanged` when
-its watch sees an `assets/roster/` file change (*Live reload*), and it is the reader of `AppQuit`
+its watch sees an `assets/roster/` file change (*Live reload*), answered by `RosterReloaded` or by
+`RosterRefused{file}`, the file refused, none when memory ran out; a reload that stops work in
+progress on a recipe the new files lack writes `ActionDropped{entity, doing}`. The host is the reader of `AppQuit`
 (the title's Quit) and `UrlOpen` (a link), which no system reads: the loop hears them on its own
 cursors before the tick and closes the game or opens the address. `TextAnnounce` (a new log
 line, the activity strip's change of state) is heard by the frame driver after the build and
@@ -332,7 +334,8 @@ itself, through `events.readerAt(T, &cursor)`: `build_ui` reads `ActEnded` on
 `CurtainState.heard`, and `RunSaveSuccess`, `RunSaveFailure`, `RunLoadSuccess` and `RunLoadFailure` on
 the session's `saves_heard` (*Saves*).
 
-**The log.** `systems/log.zig` is the one reader that writes `Log`. It reads the events that say
+**The log.** `systems/log.zig` is the one reader that writes `Log`, beside the developer's poke,
+which pushes the line it is handed. It reads the events that say
 what happened with the `.log` cursor, in the order the frame writes the types, and words each with its own text helpers
 (`spentText`, `gatheredText` and `goodName`, private to the file) and the catalog (a good's
 or a building's authored `copy`, the building a build's recipe raises). A good or a building is
@@ -343,8 +346,12 @@ Fish." (dim when it reads "You gathered nothing."), then the first unit's `copy`
 arrives that the agent held none of (`ActionDone.first_good`). `RunLoadSuccess` is "Loaded slot 1.", followed by a
 warning counting the records the roster no longer has, "2 records in the save are gone from the
 roster." A `ConditionChanged` out of `well` is "You feel weak. Work will yield less.", and one
-into `spent` "You are starving."; one for the better is read and says nothing. An event no line
-describes, such as `GoodsChanged`, `ActEnded` or `RunSaveSuccess`, is not read.
+into `spent` "You are starving."; one for the better is read and says nothing. A roster reload
+is "The roster reloaded from assets/roster/." (`RosterReloaded`), after "The work in progress
+is gone from the roster." for each `ActionDropped`, or "The roster did not load
+(assets/roster/goods.zon); the old roster stays." (`RosterRefused`, without the path when memory
+ran out). An event no line describes, such as `GoodsChanged`, `ActEnded` or `RunSaveSuccess`, is
+not read.
 
 ## The states and the schedule (`sim/state.zig`, `sim/schedule.zig`)
 
@@ -404,7 +411,7 @@ The `handle` sets:
 | `save.save_run` (in `tick`, before the sets) | `RunSave` | `RunSaveFailure` when `canSave` fails or there is no saves folder or no such slot (`cannot_save`), and when the write fails (`write_failed`); else captures the run and writes it to the slot, `RunSaveSuccess` |
 | `save.list_slots` (in `tick`, between the two) | `RunSaveSuccess` | reads what each slot's file holds into `SaveSlots`: once, when there is a saves folder, and again after each save written |
 | `save.load_run` (in `tick`, after `list_slots`) | `RunLoad` | `RunLoadFailure` when the slot's file cannot be read; else replaces the world, the run's resources and the state with the file's, drops every event written before, zeroes `time.dt`, `RunLoadSuccess` |
-| `reload.reload` | `RosterChanged` | re-reads `assets/roster/` and swaps the catalog in, or keeps it and logs why |
+| `reload.reload` | `RosterChanged` | re-reads `assets/roster/` and swaps the catalog in, `RosterReloaded`, with `ActionDropped` for each work in progress it stops; or keeps it, logs why to the console and writes `RosterRefused` |
 | `holdings.holdings` | `Deposit` | lands each deposit on the holder's entity for its good or spawns it, rebuilds every `Holdings` |
 | `actions.begin` | `ActionBegin` | pays and starts the work, a build when the recipe raises a building and labor otherwise; `ActionBegun` for the player, `ActionError` when it cannot begin |
 | `actions.cancel` | `ActionCancelRequest` | frees the body and deposits the salvage of the cost's item lines (`Deposit`), `ActionCancelConfirmed` |
@@ -744,15 +751,17 @@ in the console. While the game runs, the main loop's `reload.Watch` looks at the
 modification times twice a second and reports a change as `RosterChanged`; the `reload` system,
 first in every state's `handle` set, re-parses them through `sim.Resources.disk` before any other
 system or the page build reads the catalog. A load that
-fails keeps the catalog and logs why, in full to the console and in one line to the event
-log. A load that succeeds is swapped in and says so in the event log. Nothing is
+fails keeps the catalog, logs why in full to the console and writes `RosterRefused`; a load that
+succeeds is swapped in and writes `RosterReloaded`. The log system words each in one line of the
+event log, in an act only: the title and game-over screens show no feed, and a new run clears
+it. Nothing is
 kept by a position in the catalog, so what the swap carries is what the old catalog gave the
 world, put back from the new one before the old is freed: every holding gets its new
 definition's `.attr` in place, keeping its entity, its tag, its `Owner` and a generator's run,
 so a retuned `.food` reaches what is held and a `Generator.v` points into the new catalog; a
 generator's attached recipe keeps its id (its slot in the new list, or none and the cycle
 started again when the list lacks it). A holding whose good the new files no longer define is
-despawned, and work in progress on a recipe they lack stops, with a line in the log. Rows that
+despawned, and work in progress on a recipe they lack stops (`ActionDropped`). Rows that
 repeat are keyed by the recipe's id or the good's tag, so focus survives a reload that reorders
 a file.
 
@@ -957,7 +966,7 @@ transition durations re-exported from `ui_client` so every finalized number has 
 | `ration.zig` | the `RationSet` handler, which keeps a ration in its band (`Metabolism.clamp`) |
 | `run.zig` | the run's lifecycle: `new_run`, `begin_run`, which retires the old player with its goods and spawns the new one, and `detect_death`; `start_food`, what a run's player begins holding |
 | `curtain.zig` | the act boundary: `detect_shelter` |
-| `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, putting each holding's new definition back on it, despawning one whose good is gone and stopping work on a recipe the new files lack |
+| `reload.zig` | the `RosterChanged` handler, `reload`: re-reads the roster and swaps it in, putting each holding's new definition back on it, despawning one whose good is gone and stopping work on a recipe the new files lack (`ActionDropped`), `RosterReloaded`; or keeps it, `RosterRefused` |
 | `debug.zig` | the `DebugPoke` handler, `poke`: sets one thing outright for the template audit and fixture harnesses, a component of an agent or a part of the run, the state as a requested transition; a missing component changes nothing |
 | `log.zig` | the log system: the events that say what happened, each into its `Log` line, with the text helpers that word one (`goodName`, `spentText`, `gatheredText`, `landed`) |
 | `actions.zig` | an agent's work from its beginning to its end: `begin`, which pays for the work an `ActionBegin` names, a build or labor, and starts it (`pay`, a `roster.Cost` paid in place from what the agent holds, item lines first, then each stockpile); `cancel`, which gives up the work in progress on an `ActionCancelRequest` and deposits the salvage of its item lines; and `resolve_busy`, which works the job off and finishes it, depositing labor's draw or a build's building |
